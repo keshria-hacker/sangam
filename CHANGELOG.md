@@ -67,6 +67,7 @@
 - Design can preview phone, tablet and desktop widths without reloading the prototype. The workspace stacks its controls and preview in narrow panes.
 - Design reports missing preview files in the workspace and lets users retry by keyboard. A failed refresh keeps the last loaded preview visible.
 - Sandboxed Design previews display linked local stylesheets, classic scripts and images, including image and font references inside stylesheets. They also work when the session cookie is unavailable. Download HTML saves the exact original file.
+- Documents and Artifacts flow diagrams have a keyboard-accessible text view of their nodes and connections.
 - Design restores the account's last completed preview, keeps preview files out of the browser cache and downloads the original HTML. A local frontend on a different port can open the signed-in preview after login.
 
 - Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.

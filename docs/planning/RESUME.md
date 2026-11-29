@@ -10,7 +10,8 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 
 ## Current work
 
-- [Latest integration verification](CODEX_PROGRESS.md#november-29-continuation-verification) records 1,835 Ubuntu tests, 61 subtests, 32 native Windows checks, 299 Chromium checkpoints and nine visual comparisons.
+- The Design, Files and approvals checkpoint passed 307 Chromium release checks and 20 focused native Windows tests. The [prior verification](CODEX_PROGRESS.md#november-29-continuation-verification) records nine reviewed Chat visual comparisons.
+- [Flow diagram text](CODEX_PROGRESS.md#november-29-diagram-text-for-keyboard-reading) exposes nodes, decisions and labeled connections by keyboard at 320 pixels. Thirteen focused Chromium checkpoints passed.
 - [Account-bound tool approvals](CODEX_PROGRESS.md#november-29-account-bound-tool-approvals) enforce Code and Design review preferences, cancel pending decisions on stop and keep Skill review inputs fixed. The focused backend suite passed 54 checks, with three Skills follow-ups.
 - [Reviewed Skill versions](CODEX_PROGRESS.md#november-29-reviewed-skill-versions) invalidates approval if the reviewed script changes, including a legitimate reinstall.
 - [Approval expiry and audit privacy](CODEX_PROGRESS.md#november-29-approval-expiry-and-audit-privacy) keeps keyboard focus through retry, closes expired controls, and limits new durable records to redacted metadata.

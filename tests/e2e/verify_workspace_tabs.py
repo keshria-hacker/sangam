@@ -1419,7 +1419,8 @@ def verify_artifacts_workspace(page, url):
         elif path == '/artifacts/art-2':
             route.fulfill(json={'type': 'html', 'content': '<b>Inert HTML</b>'})
         elif path == '/artifacts/art-diagram':
-            route.fulfill(json={'type': 'diagram', 'title': 'Saved flow', 'content': 'A[Start & plan]\nB[End]\nA --> B'})
+            route.fulfill(json={'type': 'diagram', 'title': 'Saved flow',
+                                'content': 'A{Start & plan}\nB[End]\nC[Notes <draft>]\nA -- approved --> B'})
         elif path == '/artifacts/art-chart':
             route.fulfill(json={'type': 'chart', 'content': json.dumps({
                 'title': 'Saved chart values', 'rows': [{'label': 'Trials', 'value': 2}],
@@ -1502,8 +1503,20 @@ def verify_artifacts_workspace(page, url):
         assert dimensions['scroll'] > dimensions['width'], dimensions
         canvas.press('ArrowRight')
         page.wait_for_function('document.querySelector(".create-diagram-scroll").scrollLeft > 0')
+        page.keyboard.press('Tab')
+        read_diagram = page.get_by_text('Read diagram', exact=True)
+        expect(read_diagram).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(page.get_by_text('Start & plan (A), decision', exact=True)).to_be_visible()
+        expect(page.get_by_text('Notes <draft> (C)', exact=True)).to_be_visible()
+        connection = page.get_by_text('From Start & plan (A) to End (B), approved', exact=True)
+        expect(connection).to_be_visible()
+        assert connection.evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        page.keyboard.press('Space')
+        expect(connection).to_be_hidden()
+        expect(read_diagram).to_be_focused()
         page.set_viewport_size(viewport)
-        print('PASS: Wide diagram previews retain readable scale and scroll with the keyboard on narrow screens')
+        print('PASS: Wide diagram previews scroll by keyboard and disclose nodes and labeled connections at 320 pixels')
         page.get_by_role('button', name='Preview artifact Saved chart').click()
         chart = page.get_by_role('table', name='Saved chart values')
         expect(chart.get_by_role('rowheader', name='Trials')).to_be_visible()

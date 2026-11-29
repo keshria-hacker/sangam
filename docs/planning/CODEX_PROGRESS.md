@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 diagram text for keyboard reading
+
+Saved flow diagrams rendered by Documents and Artifacts expose their nodes and directed connections through a native Read diagram disclosure. It includes decision nodes, disconnected nodes, full node labels and labels on connections. Long labels stay in the node list and their connections use the original identifier to keep dense descriptions bounded. The preview and the SVG export use the existing layout. [W3C guidance on descriptions for complex images](https://www.w3.org/WAI/tutorials/images/complex/)
+
+Thirteen focused Chromium checkpoints passed in `test-results/nov29-diagram-structured-text.log`. At a 320-pixel viewport, Tab reaches the disclosure from the diagram, Enter exposes the text, and Space closes it with focus intact. The same check verifies labeled connections, literal punctuation, wrapping and SVG export. All 91 frontend modules parsed and linked. This evidence covers the saved flow diagram renderer. Mermaid formats and physical screen-reader testing remain open.
+
 ## November 29 Design previews without cookies
 
 Design can open an authenticated preview when the browser lacks an API session cookie. The supported local stylesheets and classic scripts are embedded for the iframe sandbox, and the popup opens the preview inside its own sandboxed iframe. Stylesheets can keep supported project-local image and font references. When a prepared preview exceeds the size limit, the last loaded preview stays visible and the original download remains available.

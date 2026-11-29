@@ -3348,6 +3348,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-html-frame{width:100%; height:420px; border:1px solid var(--border-soft); border-radius:8px; background:#fff;}
 /* diagram */
 .create-diagram-scroll{max-inline-size:100%; overflow:auto;}
+.create-diagram-text{margin-block:8px;overflow-wrap:anywhere;}
+.create-diagram-text summary{cursor:pointer;}
+.create-diagram-text ul{padding-inline-start:24px;}
 .chart-save-actions{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block-start:8px;}
 .create-diagram-svg{display:block; min-width:100%; max-width:none; height:auto;}
 .cd-node{fill:var(--bg-elevated); stroke:var(--accent); stroke-width:1.5;}

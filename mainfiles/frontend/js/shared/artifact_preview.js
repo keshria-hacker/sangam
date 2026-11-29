@@ -52,6 +52,24 @@ export function renderCodePreview(container, content, language) {
   try { window.hljs?.highlightElement(code); } catch { /* Keep plain source. */ }
 }
 
+function renderDiagramText(nodes, edges) {
+  const nodeName = (id, label) => escapeHtml(label === id ? id : `${label} (${id})`);
+  const nodesList = Array.from(nodes, ([id, { label, shape }]) =>
+    `<li>${nodeName(id, label)}${shape === 'diamond' ? ', decision' : ''}</li>`
+  ).join('');
+  // Keep full labels in the node list and bound repeated labels for high-degree nodes.
+  const describeEndpoint = (id) => {
+    const { label } = nodes.get(id);
+    return nodeName(id, label.length <= 80 ? label : id);
+  };
+  const connections = edges.map(({ from, to, label }) =>
+    `<li>From ${describeEndpoint(from)} to ${describeEndpoint(to)}${label ? `, ${escapeHtml(label)}` : ''}</li>`
+  ).join('');
+  return `<details class="create-diagram-text"><summary>Read diagram</summary>
+    <p>Nodes</p><ul>${nodesList}</ul>
+    ${connections ? `<p>Connections</p><ul>${connections}</ul>` : ''}</details>`;
+}
+
 /**
  * Minimal diagram renderer. Supports a small flowchart subset, one per line:
  *   A[Label]      box        A{Label}      diamond        A(Label)      rounded
@@ -157,5 +175,6 @@ export function renderDiagram(src, { showSyntax = true } = {}) {
   }
   svg += '</svg>';
   return `<div class="create-diagram-scroll" tabindex="0" role="region" aria-label="Scrollable diagram preview">${svg}</div>
+    ${renderDiagramText(nodes, edges)}
     ${showSyntax ? `<p class="settings-hint create-diagram-hint">Syntax: <code>A[Box]</code> <code>A{Choice}</code> <code>A(Round)</code> · <code>A --> B</code> · <code>A -- yes --> B</code></p>` : ''}`;
 }
