@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 reviewed Skill versions
+
+Skill script approvals retain a SHA-256 fingerprint of the reviewed entry file. A different script on the same path requires a new review, even when a reinstall has recorded a valid new package hash. Hashing streams the input. The approval and its original arguments remain tied to the originating account.
+
+Five focused backend checks passed, including a reinstall that changed the script, rejection of its old approval, preservation of the reviewed arguments, and route documentation.
+
 ## November 29 linked Design assets
 
 The signed-in Design preview embeds directly linked project-local stylesheets, classic scripts and images. The original entry file remains the HTML download. The parser reads at most 1 MiB of source, examines at most 64 supported asset references and embeds at most 4 MiB of raw linked bytes. It resolves assets inside the project and leaves unsupported or external references in the HTML. The authenticated API response keeps the no-store and sandbox headers.

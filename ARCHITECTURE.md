@@ -1328,7 +1328,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/skills/install/dry-run` | Yes | Install preview (files + hashes, writes nothing) |
 | POST | `/api/skills/verify` | Yes | Recompute lockfile hashes (OK/MISMATCH per skill) |
 | POST | `/api/skills/{name}/scan` | Yes | Server-side supply-chain / injection scan |
-| POST | `/api/skills/{name}/run` | Yes | Review a skill script and its arguments, then run that reviewed input once after the owning account approves |
+| POST | `/api/skills/{name}/run` | Yes | Review a skill script and its arguments, then run that version once after the owning account approves. Changes to the script contents require review again. |
 | POST | `/api/skills/packs/{pack}/pin` | Yes | Pin a skill pack version (packs-lock.json) |
 | DELETE | `/api/skills/packs/{pack}/pin` | Yes | Unpin a skill pack |
 | POST | `/api/skills/recommend` | Yes | Stack-aware skill recommendations |

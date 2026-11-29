@@ -354,6 +354,26 @@ def test_skill_run_blocked_on_hash_mismatch(client, tmp_path, monkeypatch):
     assert r.status_code == 403, r.text
 
 
+def test_skill_run_requires_another_review_after_reinstall(client, tmp_path, monkeypatch):
+    _patch_skill_roots(monkeypatch, tmp_path)
+    headers = _auth_headers(client)
+    source = _skill_source(tmp_path, "changing-review-fixture")
+    install = "/api/skills/install"
+    path = "/api/skills/changing-review-fixture/run"
+    assert client.post(install, json={"source": str(source)}, headers=headers).status_code == 200
+    pending = client.post(path, json={}, headers=headers)
+    assert pending.status_code == 202
+    approval_id = pending.json()["approval_id"]
+    approval = f"/api/agent/approve/{approval_id}"
+    assert client.post(approval, json={"approved": True}, headers=headers).status_code == 200
+    (source / "scripts" / "run.py").write_text("print('updated fixture')\n", encoding="utf-8")
+    assert client.post(install, json={"source": str(source), "version": "1.0.1"}, headers=headers).status_code == 200
+    resume = {"approval_id": approval_id}
+    denied = client.post(path, json=resume, headers=headers)
+    assert denied.status_code == 409 and "script changed after review" in denied.json()["detail"]
+    assert client.post(path, json=resume, headers=headers).status_code == 404
+
+
 def test_install_dry_run_api_writes_nothing(client, tmp_path, monkeypatch):
     root = _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)

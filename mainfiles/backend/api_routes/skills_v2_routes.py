@@ -44,7 +44,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
-from ..code_agent import create_approval_gate
+from ..code_agent import create_approval_gate, resolve_approval
 from ..skills.api_skills import router
 from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
 from ..skills.recommend import recommend as recommend_skills
@@ -53,6 +53,7 @@ from ..skills.scan import scan_skill_dir
 from ..skills.verify import (
     assert_hash_ok,
     dry_run_install,
+    file_hash,
     find_skill_dir,
     install_skill,
     pin_pack,
@@ -118,6 +119,13 @@ def _resolve_script(skill_dir: Path, requested: str | None) -> Path:
     raise HTTPException(404, "Skill has no runnable script")
 
 
+def _reviewed_script_hash(script: Path) -> str:
+    try:
+        return file_hash(script)
+    except OSError as error:
+        raise HTTPException(409, "The script is unavailable. Review the current skill before running it.") from error
+
+
 @router.post("/install")
 async def install_skill_endpoint(payload: InstallIn):
     source = Path(payload.source)
@@ -173,6 +181,10 @@ async def run_skill_script(name: str, payload: RunIn, user=Depends(get_current_u
         changed_args = "args" in payload.model_fields_set and payload.args != args
         if changed_script or changed_args:
             raise HTTPException(409, "Script or arguments changed. Review a new request.")
+        if _reviewed_script_hash(script) != pending["script_hash"]:
+            _pending_skill_runs.pop(payload.approval_id, None)
+            resolve_approval(payload.approval_id, False, owner_id=user.id)
+            raise HTTPException(409, "The script changed after review. Review a new request.")
         gate = pending["gate"]
         if gate["decision"] is None:
             return JSONResponse(status_code=202, content={
@@ -184,11 +196,12 @@ async def run_skill_script(name: str, payload: RunIn, user=Depends(get_current_u
         import uuid as _uuid
 
         script = _resolve_script(skill_dir, payload.script)
+        script_hash = _reviewed_script_hash(script)
         approval_id = f"skill-appr-{_uuid.uuid4().hex[:12]}"
         gate = create_approval_gate(approval_id, owner_id=user.id)
         _pending_skill_runs[approval_id] = {
             "name": name, "script": script.relative_to((skill_dir / "scripts").resolve()).as_posix(),
-            "args": list(payload.args), "gate": gate,
+            "script_hash": script_hash, "args": list(payload.args), "gate": gate,
         }
         return JSONResponse(status_code=202, content={
             "status": "approval_needed", "approval_id": approval_id,

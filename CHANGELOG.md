@@ -62,6 +62,7 @@
 ### Workspace reliability
 
 - Code and Design apply the signed-in account's approval preferences, including optional review before reading a local file. Pending agent and skill approvals belong to their originating account. Skill approvals keep the reviewed script and arguments.
+- A change to a reviewed Skill script invalidates the prior approval, including after reinstalling a new version.
 - Expired tool reviews close their own controls. Keyboard focus stays on a retry or moves to the decision result. New audit rows store argument field names and counts, and redact known credential patterns in decision reasons.
 - Design can preview phone, tablet and desktop widths without reloading the prototype. The workspace stacks its controls and preview in narrow panes.
 - Design reports missing preview files in the workspace and lets users retry by keyboard. A failed refresh keeps the last loaded preview visible.
