@@ -83,6 +83,30 @@ function ensureQrLibrary() {
   return qrLoadPromise;
 }
 
+function showDevicesConfirm({ title, message, confirmLabel, onConfirm }) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'confirm-dialog devices-confirm-dialog';
+  dialog.setAttribute('aria-labelledby', 'devicesConfirmTitle');
+  dialog.setAttribute('aria-describedby', 'devicesConfirmMessage');
+  dialog.innerHTML = `<form method="dialog">
+    <h3 id="devicesConfirmTitle">${escapeHtml(title)}</h3>
+    <p id="devicesConfirmMessage">${escapeHtml(message)}</p>
+    <div class="confirm-actions">
+      <button type="submit" class="btn-secondary" value="cancel" autofocus>Cancel</button>
+      <button type="submit" class="btn-danger" value="confirm">${escapeHtml(confirmLabel)}</button>
+    </div>
+  </form>`;
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (dialog.returnValue === 'confirm') onConfirm();
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 async function fetchJson(path) {
   // Returns { ok, status, data } without throwing on HTTP errors.
   // Network failures still throw (caller maps them to the unreachable panel).
@@ -257,7 +281,9 @@ export async function renderDevicesSection(container) {
     button.dataset.deviceWrite = '';
     button.disabled = writing;
     button.addEventListener('click', () => {
-      if (!confirmation || window.confirm(confirmation)) void trackWrite(action, request);
+      const onConfirm = () => { void trackWrite(action, request); };
+      if (confirmation) showDevicesConfirm({ ...confirmation, onConfirm });
+      else onConfirm();
     });
   }
 
@@ -364,7 +390,9 @@ export async function renderDevicesSection(container) {
         } catch (e) {
           if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't revoke devices: ${e.message || e}` });
         }
-      }, 'Revoke ALL paired devices? Every phone must pair again.');
+      }, {
+        title: 'Revoke all devices?', message: 'Every phone must pair again.', confirmLabel: 'Revoke all',
+      });
     }
   }
 
@@ -401,7 +429,9 @@ export async function renderDevicesSection(container) {
       } catch (e) {
         if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't regenerate certificate: ${e.message || e}` });
       }
-    }, 'Regenerating the certificate invalidates ALL pairings: every device must pair again. Continue?');
+    }, {
+      title: 'Regenerate certificate?', message: 'Every device must pair again.', confirmLabel: 'Regenerate',
+    });
     certBlock.appendChild(btn);
   }
 

@@ -198,7 +198,26 @@ function ensurePalette() {
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
     else if (e.key === 'Enter') { e.preventDefault(); runSelected(); }
   });
-  paletteEl.addEventListener('click', (e) => { if (e.target === paletteEl) closePalette(); });
+  paletteEl.addEventListener('click', (e) => { if (e.target === paletteEl) closePalette(true); });
+  // Focus trap: Tab/Shift+Tab cycle only within the palette while it is
+  // open (input + currently rendered action buttons, queried live because
+  // the list re-renders on filter). Without this, Tab walked
+  // out into the page behind the modal.
+  paletteEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const focusable = Array.from(paletteEl.querySelectorAll(
+      'input:not([disabled]), button:not([disabled])')).filter((el) => el.offsetParent !== null || el === document.activeElement);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
   return paletteEl;
 }
 
@@ -233,10 +252,20 @@ function renderList(query = '') {
     </button>`).join('');
   list.querySelectorAll('.palette-item').forEach((btn) => {
     btn.addEventListener('click', () => { selectedIndex = Number(btn.dataset.idx); runSelected(); });
+    // Hover selection used to call renderList(), rebuilding the whole
+    // list DOM on every item crossed: the hovered button was destroyed
+    // mid-hover, causing flicker and wasted re-renders. Update only the
+    // selected class / aria-selected in place instead; the list contents
+    // themselves have not changed.
     btn.addEventListener('mousemove', () => {
-      if (selectedIndex !== Number(btn.dataset.idx)) {
-        selectedIndex = Number(btn.dataset.idx);
-        renderList(paletteEl.querySelector('#paletteInput').value);
+      const idx = Number(btn.dataset.idx);
+      if (selectedIndex !== idx) {
+        selectedIndex = idx;
+        list.querySelectorAll('.palette-item').forEach((b, i) => {
+          b.classList.toggle('selected', i === idx);
+          b.setAttribute('aria-selected', String(i === idx));
+        });
+        input.setAttribute('aria-activedescendant', btn.id);
       }
     });
   });
@@ -401,7 +430,7 @@ export async function initPalette() {
       e.preventDefault();
       openPalette({ searchContent: true });
     } else if (e.key === 'Escape' && isPaletteOpen()) {
-      closePalette();
+      closePalette(true);
     }
   });
   // Phase 8 B5: the topbar terminal button is removed (redundant with Ctrl+P).

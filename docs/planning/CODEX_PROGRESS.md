@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 GitHub integration
+
+Merged the local working-history checkpoint with 13 commits from GitHub. Knowledge exports both stand-alone memories and a paginated bundle of account-visible sources. Device confirmations preserve the pending-write controls. Lesson narration media and player state are scoped to their owner.
+
+The focused isolated suite passed 51 tests. Six Chromium scenarios passed 18 reported checkpoints across palette search and retry, workflow drafts, Devices, Knowledge and Diagrams. See `test-results/isolated-pytest-nov29-merge-verified.log` for the backend run.
+
 ## November 29 upload and search recovery
 
 - SG-0009, SG-0010 and SG-0034. Projects retains the staged file and chat title during a refresh of the same project. A failed upload keeps its source file and returns keyboard focus for retry. A successful upload clears the submitted file. The next chat title stays in Projects if it changes during creation of the first conversation. Project snapshot imports have their own close protection.

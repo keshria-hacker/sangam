@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import logging
 import os
 import re
 import threading
@@ -678,7 +679,42 @@ async def lesson_from_outline(payload: LessonFromOutlineIn, user: Any = Depends(
         raise HTTPException(422, str(exc))
 
 
-_LESSON_PLAYERS: dict[str, Any] = {}
+_LESSON_PLAYERS: dict[str, tuple[str, Any]] = {}
+
+logger = logging.getLogger(__name__)
+
+# Lesson-player TTS wiring: voice.synthesize() returns raw bytes while
+# LessonPlayer.play_step() returns an audio REF, so narration is
+# stored via the media-file precedent (save_media_file + GET
+# /media/{id}) rather than a third serving mechanism. A TTS failure
+# returns None — the lesson continues on text, never breaks, and
+# never fabricates audio.
+_TTS_MIME_EXT = {
+    "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav",
+    "audio/mpeg": "mp3", "audio/mp3": "mp3",
+    "audio/ogg": "ogg", "audio/webm": "webm", "audio/mp4": "m4a",
+}
+
+
+def _lesson_narrate(player_id: str, text: str, owner_id: str) -> dict | None:
+    """Speech text -> stored-audio ref {media_id, url, mime_type} or None.
+
+    Backed by the already-configured voice engine; no new engine,
+    no new dependency. Any failure (no engine, empty text, engine
+    error, empty bytes) degrades to None so the lesson plays on.
+    """
+    from ..voice import service as voice_service
+
+    from .media_routes import save_media_file
+
+    try:
+        audio_bytes, mime = voice_service.synthesize(text)
+        ext = _TTS_MIME_EXT.get(mime, "wav")
+        att = save_media_file(audio_bytes, f"lesson-{player_id}.{ext}", mime, owner_id=owner_id)
+    except Exception as exc:  # noqa: BLE001 - fail soft by design
+        logger.warning("Lesson %s TTS failed, continuing on text: %s", player_id, exc)
+        return None
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type}
 
 
 class LessonPlayerCreateIn(BaseModel):
@@ -689,45 +725,49 @@ class LessonPlayerCreateIn(BaseModel):
 async def lesson_player_create(payload: LessonPlayerCreateIn, user: Any = Depends(get_current_user)):
     from ..lesson_player import LessonPlayer, LessonScene
 
+    pid = f"les-{uuid.uuid4().hex[:12]}"
+    owner_id = user.id
     try:
-        player = LessonPlayer([LessonScene.from_dict(s) for s in payload.scenes])
+        player = LessonPlayer(
+            [LessonScene.from_dict(s) for s in payload.scenes],
+            narrate=lambda text: _lesson_narrate(pid, text, owner_id),
+        )
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc))
-    pid = f"les-{uuid.uuid4().hex[:12]}"
-    _LESSON_PLAYERS[pid] = player
+    _LESSON_PLAYERS[pid] = (owner_id, player)
     return {"player_id": pid, "snapshot": player.snapshot()}
 
 
-def _player(pid: str):
-    player = _LESSON_PLAYERS.get(pid)
-    if player is None:
+def _player(pid: str, owner_id: str):
+    entry = _LESSON_PLAYERS.get(pid)
+    if entry is None or entry[0] != owner_id:
         raise HTTPException(404, "Unknown lesson player.")
-    return player
+    return entry[1]
 
 
 @router.get("/lessons/player/{player_id}")
 async def lesson_player_get(player_id: str, user: Any = Depends(get_current_user)):
-    return {"player_id": player_id, "snapshot": _player(player_id).snapshot()}
+    return {"player_id": player_id, "snapshot": _player(player_id, user.id).snapshot()}
 
 
 @router.post("/lessons/player/{player_id}/start")
 async def lesson_player_start(player_id: str, user: Any = Depends(get_current_user)):
-    return _player(player_id).start()
+    return _player(player_id, user.id).start()
 
 
 @router.post("/lessons/player/{player_id}/pause")
 async def lesson_player_pause(player_id: str, user: Any = Depends(get_current_user)):
-    return _player(player_id).pause()
+    return _player(player_id, user.id).pause()
 
 
 @router.post("/lessons/player/{player_id}/resume")
 async def lesson_player_resume(player_id: str, user: Any = Depends(get_current_user)):
-    return _player(player_id).resume()
+    return _player(player_id, user.id).resume()
 
 
 @router.post("/lessons/player/{player_id}/play-step")
 async def lesson_player_step(player_id: str, user: Any = Depends(get_current_user)):
-    return _player(player_id).play_step()
+    return _player(player_id, user.id).play_step()
 
 
 class LessonInterruptIn(BaseModel):
@@ -736,12 +776,12 @@ class LessonInterruptIn(BaseModel):
 
 @router.post("/lessons/player/{player_id}/interrupt")
 async def lesson_player_interrupt(player_id: str, payload: LessonInterruptIn, user: Any = Depends(get_current_user)):
-    return _player(player_id).interrupt(payload.question)
+    return _player(player_id, user.id).interrupt(payload.question)
 
 
 @router.post("/lessons/player/{player_id}/end-discussion")
 async def lesson_player_end_discussion(player_id: str, user: Any = Depends(get_current_user)):
-    return _player(player_id).end_discussion()
+    return _player(player_id, user.id).end_discussion()
 
 
 class LessonAnswerIn(BaseModel):
@@ -750,4 +790,4 @@ class LessonAnswerIn(BaseModel):
 
 @router.post("/lessons/player/{player_id}/answer")
 async def lesson_player_answer(player_id: str, payload: LessonAnswerIn, user: Any = Depends(get_current_user)):
-    return _player(player_id).answer_question(payload.answer)
+    return _player(player_id, user.id).answer_question(payload.answer)

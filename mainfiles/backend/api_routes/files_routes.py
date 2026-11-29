@@ -265,5 +265,3 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         preview=truncate_preview(extracted) if extracted else None,
         original_download_available=True,
     )
-
-

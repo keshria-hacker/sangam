@@ -3352,9 +3352,24 @@ def verify_devices_drafts(page, url):
     assert 'unsaved workspace changes' not in prompts[-1]
     page.evaluate('deviceWrites[2].finish({})')
     expect(section.locator('[data-device-status]')).to_be_empty()
+    devices.click()
+    revoke_all = section.get_by_role('button', name='Revoke all devices')
+    revoke_all.click()
+    confirm = page.get_by_role('dialog', name='Revoke all devices?')
+    expect(confirm.get_by_role('button', name='Cancel')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(confirm).to_have_count(0)
+    expect(revoke_all).to_be_focused()
+    assert page.evaluate('deviceWrites.length') == 3
+    revoke_all.click()
+    confirm.get_by_role('button', name='Revoke all', exact=True).click()
+    page.wait_for_function('deviceWrites.length === 4')
+    assert page.evaluate('deviceWrites[3].path').endswith('/devices/revoke-all')
+    page.evaluate('deviceWrites[3].finish({revoked:1})')
+    expect(section.locator('[data-device-status]')).to_be_empty()
     close.click()
     expect(section).to_have_count(0)
-    print('PASS: Devices retain pairing drafts and live codes across Settings navigation and warn while server actions are pending')
+    print('PASS: Devices retain pairing drafts, guard pending writes, and confirm bulk revocation in the app')
 
 
 def verify_model_fit_recovery(page, url):
@@ -5068,7 +5083,8 @@ def verify_notebook_ownership(page, url):
 
 def verify_knowledge_state(page, url):
     page.goto(url)
-    page.set_content('<style>.hidden{display:none}</style><div id="knowledge-a"></div><div id="knowledge-b"></div>')
+    page.set_content('<style>.hidden{display:none}</style><div id="knowledge-a"></div>'
+                     '<div id="knowledge-b"></div><div id="toastContainer"></div>')
     page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
         content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
     page.evaluate('''async () => {
@@ -5089,6 +5105,18 @@ def verify_knowledge_state(page, url):
                 content: 'Saved <strong>literal text</strong> outside the visible graph.'
             })));
             if (path.endsWith('/memory/export')) return new Promise(resolve => memoryExports.push(resolve));
+            if (path.endsWith('/code-graph/export?format=json')) {
+                return Promise.resolve(Response.json({error:'Graph unavailable'}));
+            }
+            if (path.endsWith('/notebooks')) {
+                return Promise.resolve(Response.json({notebooks:[{id:'study-notebook'}]}));
+            }
+            if (path.includes('/files?offset=')) {
+                const offset = Number(new URL(path).searchParams.get('offset'));
+                return Promise.resolve(Response.json({
+                    files:[{id:'document-' + offset}], has_more: offset === 0,
+                }));
+            }
             if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({
                 provider: 'tavily', enabled: true,
             }));
@@ -5146,6 +5174,21 @@ def verify_knowledge_state(page, url):
     expect(export).to_be_focused()
     expect(export).to_be_enabled()
     print('PASS: Knowledge exports a single JSON download and keeps the keyboard action focused')
+    bundle_button = a.get_by_role('button', name='Export knowledge')
+    bundle_button.press('Enter')
+    expect(bundle_button).to_have_attribute('aria-disabled', 'true')
+    with page.expect_download() as bundled:
+        page.evaluate("memoryExports[1](Response.json([{id:'saved'}]))")
+    assert bundled.value.suggested_filename == 'sangam-knowledge-export.json'
+    bundle = json.loads(bundled.value.path().read_bytes())
+    assert bundle['memories'] == [{'id': 'saved'}]
+    assert bundle['code_graph'] is None
+    assert bundle['notebooks'] == [{'id': 'study-notebook'}]
+    assert bundle['documents'] == [{'id': 'document-0'}, {'id': 'document-1'}]
+    expect(bundle_button).to_be_focused()
+    expect(bundle_button).to_be_enabled()
+    expect(page.get_by_text('Unavailable: code graph')).to_be_visible()
+    print('PASS: Knowledge bundle exports both upload pages and reports unavailable sections')
     a.locator('.kn-node').dispatch_event('click')
     expect(a.locator('#knGraph')).to_contain_text('Alpha')
     expect(a.locator('#knGraph')).not_to_contain_text('Beta')

@@ -46,6 +46,7 @@ export async function renderKnowledgeTab(bodyEl) {
           <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
         <div class="kn-stats" id="knStats"></div>
+        <button class="btn-secondary" id="knBundleExport" type="button">Export knowledge</button>
         <label class="kn-toggle">
           <input type="checkbox" id="knIncludeCode"> Include code graph
         </label>
@@ -290,6 +291,7 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knMemView').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knTidy').addEventListener('click', () => tidyMemories(bodyEl));
   bodyEl.querySelector('#knExport').addEventListener('click', (event) => exportMemories(event.currentTarget));
+  bodyEl.querySelector('#knBundleExport').addEventListener('click', (event) => exportKnowledge(event.currentTarget));
   bodyEl.querySelector('#knRetrieveBtn').addEventListener('click', () => retrieveDocuments(bodyEl));
   bodyEl.querySelector('#knRetrieveQ').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') retrieveDocuments(bodyEl);
@@ -856,6 +858,60 @@ async function exportMemories(button) {
     });
   } catch {
     if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Memory export failed' });
+  } finally {
+    button.removeAttribute('aria-disabled');
+  }
+}
+
+async function exportKnowledge(button) {
+  if (button.hasAttribute('aria-disabled')) return;
+  const signal = getSettingsAccount()?.signal;
+  const fetchJson = async (path) => {
+    const data = await (await apiFetch(path, { signal, cache: 'no-store' })).json();
+    if (!data || typeof data.error === 'string') throw new Error('Export section unavailable');
+    return data;
+  };
+  const fetchDocuments = async () => {
+    const documents = [];
+    let hasMore;
+    do {
+      const page = await fetchJson('/files?offset=' + documents.length);
+      documents.push(...page.files);
+      hasMore = page.has_more && page.files.length > 0;
+    } while (hasMore);
+    return documents;
+  };
+  const exportedAt = new Date().toISOString();
+  const sections = {
+    memories: () => fetchJson('/memory/export'),
+    code_graph: () => fetchJson('/code-graph/export?format=json'),
+    notebooks: async () => (await fetchJson('/notebooks')).notebooks,
+    documents: fetchDocuments,
+  };
+  button.setAttribute('aria-disabled', 'true');
+  try {
+    const names = Object.keys(sections);
+    const results = await Promise.allSettled(names.map((name) => sections[name]()));
+    if (!button.isConnected || signal?.aborted) return;
+    const bundle = { exported_at: exportedAt, memories: [], code_graph: null, notebooks: [], documents: [] };
+    const unavailable = [];
+    results.forEach((result, index) => {
+      const name = names[index];
+      if (result.status === 'fulfilled') bundle[name] = result.value;
+      else unavailable.push(name.replace('_', ' '));
+    });
+    if (unavailable.length === names.length) {
+      showToast({ type: 'error', title: 'Knowledge export failed' });
+      return;
+    }
+    downloadText(JSON.stringify(bundle, null, 2), 'sangam-knowledge-export.json', 'application/json');
+    showToast({
+      type: unavailable.length ? 'info' : 'success',
+      title: 'Knowledge exported',
+      message: unavailable.length ? 'Unavailable: ' + unavailable.join(', ') : undefined,
+    });
+  } catch {
+    if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Knowledge export failed' });
   } finally {
     button.removeAttribute('aria-disabled');
   }
