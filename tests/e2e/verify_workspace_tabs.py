@@ -486,6 +486,67 @@ def verify_history_read_recovery(page, url):
     print('PASS: History recovers base and filtered reads, keeps focus, and ignores stale or signed-out responses')
 
 
+def verify_history_pagination(page, url):
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+        <input id="searchChats" type="search" aria-label="Search chat history">
+        <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        const sidebar = await import('/js/features/sidebar/sidebar.js');
+        window.pageRequests = [];
+        window.fetch = (url, {signal}) => new Promise(resolve => {
+            pageRequests.push({url:new URL(url), signal, resolve});
+        });
+        window.finishPage = (index, items, cursor = '', status = 200) => {
+            const data = status === 200
+              ? items.map(([id, title]) => ({id, title, updated_at: new Date().toISOString()}))
+              : {detail:'History temporarily unavailable'};
+            const headers = cursor ? {'X-Sangam-History-Cursor': cursor} : {};
+            pageRequests[index].resolve(new Response(JSON.stringify(data), {status, headers}));
+        };
+        sidebar.initSidebar();
+        void sidebar.loadChatList();
+    }''')
+    history = page.get_by_role('navigation', name='Chat history')
+    search = page.get_by_role('searchbox', name='Search chat history')
+    more = history.get_by_role('button', name='Load older conversations')
+    retry = history.get_by_role('button', name='Retry loading older conversations')
+    page.evaluate("finishPage(0, [['recent','Recent chat']], 'first page boundary')")
+    more.press('Enter')
+    more.press('Enter')
+    assert page.evaluate('pageRequests.length') == 2
+    assert page.evaluate("pageRequests[1].url.searchParams.get('before')") == 'first page boundary'
+    page.evaluate("finishPage(1, [], '', 503)")
+    expect(retry).to_be_focused()
+    expect(history.get_by_role('button', name='Open chat: Recent chat')).to_be_visible()
+    retry.press('Enter')
+    page.evaluate("finishPage(2, [['recent','Duplicate recent chat'], ['old','Older saved chat']])")
+    older = history.get_by_role('button', name='Open chat: Older saved chat')
+    expect(older).to_be_focused()
+    expect(history.get_by_text('Duplicate recent chat')).to_have_count(0)
+    expect(more).to_have_count(0)
+
+    search.fill('first query')
+    page.wait_for_function('pageRequests.length === 4')
+    page.evaluate("finishPage(3, [['match','First match']], 'search boundary')")
+    more.press('Enter')
+    assert page.evaluate('Object.fromEntries(pageRequests[4].url.searchParams)') == {
+        'q': 'first query', 'archived': 'false', 'before': 'search boundary',
+    }
+    search.fill('second query')
+    page.wait_for_function('pageRequests.length === 6')
+    assert page.evaluate('pageRequests[4].signal.aborted')
+    page.evaluate('''() => {
+        finishPage(5, [['latest','Latest matching chat']]);
+        finishPage(4, [['stale','Stale older match']]);
+    }''')
+    expect(history.get_by_role('button', name='Open chat: Latest matching chat')).to_be_visible()
+    expect(history.get_by_text('Stale older match')).to_have_count(0)
+    print('PASS: older History pages retain filters, support keyboard retry and discard stale results')
+
+
 def verify_chat_history_ordering(page, url):
     page.goto(url)
     page.set_content('''
@@ -7186,6 +7247,7 @@ def main():
             verify_sidebar_archive_menu(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_history_project_filters(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_history_read_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_history_pagination(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_history_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_workspace_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')

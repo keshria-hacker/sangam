@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 older Chat History pages
+
+History uses the same account scope and filters on every page. The API keeps its array response and returns a cursor based on the last displayed timestamp and ID. The sidebar loads older results on request, retains current rows while the request runs, and focuses the first added conversation or the retry control.
+
+Three focused API checks passed, including pagination through 105 matching rows with identical legacy timestamps, deletion at a page boundary, a concurrent insert, filter scope and the exposed CORS header. Four focused Chromium checks passed, including keyboard page loading, retry, duplicate suppression and a late response after the search changed.
+
 ## November 29 HTTP authentication response scope
 
 The browser clears its stored login token only when an active request sends that token and receives a 401. A canceled request or one started with an earlier token can still report its error to the caller. It can no longer clear a newer login.

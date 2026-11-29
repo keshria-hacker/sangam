@@ -313,7 +313,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Sangam-Incomplete-Providers", "Content-Disposition"],
+        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition"],
     )
 
     # Add CSRF validation middleware (after CORS, before protected routes)

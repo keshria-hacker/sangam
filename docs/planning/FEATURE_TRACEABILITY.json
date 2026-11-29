@@ -871,9 +871,9 @@
     "observed_status": "Implemented",
     "evidence": ["mainfiles/backend/api_routes/chats_routes.py", "mainfiles/frontend/js/features/chat/chat.js"],
     "dependencies": [],
-    "decision": "Find in chat focuses a matching message. Sidebar search matches saved titles and message bodies within the selected active or archive view.",
+    "decision": "Find in chat focuses a matching message. Sidebar search matches saved titles and message bodies within the selected active or archive view and pages through older matches.",
     "acceptance": "Search within a conversation and across the entire chat history.",
-    "tests": ["API covers escaped wildcards and matches older than the recent-list limit. Browser checks both search paths."],
+    "tests": ["API covers escaped wildcards and matches older than the recent-list limit. Browser checks both search paths.", "2026-11-29: API and Chromium verify cursor boundaries, keyboard pagination, retry and stale search responses."],
     "commits": []
   },
   {

@@ -3543,6 +3543,56 @@ async def test_chat_history_search_and_rename(auth_client):
 
 
 @pytest.mark.asyncio
+async def test_chat_history_pages_keep_filter_scope_and_an_exact_date_boundary(auth_client):
+    from datetime import datetime
+
+    from sqlalchemy import select, text
+    from backend.models import Chat, User
+
+    ids = [f"{index:012x}" for index in range(105)]
+    archived = "aaaaaaaaaaaa"
+    wrong_model = "bbbbbbbbbbbb"
+    foreign = "cccccccccccc"
+    date = datetime(2020, 1, 1, 10)
+    async with AsyncSessionLocal() as db:
+        owner = await db.scalar(select(User.id).where(User.username == "tester"))
+        other_user = User(username="another-history-account", password_salt="fixture", password_hash="fixture")
+        db.add(other_user)
+        await db.flush()
+        db.add_all(Chat(id=id_, title="History fixture", owner_id=owner, model="fixture-model", updated_at=date)
+                   for id_ in ids)
+        db.add_all([
+            Chat(id=archived, title="History fixture", owner_id=owner, model="fixture-model", archived_at=date),
+            Chat(id=wrong_model, title="History fixture", owner_id=owner, model="another-model"),
+            Chat(id=foreign, title="History fixture", owner_id=other_user.id, model="fixture-model"),
+        ])
+        await db.flush()
+        await db.execute(text("UPDATE chats SET updated_at = '2020-01-01 10:00:00' WHERE updated_at < '2020-02-01'"))
+        await db.commit()
+
+    query = {"q": "history fixture", "model": "fixture-model"}
+    origin = settings.ALLOWED_ORIGINS[0]
+    first = await auth_client.get("/api/chats", params=query, headers={"Origin": origin})
+    assert first.status_code == 200, first.text
+    assert "X-Sangam-History-Cursor" in first.headers["Access-Control-Expose-Headers"]
+    cursor = first.headers["X-Sangam-History-Cursor"]
+    assert cursor.startswith("2020-01-01 10:00:00~")
+    assert [chat["id"] for chat in first.json()] == ids[:100]
+    async with AsyncSessionLocal() as db:
+        await db.delete(await db.get(Chat, ids[99]))
+        db.add(Chat(title="History fixture", owner_id=owner, model="fixture-model"))
+        await db.commit()
+
+    second = await auth_client.get("/api/chats", params={**query, "before": cursor})
+    assert second.status_code == 200, second.text
+    assert [chat["id"] for chat in second.json()] == ids[100:]
+    assert "X-Sangam-History-Cursor" not in second.headers
+    assert (await auth_client.get("/api/chats", params={**query, "before": "malformed"})).status_code == 422
+    archive = await auth_client.get("/api/chats", params={**query, "archived": True})
+    assert [chat["id"] for chat in archive.json()] == [archived]
+
+
+@pytest.mark.asyncio
 async def test_existing_chat_table_accepts_new_nullable_instructions(tmp_path):
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine

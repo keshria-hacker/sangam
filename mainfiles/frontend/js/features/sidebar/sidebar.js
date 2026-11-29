@@ -33,6 +33,7 @@ let contextMenuLifetime;
 let historyListStatus = 'idle';
 let historyListRequest;
 let historyListOwner;
+let historyListCursor;
 let historySearch = { query: '', status: 'idle', chats: [] };
 let historySearchRequest;
 let archivedView = false;
@@ -179,6 +180,7 @@ export async function loadChatList() {
     historyListOwner = accountSignal;
     accountSignal?.addEventListener('abort', () => {
       historyListStatus = 'idle';
+      historyListCursor = null;
       historySearch = { query: '', status: 'idle', chats: [] };
       setChats([]);
       elements.chatHistory?.replaceChildren();
@@ -186,7 +188,7 @@ export async function loadChatList() {
   }
   const signal = accountSignal ? AbortSignal.any([controller.signal, accountSignal]) : controller.signal;
   historyListStatus = 'loading';
-  if (!getChats().length || elements.chatHistory?.querySelector('.history-read-status')) {
+  if (!getChats().length || elements.chatHistory?.querySelector('.history-read-status, .history-page-actions')) {
     renderChatHistory(elements.searchChats?.value || '');
   }
   try {
@@ -194,6 +196,7 @@ export async function loadChatList() {
     const chats = await res.json();
     if (signal.aborted) return;
     historyListStatus = 'ready';
+    historyListCursor = res.headers.get('X-Sangam-History-Cursor');
     setChats(chats);
     renderChatHistory(elements.searchChats?.value || '');
     if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
@@ -429,6 +432,58 @@ function appendHistoryStatus(container, message, retry) {
   container.append(region);
 }
 
+function appendHistoryPageControl(container, filtered, cursor) {
+  const controls = document.createElement('div');
+  controls.className = 'history-page-actions';
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn-secondary';
+  button.textContent = 'Load older conversations';
+  controls.append(status, button);
+  container.append(controls);
+
+  button.addEventListener('click', async () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    const request = filtered ? historySearchRequest : historyListRequest;
+    const account = getSettingsAccount()?.signal;
+    const signal = account ? AbortSignal.any([request.signal, account]) : request.signal;
+    const params = new URLSearchParams(filtered ? historySearch.key : '');
+    params.set('before', cursor);
+    button.setAttribute('aria-disabled', 'true');
+    status.textContent = 'Loading older conversations…';
+    try {
+      const response = await apiFetch(`/chats?${params}`, { signal });
+      const older = await response.json();
+      if (signal.aborted || !button.isConnected) return;
+      const focused = document.activeElement === button;
+      const current = filtered ? historySearch.chats : getChats();
+      const ids = new Set(current.map((chat) => chat.id));
+      const added = older.filter((chat) => !ids.has(chat.id));
+      const next = response.headers.get('X-Sangam-History-Cursor');
+      if (filtered) {
+        historySearch.chats = [...current, ...added];
+        historySearch.cursor = next === cursor ? null : next;
+      } else {
+        historyListCursor = next === cursor ? null : next;
+        setChats([...current, ...added]);
+      }
+      renderChatHistory(elements.searchChats?.value || '');
+      if (focused) {
+        const first = added[0] && container.querySelector(`[data-chat-id="${CSS.escape(added[0].id)}"]`);
+        (first || container.querySelector('.history-page-actions button') || elements.searchChats)?.focus();
+      }
+    } catch {
+      if (signal.aborted || !button.isConnected) return;
+      status.textContent = 'Could not load older conversations.';
+      button.textContent = 'Retry loading older conversations';
+    } finally {
+      button.removeAttribute('aria-disabled');
+    }
+  });
+}
+
 export function renderChatHistory(filter) {
   if (filter === undefined) filter = '';
   const q = filter.trim();
@@ -497,6 +552,8 @@ export function renderChatHistory(filter) {
       : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
     container.appendChild(empty);
   }
+  const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
+  if (status === 'ready' && cursor) appendHistoryPageControl(container, useSearchResults, cursor);
   if (focusedChat && (focused === focusedChat || focused.matches('.chat-item-menu-btn'))) {
     const replacement = container.querySelector(`[data-chat-id="${CSS.escape(focusedChat.dataset.chatId)}"]`);
     const button = focused === focusedChat ? replacement : replacement?.querySelector('.chat-item-menu-btn');
@@ -525,9 +582,11 @@ async function searchHistory() {
   historySearch = { query, archived, key, accountSignal, status: 'loading', chats: previous };
   renderChatHistory(query);
   try {
-    const chats = await (await apiFetch(`/chats?${params}`, { signal })).json();
+    const response = await apiFetch(`/chats?${params}`, { signal });
+    const chats = await response.json();
     if (signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
-    historySearch = { query, archived, key, accountSignal, status: 'ready', chats };
+    const cursor = response.headers.get('X-Sangam-History-Cursor');
+    historySearch = { query, archived, key, accountSignal, status: 'ready', chats, cursor };
   } catch {
     if (signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
     historySearch.status = 'error';

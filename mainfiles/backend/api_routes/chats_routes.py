@@ -8,12 +8,13 @@ import json
 from hashlib import sha256
 import re
 from typing import Literal
+from urllib.parse import quote, unquote
 
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
-from sqlalchemy import and_, func, literal, or_, select, text, update
+from sqlalchemy import String, and_, cast, func, literal, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -49,6 +50,18 @@ from .projects_routes import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_ow
 class ChatHistoryConflict(Exception):
     def __init__(self):
         super().__init__("The conversation changed. Load the latest conversation before sending again.")
+
+
+def _history_cursor(value: str) -> tuple[str, str]:
+    stamped, separator, escaped_id = value.partition("~")
+    chat_id = unquote(escaped_id)
+    try:
+        datetime.fromisoformat(stamped)
+        if not separator or not chat_id or len(chat_id) > 32:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid chat history cursor.") from exc
+    return stamped, chat_id
 
 
 def chat_history_revision(message_ids: Iterable[str]) -> str | None:
@@ -223,6 +236,7 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
 
 @router.get("/chats", response_model=list[ChatOut])
 async def list_chats(
+    response: Response,
     db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
     q: str = Query(default="", max_length=200),
     archived: bool = False,
@@ -233,9 +247,10 @@ async def list_chats(
     tag: str | None = Query(default=None, max_length=40),
     source: str | None = Query(default=None, max_length=500),
     project_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{12}$"),
+    before: str | None = Query(default=None, max_length=192),
 ):
-    """List recent chats or search saved titles and message text."""
-    query = select(Chat).where(
+    """List or search saved conversations in pages of 100."""
+    query = select(Chat, cast(Chat.updated_at, String).label("history_sort_stamp")).where(
         visible_chat_scope(current_user.id), Chat.archived_at.is_not(None) if archived else Chat.archived_at.is_(None),
     )
     if group_name:
@@ -268,7 +283,16 @@ async def list_chats(
         query = query.where(Chat.updated_at < datetime.combine(updated_through + timedelta(days=1), time.min))
     if term := q.strip():
         query = query.where(chat_text_matches(term))
-    chats = await db.scalars(query.order_by(Chat.updated_at.desc(), Chat.id).limit(100))
+    if before is not None:
+        # Preserve exact SQLite date spelling, including older values without microseconds.
+        stamped, chat_id = _history_cursor(before)
+        stamp_value = literal(stamped)
+        query = query.where(or_(Chat.updated_at < stamp_value, and_(Chat.updated_at == stamp_value, Chat.id > chat_id)))
+    limit = 100
+    rows = (await db.execute(query.order_by(Chat.updated_at.desc(), Chat.id).limit(limit + 1))).all()
+    if len(rows) > limit:
+        boundary, stamp = rows[limit - 1]
+        response.headers["X-Sangam-History-Cursor"] = f"{stamp}~{quote(boundary.id, safe='')}"
 
     return [
         ChatOut(
@@ -282,7 +306,7 @@ async def list_chats(
             created_at=chat.created_at,
             updated_at=chat.updated_at,
         )
-        for chat in chats
+        for chat, _ in rows[:limit]
     ]
 
 
@@ -409,8 +433,6 @@ async def export_chat(
     current_user=Depends(get_current_user),
 ):
     """Export a visible conversation as Markdown or portable transcript JSON."""
-    from urllib.parse import quote
-
     from fastapi.responses import PlainTextResponse
 
     if format not in ("markdown", "md", "json"):
