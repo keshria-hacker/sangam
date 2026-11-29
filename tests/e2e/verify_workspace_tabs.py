@@ -5104,7 +5104,7 @@ def verify_knowledge_state(page, url):
             if (path.endsWith('/knowledge/memory/latest')) return Promise.resolve(new Response(JSON.stringify({
                 content: 'Saved <strong>literal text</strong> outside the visible graph.'
             })));
-            if (path.endsWith('/memory/export')) return new Promise(resolve => memoryExports.push(resolve));
+            if (path.includes('/memory/export')) return new Promise(resolve => memoryExports.push({path, resolve}));
             if (path.endsWith('/code-graph/export?format=json')) {
                 return Promise.resolve(Response.json({error:'Graph unavailable'}));
             }
@@ -5170,8 +5170,9 @@ def verify_knowledge_state(page, url):
     expect(export).to_have_attribute('aria-disabled', 'true')
     export.press('Enter')
     assert page.evaluate('memoryExports.length') == 1
+    assert page.evaluate('memoryExports[0].path').endswith('/memory/export?all=true')
     with page.expect_download() as exported:
-        page.evaluate("memoryExports[0](Response.json([{id:'saved',content:'Visible fixture memory'}]))")
+        page.evaluate("memoryExports[0].resolve(Response.json([{id:'saved',content:'Visible fixture memory'}]))")
     assert exported.value.suggested_filename == 'sangam-memories.json'
     assert json.loads(exported.value.path().read_bytes()) == [{'id': 'saved', 'content': 'Visible fixture memory'}]
     expect(export).to_be_focused()
@@ -5181,7 +5182,7 @@ def verify_knowledge_state(page, url):
     bundle_button.press('Enter')
     expect(bundle_button).to_have_attribute('aria-disabled', 'true')
     with page.expect_download() as bundled:
-        page.evaluate("memoryExports[1](Response.json([{id:'saved'}]))")
+        page.evaluate("memoryExports[1].resolve(Response.json([{id:'saved'}]))")
     assert bundled.value.suggested_filename == 'sangam-knowledge-export.json'
     bundle = json.loads(bundled.value.path().read_bytes())
     assert bundle['memories'] == [{'id': 'saved'}]
@@ -5201,7 +5202,7 @@ def verify_knowledge_state(page, url):
     page.evaluate('window.failLaterExportPage = true')
     bundle_button.press('Enter')
     with page.expect_download() as partial_export:
-        page.evaluate("memoryExports[2](Response.json({detail:'Memory unavailable'}, {status:503}))")
+        page.evaluate("memoryExports[2].resolve(Response.json({detail:'Memory unavailable'}, {status:503}))")
     partial = json.loads(partial_export.value.path().read_bytes())
     assert partial['documents'] == [{'id': 'document-0'}]
     assert partial['section_status']['documents'] == {'status': 'partial'}
@@ -5210,6 +5211,18 @@ def verify_knowledge_state(page, url):
     expect(page.get_by_text('Incomplete: documents', exact=False)).to_be_visible()
     expect(bundle_button).to_be_enabled()
     print('PASS: Knowledge retains the first upload page and records a partial export after a later page fails')
+    interrupted = []
+    open_download = lambda download: interrupted.append(download.suggested_filename)
+    page.on('download', open_download)
+    export.press('Enter')
+    page.evaluate("""memoryExports[3].resolve(new Response(new ReadableStream({
+        start(controller) { controller.error(new Error('Fixture stream interrupted')); },
+    }), {headers:{'Content-Type':'application/json'}}))""")
+    expect(page.get_by_text('Memory export failed')).to_be_visible()
+    expect(export).to_be_enabled()
+    assert not interrupted
+    page.remove_listener('download', open_download)
+    print('PASS: Knowledge reports an interrupted all-memory stream and leaves the download available for retry')
     a.locator('.kn-node').dispatch_event('click')
     expect(a.locator('#knGraph')).to_contain_text('Alpha')
     expect(a.locator('#knGraph')).not_to_contain_text('Beta')

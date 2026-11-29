@@ -1865,11 +1865,11 @@
     "feature_name": "Offer export and deletion of local chats, files, memories and project information.",
     "priority": "P1",
     "observed_status": "Partially implemented",
-    "evidence": ["mainfiles/backend/api_routes/chats_routes.py", "tests/test_chat_export.py"],
+    "evidence": ["mainfiles/backend/api_routes/chats_routes.py", "tests/test_chat_export.py", "tests/test_memory_plus.py"],
     "dependencies": [],
-    "decision": "Chat and saved memories support export and deletion. Projects export versioned snapshots, support archiving and offer reviewed deletion that preserves private conversations and original files. New uploads support owner-only original download and deletion with a retryable cleanup state. Cleanup of older uploads without ownership records remains open.",
+    "decision": "Chat and saved memories support export and deletion. A standalone saved-memory download streams the full visible inventory. Projects export versioned snapshots, support archiving and offer reviewed deletion that preserves private conversations and original files. New uploads support owner-only original download and deletion with a retryable cleanup state. Cleanup of older uploads without ownership records remains open.",
     "acceptance": "Offer export and deletion of local chats, files, memories and project information.",
-    "tests": ["Evidence in test_chat_export.py.", "2026-11-28: API and Chromium verify owner-scoped original-file downloads, retryable cleanup after a search error and project or notebook detachment on success.", "2026-11-29: API and Chromium verify reviewed project deletion with private conversation retention, original file preservation and public link revocation.", "2026-11-29: The Files API distinguishes pending cleanup from a generic service outage. A project removed during upload indexing leaves no new file or index entry."],
+    "tests": ["Evidence in test_chat_export.py.", "2026-11-28: API and Chromium verify owner-scoped original-file downloads, retryable cleanup after a search error and project or notebook detachment on success.", "2026-11-29: API and Chromium verify reviewed project deletion with private conversation retention, original file preservation and public link revocation.", "2026-11-29: The Files API distinguishes pending cleanup from a generic service outage. A project removed during upload indexing leaves no new file or index entry.", "2026-11-29: A real Chroma fixture exports 206 visible memories and keeps other-account and inaccessible-chat records out."],
     "commits": []
   },
   {

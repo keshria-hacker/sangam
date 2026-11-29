@@ -350,6 +350,67 @@ def test_saved_memory_operations_and_exports_use_the_active_account(tmp_path, mo
     assert content in owner_export.text and added_text not in owner_export.text
 
 
+def test_full_saved_memory_export_streams_past_the_legacy_limit(tmp_path, monkeypatch):
+    import asyncio
+
+    from backend.database import AsyncSessionLocal
+    from backend.memory.store import _get_collection
+    from backend.models import Chat, User
+    from sqlalchemy import select
+
+    client = _api_client(tmp_path, monkeypatch)
+    path = "/api/memory/export"
+    assert client.get(path, params={"all": True}).status_code == 401
+    headers = _auth(client)
+
+    async def seed_owners():
+        async with AsyncSessionLocal() as db:
+            owner = await db.scalar(select(User).where(User.username == "mem_test_user"))
+            other = User(username="other_export", password_salt="00", password_hash="fixture")
+            db.add(other)
+            await db.flush()
+            chat = Chat(owner_id=other.id, title="Other account's private chat")
+            db.add(chat)
+            await db.flush()
+            scope = owner.id, other.id, chat.id
+            await db.commit()
+            return scope
+
+    owner_id, other_id, private_chat_id = asyncio.run(seed_owners())
+    visible = [
+        MemoryRecord(id=f"export-{i}", content=f"Visible café record {i}", user_id=owner_id,
+                     kind=MemoryKind.SEMANTIC if i % 2 == 0 else MemoryKind.EPISODIC)
+        for i in range(205)
+    ]
+    visible.append(MemoryRecord(id="legacy-export", content="Visible installation record"))
+    hidden = [
+        MemoryRecord(id="private-export", content="Private record", user_id=other_id),
+        MemoryRecord(id="private-chat-memory", content="Memory linked to a private chat",
+                     user_id=owner_id, chat_id=private_chat_id),
+    ]
+    records = visible + hidden
+    _get_collection().add(
+        ids=[record.id for record in records],
+        documents=[record.content for record in records],
+        metadatas=[record.to_metadata() for record in records],
+        embeddings=[[0.5, 0.5] for _ in records],
+    )
+
+    limited = client.get(path, headers=headers)
+    assert limited.status_code == 200 and len(limited.json()) == 200
+    complete = client.get(path, params={"all": True}, headers=headers)
+    assert complete.status_code == 200
+    assert complete.headers["cache-control"] == "private, no-store"
+    assert "sangam-memories.json" in complete.headers["content-disposition"]
+    actual = {row["id"]: row["content"] for row in complete.json()}
+    assert actual == {record.id: record.content for record in visible}
+    semantic = client.get(path, params={"all": True, "kind": "semantic"}, headers=headers)
+    assert semantic.status_code == 200
+    assert {row["id"] for row in semantic.json()} == {
+        record.id for record in visible if record.kind == MemoryKind.SEMANTIC
+    }
+
+
 def test_memory_api_consolidate(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)

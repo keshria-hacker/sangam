@@ -6,11 +6,15 @@ importance-ranked recall, user-curated via these endpoints.
 """
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from typing import Literal
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from ..database import get_db
@@ -24,7 +28,7 @@ from ..memory import (
     recall,
     save_memory,
 )
-from ..memory.store import update_memory
+from ..memory.store import memory_export_pages, update_memory
 from .common import router
 from .memory_access import require_visible_memory, visible_memory_filters
 
@@ -100,44 +104,53 @@ async def create_memory(payload: MemoryIn, user=Depends(get_current_user)):
     return MemoryOut.from_record(record)
 
 
+def _memory_export_row(record: MemoryRecord) -> dict:
+    return {
+        "id": record.id,
+        "content": record.content,
+        "kind": record.kind.value,
+        "importance": round(record.importance, 3),
+        "room": record.room,
+        "drawer": record.drawer,
+        "chat_id": record.chat_id,
+        "access_count": record.access_count,
+        "created_at": record.created_at.isoformat(),
+    }
+
+
+def _stream_memory_export(pages: Iterator[list[MemoryRecord]]) -> Iterator[bytes]:
+    yield b"["
+    sep = b""
+    for page in pages:
+        if page:
+            payload = ",".join(json.dumps(_memory_export_row(record), ensure_ascii=False) for record in page)
+            yield sep + payload.encode("utf-8")
+            sep = b","
+    yield b"]"
+
+
 @router.get("/memory/export")
-async def export_memories(kind: Literal["episodic", "semantic", "procedural"] | None = None,
-                          db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    """Export memories as a JSON download (local-first portability).
-
-    Returns stored memories (or one kind) as a JSON array with a
-    download filename. Honest limit: the memory store caps listings
-    at 200, so an export covers up to 200 visible memories.
-    This is the user's own data leaving through their own
-    authenticated session — the same protection as the rest of the
-    memory API.
-    """
-    from fastapi.responses import JSONResponse
-
+async def export_memories(
+    kind: Literal["episodic", "semantic", "procedural"] | None = None,
+    all_records: bool = Query(default=False, alias="all"),
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Return a bounded export by default and stream the visible inventory on request."""
     scope = await visible_memory_filters(db, user.id)
+    memory_kind = MemoryKind(kind) if kind else None
+    headers = {
+        "Content-Disposition": "attachment; filename=sangam-memories.json",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
     try:
-        records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=200, strict=True, **scope)
+        if all_records:
+            pages = await run_in_threadpool(memory_export_pages, memory_kind, **scope)
+            return StreamingResponse(_stream_memory_export(pages), media_type="application/json", headers=headers)
+        records = await list_memories(kind=memory_kind, limit=200, strict=True, **scope)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Saved memories are temporarily unavailable.") from exc
-    payload = [
-        {
-            "id": r.id,
-            "content": r.content,
-            "kind": r.kind.value,
-            "importance": round(r.importance, 3),
-            "room": r.room,
-            "drawer": r.drawer,
-            "chat_id": r.chat_id,
-            "access_count": r.access_count,
-            "created_at": r.created_at.isoformat(),
-        }
-        for r in records
-    ]
-    return JSONResponse(
-        content=payload,
-        headers={"Content-Disposition": "attachment; filename=sangam-memories.json",
-                 "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    return JSONResponse(content=[_memory_export_row(record) for record in records], headers=headers)
 
 
 class MemoryForgetIn(BaseModel):

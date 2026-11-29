@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -23,6 +24,7 @@ from .models import MemoryKind, MemoryRecord
 logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "conversation_memories"
+EXPORT_BATCH_SIZE = 200
 
 _collection: Any = None
 
@@ -120,6 +122,40 @@ def memory_scope_filters(
     return filters
 
 
+def _memory_where(kind: MemoryKind | str | None, user_id: str, include_installation: bool,
+                  exclude_chat_ids: set[str] | None) -> dict | None:
+    filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
+    if kind is not None:
+        filters.append({"kind": MemoryKind(kind).value})
+    return {"$and": filters} if len(filters) > 1 else filters[0] if filters else None
+
+
+def _memory_records(result: dict) -> list[MemoryRecord]:
+    ids = result["ids"]
+    docs = result.get("documents") or []
+    metas = result.get("metadatas") or []
+    return [MemoryRecord.from_chroma(i, d, m) for i, d, m in zip(ids, docs, metas, strict=True)]
+
+
+def memory_export_pages(
+    kind: MemoryKind | None, *, user_id: str,
+    include_installation: bool = False, exclude_chat_ids: set[str] | None = None,
+) -> Iterator[list[MemoryRecord]]:
+    """Capture visible IDs and read their contents in batches as the download advances."""
+    collection = _get_collection()
+    where = _memory_where(kind, user_id, include_installation, exclude_chat_ids)
+    ids = collection.get(where=where, include=[])["ids"]
+
+    def pages():
+        for start in range(0, len(ids), EXPORT_BATCH_SIZE):
+            yield _memory_records(collection.get(
+                ids=ids[start:start + EXPORT_BATCH_SIZE], where=where,
+                include=["documents", "metadatas"],
+            ))
+
+    return pages()
+
+
 async def list_memories(
     kind: MemoryKind | str | None = None,
     user_id: str = "",
@@ -133,11 +169,7 @@ async def list_memories(
     """List scoped records, surfacing store errors when strict reads are requested."""
     try:
         col = _get_collection()
-        filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
-        if kind is not None:
-            kind = MemoryKind(kind) if isinstance(kind, str) else kind
-            filters.append({"kind": kind.value})
-        where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else None
+        where = _memory_where(kind, user_id, include_installation, exclude_chat_ids)
         document = {"where_document": {"$regex": "(?i)" + re.escape(text_query)}} if text_query else {}
         result = col.get(
             where=where,
@@ -145,13 +177,7 @@ async def list_memories(
             include=["documents", "metadatas"],
             **document,
         )
-        ids = result.get("ids") or []
-        docs = result.get("documents") or []
-        metas = result.get("metadatas") or []
-        records = [
-            MemoryRecord.from_chroma(i, d, m)
-            for i, d, m in zip(ids, docs, metas)
-        ]
+        records = _memory_records(result)
         records.sort(key=lambda r: r.last_accessed, reverse=True)
         return records
     except Exception as exc:  # noqa: BLE001

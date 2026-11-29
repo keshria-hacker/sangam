@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 full saved-memory download
+
+The standalone saved-memory button streams all visible records in account-scoped Chroma batches. The default API export and the combined Knowledge bundle retain the existing 200-record limit. The complete export captures a list of visible record IDs first and reads content in pages. See the [Chroma collection guidance](https://cookbook.chromadb.dev/core/collections/#getting-ids-only).
+
+The isolated memory and file suite passed 46 tests. The API returned 206 visible records from a real temporary Chroma store, including legacy installation data, while excluding another account's memory and an inaccessible chat. Chromium passed 16 checkpoints across Knowledge and Study and verified that a failed memory stream reports an error without saving a file.
+
 ## November 29 Knowledge export status
 
 Knowledge bundles record each section's status and the 200-record saved-memory limit. Complete file pages remain in the bundle if a later page fails. The saved-memory API returns an explicit error during a store outage. A genuinely empty store still exports an empty array.

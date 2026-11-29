@@ -132,6 +132,8 @@ def test_memory_export_reports_store_failure_instead_of_empty_archive(tmp_path, 
     headers = _auth(client)
     empty = client.get("/api/memory/export", headers=headers)
     assert empty.status_code == 200 and empty.json() == []
+    complete = client.get("/api/memory/export", params={"all": True}, headers=headers)
+    assert complete.status_code == 200 and complete.json() == []
 
     monkeypatch.setattr("backend.memory.store._get_collection", unavailable)
     listing = client.get("/api/memory", headers=headers)
@@ -140,6 +142,9 @@ def test_memory_export_reports_store_failure_instead_of_empty_archive(tmp_path, 
     assert export.status_code == 503
     assert export.json() == {"detail": "Saved memories are temporarily unavailable."}
     assert "content-disposition" not in export.headers
+    failed_complete = client.get("/api/memory/export", params={"all": True}, headers=headers)
+    assert failed_complete.status_code == 503
+    assert "content-disposition" not in failed_complete.headers
 
 
 def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):

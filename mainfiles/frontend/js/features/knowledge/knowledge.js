@@ -9,7 +9,7 @@
  *   5. Memory browser
  */
 import { apiFetch } from '../../shared/http.js';
-import { downloadText } from '../../shared/downloads.js';
+import { downloadBlob, downloadText } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
@@ -84,7 +84,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download up to ${MEMORY_EXPORT_LIMIT} visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
+          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
       </section>
@@ -854,13 +854,12 @@ async function exportMemories(button) {
   const signal = getSettingsAccount()?.signal;
   button.setAttribute('aria-disabled', 'true');
   try {
-    const data = exportArray(await (await apiFetch('/memory/export', { signal, cache: 'no-store' })).json());
+    const response = await apiFetch('/memory/export?all=true', { signal, cache: 'no-store', redirect: 'error' });
+    const file = await response.blob();
+    if (!file.type.startsWith('application/json')) throw new Error('Invalid memory export');
     if (!button.isConnected || signal?.aborted) return;
-    downloadText(JSON.stringify(data, null, 2), 'sangam-memories.json', 'application/json');
-    showToast({
-      type: 'success', title: `Exported ${data.length} ${data.length === 1 ? 'memory' : 'memories'}`,
-      message: data.length === MEMORY_EXPORT_LIMIT ? `The JSON export contains up to ${MEMORY_EXPORT_LIMIT} visible records.` : undefined,
-    });
+    downloadBlob(file, 'sangam-memories.json');
+    showToast({ type: 'success', title: 'Saved memories exported' });
   } catch {
     if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Memory export failed' });
   } finally {
