@@ -5574,6 +5574,7 @@ def verify_study_narration(page, url):
     topic.fill('Context windows')
     topic.press('Enter')
     prepare = root.get_by_role('button', name='Prepare narration')
+    prepare_selected = root.get_by_role('button', name='Prepare selected text')
     stop = root.get_by_role('button', name='Stop narration')
     player = root.locator('audio[aria-label="Lesson narration"]')
     status = root.locator('[data-narration-status]')
@@ -5610,6 +5611,47 @@ def verify_study_narration(page, url):
     page.wait_for_function('document.querySelector(".lesson-narration audio")?.duration > 0')
     assert player.bounding_box()['width'] <= 320
     assert page.evaluate("narrationCalls.filter(call => call.path.endsWith('/play-step')).length") == 2
+    stop.press('Enter')
+    expect(prepare).to_be_focused()
+    page.evaluate('window.getSelection().removeAllRanges()')
+    prepare_selected.press('Enter')
+    expect(status).to_contain_text('Select text within the visible lesson')
+    root.get_by_text('Show suggested answer', exact=True).click()
+    page.evaluate('''() => {
+        window.selectNarrationFixture = (selector, phrase) => {
+            const walker = document.createTreeWalker(document.querySelector(selector), NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+                const start = node.data.indexOf(phrase);
+                if (start < 0) continue;
+                const range = document.createRange();
+                range.setStart(node, start);
+                range.setEnd(node, start + phrase.length);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                return;
+            }
+            throw new Error('Fixture phrase not found');
+        };
+        selectNarrationFixture('[data-suggested-answer]', 'Private suggested answer.');
+    }''')
+    prepare_selected.press('Enter')
+    expect(status).to_contain_text('Select text within the visible lesson')
+    assert page.evaluate("narrationCalls.filter(call => call.path.endsWith('/play-step')).length") == 2
+
+    page.evaluate("narrationMode = 'long'; selectNarrationFixture('[data-lesson-content]', 'model')")
+    prepare_selected.press('Enter')
+    expect(player).to_be_focused()
+    stop.press('Enter')
+    expect(prepare_selected).to_be_focused()
+    page.evaluate("selectNarrationFixture('[data-lesson-content]', 'reads')")
+    prepare_selected.click()
+    expect(player).to_be_focused()
+    selected_requests = page.evaluate('''narrationCalls.filter(call => call.path.endsWith('/lessons/player'))
+        .slice(-2).map(call => call.body.scenes[0].actions[0].text)''')
+    assert selected_requests == ['model', 'reads']
+    print('PASS: Study narrates only selected visible text, respects its limit and restores focus to the selection control')
     page.evaluate('''() => {
         document.querySelector('#study-narration').hidden = true;
         document.dispatchEvent(new Event('sangam:workspace-visibility-changed'));

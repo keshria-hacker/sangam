@@ -85,6 +85,7 @@
 
 - Study generates lessons from edited outlines. Topic, answer, outline and quiz drafts belong to their originating workspace. Suggested answers are available through an explicit reveal control.
 - Study can prepare narration for the visible lesson or scene. The inline player supports pause and replay. Suggested answers stay out of the narration request, and the lesson remains readable when audio is unavailable.
+- Study can also narrate selected text within the visible lesson, including shorter selections from passages that exceed the voice limit.
 - Study scenes keep the introduction, later sections and fenced code. Returning to the full lesson warns about unfinished answers.
 - Teams keeps a specialist retry tied to its original task and warns before closing while the request is pending. The account that started the run owns specialist cancellation.
 - Study and Teams render rich Markdown and let users scroll wide tables with the keyboard. Teams keeps partial specialist output through failures and replaces it when a retry succeeds.

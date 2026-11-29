@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 selected Study narration
+
+Study prepares audio for the selected text inside the visible lesson. This gives readers a way to hear part of a passage that exceeds the voice engine's limit. The controls restore focus to the action that started playback and preserve the existing text fallback.
+
+Six Chromium checkpoints passed at desktop and narrow widths. The new check exercised keyboard and pointer activation, exact selected text in the request, the five-character fixture limit, and rejection of selection inside the suggested answer.
+
 ## November 29 saved image tool attachments
 
 Chat keeps an account-owned image reference with the completed reply, including when the provider returns an image without accompanying text. The attachment viewer reads the original stored image through the signed-in account. Copies of the reply in a branch keep the same reference.

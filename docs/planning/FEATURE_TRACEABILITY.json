@@ -8263,7 +8263,7 @@
     "observed_status": "Implemented",
     "evidence": ["mainfiles/frontend/js/features/voice/studio.js", "mainfiles/frontend/js/features/chat/message_view.js", "tests/e2e/verify_app_smoke.py", "mainfiles/frontend/js/features/learn/lesson_narration.js"],
     "dependencies": [],
-    "decision": "Chat displays the saved transcript with an inline player for spoken replies and an option to open the original audio in its own tab. Voice Studio displays the input text with its synthesized audio.",
+    "decision": "Chat displays the saved transcript with an inline player for spoken replies and an option to open the original audio in its own tab. Voice Studio displays the input text with its synthesized audio. Study plays the visible lesson, scene or a selected passage beside its text.",
     "acceptance": "Text and audio displayed together.",
     "tests": ["Voice Studio browser coverage verifies synthesis and playback controls.", "2026-11-27: Windows and Ubuntu Chromium load a named spoken reply after a temporary failure, verify playable metadata beside the transcript and the player width at 320 pixels, release the inline player when switching tabs and download the original WAV.", "2026-11-29: Chromium verifies playable Study audio beside its passage at 320 pixels."],
     "commits": []

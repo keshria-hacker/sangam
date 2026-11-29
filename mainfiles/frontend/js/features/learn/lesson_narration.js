@@ -10,7 +10,7 @@ async function prepareNarration(text, options) {
   const voice = await status.json();
   if (!voice.tts_engine) return { message: 'Voice narration is unavailable. You can still read this lesson.' };
   if ([...text].length > voice.max_tts_chars) {
-    return { message: 'This passage is too long to narrate. Break it into scenes and open a shorter scene.' };
+    return { message: 'This passage is too long to narrate. Break it into scenes or select a shorter passage and choose Prepare selected text.' };
   }
 
   const creation = await apiFetch('/lessons/player', {
@@ -37,22 +37,37 @@ async function prepareNarration(text, options) {
   return { mediaId: audio.media_id };
 }
 
+function selectedPassageText(passage) {
+  const selection = window.getSelection();
+  if (!passage || selection?.rangeCount !== 1 || selection.isCollapsed) return '';
+  const range = selection.getRangeAt(0);
+  if (!passage.contains(range.startContainer) || !passage.contains(range.endContainer)) return '';
+  return selection.toString().trim();
+}
+
 export function mountLessonNarration(lesson, text) {
   text = text.trim();
   if (!text) return undefined;
   const panel = document.createElement('div');
   panel.className = 'lesson-narration';
-  panel.innerHTML = '<button class="btn-secondary btn-sm" type="button" data-narration-prepare>Prepare narration</button>'
-    + ' <button class="btn-secondary btn-sm hidden" type="button" data-narration-stop>Stop narration</button>'
-    + '<p class="settings-hint">The configured voice engine may send the visible lesson text to a remote service.</p>'
-    + '<p class="settings-hint" data-narration-status aria-live="polite"></p>';
+  panel.innerHTML = `<div class="learn-lesson-actions">
+    <button class="btn-secondary btn-sm" type="button" data-narration-prepare>Prepare narration</button>
+    <button class="btn-secondary btn-sm" type="button" data-narration-selection>Prepare selected text</button>
+    <button class="btn-secondary btn-sm hidden" type="button" data-narration-stop>Stop narration</button>
+  </div>
+  <p class="settings-hint">The configured voice engine may send the selected passage or visible lesson text to a remote service.</p>
+  <p class="settings-hint" data-narration-status aria-live="polite"></p>`;
   lesson.append(panel);
   const prepare = panel.querySelector('[data-narration-prepare]');
+  const prepareSelection = panel.querySelector('[data-narration-selection]');
+  const passage = lesson.querySelector('[data-lesson-content]');
+  const prepareButtons = [prepare, prepareSelection];
   const stop = panel.querySelector('[data-narration-stop]');
   const status = panel.querySelector('[data-narration-status]');
   const isVisible = () => panel.isConnected && panel.getClientRects().length > 0;
   let active;
   let prepared;
+  let pointerSelection = '';
 
   const release = () => {
     if (!active) return;
@@ -62,30 +77,49 @@ export function mountLessonNarration(lesson, text) {
     audio?.pause();
     audio?.remove();
     if (url) URL.revokeObjectURL(url);
-    prepare.classList.remove('hidden');
-    prepare.removeAttribute('aria-disabled');
+    for (const button of prepareButtons) {
+      button.classList.remove('hidden');
+      button.removeAttribute('aria-disabled');
+    }
     stop.classList.add('hidden');
     status.textContent = '';
   };
 
   stop.addEventListener('click', () => {
+    const trigger = active?.trigger;
     release();
-    prepare.focus();
+    trigger?.focus();
   });
-  prepare.addEventListener('click', async () => {
+  prepare.addEventListener('click', () => void requestNarration(prepare, text));
+  prepareSelection.addEventListener('pointerdown', () => {
+    pointerSelection = selectedPassageText(passage);
+  });
+  prepareSelection.addEventListener('pointercancel', () => { pointerSelection = ''; });
+  prepareSelection.addEventListener('click', (event) => {
+    const choice = (event.detail > 0 && pointerSelection) || selectedPassageText(passage);
+    pointerSelection = '';
+    if (active || !isVisible()) return;
+    if (!choice) {
+      status.textContent = 'Select text within the visible lesson to prepare selected narration.';
+      return;
+    }
+    void requestNarration(prepareSelection, choice);
+  });
+
+  async function requestNarration(trigger, narrationText) {
     if (active || !isVisible()) return;
     const account = getSettingsAccount()?.signal;
     if (account?.aborted) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const job = { controller };
+    const job = { controller, trigger };
     active = job;
     const options = { signal, cache: 'no-store' };
     const showFailure = (message) => {
       const hadPlayerFocus = document.activeElement === job.audio || document.activeElement === stop;
       release();
       status.textContent = message;
-      if (hadPlayerFocus && isVisible()) prepare.focus();
+      if (hadPlayerFocus && isVisible()) trigger.focus();
     };
 
     account?.addEventListener('abort', release, { once: true, signal });
@@ -93,19 +127,19 @@ export function mountLessonNarration(lesson, text) {
       if (!isVisible()) release();
     }, { signal });
     status.textContent = 'Preparing narration…';
-    prepare.setAttribute('aria-disabled', 'true');
+    for (const button of prepareButtons) button.setAttribute('aria-disabled', 'true');
     stop.classList.remove('hidden');
 
     try {
-      const result = prepared?.account === account && prepared?.mediaId
+      const result = prepared?.account === account && prepared?.text === narrationText
         ? prepared
-        : await prepareNarration(text, options);
+        : await prepareNarration(narrationText, options);
       if (signal.aborted || !isVisible()) return;
       if (!result.mediaId) {
         showFailure(result.message);
         return;
       }
-      prepared = { account, mediaId: result.mediaId };
+      prepared = { account, text: narrationText, mediaId: result.mediaId };
       const blob = await (await apiFetch('/media/' + result.mediaId, options)).blob();
       if (signal.aborted || !isVisible()) return;
       if (!blob.type.startsWith('audio/')) throw new Error('Invalid narration audio');
@@ -121,9 +155,9 @@ export function mountLessonNarration(lesson, text) {
       job.audio = audio;
       job.url = URL.createObjectURL(blob);
       audio.src = job.url;
-      stop.after(audio);
-      const moveFocus = document.activeElement === prepare;
-      prepare.classList.add('hidden');
+      status.before(audio);
+      const moveFocus = document.activeElement === trigger;
+      for (const button of prepareButtons) button.classList.add('hidden');
       status.textContent = 'Narration is ready. Use the player to listen.';
       if (moveFocus) audio.focus();
     } catch (err) {
@@ -134,7 +168,7 @@ export function mountLessonNarration(lesson, text) {
     } finally {
       if (active === job && !job.audio) release();
     }
-  });
+  }
 
   return release;
 }
