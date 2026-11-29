@@ -5,13 +5,14 @@ Sangam-native; no external product names in the API.
 import json
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
 from ..auth import get_current_user
-from ..code_agent import CHAT_AGENT_TOOLS, run_agent, run_code_agent
+from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent, run_code_agent
 from ..database import get_db
+from ..models import UserPreference
 from .common import router
 
 
@@ -20,10 +21,12 @@ class CodeAgentIn(BaseModel):
     model: str | None = None
     max_iterations: int = 12
     tdd_mode: bool = False
+    require_approval: list[str] | None = Field(default=None, max_length=32)
 
 
 @router.post("/code-agent/run")
-async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db)):
+async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
     """Run the Code Agent on a task. Streams SSE events: thought, tool_call, tool_result, done, error."""
     task = (payload.task or "").strip()
     if not task:
@@ -36,12 +39,24 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=400, detail="No model available")
 
     max_iter = max(1, min(int(payload.max_iterations or 12), 25))
+    requested_approvals = set(payload.require_approval or [])
+    preference = await db.get(UserPreference, user.id)
+    if preference and preference.settings_json:
+        try:
+            saved = json.loads(preference.settings_json)
+        except (TypeError, ValueError):
+            saved = {}
+        saved_approvals = saved.get("requireApproval") if isinstance(saved, dict) else None
+        if isinstance(saved_approvals, list):
+            requested_approvals.update(name for name in saved_approvals if isinstance(name, str))
+    approval_tools = sorted(requested_approvals.intersection(CODE_AGENT_TOOLS))
 
     async def _stream():
         latest_usage: dict = {}
         async for step in run_code_agent(task, model_id=model_id, db=db,
                                          max_iterations=max_iter,
                                          tdd_mode=payload.tdd_mode,
+                                         require_approval=approval_tools,
                                          on_usage_detail=lambda snap: latest_usage.update(snap)):
             data = {"kind": step.kind, "content": step.content}
             if step.tool_name:
@@ -153,7 +168,7 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
                             user=Depends(get_current_user)):
     """Approve or deny a pending tool call."""
     from ..code_agent import resolve_approval
-    ok = resolve_approval(approval_id, payload.approved)
+    ok = resolve_approval(approval_id, payload.approved, owner_id=user.id)
     if not ok:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Approval not found or expired")

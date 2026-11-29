@@ -287,7 +287,7 @@ def test_lockfile_write_verify_ok_mismatch_and_dry_run(tmp_path, monkeypatch):
 def test_skill_run_approval_flow_and_escape_rejected(client, tmp_path, monkeypatch):
     _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
-    src = _skill_source(tmp_path, "b5-run-skill")
+    src = _skill_source(tmp_path, "b5-run-skill", script_body="import sys\nprint('hello-skill', *sys.argv[1:])\n")
     r = client.post("/api/skills/install", json={"source": str(src)}, headers=h)
     assert r.status_code == 200, r.text
     # Escape rejected before any approval is created.
@@ -295,16 +295,51 @@ def test_skill_run_approval_flow_and_escape_rejected(client, tmp_path, monkeypat
                     json={"script": "../evil.py"}, headers=h)
     assert r.status_code == 400
     # Approval flow: 202 -> approve via existing endpoint -> run with id.
-    r = client.post("/api/skills/b5-run-skill/run", json={}, headers=h)
+    r = client.post("/api/skills/b5-run-skill/run", json={"script": "run.py", "args": ["reviewed-label"]}, headers=h)
     assert r.status_code == 202, r.text
     approval_id = r.json()["approval_id"]
     r = client.post(f"/api/agent/approve/{approval_id}",
                     json={"approved": True}, headers=h)
     assert r.status_code == 200, r.text
+    changed = client.post("/api/skills/b5-run-skill/run",
+                          json={"approval_id": approval_id, "args": ["different-label"]}, headers=h)
+    assert changed.status_code == 409
     r = client.post("/api/skills/b5-run-skill/run",
                     json={"approval_id": approval_id}, headers=h)
     assert r.status_code == 200, r.text
-    assert "hello-skill" in r.json()["stdout"]
+    assert r.json()["stdout"].strip() == "hello-skill reviewed-label"
+    assert client.post("/api/skills/b5-run-skill/run", json={"approval_id": approval_id}, headers=h).status_code == 404
+
+
+def test_skill_bootstrap_retains_pending_review_and_rejects_a_changed_command(client, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.skills import bootstrap, registry
+
+    preset = SimpleNamespace(source_dir=tmp_path, bootstrap_command="sample-preview")
+    monkeypatch.setattr(registry, "get_registry", lambda: {"bootstrap-fixture": preset})
+    called = []
+
+    def fake_resolve(directory, command, approval):
+        called.append((directory, command, approval["decision"]))
+        return {"status": "ok", "body": "Fixture preview"}
+
+    monkeypatch.setattr(bootstrap, "resolve_bootstrap_body", fake_resolve)
+    headers = _auth_headers(client)
+    path = "/api/skills/bootstrap-fixture/bootstrap"
+    response = client.post(path, json={}, headers=headers)
+    assert response.status_code == 200
+    approval_id = response.json()["approval_id"]
+    resume = {"approval_id": approval_id}
+    pending = client.post(path, json=resume, headers=headers)
+    assert pending.json()["status"] == "approval_needed" and called == []
+    assert client.post(f"/api/agent/approve/{approval_id}", json={"approved": True}, headers=headers).status_code == 200
+    preset.bootstrap_command = "sample-preview-v2"
+    assert client.post(path, json=resume, headers=headers).status_code == 409 and called == []
+    preset.bootstrap_command = "sample-preview"
+    assert client.post(path, json=resume, headers=headers).json() == {"status": "ok", "body": "Fixture preview"}
+    assert called == [(str(tmp_path), "sample-preview", True)]
+    assert client.post(path, json=resume, headers=headers).status_code == 404
 
 
 def test_skill_run_blocked_on_hash_mismatch(client, tmp_path, monkeypatch):

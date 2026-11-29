@@ -39,10 +39,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from ..auth import get_current_user
 from ..code_agent import create_approval_gate
 from ..skills.api_skills import router
 from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
@@ -59,7 +60,7 @@ from ..skills.verify import (
     verify_lock,
 )
 
-# approval_id -> gate dict created by code_agent.create_approval_gate
+# approval_id -> the account's reviewed script, arguments, and decision gate
 _pending_skill_runs: dict[str, dict] = {}
 
 _RUN_TIMEOUT_S = 60
@@ -100,19 +101,20 @@ def _skill_dir_or_404(name: str) -> Path:
 
 def _resolve_script(skill_dir: Path, requested: str | None) -> Path:
     scripts_dir = skill_dir / "scripts"
+    root = scripts_dir.resolve()
     if requested:
         if Path(requested).is_absolute() or ".." in Path(requested).parts:
             raise HTTPException(400, "Script path escapes the skill directory")
         candidate = (scripts_dir / requested).resolve()
-        root = scripts_dir.resolve()
         if root not in candidate.parents or not candidate.is_file():
             raise HTTPException(404, f"Script not found in skill: {requested}")
         return candidate
     if not scripts_dir.exists():
         raise HTTPException(404, "Skill has no scripts/ directory")
     for p in sorted(scripts_dir.iterdir()):
-        if p.is_file() and p.suffix in (".py", ".sh"):
-            return p
+        candidate = p.resolve()
+        if root in candidate.parents and candidate.is_file() and candidate.suffix in (".py", ".sh"):
+            return candidate
     raise HTTPException(404, "Skill has no runnable script")
 
 
@@ -154,18 +156,24 @@ async def skill_checks_endpoint(name: str):
 
 
 @router.post("/{name}/run")
-async def run_skill_script(name: str, payload: RunIn):
+async def run_skill_script(name: str, payload: RunIn, user=Depends(get_current_user)):
     skill_dir = _skill_dir_or_404(name)
     ok, reason = assert_hash_ok(name)
     if not ok:
         raise HTTPException(403, reason)
-    script = _resolve_script(skill_dir, payload.script)
     if len(payload.args) > 50 or any(len(a) > 500 for a in payload.args):
         raise HTTPException(400, "Too many or too long script arguments")
     if payload.approval_id:
-        gate = _pending_skill_runs.get(payload.approval_id)
-        if gate is None:
+        pending = _pending_skill_runs.get(payload.approval_id)
+        if pending is None or pending["name"] != name or pending["gate"]["owner_id"] != user.id:
             raise HTTPException(404, "Approval not found or expired")
+        script = _resolve_script(skill_dir, pending["script"])
+        args = pending["args"]
+        changed_script = payload.script is not None and _resolve_script(skill_dir, payload.script) != script
+        changed_args = "args" in payload.model_fields_set and payload.args != args
+        if changed_script or changed_args:
+            raise HTTPException(409, "Script or arguments changed. Review a new request.")
+        gate = pending["gate"]
         if gate["decision"] is None:
             return JSONResponse(status_code=202, content={
                 "status": "approval_needed", "approval_id": payload.approval_id})
@@ -174,9 +182,14 @@ async def run_skill_script(name: str, payload: RunIn):
             raise HTTPException(403, "Script run denied by user")
     else:
         import uuid as _uuid
+
+        script = _resolve_script(skill_dir, payload.script)
         approval_id = f"skill-appr-{_uuid.uuid4().hex[:12]}"
-        gate = create_approval_gate(approval_id)
-        _pending_skill_runs[approval_id] = gate
+        gate = create_approval_gate(approval_id, owner_id=user.id)
+        _pending_skill_runs[approval_id] = {
+            "name": name, "script": script.relative_to((skill_dir / "scripts").resolve()).as_posix(),
+            "args": list(payload.args), "gate": gate,
+        }
         return JSONResponse(status_code=202, content={
             "status": "approval_needed", "approval_id": approval_id,
             "script": script.name, "args": payload.args})
@@ -191,7 +204,7 @@ async def run_skill_script(name: str, payload: RunIn):
         raise HTTPException(400, f"Unsupported script interpreter for {script.suffix}")
     tmp = tempfile.mkdtemp(prefix="sangam-skill-run-")
     try:
-        result = subprocess.run(cmd + list(payload.args), cwd=tmp,
+        result = subprocess.run(cmd + args, cwd=tmp,
                                 capture_output=True, text=True,
                                 timeout=_RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -377,7 +390,7 @@ _pending_bootstrap: dict[str, dict] = {}
 
 
 @router.post("/{name}/bootstrap")
-async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn):
+async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn, user=Depends(get_current_user)):
     """Resolve a bootstrap skill body, approval-gated (the bootstrap command pattern).
 
     First call (no approval_id): creates an approval gate and returns
@@ -385,7 +398,6 @@ async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn):
     Second call (approval_id, after approval): runs the skill's declared
     bootstrap_command and returns the capped, scanned body.
     """
-    from ..code_agent import create_approval_gate
     from ..skills.bootstrap import resolve_bootstrap_body
     from ..skills.registry import get_registry
     skill = get_registry().get(name)
@@ -403,16 +415,21 @@ async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn):
     if payload.approval_id is None:
         import uuid
         approval_id = f"boot-{uuid.uuid4().hex[:12]}"
-        gate = create_approval_gate(approval_id)
+        gate = create_approval_gate(approval_id, owner_id=user.id)
         _pending_bootstrap[approval_id] = {
-            "skill_dir": str(skill.source_dir), "command": skill.bootstrap_command,
+            "name": name, "skill_dir": str(skill.source_dir), "command": skill.bootstrap_command,
             "gate": gate}
         return {"status": "approval_needed", "approval_id": approval_id,
                 "command": skill.bootstrap_command,
                 "detail": "Approve via POST /api/agent/approve/{id}, then "
                           "re-call with approval_id."}
-    pending = _pending_bootstrap.pop(payload.approval_id, None)
-    if pending is None:
+    pending = _pending_bootstrap.get(payload.approval_id)
+    if pending is None or pending["name"] != name or pending["gate"]["owner_id"] != user.id:
         raise HTTPException(404, "bootstrap approval not found or expired")
+    if pending["skill_dir"] != str(skill.source_dir) or pending["command"] != skill.bootstrap_command:
+        raise HTTPException(409, "Bootstrap command changed. Review a new request.")
+    if pending["gate"]["decision"] is None:
+        return {"status": "approval_needed", "approval_id": payload.approval_id, "command": pending["command"]}
+    _pending_bootstrap.pop(payload.approval_id)
     return resolve_bootstrap_body(pending["skill_dir"], pending["command"],
                                   approval=pending["gate"])

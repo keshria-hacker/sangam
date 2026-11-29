@@ -17,6 +17,14 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 account-bound tool approvals
+
+Code and Design apply the account's saved review preferences and the current request's additional choices on top of the built-in approval rules. Settings offers review before reading a local file. The approval endpoint checks the account that created the live decision. Closing an agent stream while it waits for a decision removes the live gate and records cancellation in its audit row. Custom Agent streams include the approval identifier so the run log can submit its decision.
+
+Skill approvals retain the reviewed script and arguments, or the reviewed bootstrap declaration. The originating account can use an approval once. Revised inputs require another review. A request sent while bootstrap review is pending keeps the decision available.
+
+The focused Ubuntu suite passed 54 checks, including an authenticated run and a second account that could not resolve its approval, cancelled and timed-out decisions, and changed script arguments. Three follow-up Skills checks passed, including a changed bootstrap declaration with a stubbed runner. Nine focused Chromium checks passed for the Files, Design and Settings interfaces before the approval ownership change. The Design and Files snapshot passed 1,838 Ubuntu tests and 61 subtests with 101 skips. Its full browser release passed 303 checkpoints.
+
 ## November 29 Files workspace paging
 
 Files uses saved page boundaries for Next and Previous. A page failure keeps the confirmed rows visible and retries the same request. An empty page after deletions backs up one page. Changing the query or project discards the old page boundaries and cancels the old read.

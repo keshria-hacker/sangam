@@ -61,6 +61,7 @@
 
 ### Workspace reliability
 
+- Code and Design apply the signed-in account's approval preferences, including optional review before reading a local file. Pending agent and skill approvals belong to their originating account. Skill approvals keep the reviewed script and arguments.
 - Design can preview phone, tablet and desktop widths without reloading the prototype. The workspace stacks its controls and preview in narrow panes.
 - Design reports missing preview files in the workspace and lets users retry by keyboard. A failed refresh keeps the last loaded preview visible.
 - Design restores the account's last completed preview, keeps preview files out of the browser cache and downloads the original HTML. A local frontend on a different port can open the signed-in preview after login.

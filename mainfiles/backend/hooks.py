@@ -350,7 +350,7 @@ from sqlalchemy.orm import Mapped, mapped_column  # noqa: E402
 
 from .database import Base  # noqa: E402
 
-APPROVAL_STATUSES = ("pending", "approved", "denied", "timeout")
+APPROVAL_STATUSES = ("pending", "approved", "denied", "timeout", "cancelled")
 
 
 class AgentApproval(Base):
@@ -393,7 +393,7 @@ async def record_approval_row(db: Any, approval_id: str, tool: str,
 
 async def transition_approval_row(db: Any, approval_id: str, status: str,
                                   reason: str | None = None) -> bool:
-    """Move a row to approved/denied/timeout. Best-effort, like above."""
+    """Record an approval's resolved, expired or cancelled state."""
     if db is None or status not in APPROVAL_STATUSES:
         return False
     try:

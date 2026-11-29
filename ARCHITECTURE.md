@@ -1093,8 +1093,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/chat/stream` | Yes | Stream chat response (SSE) |
 | GET | `/api/chat/last-failed-turn` | Yes | Read private generation details for the last failed first turn or follow-up in a visible conversation |
 | POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
-| POST | `/api/agent/approve/{approval_id}` | Yes | Approve/deny tool call |
-| POST | `/api/code-agent/run` | Yes | Code agent execution (SSE) |
+| POST | `/api/agent/approve/{approval_id}` | Yes | Approve or deny a pending tool call opened by the signed-in account |
+| POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE) |
 | GET | `/api/designs/{project_id}/{filename}` | Yes | Serve a Design Studio preview file. The same path accepts HEAD to check availability without sending the asset body. |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
@@ -1328,7 +1328,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/skills/install/dry-run` | Yes | Install preview (files + hashes, writes nothing) |
 | POST | `/api/skills/verify` | Yes | Recompute lockfile hashes (OK/MISMATCH per skill) |
 | POST | `/api/skills/{name}/scan` | Yes | Server-side supply-chain / injection scan |
-| POST | `/api/skills/{name}/run` | Yes | Approval-gated skill script execution (202 approval_needed first) |
+| POST | `/api/skills/{name}/run` | Yes | Review a skill script and its arguments, then run that reviewed input once after the owning account approves |
 | POST | `/api/skills/packs/{pack}/pin` | Yes | Pin a skill pack version (packs-lock.json) |
 | DELETE | `/api/skills/packs/{pack}/pin` | Yes | Unpin a skill pack |
 | POST | `/api/skills/recommend` | Yes | Stack-aware skill recommendations |

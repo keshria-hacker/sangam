@@ -1812,23 +1812,55 @@ async def test_design_preview_sandbox_survives_security_middleware(auth_client, 
 
 
 async def test_code_agent_stream_keeps_approval_identifier(auth_client, monkeypatch):
+    import secrets
+    from contextlib import suppress
+
+    from backend.auth import _hash_password
     from backend.code_agent import AgentStep
+    from backend.code_agent import create_approval_gate
+    from backend.models import User
+
+    secret = "Fixture-Reader-123"
+    async with AsyncSessionLocal() as db:
+        salt = secrets.token_hex(16)
+        db.add(User(username="other_approval_account", password_salt=salt, password_hash=_hash_password(secret, salt)))
+        await db.commit()
+    ready = asyncio.Event()
+    approval_url = "/api/agent/approve/appr-fixture"
 
     async def fake_code_agent(*_args, **_kwargs):
-        yield AgentStep(kind="approval_needed", content="Write the fixture prototype",
-                        tool_name="write_file", approval_id="appr-fixture")
-        yield AgentStep(kind="done", content="Fixture complete")
+        gate = create_approval_gate("appr-fixture")
+        ready.set()
+        yield AgentStep(kind="approval_needed", content="Review the fixture read",
+                        tool_name="read_file", approval_id="appr-fixture")
+        await asyncio.wait_for(gate["event"].wait(), timeout=10)
+        assert gate["decision"] is False
+        yield AgentStep(kind="done", content="Fixture review completed")
 
     monkeypatch.setattr("backend.api_routes.code_agent_routes.run_code_agent", fake_code_agent)
-    response = await auth_client.post("/api/code-agent/run", json={
-        "task": "Build a sample static prototype",
-        "model": "mock::preview-fixture",
-    })
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as other:
+        login = await other.post("/api/auth/login", json={"username": "other_approval_account", "password": secret})
+        assert login.status_code == 200
+        other.headers["X-CSRF-Token"] = other.cookies["sangam_csrf"]
+        run = asyncio.create_task(auth_client.post("/api/code-agent/run", json={
+            "task": "Review a sample static prototype", "model": "mock::preview-fixture",
+        }))
+        try:
+            await asyncio.wait_for(ready.wait(), timeout=10)
+            assert (await other.post(approval_url, json={"approved": True})).status_code == 404
+            assert (await auth_client.post(approval_url, json={"approved": False})).status_code == 200
+            assert (await auth_client.post(approval_url, json={"approved": True})).status_code == 404
+            response = await run
+        finally:
+            if not run.done():
+                run.cancel()
+                with suppress(asyncio.CancelledError):
+                    await run
     assert response.status_code == 200
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
     assert events[0] == {
-        "kind": "approval_needed", "content": "Write the fixture prototype",
-        "tool": "write_file", "approval_id": "appr-fixture",
+        "kind": "approval_needed", "content": "Review the fixture read",
+        "tool": "read_file", "approval_id": "appr-fixture",
     }
     assert [event["kind"] for event in events] == ["approval_needed", "done", "end"]
 

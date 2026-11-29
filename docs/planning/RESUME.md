@@ -11,6 +11,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 ## Current work
 
 - [Latest integration verification](CODEX_PROGRESS.md#november-29-continuation-verification) records 1,835 Ubuntu tests, 61 subtests, 32 native Windows checks, 299 Chromium checkpoints and nine visual comparisons.
+- [Account-bound tool approvals](CODEX_PROGRESS.md#november-29-account-bound-tool-approvals) enforce Code and Design review preferences, cancel pending decisions on stop and keep Skill review inputs fixed. The focused backend suite passed 54 checks, with three Skills follow-ups.
 - Chat tool images belong to the authenticated account and reopen from saved and branched replies. [Image ownership and attachment evidence](CODEX_PROGRESS.md#november-29-saved-image-tool-attachments)
 - Chat exports portable JSON and restores a reviewed transcript in a separate private tab. Import creates fresh IDs and restores text and dates. [Conversation portability evidence](CODEX_PROGRESS.md#november-29-private-conversation-json-import)
 - Study narrates text selected inside the lesson, protects submitted requests when closing and releases temporary players. [Study narration evidence](CODEX_PROGRESS.md#november-29-study-narration-close-protection)
@@ -50,6 +51,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. GitHub CI is configured for pull requests and pushes to `main`. Branch protection and physical lower-memory devices remain unverified.
 - Attachment ownership covers new uploads, Image Studio, media jobs, media graphs, Study narration and the Chat image tool. Legacy records need ownership provenance before migration.
 - The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
+- A local Chromium fixture confirmed that the Design sandbox receives the same-site sign-in cookie for the entry page and omits it for a linked stylesheet. Linked assets need an authenticated rendering path that preserves iframe isolation.
 - The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
 
 ## Resume workflow

@@ -1855,9 +1855,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/api_routes/agent_runtime_routes.py", "tests/test_batch10_agent_skills.py", "mainfiles/backend/api_routes/projects_routes.py"],
     "dependencies": [],
-    "decision": "Tool approval and bounded policy exist for selected operations. Project deletion requires an up-to-date impact review and exact name confirmation. Cross-integration enforcement remains open.",
+    "decision": "Tool approval and bounded policy exist for selected operations. Code and Design honor additional approval preferences while retaining default reviews. Live agent and skill approvals are scoped to the account, and skill redemption keeps reviewed inputs. Project deletion requires an up-to-date impact review and exact name confirmation. Cross-integration enforcement remains open.",
     "acceptance": "Require explicit confirmation before external send, public post, money movement or destructive operation.",
-    "tests": ["Evidence in test_batch10_agent_skills.py.", "2026-11-29: API and Chromium fixtures reject stale project reviews, reject incorrect names and preserve the project on cancellation."],
+    "tests": ["Evidence in test_batch10_agent_skills.py.", "2026-11-29: API and Chromium fixtures reject stale project reviews, reject incorrect names and preserve the project on cancellation.", "2026-11-29: API and engine fixtures check saved approval rules, cross-account isolation, cancellation and reviewed skill inputs."],
     "commits": []
   },
   {

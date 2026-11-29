@@ -130,3 +130,32 @@ def test_code_agent_run_emits_usage(tmp_path, monkeypatch):
     assert len(usage) == 1
     assert usage[0]["usage"]["prompt_tokens"] == 1000
     assert usage[0]["usage"]["completion_tokens"] == 500
+
+
+def test_code_agent_approval_preferences_reach_the_engine_and_keep_defaults(tmp_path, monkeypatch):
+    from backend import code_agent
+    from backend.permission_policy import DEFAULT_APPROVAL_TOOLS
+
+    recorded = []
+
+    async def fake_run_agent(*args, require_approval, **kwargs):
+        recorded.append(set(require_approval))
+        yield code_agent.AgentStep(kind="answer", content="Fixture complete")
+
+    monkeypatch.setattr(code_agent, "run_agent", fake_run_agent)
+    client = _api_client(tmp_path, monkeypatch)
+    with client:
+        headers = _auth_headers(client)
+        settings = client.put("/api/user/settings", json={"settings": {"requireApproval": ["read_file"]}}, headers=headers)
+        assert settings.status_code == 200
+        for additional in (None, [], ["list_files", "unknown_tool"]):
+            response = client.post("/api/code-agent/run", json={
+                "task": "Review a sample prototype", "model": "mock::fixture", "require_approval": additional,
+            }, headers=headers)
+            assert response.status_code == 200
+            assert "Fixture complete" in response.text
+    assert recorded == [
+        DEFAULT_APPROVAL_TOOLS | {"read_file"},
+        DEFAULT_APPROVAL_TOOLS | {"read_file"},
+        DEFAULT_APPROVAL_TOOLS | {"read_file", "list_files"},
+    ]

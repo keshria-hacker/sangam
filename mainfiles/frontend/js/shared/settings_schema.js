@@ -89,8 +89,8 @@ export const SETTINGS_SCHEMA = [
   // ---- Agents & Safety ----
   { key: 'agentMaxSteps', label: 'Default max steps', description: 'Max tool steps per agent run.', type: 'number',
     default: 8, min: 1, max: 25, category: 'agents' },
-  { key: 'requireApproval', label: 'Require approval for', description: 'Tool types needing approval.', type: 'multiselect',
-    options: [{ v: 'write_file', l: 'Write files' }, { v: 'run_bash', l: 'Run commands' },
+  { key: 'requireApproval', label: 'Require approval for', description: 'Code and Design always review file changes and command execution. Select additional actions to review.', type: 'multiselect',
+    options: [{ v: 'write_file', l: 'Write files' }, { v: 'run_bash', l: 'Run commands' }, { v: 'read_file', l: 'Read local files' },
               { v: 'mcp_write', l: 'MCP write tools' }],
     default: ['write_file', 'run_bash'], category: 'agents' },
   { key: 'notifyOnDone', label: 'Notify on completion', description: 'Browser notification when a run finishes.', type: 'boolean',

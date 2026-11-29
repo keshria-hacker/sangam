@@ -433,7 +433,8 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_approval_timeout_is_not_refusal(monkeypatch):
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel):
     import backend.code_agent as ca
     import backend.hooks as hooks
     engine, factory = _test_engine()
@@ -450,18 +451,28 @@ async def test_run_agent_approval_timeout_is_not_refusal(monkeypatch):
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
 
     async def fake_tool(name, args):
-        raise AssertionError("timed-out call must not execute")
+        raise AssertionError("an unresolved call must not execute")
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
                         lambda task, limit=4: [])
     async with factory() as db:
-        steps = [s async for s in ca.run_agent(
+        stream = ca.run_agent(
             "hi", "m", db=db, tool_names=["write_file"], max_iterations=3,
-            approval_timeout=0.05)]
+            approval_timeout=0.05)
+        if cancel:
+            async for step in stream:
+                if step.kind == "approval_needed":
+                    await stream.aclose()
+                    assert not ca.resolve_approval(step.approval_id, True)
+                    break
+            else:
+                pytest.fail("The test run did not reach its review gate")
+        else:
+            steps = [step async for step in stream]
+            assert any("not a refusal" in step.content for step in steps)
         from sqlalchemy import select
         rows = (await db.execute(select(hooks.AgentApproval))).scalars().all()
-    assert any("not a refusal" in s.content for s in steps)
-    assert len(rows) == 1 and rows[0].status == "timeout"
+    assert len(rows) == 1 and rows[0].status == ("cancelled" if cancel else "timeout")
 
 
 @pytest.mark.asyncio

@@ -196,6 +196,8 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
             data = {"kind": step.kind, "content": step.content}
             if step.tool_name:
                 data["tool"] = step.tool_name
+            if step.approval_id:
+                data["approval_id"] = step.approval_id
             yield f"data: {json.dumps(data)}\n\n"
         if latest_usage:
             yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"

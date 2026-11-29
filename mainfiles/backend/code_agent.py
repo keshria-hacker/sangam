@@ -19,7 +19,7 @@ Deep-read Wave 1 (agent core) changes in this module:
   in front of the approval gate: a blacklisted call is denied even
   under the ``automatic`` approval policy, with the rule cited.
 * Approvals are durable: a DB row (``hooks.AgentApproval``) records
-  pending/approved/denied/timeout with a reason. ``timeout`` and
+  pending/approved/denied/timeout/cancelled with a reason. ``timeout`` and
   ``denied`` are distinct — a timeout is reported as a timeout, not a
   refusal. The in-memory gate (``_approval_gates``) is kept only as the
   live wait mechanism for the existing ``/agent/approve`` endpoint.
@@ -346,7 +346,7 @@ async def _llm_with_tools(model_id: str, messages: list[dict],
     )
 
 
-# In-memory approval gates: approval_id -> {event, decision, reason}.
+# In-memory approval gates: approval_id -> {event, decision, reason, owner_id}.
 # This dict is ONLY the live wait mechanism for the /agent/approve
 # endpoint. The durable record is the AgentApproval DB row (hooks.py),
 # written and transitioned by run_agent; a restart loses the wait, but
@@ -357,25 +357,24 @@ _approval_gates: dict[str, dict] = {}
 DEFAULT_APPROVAL_TOOLS = {"write_file", "edit_file", "run_bash", "execute_code"}
 
 
-def create_approval_gate(approval_id: str) -> dict:
-    """Create an approval gate. Returns {event, decision, reason}."""
+def create_approval_gate(approval_id: str, *, owner_id: str | None = None) -> dict:
+    """Create a live approval gate in the authenticated tool scope."""
     import asyncio
-    gate = {"event": asyncio.Event(), "decision": None, "reason": None}
+    from .auth import tool_owner_id
+
+    gate = {"event": asyncio.Event(), "decision": None, "reason": None,
+            "owner_id": owner_id if owner_id is not None else tool_owner_id.get()}
     _approval_gates[approval_id] = gate
     return gate
 
 
 def resolve_approval(approval_id: str, approved: bool,
-                     reason: str | None = None) -> bool:
-    """Resolve a pending approval. Returns True if the gate existed.
-
-    ``reason`` is the denial reason when denying; it is stored on the
-    gate and persisted to the DB row by the waiting loop. The existing
-    two-argument call shape (used by /agent/approve) keeps working.
-    """
-    gate = _approval_gates.pop(approval_id, None)
-    if not gate:
+                     reason: str | None = None, *, owner_id: str | None = None) -> bool:
+    """Resolve a pending approval from its owning account or local caller."""
+    gate = _approval_gates.get(approval_id)
+    if gate is None or gate["owner_id"] != owner_id:
         return False
+    _approval_gates.pop(approval_id)
     gate["decision"] = approved
     gate["reason"] = reason
     gate["event"].set()
@@ -650,15 +649,17 @@ async def run_agent(task: str, model_id: str, db: Any,
             needs_approval = decision.decision == "ask"
             if needs_approval:
                 import asyncio, uuid
+                from anyio import move_on_after
+
                 approval_id = f"appr-{uuid.uuid4().hex[:12]}"
                 gate = create_approval_gate(approval_id)
-                if db is not None:
-                    await record_approval_row(db, approval_id, fname, fargs)
-                yield AgentStep(kind="approval_needed",
-                                content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})",
-                                tool_name=fname, tool_args=fargs,
-                                approval_id=approval_id)
                 try:
+                    if db is not None:
+                        await record_approval_row(db, approval_id, fname, fargs)
+                    yield AgentStep(kind="approval_needed",
+                                    content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})",
+                                    tool_name=fname, tool_args=fargs,
+                                    approval_id=approval_id)
                     await asyncio.wait_for(gate["event"].wait(), timeout=approval_timeout)
                 except asyncio.TimeoutError:
                     _approval_gates.pop(approval_id, None)
@@ -673,6 +674,14 @@ async def run_agent(task: str, model_id: str, db: Any,
                         "content": json.dumps({"error": "Approval timed out (not a refusal). Tool skipped."}),
                     })
                     continue
+                except (asyncio.CancelledError, GeneratorExit):
+                    _approval_gates.pop(approval_id, None)
+                    if db is not None:
+                        with move_on_after(1, shield=True):
+                            await transition_approval_row(db, approval_id, "cancelled", "The run stopped during review.")
+                    raise
+                finally:
+                    _approval_gates.pop(approval_id, None)
                 if not gate["decision"]:
                     reason = gate.get("reason") or "denied by user"
                     if db is not None:
@@ -714,8 +723,12 @@ async def run_agent(task: str, model_id: str, db: Any,
 
 async def run_code_agent(task: str, model_id: str, db: Any,
                          max_iterations: int = 12, tdd_mode: bool = False,
-                         on_usage_detail: Any = None):
+                         on_usage_detail: Any = None,
+                         require_approval: list[str] | None = None):
     """Code Agent loop (tab). Yields AgentStep events."""
+    from .permission_policy import DEFAULT_APPROVAL_TOOLS
+
+    approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
     extra = ""
     if tdd_mode:
         extra = ("TDD MODE: Write a failing test FIRST (RED), then implement "
@@ -726,6 +739,7 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         system_prompt=CODE_AGENT_SYSTEM,
         max_iterations=max_iterations,
         extra_system=extra,
+        require_approval=approval_tools,
         on_usage_detail=on_usage_detail,
     ):
         # Map 'answer' to 'done' for the code-agent UI
