@@ -17,6 +17,14 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Design Studio preview and download
+
+Design remembers the last completed prototype for the current account and backend. It restores the sandboxed preview and its refinement controls on reopening. Download HTML reads the authenticated file and saves the original bytes, with retry after a failed read. A successful sign-in or sign-out includes the browser session for same-site frontend and API origins on different ports. Preview responses keep the script sandbox and specify `Cache-Control: no-store`.
+
+The scoped Ubuntu check passed 22 Design and authentication tests. Chromium verified a failed HTML download followed by an exact successful retry, preview restoration after closing, and clearing the preview on account change. The real app opened a saved prototype across two local ports and downloaded the same bytes. The browser harness now runs test storage setup only in the top page so the sandbox can enforce its storage restriction.
+
+The browser restores only account-scoped completion records. Earlier unscoped browser preferences have no recorded account. Same-site development origins and the saved HTML entry point were verified. Cross-site hosting and linked assets require separate acceptance checks.
+
 ## November 29 saved session startup recovery
 
 Startup limits both connection and saved session probes. If the backend cannot verify a saved session, the browser keeps the token and focuses Retry connection. A confirmed 401 clears the expired token and focuses the sign-in form.

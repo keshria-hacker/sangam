@@ -1796,10 +1796,13 @@ async def test_design_preview_sandbox_survives_security_middleware(auth_client, 
     assert "frame-ancestors 'self'" in policy
     assert preview.headers["X-Frame-Options"] == "SAMEORIGIN"
     assert preview.headers["X-Content-Type-Options"] == "nosniff"
+    assert preview.headers["Cache-Control"] == "no-store"
     denied = await auth_client.get("/api/designs/fixture-project/notes.txt")
     assert denied.status_code == 404
     assert denied.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in denied.headers["Content-Security-Policy"]
+    auth_client.cookies.clear()
+    assert (await auth_client.get("/api/designs/fixture-project/index.html")).status_code == 401
 
 
 async def test_code_agent_stream_keeps_approval_identifier(auth_client, monkeypatch):

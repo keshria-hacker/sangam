@@ -125,6 +125,7 @@ async def serve_design_file(project_id: str, filename: str, request: Request):
     media = "text/html" if target.suffix.lower() == ".html" else None
     ancestors = " ".join(["'self'", *getattr(request.app.state, "design_frame_origins", [])])
     return FileResponse(str(target), media_type=media, headers={
+        "Cache-Control": "no-store",
         "Content-Security-Policy": f"sandbox allow-scripts; frame-ancestors {ancestors}; object-src 'none'",
         "X-Frame-Options": "SAMEORIGIN",
     })

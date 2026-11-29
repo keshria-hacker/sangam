@@ -61,6 +61,8 @@
 
 ### Workspace reliability
 
+- Design restores the account's last completed preview, keeps preview files out of the browser cache and downloads the original HTML. A local frontend on a different port can open the signed-in preview after login.
+
 - Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.
 - Activity confirms bulk pruning and named artifact deletion. A failed prune keeps the open preview, and closing during a submitted delete warns that the request can continue.
 - Devices settings keep a pairing-name draft and live pairing code during Settings navigation, and warn before closing while a device request is pending.

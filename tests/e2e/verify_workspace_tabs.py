@@ -2397,22 +2397,37 @@ def verify_design_draft_ownership(page, url):
     run_route = '**/api/code-agent/run'
     asset_route = '**/api/designs/**'
     frontend_origin = url.rsplit('/', 1)[0]
+    prototype = '<h1>Fixture design</h1>'
+    download_attempts = 0
 
     def capture_design_route(route):
         requests.append(route)
         page.evaluate('(count) => { window.designRequestCount = count; }', len(requests))
 
     page.route(run_route, capture_design_route)
-    page.route(asset_route, lambda route: route.fulfill(
-        content_type='text/html', body='<h1>Fixture design</h1>',
-        headers={'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"},
-    ))
+    page.route('**/api/user/settings', lambda route: route.fulfill(json={'settings': {}}))
+
+    def design_file(route):
+        nonlocal download_attempts
+        headers = {'Access-Control-Allow-Origin': frontend_origin,
+                   'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"}
+        if route.request.resource_type == 'fetch':
+            download_attempts += 1
+            if download_attempts == 1:
+                route.fulfill(status=503, json={'detail': 'Temporary file error'}, headers=headers)
+                return
+        route.fulfill(content_type='text/html', body=prototype, headers=headers)
+
+    page.route(asset_route, design_file)
     try:
         page.evaluate('''async () => {
           const {renderDesignTab} = await import('/js/features/design/design-studio.js');
-          const {setSetting} = await import('/js/shared/settings_store.js');
+          const {initSettingsAccount, setSetting} = await import('/js/shared/settings_store.js');
+          window.designOwner = initSettingsAccount;
+          window.renderFixtureDesign = renderDesignTab;
+          initSettingsAccount('design-account');
           setSetting('requireApproval', ['write_file']);
-          renderDesignTab(document.getElementById('designTest'));
+          window.disposeDesign = renderDesignTab(document.getElementById('designTest'));
         }''')
         design = page.locator('#designTest')
         brief = design.get_by_role('textbox', name='Design brief')
@@ -2445,9 +2460,33 @@ def verify_design_draft_ownership(page, url):
         expect(design.locator('#dsLog')).to_contain_text('Fixture refinement failed')
         expect(refinement).to_have_value('Keep this refinement on failure')
         print('PASS: Design sends an owned prototype request, keeps the sandbox and protects draft edits')
+
+        download = design.get_by_role('button', name='Download HTML')
+        download.press('Enter')
+        expect(design.get_by_role('status')).to_have_text('Could not download HTML. Try again.')
+        expect(download).to_be_focused()
+        with page.expect_download() as result:
+            download.press('Enter')
+        assert result.value.suggested_filename == 'index.html'
+        assert result.value.path().read_text(encoding='utf-8') == prototype
+        expect(design.get_by_role('status')).to_have_text('HTML downloaded.')
+
+        page.evaluate('''() => {
+            disposeDesign();
+            window.disposeDesign = renderFixtureDesign(document.getElementById('designTest'));
+        }''')
+        expect(design.frame_locator('iframe').get_by_role('heading', name='Fixture design')).to_be_visible()
+        expect(design.get_by_role('textbox', name='Refinement request')).to_be_visible()
+        page.evaluate("designOwner('different-design-account')")
+        expect(design.locator('iframe')).to_have_attribute('src', 'about:blank')
+        page.evaluate('renderFixtureDesign(document.getElementById("designTest"))')
+        expect(download).to_be_disabled()
+        expect(design.get_by_role('textbox', name='Refinement request')).to_be_hidden()
+        print('PASS: Design retries an exact HTML download and restores only the active account’s saved preview')
     finally:
         page.unroute(run_route)
         page.unroute(asset_route)
+        page.unroute('**/api/user/settings')
         page.evaluate('entries => { localStorage.clear(); entries.forEach(([key, value]) => localStorage.setItem(key, value)); }',
                       saved_storage)
 

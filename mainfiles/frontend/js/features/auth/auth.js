@@ -84,6 +84,7 @@ export async function logout() {
   try {
     const res = await apiFetch('/auth/logout', {
       method: 'POST',
+      credentials: 'include',
     });
 
     if (res.ok) {
@@ -460,6 +461,7 @@ async function submitAuthForm(event) {
   try {
     const response = await fetch(`${getApiBaseUrl()}/auth/${registering ? 'register' : 'login'}`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });

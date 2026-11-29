@@ -1063,9 +1063,9 @@
     "observed_status": "Implemented",
     "evidence": ["mainfiles/frontend/js/features/create/hub.js", "mainfiles/frontend/js/features/runs/runs.js", "mainfiles/frontend/js/shared/artifact_preview.js", "tests/e2e/verify_workspace_tabs.py", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. Design handles supported isolated HTML previews.",
+    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. Design restores the last account-scoped sandboxed preview and downloads the saved HTML.",
     "acceptance": "Provide interactive artifact previews alongside source-code or editor views when safely supported.",
-    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts."],
+    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies a signed-in Design preview on local development origins and the exact HTML download. Backend checks require authentication and preserve the sandbox and no-store headers."],
     "commits": []
   },
   {

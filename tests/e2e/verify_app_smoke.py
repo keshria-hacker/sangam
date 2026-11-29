@@ -38,6 +38,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII="
+DESIGN_FIXTURE = '<!doctype html><title>Saved Design</title><h1>Private Design fixture</h1>'
 
 def _audio_fixture():
     clip = io.BytesIO()
@@ -528,9 +529,11 @@ def verify_project_chat_sharing(page, backend_url):
 def verify_saved_session_startup(browser, frontend_url, backend_url, token):
     context = browser.new_context(service_workers='block')
     try:
-        context.add_init_script(f"""localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});
+        context.add_init_script(f"""if (window === window.top) {{
+            localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});
             localStorage.setItem('sangam-access-token', {json.dumps(token)});
-            localStorage.setItem('sangam:setup-done', '1');""")
+            localStorage.setItem('sangam:setup-done', '1');
+        }}""")
         startup = context.new_page()
         failure = 503
 
@@ -600,10 +603,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_models = []
             focused = visual or code_only or media_only or share_only
             if focused:
-                context.add_init_script("localStorage.setItem('sangam:setup-done', '1');")
+                context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
                 page.route('**/api/models', lambda route: pending_models.append(route))
-            context.add_init_script(f"localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});")
+            context.add_init_script(f"if (window === window.top) localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});")
             register_smoke_account(backend_url)
             page.goto(frontend_url, wait_until='domcontentloaded', timeout=60000)
             page.locator('#authUsername').fill('smokeuser')
@@ -2418,6 +2421,22 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-tab-id="feat-work.code"]').press('Delete')
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             print('PASS: the Code wizard sends multiline fields to the real spec API and stages a selected task', flush=True)
+            page.evaluate('''async () => {
+                const {getSettingsAccount} = await import('/js/shared/settings_store.js');
+                const {openToolTab} = await import('/js/features/tabs/tabs.js');
+                localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, 'proj-browser-fixture');
+                openToolTab('create.design');
+            }''')
+            design = page.locator('[id="tabbody-feat-create.design"]')
+            expect(design.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')).to_be_visible()
+            with page.expect_download() as design_download:
+                design.get_by_role('button', name='Download HTML').press('Enter')
+            assert design_download.value.suggested_filename == 'index.html'
+            assert design_download.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
+            page.locator('[data-tab-id="feat-create.design"]').press('Delete')
+            page.locator('#mainTab').click()
+            expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
+            print('PASS: Design restores a signed-in sandboxed preview across local origins and downloads the exact HTML', flush=True)
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="analyze"]').press('Enter')
             expect(page.locator('#modeBtn')).to_contain_text('Analyze')
@@ -4791,6 +4810,9 @@ def main():
         code_workspace = snapshot / 'code-workspace'
         code_workspace.mkdir()
         (code_workspace / 'example.py').write_text('def smoke_symbol():\n    return 1\n', encoding='utf-8')
+        design_directory = code_workspace / 'designs' / 'proj-browser-fixture'
+        design_directory.mkdir(parents=True)
+        (design_directory / 'index.html').write_text(DESIGN_FIXTURE, encoding='utf-8')
         backend_cwd = snapshot / 'backend-cwd'
         backend_cwd.mkdir()
         environment = {key: value for key, value in os.environ.items() if key.upper() in {

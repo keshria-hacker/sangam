@@ -4,10 +4,11 @@
  * generated index.html in a sandboxed iframe with live refresh.
  */
 import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
+import { downloadBlob } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
-import { getSetting } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 
 console.log('[Module] design-studio.js loaded');
@@ -15,24 +16,27 @@ console.log('[Module] design-studio.js loaded');
 const projectKey = 'sangam:design-project';
 const newProjectId = () => `proj-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
 
-function currentProjectId() {
+function readProjectId(key) {
   try {
-    const saved = localStorage.getItem(projectKey);
+    const saved = key && localStorage.getItem(key);
     if (/^proj-[a-z0-9-]+$/i.test(saved || '')) return saved;
   } catch { /* Browser storage may be unavailable. */ }
-  return newProjectId();
+  return null;
 }
 
-function saveProjectId(id) {
-  try { localStorage.setItem(projectKey, id); } catch { /* Browser storage may be unavailable. */ }
+function saveProjectId(key, id) {
+  try { if (key) localStorage.setItem(key, id); } catch { /* Browser storage may be unavailable. */ }
 }
 
 /**
  * Render the Design Studio into a tab body.
  */
 export function renderDesignTab(bodyEl) {
-  // Stable project ID: reuse the last one so reopening the tab keeps the preview
-  let projectId = currentProjectId();
+  const account = getSettingsAccount();
+  const cacheKey = account ? `${projectKey}:${account.cacheKey}` : null;
+  const savedProject = readProjectId(cacheKey);
+  let projectId = savedProject || newProjectId();
+  const lifetime = new AbortController();
   bodyEl.innerHTML = `
     <div class="design-studio">
       <div class="ds-main">
@@ -52,11 +56,12 @@ export function renderDesignTab(bodyEl) {
         <div class="ds-preview-bar">
           <span><i class="fa-solid fa-eye"></i> Preview</span>
           <div>
-            <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview"><i class="fa-solid fa-rotate"></i></button>
-            <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window"><i class="fa-solid fa-up-right-from-square"></i></button>
-            <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML"><i class="fa-solid fa-download"></i></button>
+            <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate"></i></button>
+            <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square"></i></button>
+            <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML" disabled><i class="fa-solid fa-download"></i></button>
           </div>
         </div>
+        <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
         <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
       </div>
     </div>`;
@@ -70,7 +75,12 @@ export function renderDesignTab(bodyEl) {
   const refineEl = bodyEl.querySelector('#dsRefine');
   const refineBtn = bodyEl.querySelector('#dsRefineBtn');
   const newBtn = bodyEl.querySelector('#dsNew');
+  const refreshBtn = bodyEl.querySelector('#dsRefresh');
+  const openBtn = bodyEl.querySelector('#dsOpen');
+  const downloadBtn = bodyEl.querySelector('#dsDownload');
+  const downloadStatus = bodyEl.querySelector('#dsDownloadStatus');
   let abort = null;
+  let downloadRequest = null;
   let completedBrief = '';
   let refreshTimer;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
@@ -78,12 +88,21 @@ export function renderDesignTab(bodyEl) {
   briefEl.addEventListener('input', syncDraft);
   refineEl.addEventListener('input', syncDraft);
 
+  const designPath = (id) => `/designs/${id}/index.html`;
   function refreshPreview() {
-    if (frame.isConnected) frame.src = `${getApiBaseUrl()}/designs/${projectId}/index.html?t=${Date.now()}`;
+    if (frame.isConnected && !lifetime.signal.aborted) {
+      frame.src = `${getApiBaseUrl()}${designPath(projectId)}?t=${Date.now()}`;
+    }
+  }
+
+  function showCompletedPreview() {
+    refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = false;
+    refineRow.classList.remove('hidden');
+    refreshPreview();
   }
 
   async function runAgent(field, refining = false) {
-    if (abort) return;
+    if (abort || lifetime.signal.aborted) return;
     const description = field.value.trim();
     if (!description) { showToast({ type: 'info', message: 'Describe the page first.' }); return; }
     const target = `designs/${projectId}/index.html`;
@@ -129,12 +148,11 @@ export function renderDesignTab(bodyEl) {
         return;
       }
       if (!ended || !completed) throw new Error(lastError || 'The design stream ended before a prototype was confirmed.');
-      saveProjectId(projectId);
+      saveProjectId(cacheKey, projectId);
       if (!refining) completedBrief = description;
       else if (field.value.trim() === description) field.value = '';
       syncDraft();
-      refreshPreview();
-      refineRow.classList.remove('hidden');
+      showCompletedPreview();
       finishJob(jobId, 'done');
     } catch (err) {
       if (controller.signal.aborted) finishJob(jobId, 'stopped');
@@ -157,19 +175,57 @@ export function renderDesignTab(bodyEl) {
   stopBtn.addEventListener('click', () => abort?.abort());
   newBtn.addEventListener('click', () => {
     if (bodyEl.dataset.workspaceDraft === 'true' && !window.confirm('Discard unsaved design changes?')) return;
+    downloadRequest?.abort();
+    downloadRequest = null;
+    downloadBtn.removeAttribute('aria-disabled');
     projectId = newProjectId();
     completedBrief = briefEl.value = refineEl.value = '';
     syncDraft();
     clearLog(logEl);
     frame.src = 'about:blank';
+    refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = true;
+    downloadStatus.hidden = true;
     refineRow.classList.add('hidden');
     showToast({ type: 'info', message: 'New design project started.' });
   });
-  bodyEl.querySelector('#dsRefresh').addEventListener('click', refreshPreview);
-  bodyEl.querySelector('#dsOpen').addEventListener('click', () => window.open(frame.src, '_blank', 'noopener,noreferrer'));
-  bodyEl.querySelector('#dsDownload').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = frame.src; a.download = 'index.html'; a.click();
+  refreshBtn.addEventListener('click', refreshPreview);
+  openBtn.addEventListener('click', () => window.open(frame.src, '_blank', 'noopener,noreferrer'));
+  downloadBtn.addEventListener('click', async () => {
+    if (downloadRequest || lifetime.signal.aborted) return;
+    const controller = new AbortController();
+    downloadRequest = controller;
+    const requested = projectId;
+    const signal = AbortSignal.any([lifetime.signal, controller.signal]);
+    downloadBtn.setAttribute('aria-disabled', 'true');
+    downloadStatus.hidden = false;
+    downloadStatus.textContent = 'Preparing HTML download…';
+    try {
+      const response = await apiFetch(designPath(requested), { signal, cache: 'no-store', redirect: 'error' });
+      const html = await response.blob();
+      if (signal.aborted || !frame.isConnected || requested !== projectId) return;
+      downloadBlob(html, 'index.html');
+      downloadStatus.textContent = 'HTML downloaded.';
+    } catch {
+      if (!signal.aborted && requested === projectId) downloadStatus.textContent = 'Could not download HTML. Try again.';
+    } finally {
+      if (downloadRequest === controller) {
+        downloadRequest = null;
+        downloadBtn.removeAttribute('aria-disabled');
+      }
+    }
   });
+  function dispose() {
+    lifetime.abort();
+    abort?.abort();
+    clearTimeout(refreshTimer);
+    frame.src = 'about:blank';
+    account?.signal.removeEventListener('abort', dispose);
+  }
+  account?.signal.addEventListener('abort', dispose, { once: true });
+  if (savedProject) {
+    logEl.querySelector('.no-results').textContent = 'Refine the saved prototype or start a new design.';
+    showCompletedPreview();
+  }
   if (briefEl.getClientRects().length) briefEl.focus();
+  return dispose;
 }
