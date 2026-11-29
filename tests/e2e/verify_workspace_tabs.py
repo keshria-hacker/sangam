@@ -5113,6 +5113,9 @@ def verify_knowledge_state(page, url):
             }
             if (path.includes('/files?offset=')) {
                 const offset = Number(new URL(path).searchParams.get('offset'));
+                if (offset > 0 && window.failLaterExportPage) {
+                    return Promise.resolve(Response.json({detail:'Later file page failed'}, {status:503}));
+                }
                 return Promise.resolve(Response.json({
                     files:[{id:'document-' + offset}], has_more: offset === 0,
                 }));
@@ -5185,10 +5188,28 @@ def verify_knowledge_state(page, url):
     assert bundle['code_graph'] is None
     assert bundle['notebooks'] == [{'id': 'study-notebook'}]
     assert bundle['documents'] == [{'id': 'document-0'}, {'id': 'document-1'}]
+    assert bundle['section_status'] == {
+        'memories': {'status': 'included', 'max_records': 200},
+        'code_graph': {'status': 'unavailable'},
+        'notebooks': {'status': 'included'},
+        'documents': {'status': 'included'},
+    }
     expect(bundle_button).to_be_focused()
     expect(bundle_button).to_be_enabled()
     expect(page.get_by_text('Unavailable: code graph')).to_be_visible()
     print('PASS: Knowledge bundle exports both upload pages and reports unavailable sections')
+    page.evaluate('window.failLaterExportPage = true')
+    bundle_button.press('Enter')
+    with page.expect_download() as partial_export:
+        page.evaluate("memoryExports[2](Response.json({detail:'Memory unavailable'}, {status:503}))")
+    partial = json.loads(partial_export.value.path().read_bytes())
+    assert partial['documents'] == [{'id': 'document-0'}]
+    assert partial['section_status']['documents'] == {'status': 'partial'}
+    assert partial['section_status']['memories']['status'] == 'unavailable'
+    assert partial['notebooks'] == [{'id': 'study-notebook'}]
+    expect(page.get_by_text('Incomplete: documents', exact=False)).to_be_visible()
+    expect(bundle_button).to_be_enabled()
+    print('PASS: Knowledge retains the first upload page and records a partial export after a later page fails')
     a.locator('.kn-node').dispatch_event('click')
     expect(a.locator('#knGraph')).to_contain_text('Alpha')
     expect(a.locator('#knGraph')).not_to_contain_text('Beta')

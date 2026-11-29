@@ -3,7 +3,8 @@ memory/store.py — ChromaDB-backed memory persistence.
 
 Same collection as the legacy module ("conversation_memories") so existing
 memories keep working; new metadata fields default gracefully on read.
-Graceful-degradation contract preserved: failures are logged, never raised.
+Interactive reads log failures and fall back to empty results. Export can
+request an explicit failure rather than download an empty backup.
 """
 from __future__ import annotations
 
@@ -127,8 +128,9 @@ async def list_memories(
     text_query: str = "",
     include_installation: bool = False,
     exclude_chat_ids: set[str] | None = None,
+    strict: bool = False,
 ) -> list[MemoryRecord]:
-    """List stored memory records with optional literal text and ownership filters."""
+    """List scoped records, surfacing store errors when strict reads are requested."""
     try:
         col = _get_collection()
         filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
@@ -154,6 +156,8 @@ async def list_memories(
         return records
     except Exception as exc:  # noqa: BLE001
         logger.warning("list_memories failed: %s", exc)
+        if strict:
+            raise
         return []
 
 

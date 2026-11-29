@@ -124,6 +124,24 @@ def test_ingest_url_endpoint_mocked_fetch_and_stored(tmp_path, monkeypatch):
                for res in r.json()["results"])
 
 
+def test_memory_export_reports_store_failure_instead_of_empty_archive(tmp_path, monkeypatch):
+    def unavailable():
+        raise RuntimeError("Fixture memory store unavailable")
+
+    client = _api_client(tmp_path, monkeypatch)
+    headers = _auth(client)
+    empty = client.get("/api/memory/export", headers=headers)
+    assert empty.status_code == 200 and empty.json() == []
+
+    monkeypatch.setattr("backend.memory.store._get_collection", unavailable)
+    listing = client.get("/api/memory", headers=headers)
+    assert listing.status_code == 200 and listing.json() == []
+    export = client.get("/api/memory/export", headers=headers)
+    assert export.status_code == 503
+    assert export.json() == {"detail": "Saved memories are temporarily unavailable."}
+    assert "content-disposition" not in export.headers
+
+
 def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)

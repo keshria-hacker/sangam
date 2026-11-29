@@ -115,7 +115,10 @@ async def export_memories(kind: Literal["episodic", "semantic", "procedural"] | 
     from fastapi.responses import JSONResponse
 
     scope = await visible_memory_filters(db, user.id)
-    records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=200, **scope)
+    try:
+        records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=200, strict=True, **scope)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Saved memories are temporarily unavailable.") from exc
     payload = [
         {
             "id": r.id,

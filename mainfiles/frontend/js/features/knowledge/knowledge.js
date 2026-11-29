@@ -19,6 +19,7 @@ import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] knowledge.js loaded');
 
+const MEMORY_EXPORT_LIMIT = 200;
 const TYPE_COLORS = {
   memory: '#a855f7',
   document: '#3b82f6',
@@ -83,7 +84,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download up to 200 visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
+          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download up to ${MEMORY_EXPORT_LIMIT} visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
       </section>
@@ -843,18 +844,22 @@ async function tidyMemories(bodyEl) {
   });
 }
 
-/** Phase 2 remainder: download the user's memories as JSON. */
+function exportArray(records) {
+  if (!Array.isArray(records)) throw new Error('Invalid export data');
+  return records;
+}
+
 async function exportMemories(button) {
   if (button.hasAttribute('aria-disabled')) return;
   const signal = getSettingsAccount()?.signal;
   button.setAttribute('aria-disabled', 'true');
   try {
-    const data = await (await apiFetch('/memory/export', { signal, cache: 'no-store' })).json();
+    const data = exportArray(await (await apiFetch('/memory/export', { signal, cache: 'no-store' })).json());
     if (!button.isConnected || signal?.aborted) return;
     downloadText(JSON.stringify(data, null, 2), 'sangam-memories.json', 'application/json');
     showToast({
       type: 'success', title: `Exported ${data.length} ${data.length === 1 ? 'memory' : 'memories'}`,
-      message: data.length === 200 ? 'The JSON export contains up to 200 visible records.' : undefined,
+      message: data.length === MEMORY_EXPORT_LIMIT ? `The JSON export contains up to ${MEMORY_EXPORT_LIMIT} visible records.` : undefined,
     });
   } catch {
     if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Memory export failed' });
@@ -871,44 +876,74 @@ async function exportKnowledge(button) {
     if (!data || typeof data.error === 'string') throw new Error('Export section unavailable');
     return data;
   };
-  const fetchDocuments = async () => {
+  const fetchDocuments = async (section) => {
     const documents = [];
-    let hasMore;
-    do {
-      const page = await fetchJson('/files?offset=' + documents.length);
-      documents.push(...page.files);
-      hasMore = page.has_more && page.files.length > 0;
-    } while (hasMore);
+    try {
+      let hasMore;
+      do {
+        const page = await fetchJson('/files?offset=' + documents.length);
+        const files = exportArray(page.files);
+        if (typeof page.has_more !== 'boolean' || (page.has_more && !files.length)) {
+          throw new Error('Invalid file export page');
+        }
+        documents.push(...files);
+        hasMore = page.has_more;
+      } while (hasMore);
+    } catch (err) {
+      if (!documents.length || signal?.aborted) throw err;
+      section.status = 'partial';
+    }
     return documents;
   };
   const exportedAt = new Date().toISOString();
   const sections = {
-    memories: () => fetchJson('/memory/export'),
-    code_graph: () => fetchJson('/code-graph/export?format=json'),
-    notebooks: async () => (await fetchJson('/notebooks')).notebooks,
+    memories: async () => exportArray(await fetchJson('/memory/export')),
+    code_graph: async () => {
+      const graph = await fetchJson('/code-graph/export?format=json');
+      exportArray(graph.nodes);
+      exportArray(graph.edges);
+      return graph;
+    },
+    notebooks: async () => exportArray((await fetchJson('/notebooks')).notebooks),
     documents: fetchDocuments,
   };
   button.setAttribute('aria-disabled', 'true');
   try {
     const names = Object.keys(sections);
-    const results = await Promise.allSettled(names.map((name) => sections[name]()));
+    const sectionStatus = Object.fromEntries(names.map((name) => [name, { status: 'included' }]));
+    sectionStatus.memories.max_records = MEMORY_EXPORT_LIMIT;
+    const results = await Promise.allSettled(names.map((name) => sections[name](sectionStatus[name])));
     if (!button.isConnected || signal?.aborted) return;
-    const bundle = { exported_at: exportedAt, memories: [], code_graph: null, notebooks: [], documents: [] };
+    const bundle = {
+      exported_at: exportedAt,
+      section_status: sectionStatus,
+      memories: [], code_graph: null, notebooks: [], documents: [],
+    };
     const unavailable = [];
+    const incomplete = [];
     results.forEach((result, index) => {
       const name = names[index];
-      if (result.status === 'fulfilled') bundle[name] = result.value;
-      else unavailable.push(name.replace('_', ' '));
+      const label = name.replace('_', ' ');
+      if (result.status === 'fulfilled') {
+        bundle[name] = result.value;
+        if (sectionStatus[name].status === 'partial') incomplete.push(label);
+      } else {
+        sectionStatus[name].status = 'unavailable';
+        unavailable.push(label);
+      }
     });
     if (unavailable.length === names.length) {
       showToast({ type: 'error', title: 'Knowledge export failed' });
       return;
     }
     downloadText(JSON.stringify(bundle, null, 2), 'sangam-knowledge-export.json', 'application/json');
+    const notices = [];
+    if (unavailable.length) notices.push('Unavailable: ' + unavailable.join(', '));
+    if (incomplete.length) notices.push('Incomplete: ' + incomplete.join(', '));
     showToast({
-      type: unavailable.length ? 'info' : 'success',
+      type: notices.length ? 'info' : 'success',
       title: 'Knowledge exported',
-      message: unavailable.length ? 'Unavailable: ' + unavailable.join(', ') : undefined,
+      message: notices.join('. '),
     });
   } catch {
     if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Knowledge export failed' });

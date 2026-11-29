@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Knowledge export status
+
+Knowledge bundles record each section's status and the 200-record saved-memory limit. Complete file pages remain in the bundle if a later page fails. The saved-memory API returns an explicit error during a store outage. A genuinely empty store still exports an empty array.
+
+The isolated memory, files and route suite passed 45 tests. Chromium passed 13 checkpoints for Knowledge and Study, including the complete two-page export and a partial bundle that retained the first page while reporting the memory store outage.
+
 ## November 29 complete Study scenes
 
 Study separates headings outside fenced code, keeps the introduction and every section, and leaves further reading visible after the suggested answer. Scene cards and narration use the same answer boundaries. Opening a scene or returning to the full lesson moves keyboard focus to the passage and protects unfinished answers.
@@ -30,6 +36,8 @@ Study prepares speech for the visible lesson or scene and leaves suggested answe
 SG-0675, SG-0677, SG-0680 and SG-0686 gain Study evidence. The isolated Study, voice and route suite passed 30 tests. Chromium passed four Study checkpoints, including reply draft preservation and narration at 320 pixels. The tests use synthetic audio; configured engines remain installation-dependent.
 
 The full Chromium release check passed 286 checkpoints on this narration snapshot.
+
+The full Ubuntu regression suite on the narration snapshot passed 1,824 tests and 61 subtests with 101 skips. The baseline log is at `test-results/isolated-pytest-nov29-integrated-study-full.log`.
 
 ## November 29 GitHub integration
 

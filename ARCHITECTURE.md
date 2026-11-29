@@ -1250,7 +1250,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/security/runs/{run_id}/findings` | Yes | List findings (Batch 2) |
 | POST | `/api/security/findings/{finding_id}/validate` | Yes | Set validation verdict (Batch 2) |
 | POST | `/api/security/runs/{run_id}/report` | Yes | Gated report (refuses unless findings PASS) (Batch 2) |
-| GET | `/api/memory/export` | Yes | Export up to 200 visible memories as JSON |
+| GET | `/api/memory/export` | Yes | Export up to 200 visible memories as JSON. A store failure returns 503. |
 | POST | `/api/memory/forget` | Yes | Bulk forget visible memories by filter, with confirmation required |
 | GET | `/api/agents` | Yes | List custom agents (Phase 3) |
 | POST | `/api/agents` | Yes | Create custom agent |

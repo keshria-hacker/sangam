@@ -65,6 +65,8 @@
 
 ### Files and writing preview
 
+- Knowledge bundles record which sections are included, unavailable or partial. Successful upload pages remain in the bundle if a later page fails, and a saved-memory store failure reports an error.
+
 - Files can upload documents, filter by project, and add or remove project links. File search and extracted text previews offer keyboard retry.
 - Files keeps a selected upload pointed at its chosen destination while the file list is filtered. Projects preserves upload, new conversation and snapshot drafts until the user submits or discards them.
 - Settings writing preview keeps pasted text across workspace switches and shows results for the latest check.
