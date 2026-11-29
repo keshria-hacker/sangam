@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 saved session startup recovery
+
+Startup limits both connection and saved session probes. If the backend cannot verify a saved session, the browser keeps the token and focuses Retry connection. A confirmed 401 clears the expired token and focuses the sign-in form.
+
+The full Chromium release passed 296 checkpoints. Its startup scenario held a valid saved session through a 503, retried against the real backend and then verified the 401 sign-in path.
+
 ## November 29 older Chat History pages
 
 History uses the same account scope and filters on every page. The API keeps its array response and returns a cursor based on the last displayed timestamp and ID. The sidebar loads older results on request, retains current rows while the request runs, and focuses the first added conversation or the retry control.

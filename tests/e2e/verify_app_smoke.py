@@ -525,6 +525,49 @@ def verify_project_chat_sharing(page, backend_url):
     print('PASS: A selected message shares only its reviewed text and revokes independently of the conversation', flush=True)
 
 
+def verify_saved_session_startup(browser, frontend_url, backend_url, token):
+    context = browser.new_context(service_workers='block')
+    try:
+        context.add_init_script(f"""localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});
+            localStorage.setItem('sangam-access-token', {json.dumps(token)});
+            localStorage.setItem('sangam:setup-done', '1');""")
+        startup = context.new_page()
+        failure = 503
+
+        def route_startup(route):
+            request = route.request
+            if not request.url.startswith((frontend_url + '/', backend_url + '/')):
+                route.abort()
+            elif failure and request.method == 'GET' and request.url == f'{backend_url}/api/auth/me':
+                route.fulfill(status=failure, json={'detail': 'Fixture session check'},
+                              headers={'Access-Control-Allow-Origin': frontend_url})
+            else:
+                route.continue_()
+
+        startup.route('**/*', route_startup)
+        startup.goto(frontend_url, wait_until='domcontentloaded')
+        overlay = startup.get_by_role('dialog', name='Could not verify the saved session')
+        retry = overlay.get_by_role('button', name='Retry connection')
+        expect(retry).to_be_focused(timeout=15000)
+        expect(startup.locator('#authForm')).to_be_hidden()
+        assert startup.evaluate("localStorage.getItem('sangam-access-token')") == token
+
+        failure = 0
+        retry.press('Enter')
+        expect(startup.locator('#authOverlay')).to_be_hidden(timeout=15000)
+        expect(startup.locator('#profileName')).to_have_text('smokeuser')
+        assert startup.evaluate("localStorage.getItem('sangam-access-token')") == token
+
+        failure = 401
+        startup.reload(wait_until='domcontentloaded')
+        expect(startup.get_by_role('dialog', name='Sign in to Sangam')).to_be_visible(timeout=15000)
+        expect(startup.locator('#authUsername')).to_be_focused()
+        assert startup.evaluate("localStorage.getItem('sangam-access-token')") is None
+    finally:
+        context.close()
+    print('PASS: startup outages retain the saved session, keyboard retry opens the account and an expired token shows sign-in', flush=True)
+
+
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False, media_only=False, share_only=False):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -588,6 +631,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 verify_project_chat_sharing(page, backend_url)
                 assert not page_errors, page_errors
                 return
+            verify_saved_session_startup(browser, frontend_url, backend_url,
+                                         page.evaluate("localStorage.getItem('sangam-access-token')"))
             print('PASS: isolated backend startup, registration, UI login and default Chat', flush=True)
             page.locator('#messageInput').fill('Preserve this unsent draft')
             file_route = '**/api/files'

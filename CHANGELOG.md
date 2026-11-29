@@ -6,6 +6,7 @@
 
 - The browser release command and CI job cover streaming, workspace restoration, tabs, attachments and provider switching. Failed or skipped checks fail the gate.
 - Chat has reviewed visual baselines at desktop, tablet and mobile widths in dark, light and high contrast.
+- The sign-in screen keeps the saved session through temporary startup errors and offers keyboard retry. A session that the server rejects still returns to sign-in.
 
 ### Model discovery, Chat and History
 

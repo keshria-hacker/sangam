@@ -502,7 +502,7 @@ if (location.protocol === 'file:') {
 <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <!-- ============ AUTHENTICATION ============ -->
-<div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+<div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authLoadingText">
   <!-- Loading state shown while connecting to backend -->
   <div class="auth-loading" id="authLoading">
     <div class="auth-loading-spinner">
@@ -512,12 +512,12 @@ if (location.protocol === 'file:') {
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
       <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
     </span>
-    <p class="auth-loading-text" id="authLoadingText">Connecting to backend</p>
+    <p class="auth-loading-text" id="authLoadingText" role="status">Connecting to backend</p>
     <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
     <!-- Error + retry — shown when all auto-retries are exhausted -->
     <div class="auth-loading-retry hidden" id="authLoadingRetry">
       <p class="auth-loading-errmsg" id="authLoadingErrmsg"></p>
-      <button class="auth-retry-btn" id="authRetryBtn" type="button">
+      <button class="auth-retry-btn" id="authRetryBtn" type="button" aria-describedby="authLoadingErrmsg">
         <i class="fa-solid fa-rotate" aria-hidden="true"></i> Retry connection
       </button>
     </div>

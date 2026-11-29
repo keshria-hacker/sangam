@@ -267,15 +267,34 @@ export function closeProfilePopup() {
   }
 }
 
-/**
- * Initialize auth flow on app start.
- * Returns a Promise that resolves when auth is complete.
- */
+async function fetchAuthProbe(path, timeout, token = null) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const response = await fetch(`${getApiBaseUrl()}${path}`, { headers, signal: controller.signal });
+    return { status: response.status, ok: response.ok, data: response.ok ? await response.json() : null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function showAuthConnectionRetry(title, detail) {
+  elements.authLoadingText.classList.add('auth-loading-text--done');
+  elements.authLoadingText.textContent = title;
+  elements.authLoadingSub.textContent = '';
+  elements.authLoadingErrmsg.textContent = detail;
+  elements.authLoadingRetry.classList.remove('hidden');
+  elements.authRetryBtn?.focus();
+}
+
+/** Check the backend and open the saved account or the sign-in form. */
 export async function initializeAuth() {
   initElements();
   initProfilePopup();
 
   // Show loading overlay
+  elements.authOverlay.setAttribute('aria-labelledby', 'authLoadingText');
   elements.authOverlay.classList.remove('hidden');
   elements.authLoading.classList.remove('hidden');
   elements.authLoadingRetry.classList.add('hidden');
@@ -301,11 +320,8 @@ export async function initializeAuth() {
 
       console.log(`[Auth] Attempt ${attempt}: Fetching /api/auth/status`);
 
-      const controller = new AbortController();
       const timeoutMs = attempt < maxRetries ? 4000 : 6000;
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-      const response = await fetch(`${getApiBaseUrl()}/auth/status`, { signal: controller.signal });
-      clearTimeout(timeoutId);
+      const response = await fetchAuthProbe('/auth/status', timeoutMs);
 
       console.log(`[Auth] Response status: ${response.status}`);
 
@@ -315,10 +331,10 @@ export async function initializeAuth() {
         status = { authenticated: false, registration_open: false };
         lastError = null;
         break;
-      } else if (!response.ok) {
+      } else if (!response.ok || typeof response.data?.registration_open !== 'boolean') {
         throw new Error('Authentication service is unavailable');
       }
-      status = await response.json();
+      status = response.data;
       console.log('[Auth] Response:', status);
       lastError = null;
       break;
@@ -333,42 +349,51 @@ export async function initializeAuth() {
 
   if (lastError) {
     // All retries exhausted
-    elements.authLoadingText.classList.add('auth-loading-text--done');
-    elements.authLoadingText.textContent = 'Could not reach the backend';
-    elements.authLoadingSub.textContent = '';
-    elements.authLoadingErrmsg.textContent = lastError.name === 'AbortError'
+    const detail = lastError.name === 'AbortError'
       ? 'Backend took too long to respond. Make sure the server is running, then click Retry.'
       : `Unable to connect: ${lastError.message}`;
-    elements.authLoadingRetry.classList.remove('hidden');
+    showAuthConnectionRetry('Could not reach the backend', detail);
     return;
   }
 
   // Check if we have a stored token
-  if (localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN)) {
+  const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+  if (token) {
+    elements.authLoadingText.textContent = 'Checking saved session';
+    elements.authLoadingSub.textContent = '';
+    let response;
     try {
-      const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
-      const response = await fetch(`${getApiBaseUrl()}/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (response.ok) {
-        const user = await response.json();
-        setProfile(user.username);
-        elements.authOverlay.classList.add('hidden');
-        initSettingsAccount(user.username);
-        initDraftRecovery(user.username);
-        initDocumentDraftRecovery(user.username);
-        initTunePresetAccount(user.username);
-        restoreWorkspaceSession(user.username);
-        startApplication();
-        return;
+      response = await fetchAuthProbe('/auth/me', 6000, token);
+      if (response.status !== 401 && (!response.ok || typeof response.data?.username !== 'string' || !response.data.username)) {
+        throw new Error('Session check unavailable');
       }
-    } catch (_) { /* Show sign-in form below */ }
+    } catch {
+      showAuthConnectionRetry('Could not verify the saved session', 'Retry when the backend is available.');
+      return;
+    }
+    if (localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) !== token) {
+      showAuthConnectionRetry('Saved session changed', 'Retry to open the current account.');
+      return;
+    }
+    if (response.status !== 401) {
+      const { username } = response.data;
+      setProfile(username);
+      elements.authOverlay.classList.add('hidden');
+      initSettingsAccount(username);
+      initDraftRecovery(username);
+      initDocumentDraftRecovery(username);
+      initTunePresetAccount(username);
+      restoreWorkspaceSession(username);
+      startApplication();
+      return;
+    }
     localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
   }
 
   // Transition to auth form
   elements.authLoading.classList.add('hidden');
   elements.authLoadingRetry.classList.add('hidden');
+  elements.authOverlay.setAttribute('aria-labelledby', 'authTitle');
   const registering = status.registration_open;
   elements.authTitle.textContent = registering ? 'Create your Sangam account' : 'Sign in to Sangam';
   elements.authDescription.textContent = registering
