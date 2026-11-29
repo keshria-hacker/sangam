@@ -62,6 +62,7 @@
 ### Workspace reliability
 
 - Design can preview phone, tablet and desktop widths without reloading the prototype. The workspace stacks its controls and preview in narrow panes.
+- Design reports missing preview files in the workspace and lets users retry by keyboard. A failed refresh keeps the last loaded preview visible.
 - Design restores the account's last completed preview, keeps preview files out of the browser cache and downloads the original HTML. A local frontend on a different port can open the signed-in preview after login.
 
 - Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.

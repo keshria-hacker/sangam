@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Design preview recovery
+
+Design checks the saved HTML entry point through an authenticated HEAD request before navigating the sandboxed preview. Missing files and connection errors appear in the workspace, with the Refresh preview action still available. A failed refresh keeps the last loaded page. Starting another project or closing the preview cancels the pending check.
+
+Eight focused backend checks passed, including the empty HEAD response, authentication, missing-file status, sandbox headers and route parity. Five focused Chromium checkpoints passed, including keyboard retry, retention of the previous preview and retirement of the nested preview on close.
+
 ## November 29 responsive Design previews
 
 Design can fit the workspace or give the running prototype a 390, 768 or 1,280 pixel viewport. Narrow workspaces stack the editor and preview. An overflowing preview has its own named keyboard scroll region. Width changes keep iframe state and design drafts intact. Closing either the standalone tab or the Create hub releases the preview.

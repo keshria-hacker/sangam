@@ -69,6 +69,7 @@ export function renderDesignTab(bodyEl) {
             <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML" disabled><i class="fa-solid fa-download"></i></button>
           </div>
         </div>
+        <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
         <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport">
           <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
@@ -91,8 +92,10 @@ export function renderDesignTab(bodyEl) {
   const openBtn = bodyEl.querySelector('#dsOpen');
   const downloadBtn = bodyEl.querySelector('#dsDownload');
   const downloadStatus = bodyEl.querySelector('#dsDownloadStatus');
+  const previewStatus = bodyEl.querySelector('#dsPreviewStatus');
   let abort = null;
   let downloadRequest = null;
+  let previewRequest = null;
   let completedBrief = '';
   let refreshTimer;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
@@ -118,17 +121,40 @@ export function renderDesignTab(bodyEl) {
   previewWidth.addEventListener('change', applyPreviewWidth);
 
   const designPath = (id) => `/designs/${id}/index.html`;
-  function refreshPreview() {
-    if (frame.isConnected && !lifetime.signal.aborted) {
-      frame.src = `${getApiBaseUrl()}${designPath(projectId)}?t=${Date.now()}`;
+  function showPreviewStatus(message) {
+    previewStatus.hidden = !message;
+    previewStatus.textContent = message;
+  }
+
+  async function refreshPreview() {
+    if (!frame.isConnected || lifetime.signal.aborted) return;
+    previewRequest?.abort();
+    const controller = new AbortController();
+    previewRequest = controller;
+    const signal = AbortSignal.any([controller.signal, lifetime.signal]);
+    const path = designPath(projectId);
+    refreshBtn.disabled = false;
+    showPreviewStatus('Checking preview…');
+    try {
+      await apiFetch(path, { method: 'HEAD', signal, cache: 'no-store', redirect: 'error' });
+      if (signal.aborted || !frame.isConnected) return;
+      frame.src = `${getApiBaseUrl()}${path}?t=${Date.now()}`;
+      previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
+      showPreviewStatus('');
+    } catch (error) {
+      if (signal.aborted || !frame.isConnected) return;
+      openBtn.disabled = downloadBtn.disabled = true;
+      showPreviewStatus(error.status === 404
+        ? 'The preview file is missing. Use Refresh preview to try again.'
+        : 'Could not check the preview. Use Refresh preview to try again.');
+    } finally {
+      if (previewRequest === controller) previewRequest = null;
     }
   }
 
   function showCompletedPreview() {
-    previewWidth.disabled = false;
-    refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = false;
     refineRow.classList.remove('hidden');
-    refreshPreview();
+    void refreshPreview();
   }
 
   async function runAgent(field, refining = false) {
@@ -205,6 +231,8 @@ export function renderDesignTab(bodyEl) {
   stopBtn.addEventListener('click', () => abort?.abort());
   newBtn.addEventListener('click', () => {
     if (bodyEl.dataset.workspaceDraft === 'true' && !window.confirm('Discard unsaved design changes?')) return;
+    previewRequest?.abort();
+    previewRequest = null;
     downloadRequest?.abort();
     downloadRequest = null;
     downloadBtn.removeAttribute('aria-disabled');
@@ -217,6 +245,7 @@ export function renderDesignTab(bodyEl) {
     applyPreviewWidth();
     previewWidth.disabled = true;
     refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = true;
+    showPreviewStatus('');
     downloadStatus.hidden = true;
     refineRow.classList.add('hidden');
     showToast({ type: 'info', message: 'New design project started.' });

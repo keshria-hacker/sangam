@@ -100,6 +100,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     return StreamingResponse(_stream(), media_type="text/event-stream")
 
 
+@router.head("/designs/{project_id}/{filename:path}", include_in_schema=False)
 @router.get("/designs/{project_id}/{filename:path}")
 async def serve_design_file(project_id: str, filename: str, request: Request):
     """Serve a generated design file for the sandboxed preview iframe."""

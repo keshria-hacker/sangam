@@ -2401,6 +2401,7 @@ def verify_design_draft_ownership(page, url):
     frontend_origin = url.rsplit('/', 1)[0]
     prototype = '<h1>Fixture design</h1>'
     download_attempts = 0
+    preview_available = True
 
     def capture_design_route(route):
         requests.append(route)
@@ -2414,6 +2415,9 @@ def verify_design_draft_ownership(page, url):
         nonlocal download_attempts
         headers = {'Access-Control-Allow-Origin': frontend_origin,
                    'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"}
+        if route.request.method == 'HEAD':
+            route.fulfill(status=200 if preview_available else 404, headers=headers)
+            return
         if route.request.resource_type == 'fetch':
             download_attempts += 1
             if download_attempts == 1:
@@ -2499,10 +2503,30 @@ def verify_design_draft_ownership(page, url):
         assert result.value.path().read_text(encoding='utf-8') == prototype
         expect(design.get_by_role('status')).to_have_text('HTML downloaded.')
 
+        preview_available = False
         page.evaluate('''() => {
             disposeDesign();
             window.disposeDesign = renderFixtureDesign(document.getElementById('designTest'));
         }''')
+        refresh = design.get_by_role('button', name='Refresh preview')
+        status = design.locator('#dsPreviewStatus')
+        expect(status).to_contain_text('The preview file is missing')
+        expect(embedded).not_to_have_attribute('src', re.compile('/designs/'))
+        expect(download).to_be_disabled()
+        preview_available = True
+        refresh.press('Enter')
+        expect(heading).to_be_visible()
+        expect(status).to_be_hidden()
+        expect(refresh).to_be_focused()
+        preview_available = False
+        refresh.press('Enter')
+        expect(status).to_contain_text('The preview file is missing')
+        expect(heading).to_be_visible()
+        preview_available = True
+        refresh.press('Enter')
+        expect(status).to_be_hidden()
+        print('PASS: Design retries a missing preview by keyboard and preserves the last loaded page during failure')
+
         expect(design.frame_locator('iframe').get_by_role('heading', name='Fixture design')).to_be_visible()
         expect(design.get_by_role('textbox', name='Refinement request')).to_be_visible()
         page.evaluate("designOwner('different-design-account')")

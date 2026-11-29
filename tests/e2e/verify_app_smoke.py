@@ -2421,12 +2421,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-tab-id="feat-work.code"]').press('Delete')
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             print('PASS: the Code wizard sends multiline fields to the real spec API and stages a selected task', flush=True)
-            page.evaluate('''async () => {
-                const {getSettingsAccount} = await import('/js/shared/settings_store.js');
-                const {openToolTab} = await import('/js/features/tabs/tabs.js');
-                localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, 'proj-browser-fixture');
-                openToolTab('create.design');
-            }''')
+            with page.expect_response(lambda response: response.request.method == 'HEAD'
+                                      and response.url.endswith('/designs/proj-browser-fixture/index.html')) as preview_check:
+                page.evaluate('''async () => {
+                    const {getSettingsAccount} = await import('/js/shared/settings_store.js');
+                    const {openToolTab} = await import('/js/features/tabs/tabs.js');
+                    localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, 'proj-browser-fixture');
+                    openToolTab('create.design');
+                }''')
+            assert preview_check.value.status == 200
             design = page.locator('[id="tabbody-feat-create.design"]')
             expect(design.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')).to_be_visible()
             with page.expect_download() as design_download:

@@ -1095,7 +1095,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve/deny tool call |
 | POST | `/api/code-agent/run` | Yes | Code agent execution (SSE) |
-| GET | `/api/designs/{project_id}/{filename}` | Yes | Design Studio generated file serving |
+| GET | `/api/designs/{project_id}/{filename}` | Yes | Serve a Design Studio preview file. The same path accepts HEAD to check availability without sending the asset body. |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
