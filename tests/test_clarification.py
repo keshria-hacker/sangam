@@ -1783,13 +1783,15 @@ async def test_claude_chart_continuation_stays_private(auth_client, monkeypatch,
 async def test_design_preview_sandbox_survives_security_middleware(auth_client, monkeypatch, tmp_path):
     project = tmp_path / "designs" / "fixture-project"
     project.mkdir(parents=True)
-    (project / "index.html").write_text("<h1>Fixture design</h1>", encoding="utf-8")
+    html = '<link rel="stylesheet" href="preview.css"><h1>Fixture design</h1>'
+    (project / "index.html").write_text(html, encoding="utf-8")
+    (project / "preview.css").write_text("h1{color:navy}", encoding="utf-8")
     (project / "notes.txt").write_text("Auxiliary fixture data", encoding="utf-8")
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root", lambda: tmp_path)
 
     preview = await auth_client.get("/api/designs/fixture-project/index.html")
     assert preview.status_code == 200
-    assert "<h1>Fixture design</h1>" in preview.text
+    assert preview.text == html
     policy = preview.headers["Content-Security-Policy"]
     assert "sandbox allow-scripts" in policy
     assert "allow-same-origin" not in policy
@@ -1797,6 +1799,10 @@ async def test_design_preview_sandbox_survives_security_middleware(auth_client, 
     assert preview.headers["X-Frame-Options"] == "SAMEORIGIN"
     assert preview.headers["X-Content-Type-Options"] == "nosniff"
     assert preview.headers["Cache-Control"] == "no-store"
+    embedded = await auth_client.get("/api/designs/fixture-project/index.html?preview=1")
+    assert embedded.status_code == 200 and 'href="data:text/css;base64,' in embedded.text
+    assert embedded.headers["Content-Security-Policy"] == policy
+    assert embedded.headers["Cache-Control"] == "no-store"
     probe = await auth_client.head("/api/designs/fixture-project/index.html")
     assert probe.status_code == 200 and probe.content == b""
     assert probe.headers["Content-Length"] == preview.headers["Content-Length"]
@@ -1808,6 +1814,7 @@ async def test_design_preview_sandbox_survives_security_middleware(auth_client, 
     assert "frame-ancestors 'none'" in denied.headers["Content-Security-Policy"]
     auth_client.cookies.clear()
     assert (await auth_client.get("/api/designs/fixture-project/index.html")).status_code == 401
+    assert (await auth_client.get("/api/designs/fixture-project/index.html?preview=1")).status_code == 401
     assert (await auth_client.head("/api/designs/fixture-project/index.html")).status_code == 401
 
 

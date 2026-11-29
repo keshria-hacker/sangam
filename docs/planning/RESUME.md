@@ -21,6 +21,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - [Design Studio preview and download](CODEX_PROGRESS.md#november-29-design-studio-preview-and-download) restores the account's last completed prototype, verifies signed-in preview across two local ports and downloads the original HTML bytes.
 - [Responsive Design previews](CODEX_PROGRESS.md#november-29-responsive-design-previews) check real phone, tablet and desktop viewport widths and keyboard scrolling, and preserve the running prototype and draft.
 - [Design preview recovery](CODEX_PROGRESS.md#november-29-design-preview-recovery) detects a missing entry file before opening the sandbox, supports retry and keeps the last loaded preview during failure.
+- [Linked Design assets](CODEX_PROGRESS.md#november-29-linked-design-assets) renders local stylesheets, classic scripts and image sources within the signed-in sandbox and preserves the original download.
 - The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`.
 - [Study narration](CODEX_PROGRESS.md#november-29-study-narration) plays owner-scoped audio beside the visible lesson or scene. The focused suite passed 30 tests and Chromium reported four Study checkpoints.
 - [Complete Study scenes](CODEX_PROGRESS.md#november-29-complete-study-scenes) keep the introduction, later sections and fenced code, and protect draft answers when users return to the full lesson. Chromium verified those changes alongside narration and outline recovery.
@@ -52,7 +53,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. GitHub CI is configured for pull requests and pushes to `main`. Branch protection and physical lower-memory devices remain unverified.
 - Attachment ownership covers new uploads, Image Studio, media jobs, media graphs, Study narration and the Chat image tool. Legacy records need ownership provenance before migration.
 - The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
-- A local Chromium fixture confirmed that the Design sandbox receives the same-site sign-in cookie for the entry page and omits it for a linked stylesheet. Linked assets need an authenticated rendering path that preserves iframe isolation.
+- The Design preview bundles supported direct links because the sandboxed stylesheet request omits the session cookie. Dynamic asset requests, JavaScript modules and cross-site entry navigation remain open.
 - The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
 
 ## Resume workflow

@@ -4,14 +4,16 @@ Sangam-native; no external product names in the API.
 """
 import json
 from fastapi import Depends, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from .. import llm
 from ..auth import get_current_user
 from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent, run_code_agent
 from ..database import get_db
+from ..design_preview import prepare_design_preview
 from ..models import UserPreference
 from .common import router
 
@@ -117,7 +119,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
 
 @router.head("/designs/{project_id}/{filename:path}", include_in_schema=False)
 @router.get("/designs/{project_id}/{filename:path}")
-async def serve_design_file(project_id: str, filename: str, request: Request):
+async def serve_design_file(project_id: str, filename: str, request: Request, preview: bool = False):
     """Serve a generated design file for the sandboxed preview iframe."""
     from fastapi import HTTPException
     # Keep a preview within the selected project, including resolved paths.
@@ -140,11 +142,16 @@ async def serve_design_file(project_id: str, filename: str, request: Request):
         raise HTTPException(status_code=404, detail="Not found")
     media = "text/html" if target.suffix.lower() == ".html" else None
     ancestors = " ".join(["'self'", *getattr(request.app.state, "design_frame_origins", [])])
-    return FileResponse(str(target), media_type=media, headers={
+    headers = {
         "Cache-Control": "no-store",
         "Content-Security-Policy": f"sandbox allow-scripts; frame-ancestors {ancestors}; object-src 'none'",
         "X-Frame-Options": "SAMEORIGIN",
-    })
+    }
+    if preview and media == "text/html" and request.method == "GET":
+        rendered = await run_in_threadpool(prepare_design_preview, target, project)
+        if rendered is not None:
+            return HTMLResponse(rendered, headers=headers)
+    return FileResponse(str(target), media_type=media, headers=headers)
 
 
 class CodeMapIn(BaseModel):

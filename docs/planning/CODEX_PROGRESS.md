@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 linked Design assets
+
+The signed-in Design preview embeds directly linked project-local stylesheets, classic scripts and images. The original entry file remains the HTML download. The parser reads at most 1 MiB of source, examines at most 64 supported asset references and embeds at most 4 MiB of raw linked bytes. It resolves assets inside the project and leaves unsupported or external references in the HTML. The authenticated API response keeps the no-store and sandbox headers.
+
+The first real-app run caught incorrect asset replacements when multiple HTML tags shared a line. A compact-source regression and a direct sandbox fixture then verified stylesheet rendering, script initialization and image loading. Five focused backend checks passed, including source preservation, size limits and authentication.
+
 ## November 29 approval expiry and audit privacy
 
 Approval timeouts carry their decision identifier, so the Run Log closes the matching controls. Unavailable decisions also close their controls. A temporary error returns keyboard focus to the chosen action. A final decision or timeout moves focus to its status when appropriate. Chat and the Agents workspace pass their cancellation signal to review cards.

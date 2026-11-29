@@ -38,7 +38,9 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII="
-DESIGN_FIXTURE = '<!doctype html><title>Saved Design</title><h1>Private Design fixture</h1>'
+DESIGN_FIXTURE = ('<!doctype html><title>Saved Design</title><link rel="stylesheet" href="preview.css">'
+                  '<script defer src="preview.js"></script><h1>Private Design fixture</h1>'
+                  '<img src="pixel.png" alt="Fixture preview image">')
 
 def _audio_fixture():
     clip = io.BytesIO()
@@ -2431,7 +2433,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 }''')
             assert preview_check.value.status == 200
             design = page.locator('[id="tabbody-feat-create.design"]')
-            expect(design.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')).to_be_visible()
+            prototype = design.frame_locator('iframe')
+            prototype_heading = prototype.get_by_role('heading', name='Private Design fixture')
+            expect(prototype_heading).to_be_visible()
+            expect(prototype_heading).to_have_css('color', 'rgb(27, 66, 99)')
+            expect(prototype_heading).to_have_attribute('data-script-ready', 'true')
+            expect(prototype.get_by_role('img', name='Fixture preview image')).to_have_js_property('naturalWidth', 1)
             with page.expect_download() as design_download:
                 design.get_by_role('button', name='Download HTML').press('Enter')
             assert design_download.value.suggested_filename == 'index.html'
@@ -2439,7 +2446,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-tab-id="feat-create.design"]').press('Delete')
             page.locator('#mainTab').click()
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
-            print('PASS: Design restores a signed-in sandboxed preview across local origins and downloads the exact HTML', flush=True)
+            print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads the exact original HTML', flush=True)
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="analyze"]').press('Enter')
             expect(page.locator('#modeBtn')).to_contain_text('Analyze')
@@ -4816,6 +4823,10 @@ def main():
         design_directory = code_workspace / 'designs' / 'proj-browser-fixture'
         design_directory.mkdir(parents=True)
         (design_directory / 'index.html').write_text(DESIGN_FIXTURE, encoding='utf-8')
+        (design_directory / 'preview.css').write_text('h1{color:rgb(27,66,99)}', encoding='utf-8')
+        (design_directory / 'preview.js').write_text(
+            "document.querySelector('h1').dataset.scriptReady = 'true';", encoding='utf-8')
+        (design_directory / 'pixel.png').write_bytes(base64.b64decode(GENERATED_PNG))
         backend_cwd = snapshot / 'backend-cwd'
         backend_cwd.mkdir()
         environment = {key: value for key, value in os.environ.items() if key.upper() in {

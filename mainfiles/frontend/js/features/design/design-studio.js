@@ -138,7 +138,7 @@ export function renderDesignTab(bodyEl) {
     try {
       await apiFetch(path, { method: 'HEAD', signal, cache: 'no-store', redirect: 'error' });
       if (signal.aborted || !frame.isConnected) return;
-      frame.src = `${getApiBaseUrl()}${path}?t=${Date.now()}`;
+      frame.src = `${getApiBaseUrl()}${path}?preview=1&t=${Date.now()}`;
       previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
       showPreviewStatus('');
     } catch (error) {
