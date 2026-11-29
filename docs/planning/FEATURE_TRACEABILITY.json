@@ -4615,7 +4615,7 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/frontend/js/features/runs/runs.js", "mainfiles/frontend/js/features/chat/message_view.js", "mainfiles/backend/providers/__init__.py", "mainfiles/backend/api_routes/chat_media.py", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Activity and Chat open saved artifacts in Documents. Chat supports generated charts, source artifacts and attachment tabs for eligible OpenRouter image and OpenAI WAV replies. External binary artifacts remain open.",
+    "decision": "Activity and Chat open saved artifacts in Documents. Chat supports generated charts, source artifacts and attachment tabs for eligible OpenRouter image and OpenAI WAV replies. Images from the shared Chat tool reopen through saved replies and branches. External binary artifacts remain open.",
     "acceptance": "Open generated artifacts.",
     "tests": ["Chromium verifies a generated line chart can be saved, reopened after reload and viewed at its original revision. The API preserves the chart type and stores generated HTML as source.", "2026-11-27: The scoped attachment API verifies generated PNG and WAV fixtures, branch access and cleanup. Windows and Ubuntu Chromium open and download the original image bytes from a typed provider fixture."],
     "commits": []

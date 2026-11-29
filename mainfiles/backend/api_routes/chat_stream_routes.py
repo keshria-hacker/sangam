@@ -84,7 +84,7 @@ from ..providers.mistral_models import mistral_chat_capabilities, mistral_chat_p
 from ..providers.openai_models import openai_chat_profile
 from ..tools.charts import requested_chart_tool
 from .chat_audio import CHAT_AUDIO_CONTENT_TYPE, ChatAudioRequestRoute, is_chat_audio_request, validate_chat_wav
-from .chat_media import GeneratedMediaBuffer, prune_generated_media
+from .chat_media import TOOL_IMAGE_LIMIT, GeneratedMediaBuffer, generated_tool_image, prune_generated_media
 from .chats_routes import (
     ChatHistoryConflict,
     advance_chat_history,
@@ -898,6 +898,7 @@ async def chat_stream(  # noqa: PLR0912
             committed = False
             # Wave-2 evidence collectors (see module helpers above).
             stream_tool_calls: dict[str, dict] = {}
+            tool_images: dict[str, dict] = {}
             stream_citations: list[dict] = []
             stream_artifacts: list[dict] = []
             media = GeneratedMediaBuffer()
@@ -1108,6 +1109,15 @@ async def chat_stream(  # noqa: PLR0912
                         tc["status"] = "completed"
                         if meta.get("error") or meta.get("is_error") is True:
                             tc["error"] = meta.get("error") or True
+                        elif tc["name"] == "generate_image" and len(tool_images) < TOOL_IMAGE_LIMIT:
+                            result = meta.get("data")
+                            media_id = result.get("media_id") if isinstance(result, dict) else None
+                            if isinstance(media_id, str) and media_id not in tool_images:
+                                attachment = await asyncio.to_thread(
+                                    generated_tool_image, media_id, user_id=current_user.id,
+                                )
+                                if attachment is not None:
+                                    tool_images[media_id] = attachment
                     elif event.type == ResponseEventType.CITATION:
                         if cite := _stream_citation(event.metadata, event.content):
                             stream_citations.append(cite)
@@ -1167,7 +1177,7 @@ async def chat_stream(  # noqa: PLR0912
                     except Exception as exc:  # noqa: BLE001 — never break persistence
                         logger.warning("Uncertainty post-processing failed: %s", exc)
 
-                saved_media = media.metadata() if provider_completed else []
+                saved_media = [*media.metadata(), *tool_images.values()] if provider_completed else []
                 if payload.replace_response_id and payload.reply_media and not any(
                     attachment["kind"] == payload.reply_media for attachment in saved_media
                 ):
@@ -1240,10 +1250,10 @@ async def chat_stream(  # noqa: PLR0912
                         raise ChatHistoryConflict()
                 else:
                     stream_db.add(Message(chat_id=chat.id, role="assistant", created_at=datetime.now(UTC), **response_fields))
-                if saved_media:
+                if media.assets and provider_completed:
                     stream_db.add_all(media.assets)
                 await stream_db.flush()
-                if saved_media:
+                if media.assets and provider_completed:
                     stream_db.add_all(ChatMediaReference(message_id=response_message_id, media_id=item.id)
                                       for item in media.assets)
                 history_revision = await read_chat_history_revision(stream_db, chat.id)

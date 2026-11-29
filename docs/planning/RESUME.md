@@ -11,6 +11,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 ## Current work
 
 - [Private Chat image tool output](CODEX_PROGRESS.md#november-29-private-chat-image-tool-output) saves generated images under the authenticated account. The focused image suite passed 23 tests, including simultaneous streams from two accounts.
+- [Saved image tool attachments](CODEX_PROGRESS.md#november-29-saved-image-tool-attachments) reopen the original image through saved and branched Chat replies. The focused suite passed 38 tests.
 - The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`.
 - [Study narration](CODEX_PROGRESS.md#november-29-study-narration) plays owner-scoped audio beside the visible lesson or scene. The focused suite passed 30 tests and Chromium reported four Study checkpoints.
 - [Complete Study scenes](CODEX_PROGRESS.md#november-29-complete-study-scenes) keep the introduction, later sections and fenced code, and protect draft answers when users return to the full lesson. Chromium verified those changes alongside narration and outline recovery.
@@ -38,7 +39,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 
 - SG-0094 and SG-0147 now have owner-scoped original-file download and deletion from Files, with preview and original download from a saved Chat attachment. Legacy original files without an owner still need an upgrade plan. SG-0376 covers supported local generated formats. Live provider accounts and remote artifact URLs remain open.
 - The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. GitHub CI is configured for pull requests and pushes to `main`. Branch protection and physical lower-memory devices remain unverified.
-- Attachment ownership covers new uploads, Image Studio, media jobs, media graphs, Study narration and the Chat image tool. Persisting tool-generated images as reply attachments is the next media batch. Legacy records need ownership provenance before migration.
+- Attachment ownership covers new uploads, Image Studio, media jobs, media graphs, Study narration and the Chat image tool. Legacy records need ownership provenance before migration.
 - The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
 - The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
 

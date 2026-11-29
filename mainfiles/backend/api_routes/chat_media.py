@@ -11,11 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import ChatGeneratedMedia, ChatMediaReference, new_id
 from ..response_events import ResponseEvent, ResponseEventType
 from ..schemas import MediaAttachment
-from .media_routes import _matches_image_header
+from .media_routes import _matches_image_header, load_media_attachment, media_attachment_url
 
 
 _BYTES_LIMIT = 8 * 1024 * 1024
 _COUNT_LIMIT = 8
+TOOL_IMAGE_LIMIT = 8
 _DATA_HEADER = re.compile(r"data:([a-z0-9/+.-]{1,32});base64,", re.ASCII)
 _FORMATS = {
     "image/png": ("image", "png"),
@@ -34,6 +35,17 @@ def _matches_audio_header(content: bytes, extension: str) -> bool:
     if extension == "ogg":
         return content.startswith(b"OggS")
     return content.startswith(b"ID3") or (len(content) >= 2 and content[0] == 255 and content[1] & 224 == 224)
+
+
+def generated_tool_image(media_id: str, *, user_id: str) -> dict | None:
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=True)
+    if attachment is None or _FORMATS.get(attachment.mime_type, (None, None))[0] != "image":
+        return None
+    if attachment.kind != "image":
+        return None
+    return attachment.model_copy(update={
+        "generated": True, "url": media_attachment_url(media_id),
+    }).model_dump(mode="json")
 
 
 class GeneratedMediaBuffer:

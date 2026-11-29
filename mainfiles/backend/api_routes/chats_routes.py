@@ -41,7 +41,7 @@ from .artifacts_routes import (
 from .chat_media import prune_generated_media
 from .common import chat_text_matches, router, visible_chat_scope
 from .files_routes import read_file_preview
-from .media_routes import media_file_response, read_media_items
+from .media_routes import media_attachment_url, media_file_response, read_media_items
 from .projects_routes import _owned_project, lock_owned_project, project_context_revision
 
 
@@ -635,8 +635,15 @@ async def get_chat_attachment(
     if attachment_id in (source.file_ids or "").split(",") and re.fullmatch(r"[a-f0-9]{12}", attachment_id):
         preview = await read_file_preview(attachment_id, db, current_user.id)
         return JSONResponse(preview.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
-    if any(item.get("id") == attachment_id and not item.get("generated") for item in read_media_items(source.media_json)):
-        return media_file_response(attachment_id, user_id=current_user.id)
+    attachment = next(
+        (item for item in read_media_items(source.media_json) if item.get("id") == attachment_id),
+        None,
+    )
+    if attachment is not None:
+        if not attachment.get("generated"):
+            return media_file_response(attachment_id, user_id=current_user.id)
+        if attachment.get("url") == media_attachment_url(attachment_id):
+            return media_file_response(attachment_id, user_id=current_user.id, require_owner=True)
     raise HTTPException(status_code=404, detail="Attachment not found in this message")
 
 

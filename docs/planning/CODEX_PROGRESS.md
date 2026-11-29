@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 saved image tool attachments
+
+Chat keeps an account-owned image reference with the completed reply, including when the provider returns an image without accompanying text. The attachment viewer reads the original stored image through the signed-in account. Copies of the reply in a branch keep the same reference.
+
+The 38-test Chat, media and route suite passed. Its two-account fixture verified reopening and branching, duplicate result handling and exclusion of legacy ownerless media from newly generated attachments.
+
 ## November 29 private Chat image tool output
 
 The authenticated API binds the tool owner for the request and its streams. Chat's shared image tool saves the image with this owner. A tool call without an authenticated account returns an error before writing media.

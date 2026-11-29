@@ -179,10 +179,11 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
     from types import SimpleNamespace
 
     from backend import llm
+    from backend.api_routes.media_routes import save_media_file
     from backend.auth import _hash_password
     from backend.image_gen.engines import GeneratedImage
     from backend.models import User
-    from backend.response_events import ResponseEventBuilder
+    from backend.response_events import ResponseEventBuilder, ResponseEventType
     from backend.tools.builtin import generate_image_handler, generate_image_tool
     from backend.tools.executor import ToolExecutor
     from backend.tools.registry import ToolRegistry
@@ -197,6 +198,7 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
     monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
     assert "signed-in account" in (await generate_image_handler("Unscoped fixture"))["error"]
     assert not settings.UPLOAD_DIR.exists()
+    legacy = save_media_file(image_bytes, "legacy.png", "image/png")
 
     registry = ToolRegistry()
     registry.register(generate_image_tool)
@@ -219,9 +221,11 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
         media_urls[prompt] = result.data["image_url"]
         builder = ResponseEventBuilder("ollama", request["model_id"], request["message_id"])
         yield builder.message_start()
-        for event in builder.text_delta(result.data["markdown"]):
-            yield event
-        yield builder.text_end()
+        for call_id, media_id in (("image", result.data["media_id"]),
+                                  ("repeat", result.data["media_id"]), ("legacy", legacy.id)):
+            yield builder.event(ResponseEventType.TOOL_RESULT, metadata={
+                "tool_call_id": call_id, "name": "generate_image", "data": {"media_id": media_id},
+            })
         yield builder.message_end()
 
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
@@ -255,6 +259,28 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
             owned = await owner.get(media_url)
             assert owned.status_code == 200 and owned.content == image_bytes
             assert (await other.get(media_url)).status_code == 404
+            chat_id = next(data for name, data in _sse_frames(streams[index].text) if name == "chat_id")
+            history_path = f"/api/chats/{chat_id}"
+            persisted = await owner.get(history_path)
+            assert persisted.status_code == 200
+            message = persisted.json()["messages"][-1]
+            assert message["role"] == "assistant"
+            assert message["content"] == "Generated image."
+            attachment, = message["media"]
+            assert attachment["generated"] is True and attachment["url"] == media_url
+            attachment_path = f"{history_path}/messages/{message['id']}/attachments/{attachment['id']}"
+            opened = await owner.get(attachment_path)
+            assert opened.status_code == 200 and opened.content == image_bytes
+            assert (await other.get(attachment_path)).status_code == 404
+            if index == 0:
+                branch = await owner.post(f"{history_path}/branches", json={
+                    "message_id": message["id"], "model": "ollama::test-model",
+                })
+                assert branch.status_code == 201, branch.text
+                branch_path = f"/api/chats/{branch.json()['id']}"
+                copy = (await owner.get(branch_path)).json()["messages"][-1]
+                copied = await owner.get(f"{branch_path}/messages/{copy['id']}/attachments/{attachment['id']}")
+                assert copied.status_code == 200 and copied.content == image_bytes
 
     assert "signed-in account" in (await generate_image_handler("After streams"))["error"]
 

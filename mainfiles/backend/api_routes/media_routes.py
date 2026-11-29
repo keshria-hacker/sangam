@@ -53,6 +53,10 @@ def _sidecar_path(media_id: str) -> Path:
     return _media_dir() / f"{media_id}.json"
 
 
+def media_attachment_url(media_id: str) -> str:
+    return f"{settings.API_PREFIX}/media/{media_id}"
+
+
 def save_media_file(
     data: bytes, filename: str, mime_type: str, *, owner_id: str | None = None,
 ) -> MediaAttachment:
@@ -74,7 +78,7 @@ def save_media_file(
         filename=safe_name,
         mime_type=mime_type,
         size_bytes=len(data),
-        url=f"{settings.API_PREFIX}/media/{media_id}",
+        url=media_attachment_url(media_id),
         created_at=datetime.now(UTC),
     )
     metadata = attachment.model_dump(mode="json")
@@ -84,7 +88,9 @@ def save_media_file(
     return attachment
 
 
-def load_media_attachment(media_id: str, *, user_id: str | None = None) -> MediaAttachment | None:
+def load_media_attachment(
+    media_id: str, *, user_id: str | None = None, require_owner: bool = False,
+) -> MediaAttachment | None:
     """Load a stored media attachment's metadata (used by chat pipeline)."""
     if not isinstance(media_id, str) or not _MEDIA_ID.fullmatch(media_id):
         return None
@@ -99,6 +105,8 @@ def load_media_attachment(media_id: str, *, user_id: str | None = None) -> Media
             owner_id = data.pop("owner_id")
             if not isinstance(owner_id, str) or not owner_id or owner_id != user_id:
                 return None
+        elif require_owner:
+            return None
         attachment = MediaAttachment(**data)
         return attachment if attachment.id == media_id else None
     except (OSError, RuntimeError, TypeError, ValueError):
@@ -260,11 +268,13 @@ async def get_media(media_id: str, current_user=Depends(get_current_user)):
     return media_file_response(media_id, user_id=current_user.id)
 
 
-def media_file_response(media_id: str, *, user_id: str | None = None) -> FileResponse:
+def media_file_response(
+    media_id: str, *, user_id: str | None = None, require_owner: bool = False,
+) -> FileResponse:
     """Serve a stored media file by id."""
     if not _MEDIA_ID.fullmatch(media_id or ""):
         raise HTTPException(status_code=400, detail="Invalid media id")
-    attachment = load_media_attachment(media_id, user_id=user_id)
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=require_owner)
     if attachment is None:
         raise HTTPException(status_code=404, detail="Media not found")
     stored = _stored_media_file(attachment)
