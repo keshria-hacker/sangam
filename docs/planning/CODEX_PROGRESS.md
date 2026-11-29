@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 private image and audio uploads
+
+New image and audio uploads store account ownership in their media metadata. Direct downloads, Chat attachment reads, and both ordinary and staged transcription check ownership. Speech and audiobook job outputs belong to the submitting account. Existing installation media remains accessible according to its stored metadata.
+
+Eighteen focused media tests passed. A two-account fixture verifies direct download, transcription access and generated WAV ownership using synthetic media and engine fixtures.
+
 ## November 29 conversation ownership and timestamps
 
 Explicitly created conversations, first-send conversations, branches and project restores record the signed-in account. The existing visibility policy still applies to legacy ownerless conversations. New conversations and messages use per-record timestamp defaults.

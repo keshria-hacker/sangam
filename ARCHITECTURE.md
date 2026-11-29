@@ -1151,7 +1151,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/projects/{id}/notes/{note_id}` | Yes | Add or remove a notebook note reference |
 | GET | `/api/projects/{id}/webpage-options` | Yes | Find eligible saved notebook webpages by URL or notebook name |
 | PUT | `/api/projects/{id}/webpages/{source_id}` | Yes | Add or remove a saved webpage reference |
-| POST | `/api/media/upload` | Yes | Upload image/audio, returns attachment |
+| POST | `/api/media/upload` | Yes | Upload an image or audio file as an account-owned attachment |
 | GET | `/api/media/{media_id}` | Yes | Serve stored media file |
 | GET | `/api/user/settings` | Yes | Get all settings (Phase 2) |
 | PUT | `/api/user/settings` | Yes | Update settings |

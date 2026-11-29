@@ -218,7 +218,7 @@ def test_media_content_parts_builder(tmp_path, monkeypatch):
 
 def test_upload_and_serve_media(tmp_path, monkeypatch):
     """End-to-end: upload a PNG via the route function, then serve it back."""
-
+    from types import SimpleNamespace
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path)
 
@@ -238,11 +238,13 @@ def test_upload_and_serve_media(tmp_path, monkeypatch):
         headers = {}
 
     async def go():
-        att = await media_routes.upload_media(FakeRequest(), FakeUpload())
+        user = SimpleNamespace(id="fixture-user")
+        att = await media_routes.upload_media(FakeRequest(), FakeUpload(), user)
         assert att.kind == "image"
         assert att.size_bytes == len(png)
-        assert media_routes.load_media_attachment(att.id) is not None
-        resp = media_routes.media_file_response(att.id)
+        assert media_routes.load_media_attachment(att.id, user_id=user.id) is not None
+        assert media_routes.load_media_attachment(att.id, user_id="another-user") is None
+        resp = media_routes.media_file_response(att.id, user_id=user.id)
         assert resp.status_code == 200
         # unknown id -> 404
         with pytest.raises(HTTPException):
@@ -253,7 +255,7 @@ def test_upload_and_serve_media(tmp_path, monkeypatch):
                 return b"plain text"[:size]
 
         with pytest.raises(HTTPException) as wrong_format:
-            await media_routes.upload_media(FakeRequest(), WrongImage())
+            await media_routes.upload_media(FakeRequest(), WrongImage(), user)
         assert wrong_format.value.status_code == 415
         return att
 

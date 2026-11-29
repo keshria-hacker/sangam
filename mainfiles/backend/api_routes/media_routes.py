@@ -18,6 +18,7 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from ..config import settings
@@ -207,7 +208,7 @@ def _matches_image_header(contents: bytes, extension: str) -> bool:
 
 
 @router.post("/media/upload", response_model=MediaAttachment)
-async def upload_media(request: Request, file: UploadFile):
+async def upload_media(request: Request, file: UploadFile, current_user=Depends(get_current_user)):
     """Upload an image or audio file; returns a MediaAttachment.
 
     The attachment id can then be passed as `media_ids` on /chat/stream and
@@ -249,7 +250,9 @@ async def upload_media(request: Request, file: UploadFile):
         if detected_mime not in allowed_mimes:
             raise HTTPException(status_code=415, detail=f"MIME mismatch: {detected_mime}")
 
-    return save_media_file(contents, filename, detected_mime or allowed_mimes[0])
+    return await run_in_threadpool(
+        save_media_file, contents, filename, detected_mime or allowed_mimes[0], owner_id=current_user.id,
+    )
 
 
 @router.get("/media/{media_id}")

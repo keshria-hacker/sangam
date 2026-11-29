@@ -16,7 +16,6 @@ as gated on consent + audit, and the user has not confirmed it.
 import json
 import uuid
 from datetime import datetime, UTC
-from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -53,7 +52,20 @@ class MediaJobIn(BaseModel):
     chapters: list[dict] | None = None
 
 
-def _run_pipeline_stage(stage: dict, inp: dict) -> dict:
+def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
+    from .media_routes import _stored_media_file, load_media_attachment
+    from ..voice import transcribe
+
+    attachment = load_media_attachment(media_id, user_id=user_id)
+    if attachment is None or attachment.kind != "audio":
+        raise RuntimeError("Audio media not found")
+    path = _stored_media_file(attachment)
+    if path is None:
+        raise RuntimeError("Audio file not found on disk")
+    return {"text": transcribe(path.read_bytes(), attachment.filename)}
+
+
+def _run_pipeline_stage(stage: dict, inp: dict, user_id: str) -> dict:
     """Execute one pipeline stage through existing engines / pure
     helpers. Unknown actions were rejected at creation (422); an
     engine failure here fails the job with the engine's message."""
@@ -79,18 +91,10 @@ def _run_pipeline_stage(stage: dict, inp: dict) -> dict:
         from ..voice import synthesize
         audio, mime = synthesize(sinput.get("text", inp.get("text", "")),
                                  sinput.get("voice", inp.get("voice")))
-        att = save_media_file(audio, f"pipeline-{stage.get('name', 'audio')}.wav", mime)
+        att = save_media_file(audio, f"pipeline-{stage.get('name', 'audio')}.wav", mime, owner_id=user_id)
         return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type}
     if action == "transcribe":
-        from ..api_routes.media_routes import _media_dir, load_media_attachment
-        from ..voice import transcribe
-        att = load_media_attachment(sinput.get("media_id", inp.get("media_id", "")))
-        if not att:
-            raise RuntimeError("Audio media not found")
-        path = _media_dir() / f"{att.id}.{Path(att.filename).suffix.lstrip('.') or 'bin'}"
-        if not path.exists():
-            raise RuntimeError("Audio file not found on disk")
-        return {"text": transcribe(path.read_bytes(), att.filename)}
+        return _transcribe_job_audio(sinput.get("media_id", inp.get("media_id", "")), user_id)
     if action == "diagram_validate":
         from ..diagram_ir import validate_diagram
         doc = sinput.get("diagram") or inp.get("diagram")
@@ -146,7 +150,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
 
     async with AsyncSessionLocal() as db:
         job = await db.get(MediaJob, job_id)
-        if not job:
+        if not job or job.user_id != user_id:
             return
         inp0 = json.loads(job.input_json or "{}")
         prev = json.loads(job.result_json or "{}")
@@ -177,7 +181,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 for idx in range(start_at, len(stages)):
                     stage = stages[idx]
                     stage_states[idx]["status"] = "running"
-                    stage_results[stage.get("name")] = _run_pipeline_stage(stage, inp)
+                    stage_results[stage.get("name")] = _run_pipeline_stage(stage, inp, user_id)
                     stage_states[idx]["status"] = "done"
                     if stage.get("checkpoint_required"):
                         job.result_json = json.dumps({
@@ -209,23 +213,14 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                     for span in chapter["spans"]:
                         out = synthesize_chunked(span["text"], inp.get("voice"))
                         att = save_media_file(out["audio"], "audiobook-span.wav",
-                                              out["mime"])
+                                              out["mime"], owner_id=user_id)
                         rendered.append({"chapter": chapter["title"],
                                          "media_id": att.id, "url": att.url})
                 result = {"plan": plan, "rendered": rendered}
             elif job.kind == "transcribe":
                 if not is_enabled("voice"):
                     raise RuntimeError("Voice is not enabled")
-                from ..api_routes.media_routes import _media_dir, load_media_attachment
-                from ..voice import transcribe
-
-                att = load_media_attachment(inp.get("media_id", ""))
-                if not att:
-                    raise RuntimeError("Audio media not found")
-                path = _media_dir() / f"{att.id}.{Path(att.filename).suffix.lstrip('.') or 'bin'}"
-                if not path.exists():
-                    raise RuntimeError("Audio file not found on disk")
-                result = {"text": transcribe(path.read_bytes(), att.filename)}
+                result = _transcribe_job_audio(inp.get("media_id", ""), user_id)
             elif job.kind in ("tts", "dub"):
                 if not is_enabled("voice"):
                     raise RuntimeError("Voice is not enabled")
@@ -233,7 +228,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 from ..voice import synthesize
 
                 audio, mime = synthesize(inp.get("text", ""), inp.get("voice"))
-                att = save_media_file(audio, f"media-job-{job.id}.wav", mime)
+                att = save_media_file(audio, f"media-job-{job.id}.wav", mime, owner_id=user_id)
                 result = {"media_id": att.id, "url": att.url, "mime_type": att.mime_type}
             elif job.kind == "image":
                 if not is_enabled("image_gen"):

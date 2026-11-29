@@ -69,6 +69,7 @@
 - Knowledge bundles record which sections are included, unavailable or partial. Successful upload pages remain in the bundle if a later page fails, and a saved-memory store failure reports an error.
 - The standalone saved-memory download includes all visible records, including inventories over 200 entries. An interrupted download can be retried from the same control.
 - Knowledge export keeps its place when uploads are added or removed during pagination. New uploads record their own creation times.
+- Image and audio uploads belong to the signed-in account. Media jobs check the owner's access before transcribing and keep generated audio in that account.
 
 - Files can upload documents, filter by project, and add or remove project links. File search and extracted text previews offer keyboard retry.
 - Files keeps a selected upload pointed at its chosen destination while the file list is filtered. Projects preserves upload, new conversation and snapshot drafts until the user submits or discards them.

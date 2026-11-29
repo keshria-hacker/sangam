@@ -106,3 +106,94 @@ def test_media_jobs_tts_and_image_and_failure(tmp_path, monkeypatch):
     # by the job's user_id filter in list; here just check 404 for
     # a nonexistent id.)
     assert client.get("/api/media-jobs/mj-doesnotexist", headers=h).status_code == 404
+
+
+def test_owned_uploads_stay_private_through_media_jobs(tmp_path, monkeypatch):
+    import asyncio
+    import io
+    import secrets
+    import wave
+    from base64 import b64decode
+
+    from backend.api_routes.media_routes import save_media_file
+    from backend.auth import _hash_password
+    from backend.config import settings
+    from backend.database import AsyncSessionLocal
+    from backend.models import User
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("backend.feature_flags.is_enabled", lambda name: True)
+    client = _api_client(tmp_path, monkeypatch)
+    owner_headers = _auth(client)
+
+    credentials = {"username": "second_media_reader", "password": "MediaReader123!"}
+
+    async def seed_reader():
+        salt = secrets.token_hex(16)
+        async with AsyncSessionLocal() as db:
+            db.add(User(username=credentials["username"], password_salt=salt,
+                        password_hash=_hash_password(credentials["password"], salt)))
+            await db.commit()
+
+    asyncio.run(seed_reader())
+    reader = TestClient(client.app)
+    login = reader.post("/api/auth/login", json=credentials)
+    assert login.status_code == 200, login.text
+    reader_headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}",
+        "X-CSRF-Token": login.json()["csrf_token"],
+    }
+
+    recording = io.BytesIO()
+    with wave.open(recording, "wb") as audio:
+        audio.setparams((1, 2, 8000, 0, "NONE", ""))
+        audio.writeframes(bytes(1600))
+    samples = recording.getvalue()
+    picture = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR7sAAAAASUVORK5CYII="
+    )
+    uploaded_audio = None
+    for filename, data, mime in (
+        ("voice.wav", samples, "audio/wav"),
+        ("picture.png", picture, "image/png"),
+    ):
+        upload = client.post("/api/media/upload", headers=owner_headers, files={"file": (filename, data, mime)})
+        assert upload.status_code == 200, upload.text
+        attachment = upload.json()
+        assert client.get(attachment["url"], headers=owner_headers).content == data
+        assert reader.get(attachment["url"], headers=reader_headers).status_code == 404
+        if mime == "audio/wav":
+            uploaded_audio = attachment
+    assert uploaded_audio is not None
+    legacy = save_media_file(samples, "installation.wav", "audio/wav")
+    assert reader.get(legacy.url, headers=reader_headers).content == samples
+
+    read_calls = []
+
+    def transcribe(data, filename):
+        read_calls.append((data, filename))
+        return "Fixture audio transcript"
+
+    monkeypatch.setattr("backend.voice.transcribe", transcribe)
+    monkeypatch.setattr("backend.voice.synthesize", lambda *args: (samples, "audio/wav"))
+    payload = {"kind": "transcribe", "media_id": uploaded_audio["id"]}
+    for job_body in (
+        payload,
+        {**payload, "pipeline": {"stages": [{"name": "transcript", "action": "transcribe"}]}},
+    ):
+        job = client.post("/api/media-jobs", json=job_body, headers=owner_headers)
+        assert job.status_code == 202, job.text
+        assert _poll(client, job.json()["id"], owner_headers)["status"] == "succeeded"
+        restricted = reader.post("/api/media-jobs", json=job_body, headers=reader_headers)
+        assert restricted.status_code == 202, restricted.text
+        rejected = _poll(reader, restricted.json()["id"], reader_headers)
+        assert rejected["status"] == "failed" and rejected["error"] == "Audio media not found"
+    assert read_calls == [(samples, "voice.wav"), (samples, "voice.wav")]
+
+    generated = client.post("/api/media-jobs", json={"kind": "tts", "text": "Fixture"}, headers=owner_headers)
+    assert generated.status_code == 202, generated.text
+    output = _poll(client, generated.json()["id"], owner_headers)
+    assert output["status"] == "succeeded"
+    assert client.get(output["result"]["url"], headers=owner_headers).content == samples
+    assert reader.get(output["result"]["url"], headers=reader_headers).status_code == 404
