@@ -173,6 +173,92 @@ async def test_new_conversations_use_the_creators_account_and_request_time(auth_
             assert (await reader.get(f"/api/chats/{chat_id}/export")).status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_client, monkeypatch, tmp_path):
+    import secrets
+    from types import SimpleNamespace
+
+    from backend import llm
+    from backend.auth import _hash_password
+    from backend.image_gen.engines import GeneratedImage
+    from backend.models import User
+    from backend.response_events import ResponseEventBuilder
+    from backend.tools.builtin import generate_image_handler, generate_image_tool
+    from backend.tools.executor import ToolExecutor
+    from backend.tools.registry import ToolRegistry
+    from backend.tools.schemas import ToolCall
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("backend.tools.builtin.is_enabled", lambda name: name == "image_gen")
+    image_bytes = b"\x89PNG\r\n\x1a\nfixture"
+    engine = SimpleNamespace(
+        name="image-fixture", generate=lambda *args, **kwargs: [GeneratedImage(image_bytes, "image/png")],
+    )
+    monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
+    assert "signed-in account" in (await generate_image_handler("Unscoped fixture"))["error"]
+    assert not settings.UPLOAD_DIR.exists()
+
+    registry = ToolRegistry()
+    registry.register(generate_image_tool)
+    executor = ToolExecutor(registry)
+    both_streams_started = asyncio.Event()
+    arrived = 0
+    media_urls = {}
+
+    async def stream_fixture(**request):
+        nonlocal arrived
+        prompt = request["messages"][-1]["content"]
+        arrived += 1
+        if arrived == 2:
+            both_streams_started.set()
+        await asyncio.wait_for(both_streams_started.wait(), timeout=10)
+        result, = await executor.execute_multiple([
+            ToolCall(id="image-fixture", name="generate_image", arguments={"prompt": prompt}),
+        ])
+        assert not result.is_error, result.content
+        media_urls[prompt] = result.data["image_url"]
+        builder = ResponseEventBuilder("ollama", request["model_id"], request["message_id"])
+        yield builder.message_start()
+        for event in builder.text_delta(result.data["markdown"]):
+            yield event
+        yield builder.text_end()
+        yield builder.message_end()
+
+    monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
+    credentials = {"username": "image_stream_reader", "password": "PictureFixture123"}
+    salt = secrets.token_hex(16)
+    async with AsyncSessionLocal() as db:
+        db.add(User(username=credentials["username"], password_salt=salt,
+                    password_hash=_hash_password(credentials["password"], salt)))
+        await db.commit()
+
+    first_prompt = "Draw a small village and the clouds above it in a quiet evening."
+    second_prompt = "Draw a sailboat approaching a quiet harbor in the early evening."
+
+    def request_for(prompt):
+        return {"model": "ollama::test-model", "messages": [{"role": "user", "content": prompt}]}
+
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as reader:
+        login = await reader.post("/api/auth/login", json=credentials)
+        assert login.status_code == 200, login.text
+        reader.headers["X-CSRF-Token"] = login.json()["csrf_token"]
+        streams = await asyncio.gather(
+            auth_client.post("/api/chat/stream", json=request_for(first_prompt)),
+            reader.post("/api/v1/chat/stream", json=request_for(second_prompt)),
+        )
+        assert all(response.status_code == 200 for response in streams)
+        for index, (owner, other, prompt) in enumerate(
+            [(auth_client, reader, first_prompt), (reader, auth_client, second_prompt)],
+        ):
+            media_url = media_urls[prompt]
+            assert media_url in streams[index].text
+            owned = await owner.get(media_url)
+            assert owned.status_code == 200 and owned.content == image_bytes
+            assert (await other.get(media_url)).status_code == 404
+
+    assert "signed-in account" in (await generate_image_handler("After streams"))["error"]
+
+
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     """Minimal SSE frame parser for assertions (event line + data)."""
     frames = []

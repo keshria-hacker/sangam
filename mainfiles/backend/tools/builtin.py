@@ -267,14 +267,17 @@ async def generate_image_handler(
     prompt: str, style: str | None = None, size: str | None = None
 ) -> dict[str, Any]:
     """Generate an image from a text prompt via the configured engine."""
-    from ..config import settings as _settings
+    from ..auth import tool_owner_id
 
     if not is_enabled("image_gen"):
         return {"error": "Image generation is not enabled (FEATURE_IMAGE_GEN=false)."}
+    owner_id = tool_owner_id.get()
+    if not owner_id:
+        return {"error": "Image generation requires a signed-in account."}
     try:
-        from ..image_gen import ImageGenError, generate_images
+        from ..image_gen import generate_images
 
-        attachments = generate_images(prompt, style=style, size=size, n=1)
+        attachments = generate_images(prompt, style=style, size=size, n=1, owner_id=owner_id)
     except Exception as exc:  # noqa: BLE001 — report, never raise
         return {"error": f"Image generation failed: {exc}"}
     if not attachments:

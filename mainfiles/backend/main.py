@@ -19,7 +19,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from .api import public_router
 from .api import router as api_router
-from .auth import get_current_user, verify_csrf
+from .auth import bind_tool_owner, get_current_user, verify_csrf
 from .auth import router as auth_router
 from .config import APP_VERSION, BASE_DIR, settings
 from .database import init_db
@@ -333,7 +333,7 @@ def create_app() -> FastAPI:
     app.include_router(public_router, prefix=settings.API_PREFIX)
     app.include_router(auth_router, prefix=settings.API_PREFIX)
     # Protected endpoints (require valid Bearer token)
-    app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
+    app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(bind_tool_owner)])
     app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
 
     # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
@@ -344,7 +344,7 @@ def create_app() -> FastAPI:
     api_v1 = f"/api/{_api_version if isinstance(_api_version, str) and _api_version.strip() and not _api_version.startswith('<') else 'v1'}"
     app.include_router(public_router, prefix=api_v1)
     app.include_router(auth_router, prefix=api_v1)
-    app.include_router(api_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
+    app.include_router(api_router, prefix=api_v1, dependencies=[Depends(bind_tool_owner)])
     app.include_router(skills_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
 
     # --- Enhanced Health Endpoint ---

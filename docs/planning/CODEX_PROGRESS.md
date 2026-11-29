@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 private Chat image tool output
+
+The authenticated API binds the tool owner for the request and its streams. Chat's shared image tool saves the image with this owner. A tool call without an authenticated account returns an error before writing media.
+
+The focused image suite passed 23 tests. A fixture ran two simultaneous streams through the regular and versioned Chat routes, exercised the shared tool executor and retrieved the exact bytes only through each owner's account.
+
 ## November 29 final integration verification
 
 GitHub's `integration/full-program` points to [`56f9e64`](https://github.com/keshria-hacker/sangam/commit/56f9e6403e71a462e28d4509190a1d815813128a), which merges the working-history checkpoint with the 13 upstream commits. Later Study, Knowledge, Chat and media work is committed locally. The GitHub CI workflow runs on pull requests and pushes to `main`.

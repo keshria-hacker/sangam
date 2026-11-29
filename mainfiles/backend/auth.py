@@ -8,6 +8,8 @@ sessions.
 import hashlib
 import hmac
 import secrets
+from collections.abc import AsyncIterator
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
@@ -29,6 +31,7 @@ from .schemas import (
 )
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+tool_owner_id: ContextVar[str | None] = ContextVar("tool_owner_id", default=None)
 SESSION_LIFETIME = timedelta(days=30)
 
 # Brute-force lockout: after MAX_LOGIN_ATTEMPTS consecutive failed logins
@@ -234,6 +237,15 @@ async def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
     return user
+
+
+async def bind_tool_owner(user: User = Depends(get_current_user)) -> AsyncIterator[None]:
+    """Make the authenticated account available during tool execution and streaming."""
+    token = tool_owner_id.set(user.id)
+    try:
+        yield
+    finally:
+        tool_owner_id.reset(token)
 
 
 @router.get("/status", response_model=AuthStatusOut)
