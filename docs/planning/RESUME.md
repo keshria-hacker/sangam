@@ -30,13 +30,14 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - Chat keeps source previews, chart controls and tool disclosures through the transition from a live reply to its final rendering. The [rich reply checkpoint](CODEX_PROGRESS.md#november-28-rich-reply-evidence) records the narrow-width and provider fixture coverage.
 - Dev & QA preserves writing and registration drafts through canceled close, stale results and service-list reload failures. Opt-in Chat draft recovery also remembers web search.
 - Chat now has explicit per-reply OpenRouter image and OpenAI WAV output, inline spoken playback, and editable audio-file transcripts. Inspector preserves failed-turn details, and Chat and Projects reuse saved reply documents. Devices protects pairing-name edits and pending actions. Artifacts retains previous results through read failures, Activity confirms destructive actions, and Automations waits for its refreshed list before closing a saved form.
-- The full Ubuntu Study and Knowledge snapshot passed 1,826 tests and 61 subtests with 101 skips. Chromium passed 289 release checks. The preceding integrated snapshot passed nine visual comparisons and seven native Windows checks.
+- [Final integration verification](CODEX_PROGRESS.md#november-29-final-integration-verification) records 1,829 passes and one corrected test double in the full Ubuntu run, followed by 75 passing compatibility tests, 29 Windows tests, 289 Chromium release checkpoints, nine visual comparisons and four hosted-media fixture checks.
 - History streamed 25,000 messages with sources and 400 conversations at a 512 MiB address-space cap, a 1.73 s median and 330 MiB peak RSS. The streaming benchmark counts original ASGI body bytes. Buffered response parsing reached the cap at 16,000 and 25,000 messages. Physical lower-memory hardware and large browser cases remain open.
 
 ## Resume priorities
 
 - SG-0094 and SG-0147 now have owner-scoped original-file download and deletion from Files, with preview and original download from a saved Chat attachment. Legacy original files without an owner still need an upgrade plan. SG-0376 covers supported local generated formats. Live provider accounts and remote artifact URLs remain open.
-- The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. Hosted CI, branch protection and physical lower-memory devices remain unverified.
+- The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. GitHub CI is configured for pull requests and pushes to `main`. Branch protection and physical lower-memory devices remain unverified.
+- Attachment ownership now covers new uploads, Image Studio, media jobs, media graphs and Study narration. Image generation through the shared agent tool still needs an account context, and legacy records need ownership provenance before migration.
 - The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
 - The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
 

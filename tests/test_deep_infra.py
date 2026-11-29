@@ -399,8 +399,12 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
 
     fake = FakeEngine()
     monkeypatch.setattr(svc, "_get_engine", lambda: fake)
-    monkeypatch.setattr("backend.api_routes.media_routes.save_media_file",
-                        lambda data, name, mime: f"saved:{name}")
+
+    def save_installation_image(data, name, mime, *, owner_id=None):
+        assert owner_id is None
+        return f"saved:{name}"
+
+    monkeypatch.setattr("backend.api_routes.media_routes.save_media_file", save_installation_image)
     svc.reset_image_gen_for_testing()
     try:
         out = svc.generate_images(

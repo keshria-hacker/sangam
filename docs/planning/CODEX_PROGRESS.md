@@ -17,6 +17,14 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 final integration verification
+
+GitHub's `integration/full-program` points to [`56f9e64`](https://github.com/keshria-hacker/sangam/commit/56f9e6403e71a462e28d4509190a1d815813128a), which merges the working-history checkpoint with the 13 upstream commits. Later Study, Knowledge, Chat and media work is committed locally. The GitHub CI workflow runs on pull requests and pushes to `main`.
+
+The final full Ubuntu run reported 1,829 passes, 61 passing subtests, 101 skips and one stale image-storage test double. The corrected test passed in a 75-test compatibility rerun. Both runs exercised the same application code. Windows passed 29 native tests using the local virtual environment and cached embeddings. Ubuntu Chromium passed 289 release checkpoints, nine visual comparisons and four additional hosted-media fixture checks.
+
+The verification logs are `test-results/isolated-pytest-nov29-final-verified.log`, `test-results/isolated-pytest-nov29-final-compatibility.log`, `test-results/isolated-pytest-nov29-native-final-offline.log`, `test-results/browser-release-nov29-exact-image-privacy.log`, `test-results/visual-nov29-exact.log`, and `test-results/hosted-media-nov29-exact.log`.
+
 ## November 29 account-owned generated images
 
 Configured Image Studio generation, image edits, ordinary and staged jobs, and media graphs persist the submitting account on their saved images. The hosted Image Studio path already used account ownership.
