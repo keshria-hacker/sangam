@@ -511,9 +511,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Common design tokens support visible loading and error states. Projects loads details independently of source options and supports retry. Full workspace acceptance is open.",
+    "decision": "Common design tokens support visible loading and error states. Projects loads details independently of source options and supports retry. Chat History distinguishes loading, failure and empty results, while keeping confirmed results through refresh failures. Full workspace acceptance is open.",
     "acceptance": "Use polished empty, loading, failed, offline, disconnected and no-results states.",
-    "tests": ["Evidence in verify_app_smoke.py.", "2026-11-27: Artifacts keeps prior results and filter inputs through a failed search. Chromium verifies keyboard list and preview retries."],
+    "tests": ["Evidence in verify_app_smoke.py.", "2026-11-27: Artifacts keeps prior results and filter inputs through a failed search. Chromium verifies keyboard list and preview retries.", "2026-11-29: Chromium verifies keyboard retry, response order, retained filtered results and account switching in Chat History."],
     "commits": []
   },
   {

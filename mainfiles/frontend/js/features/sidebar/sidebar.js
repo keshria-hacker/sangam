@@ -14,6 +14,7 @@ import {
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
 import { trapFocus } from '../../shared/focus_trap.js';
+import { getSettingsAccount } from '../../shared/settings_store.js';
 import { openShareDialog } from './chat_sharing.js';
 console.log('[Module] sidebar.js loaded');
 
@@ -29,6 +30,9 @@ async function getChatModule() {
 let elements = {};
 let _contextMenuEl = null;
 let contextMenuLifetime;
+let historyListStatus = 'idle';
+let historyListRequest;
+let historyListOwner;
 let historySearch = { query: '', status: 'idle', chats: [] };
 let historySearchRequest;
 let archivedView = false;
@@ -167,14 +171,36 @@ function initSidebarLayout() {
 }
 
 export async function loadChatList() {
+  historyListRequest?.abort();
+  const controller = new AbortController();
+  historyListRequest = controller;
+  const accountSignal = getSettingsAccount()?.signal;
+  if (accountSignal !== historyListOwner) {
+    historyListOwner = accountSignal;
+    accountSignal?.addEventListener('abort', () => {
+      historyListStatus = 'idle';
+      historySearch = { query: '', status: 'idle', chats: [] };
+      setChats([]);
+      elements.chatHistory?.replaceChildren();
+    }, { once: true });
+  }
+  const signal = accountSignal ? AbortSignal.any([controller.signal, accountSignal]) : controller.signal;
+  historyListStatus = 'loading';
+  if (!getChats().length || elements.chatHistory?.querySelector('.history-read-status')) {
+    renderChatHistory(elements.searchChats?.value || '');
+  }
   try {
-    const res = await apiFetch('/chats');
+    const res = await apiFetch('/chats', { signal });
     const chats = await res.json();
+    if (signal.aborted) return;
+    historyListStatus = 'ready';
     setChats(chats);
     renderChatHistory(elements.searchChats?.value || '');
     if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
-  } catch (err) {
-    showToast({ type: 'error', title: 'Could not load chat history', message: err.message });
+  } catch {
+    if (signal.aborted) return;
+    historyListStatus = 'error';
+    renderChatHistory(elements.searchChats?.value || '');
   }
 }
 
@@ -382,6 +408,27 @@ function startInlineRename(chatId) {
   input.addEventListener('blur', function() { finish(true); });
 }
 
+function appendHistoryStatus(container, message, retry) {
+  const region = document.createElement('div');
+  region.className = 'no-results history-read-status';
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.textContent = message;
+  region.append(status);
+  if (retry) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-secondary';
+    button.textContent = 'Retry chat history';
+    button.addEventListener('click', () => {
+      elements.searchChats?.focus();
+      retry();
+    });
+    region.append(button);
+  }
+  container.append(region);
+}
+
 export function renderChatHistory(filter) {
   if (filter === undefined) filter = '';
   const q = filter.trim();
@@ -389,18 +436,20 @@ export function renderChatHistory(filter) {
   var container = elements.chatHistory;
   if (!container) return;
 
+  const focused = document.activeElement;
+  const focusedChat = container.contains(focused) && focused.closest('[data-chat-id]');
   container.innerHTML = '';
-  if (useSearchResults && (historySearch.query !== q || historySearch.archived !== archivedView || historySearch.status !== 'ready')) {
-    const status = document.createElement('p');
-    status.className = 'no-results';
-    status.setAttribute('role', 'status');
-    status.textContent = historySearch.query === q && historySearch.status === 'error'
-      ? 'Could not search history. Edit the query or press Enter to retry.' : 'Searching chat history…';
-    container.appendChild(status);
-    return;
+  const matchingSearch = historySearch.query === q && historySearch.archived === archivedView
+    && !historySearch.accountSignal?.aborted;
+  const status = useSearchResults ? (matchingSearch ? historySearch.status : 'loading') : historyListStatus;
+  const allChats = useSearchResults ? (matchingSearch ? historySearch.chats : []) : getChats();
+  if (status === 'error') {
+    appendHistoryStatus(container, 'Could not load chat history.', useSearchResults ? searchHistory : loadChatList);
+  } else if (status === 'loading') {
+    appendHistoryStatus(container, useSearchResults ? 'Searching chat history…' : 'Loading chat history…');
   }
+  if (!allChats.length && (status === 'error' || status === 'loading')) return;
   var pinnedIds = getPinnedIds();
-  var allChats = useSearchResults ? historySearch.chats : getChats();
   var pinnedChats = allChats.filter(function(c) { return pinnedIds.indexOf(c.id) > -1; });
   var unpinnedChats = allChats.filter(function(c) { return pinnedIds.indexOf(c.id) === -1; });
   const groups = new Map();
@@ -448,6 +497,11 @@ export function renderChatHistory(filter) {
       : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
     container.appendChild(empty);
   }
+  if (focusedChat && (focused === focusedChat || focused.matches('.chat-item-menu-btn'))) {
+    const replacement = container.querySelector(`[data-chat-id="${CSS.escape(focusedChat.dataset.chatId)}"]`);
+    const button = focused === focusedChat ? replacement : replacement?.querySelector('.chat-item-menu-btn');
+    button?.focus({ preventScroll: true });
+  }
 }
 
 async function searchHistory() {
@@ -462,16 +516,21 @@ async function searchHistory() {
   }
   const controller = new AbortController();
   historySearchRequest = controller;
-  historySearch = { query, archived, status: 'loading', chats: [] };
+  const accountSignal = getSettingsAccount()?.signal;
+  const signal = accountSignal ? AbortSignal.any([controller.signal, accountSignal]) : controller.signal;
+  const params = new URLSearchParams({ q: query, archived: String(archived), ...historyFilters });
+  const key = params.toString();
+  const previous = historySearch.key === key && historySearch.accountSignal === accountSignal
+    ? historySearch.chats : [];
+  historySearch = { query, archived, key, accountSignal, status: 'loading', chats: previous };
   renderChatHistory(query);
   try {
-    const params = new URLSearchParams({ q: query, archived: String(archived), ...historyFilters });
-    const chats = await (await apiFetch(`/chats?${params}`, { signal: controller.signal })).json();
-    if (controller.signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
-    historySearch = { query, archived, status: 'ready', chats };
+    const chats = await (await apiFetch(`/chats?${params}`, { signal })).json();
+    if (signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
+    historySearch = { query, archived, key, accountSignal, status: 'ready', chats };
   } catch {
-    if (controller.signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
-    historySearch = { query, archived, status: 'error', chats: [] };
+    if (signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
+    historySearch.status = 'error';
   }
   renderChatHistory(query);
 }
@@ -718,9 +777,13 @@ export function initSidebar() {
       var pinned = getPinnedIds().filter(function(id) { return id !== chatId; });
       setPinnedIds(pinned);
       setChats(getChats().filter(function(c) { return c.id !== chatId; }));
+      historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
+      historySearchRequest?.abort();
+      historyListRequest?.abort();
       if (getActiveChatId() === chatId) await callChatModule('startNewChat');
       await callChatModule('discardComposerDraft', chatId);
       renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
+      void loadChatList();
       showToast({ type: 'success', message: 'Chat deleted.' });
     } catch (err) {
       showToast({ type: 'error', title: 'Could not delete chat', message: err.message });

@@ -407,6 +407,85 @@ def verify_history_project_filters(page, url):
     print('PASS: History filters preserve the selected project through partial loading and retry')
 
 
+def verify_history_read_recovery(page, url):
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+        <input id="searchChats" type="search" aria-label="Search chat history">
+        <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.sidebar = await import('/js/features/sidebar/sidebar.js');
+        const {initSettingsAccount} = await import('/js/shared/settings_store.js');
+        window.switchHistoryAccount = initSettingsAccount;
+        initSettingsAccount('history-first-account');
+        window.historyRequests = [];
+        window.fetch = (url, {signal}) => new Promise(resolve => {
+            historyRequests.push({url:new URL(url), signal, resolve});
+        });
+        window.finishHistory = (index, title, status = 200) => {
+            const data = status === 200
+              ? [{id:'aaaaaaaaaaaa', title, updated_at:new Date().toISOString()}]
+              : {detail:'History temporarily unavailable'};
+            historyRequests[index].resolve(new Response(JSON.stringify(data), {status}));
+        };
+        sidebar.initSidebar();
+        window.firstHistory = sidebar.loadChatList();
+    }''')
+    history = page.get_by_role('navigation', name='Chat history')
+    search = page.get_by_role('searchbox', name='Search chat history')
+    retry = history.get_by_role('button', name='Retry chat history')
+    expect(history.get_by_role('status')).to_have_text('Loading chat history…')
+    page.evaluate('finishHistory(0, null, 503)')
+    expect(history.get_by_role('status')).to_have_text('Could not load chat history.')
+    retry.press('Enter')
+    expect(search).to_be_focused()
+    page.evaluate("finishHistory(1, 'Last confirmed chat')")
+    current = history.get_by_role('button', name='Open chat: Last confirmed chat')
+    current.focus()
+    page.evaluate('''() => {
+        window.oldHistory = sidebar.loadChatList();
+        window.latestHistory = sidebar.loadChatList();
+    }''')
+    assert page.evaluate('historyRequests[2].signal.aborted')
+    page.evaluate('''async () => {
+        finishHistory(3, null, 503);
+        await latestHistory;
+        finishHistory(2, 'Older result');
+        await oldHistory;
+    }''')
+    expect(retry).to_be_visible()
+    expect(current).to_be_focused()
+    expect(history.get_by_text('Older result')).to_have_count(0)
+    retry.press('Enter')
+    page.evaluate("finishHistory(4, 'Current chat')")
+    expect(history.get_by_role('button', name='Open chat: Current chat')).to_be_visible()
+
+    search.fill('work')
+    page.wait_for_function('historyRequests.length === 6')
+    assert page.evaluate("historyRequests[5].url.searchParams.get('q')") == 'work'
+    page.evaluate("finishHistory(5, 'Matching chat')")
+    expect(history.get_by_role('button', name='Open chat: Matching chat')).to_be_visible()
+    search.press('Enter')
+    page.evaluate('finishHistory(6, null, 503)')
+    expect(retry).to_be_visible()
+    expect(history.get_by_role('button', name='Open chat: Matching chat')).to_be_visible()
+    retry.press('Enter')
+    assert page.evaluate("historyRequests[7].url.searchParams.get('q')") == 'work'
+    page.evaluate('''() => {
+        switchHistoryAccount('history-second-account');
+        finishHistory(7, 'Private stale search');
+    }''')
+    expect(history.get_by_text('Matching chat')).to_have_count(0)
+    assert page.evaluate('historyRequests[7].signal.aborted')
+    search.fill('')
+    page.evaluate('() => { sidebar.loadChatList(); }')
+    page.evaluate("finishHistory(8, 'Second account chat')")
+    expect(history.get_by_role('button', name='Open chat: Second account chat')).to_be_visible()
+    expect(history.get_by_text('Private stale search')).to_have_count(0)
+    print('PASS: History recovers base and filtered reads, keeps focus, and ignores stale or signed-out responses')
+
+
 def verify_chat_history_ordering(page, url):
     page.goto(url)
     page.set_content('''
@@ -7054,6 +7133,7 @@ def main():
             verify_team_specialist_retries(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_archive_menu(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_history_project_filters(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_history_read_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_history_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_workspace_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')

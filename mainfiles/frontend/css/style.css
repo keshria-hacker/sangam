@@ -665,6 +665,9 @@ button:active, .model-option:active, .suggestion-card:active,
 }
 .chat-item.active i.chat-icon{color:var(--text-primary);}
 .no-results{padding:20px 10px; text-align:center; color:var(--text-tertiary); font-size:13px;}
+.history-read-status{display:grid; justify-items:center; gap:8px; padding:12px 4px;}
+.history-read-status p{margin:0;}
+.sidebar.collapsed .history-read-status{display:none;}
 
 .sidebar-footer{border-top:1px solid var(--border-soft); padding-top:10px; margin-top:8px;}
 .sidebar-footer-btn{
