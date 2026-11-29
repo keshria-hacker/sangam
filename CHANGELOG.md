@@ -76,6 +76,8 @@
 
 ### Files and writing preview
 
+- Files export keeps stable pages when older upload records use a different timestamp precision from current uploads.
+
 - Knowledge bundles record which sections are included, unavailable or partial. Successful upload pages remain in the bundle if a later page fails, and a saved-memory store failure reports an error.
 - The standalone saved-memory download includes all visible records, including inventories over 200 entries. An interrupted download can be retried from the same control.
 - Knowledge export keeps its place when uploads are added or removed during pagination. New uploads record their own creation times.

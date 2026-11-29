@@ -13,6 +13,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 os.environ["TEST_MODE"] = "1"
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -99,12 +101,13 @@ def test_files_upload_then_list(tmp_path, monkeypatch):
         assert ordered[0]["created_at"] > ordered[1]["created_at"]
 
 
-def test_files_cursor_survives_upload_and_deletion_between_pages(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy_stamp", [None, "2026-01-01", "2026-01-01 00:00:00", "2026-01-01T00:00:00.000"])
+def test_files_cursor_survives_upload_and_deletion_between_pages(tmp_path, monkeypatch, legacy_stamp):
     from datetime import datetime, timedelta
 
     from backend.database import AsyncSessionLocal
     from backend.models import UploadedFile, User
-    from sqlalchemy import delete, select
+    from sqlalchemy import delete, select, text
 
     when = datetime(2026, 1, 1)
 
@@ -121,6 +124,11 @@ def test_files_cursor_survives_upload_and_deletion_between_pages(tmp_path, monke
             await db.flush()
             db.add_all([upload(f"{i:012}", owner) for i in range(55)])
             db.add(upload("unlisted", other.id))
+            if legacy_stamp:
+                await db.flush()
+                await db.execute(text("UPDATE uploaded_files SET created_at = :stamp "
+                                      "WHERE owner_id = :owner AND CAST(id AS INTEGER) % 2 = 1"),
+                                 {"stamp": legacy_stamp, "owner": owner})
             await db.commit()
             return owner
 

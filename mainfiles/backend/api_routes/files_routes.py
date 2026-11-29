@@ -11,7 +11,7 @@ from pathlib import Path
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import String, case, cast, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -69,6 +69,17 @@ async def list_files(
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
         raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
 
+    # SQLite keeps the original date spelling, while cursors carry parsed datetimes.
+    stored_stamp = cast(UploadedFile.created_at, String)
+    stamp_length = func.length(stored_stamp)
+    separated_stamp = func.replace(stored_stamp, "T", " ", type_=String)
+    sort_stamp = case(
+        (stamp_length == 26, separated_stamp),
+        (stamp_length == 10, stored_stamp + " 00:00:00.000000"),
+        (stamp_length == 19, separated_stamp + ".000000"),
+        (stamp_length.between(21, 25), func.substr(separated_stamp + "000000", 1, 26)),
+        else_=separated_stamp,
+    )
     query = select(
         UploadedFile.id, UploadedFile.filename, UploadedFile.extension,
         UploadedFile.size_bytes, UploadedFile.created_at, UploadedFile.deletion_pending,
@@ -86,13 +97,16 @@ async def list_files(
         query = query.where(UploadedFile.filename.icontains(name, autoescape=True))
     if cursor_created_at is not None:
         if cursor_created_at.tzinfo is not None:
-            cursor_created_at = cursor_created_at.astimezone(UTC).replace(tzinfo=None)
+            try:
+                cursor_created_at = cursor_created_at.astimezone(UTC).replace(tzinfo=None)
+            except (OverflowError, ValueError) as error:
+                raise HTTPException(status_code=422, detail="Invalid file cursor timestamp.") from error
+        cursor_stamp = cursor_created_at.isoformat(" ", timespec="microseconds")
         query = query.where(
-            (UploadedFile.created_at < cursor_created_at)
-            | ((UploadedFile.created_at == cursor_created_at) & (UploadedFile.id > cursor_id))
+            (sort_stamp < cursor_stamp) | ((sort_stamp == cursor_stamp) & (UploadedFile.id > cursor_id))
         )
     rows = (await db.execute(query.order_by(
-        UploadedFile.created_at.desc(), UploadedFile.id,
+        sort_stamp.desc(), UploadedFile.id,
     ).offset(offset).limit(51))).mappings().all()
     response.headers["Cache-Control"] = "private, no-store"
     return {"files": [dict(row) for row in rows[:50]], "has_more": len(rows) > 50}

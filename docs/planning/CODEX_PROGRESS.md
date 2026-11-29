@@ -17,11 +17,17 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Files cursor compatibility
+
+Upload listing uses the same sortable timestamp for page order and cursor comparison. Whole-second, short fractional and date-only legacy values compare alongside recent uploads without a database rewrite. Existing request fields and metadata response fields remain compatible.
+
+Eight isolated Ubuntu checks passed. The cursor fixture mixes old and new timestamp spellings, inserts a newer upload and deletes the previous page boundary between reads. A synthetic SQL-only measurement over 25,000 rows put the optimized first-page median at 16.3 ms. The native sandbox run timed out before producing results.
+
 ## November 29 Design preview recovery
 
 Design checks the saved HTML entry point through an authenticated HEAD request before navigating the sandboxed preview. Missing files and connection errors appear in the workspace, with the Refresh preview action still available. A failed refresh keeps the last loaded page. Starting another project or closing the preview cancels the pending check.
 
-Eight focused backend checks passed, including the empty HEAD response, authentication, missing-file status, sandbox headers and route parity. Five focused Chromium checkpoints passed, including keyboard retry, retention of the previous preview and retirement of the nested preview on close.
+Eight focused backend checks passed, including the empty HEAD response, authentication, missing-file status, sandbox headers and route parity. Five focused Chromium checkpoints passed, including keyboard retry, retention of the previous preview and retirement of the nested preview on close. The full Chromium release passed 302 checkpoints, including a successful HEAD response and exact HTML download in the signed-in app.
 
 ## November 29 responsive Design previews
 
