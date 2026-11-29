@@ -2960,6 +2960,38 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             sharing.get_by_role('button', name='Close', exact=True).click()
             expect(share_trigger).to_be_focused()
             print('PASS: Share warns about transcript privacy and exports through the authenticated API', flush=True)
+            quote_prompt.fill('Keep the original draft while importing')
+            quote_prompt.press('Control+p')
+            import_palette = page.locator('#paletteInput')
+            import_palette.fill('Import conversation JSON')
+            import_palette.press('Enter')
+            import_dialog = page.get_by_role('dialog', name='Import conversation')
+            import_file = import_dialog.get_by_label('Conversation JSON file')
+            import_button = import_dialog.get_by_role('button', name='Import conversation')
+            import_file.set_input_files({'name': 'invalid.json', 'mimeType': 'application/json', 'buffer': b'{}'})
+            expect(import_dialog.get_by_role('status')).to_contain_text('Choose a version 1')
+            expect(import_button).to_be_disabled()
+            import_file.set_input_files({
+                'name': json_download.value.suggested_filename, 'mimeType': 'application/json',
+                'buffer': json_download.value.path().read_bytes(),
+            })
+            expect(import_dialog.get_by_role('status')).to_contain_text(f"{len(structured['messages'])} saved")
+            with page.expect_response('**/api/chats/import') as import_response:
+                import_button.press('Enter')
+            assert import_response.value.status == 201
+            restored_id = import_response.value.json()['id']
+            assert restored_id != active_path
+            restored_tab = page.locator('[data-tab-id="chat-workspace-1"]')
+            restored_pane = page.locator('#tabbody-chat-workspace-1')
+            expect(import_dialog).to_be_hidden()
+            expect(restored_pane).to_contain_text('Verify model tools are skipped')
+            expect(restored_tab).to_be_focused()
+            expect(page.locator(f'#chatHistory [data-chat-id="{restored_id}"]')).to_be_visible()
+            restored_tab.press('Delete')
+            page.locator('#mainTab').click()
+            expect(quote_prompt).to_have_value('Keep the original draft while importing')
+            quote_prompt.fill('')
+            print('PASS: importing an exported JSON file restores a separate Chat workspace and preserves the original draft', flush=True)
             verify_project_chat_sharing(page, backend_url)
             prompt = page.locator('#messages .msg.user').last
             prompt.get_by_role('button', name='Copy message', exact=True).click()

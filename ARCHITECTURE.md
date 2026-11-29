@@ -1099,6 +1099,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
+| POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs |
 | GET | `/api/chats/{id}` | Yes | Get chat with messages |
 | PATCH | `/api/chats/{id}` | Yes | Rename or group a conversation |
 | PUT | `/api/chats/{id}/archive` | Yes | Archive or restore a conversation |

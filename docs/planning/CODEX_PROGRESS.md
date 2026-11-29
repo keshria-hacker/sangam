@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 private conversation JSON import
+
+The command palette previews the title and message count from a local Sangam transcript and restores it in a separate private Chat tab. Import assigns fresh IDs and preserves text, roles, model identifiers and timestamps. The import accepts up to 32 MiB and 50,000 messages. The source JSON keeps its attachment references. The imported conversation has no links to the original files, media or project.
+
+Eight focused tests passed, covering an export and restore across accounts, attachment isolation, chronological validation, rollback after a partial write and the size limit. The Chromium release passed 292 checkpoints, including invalid-file feedback, a real export and import, focus on the new tab, and preservation of the original draft.
+
 ## November 29 conversation JSON export
 
 The sidebar's Share or export dialog and the command palette offer a versioned JSON transcript. The server streams message rows in batches and includes portable attachment references. The archive contains the conversation and message data rather than server-local file paths, tool output or private artifact links. The existing Markdown export remains available.

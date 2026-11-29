@@ -1,4 +1,4 @@
-"""Authenticated conversation transcript exports."""
+"""Authenticated conversation transcript exports and imports."""
 from __future__ import annotations
 
 import os
@@ -163,3 +163,55 @@ def test_json_export_keeps_ordered_messages_and_portable_attachment_metadata(tmp
     assert reader.get(path, params={"format": "json"}).status_code == 401
     assert reader.post("/api/auth/login", json=reader_credentials).status_code == 200
     assert reader.get(path, params={"format": "json"}).status_code == 404
+
+    assert reader.post("/api/chats/import", content=response.content).status_code == 403
+    csrf = reader.cookies["sangam_csrf"]
+    imported = reader.post("/api/chats/import", content=response.content, headers={"X-CSRF-Token": csrf})
+    assert imported.status_code == 201, imported.text
+    imported_id = imported.json()["id"]
+    assert imported_id != chat_id
+    assert imported.json()["message_count"] == 410
+    assert client.get(f"/api/chats/{imported_id}", headers=headers).status_code == 404
+    assert reader.get("/api/chats").json()[0]["id"] == imported_id
+    restored = reader.get(f"/api/chats/{imported_id}/export", params={"format": "json"}).json()
+    assert restored["conversation"]["title"] == title
+    assert restored["conversation"]["created_at"] == exported["conversation"]["created_at"]
+    for original, copy in zip(exported["messages"], restored["messages"], strict=True):
+        assert copy["id"] != original["id"]
+        assert copy["file_ids"] == [] and copy["media"] == []
+        for field in ("content", "role", "model", "created_at"):
+            assert copy[field] == original[field]
+
+
+def test_invalid_chat_import_does_not_create_partial_history(tmp_path, monkeypatch):
+    from backend.api_routes import chats_routes
+
+    client = _api_client(tmp_path, monkeypatch)
+    path = "/api/chats/import"
+    assert client.post(path, json={}).status_code == 401
+    headers = _auth(client)
+    transcript = {
+        "format": "sangam.chat", "version": 2,
+        "conversation": {"title": "Imported"},
+        "messages": [{"role": "system", "content": "", "created_at": "2026-01-01T12:00:00+02:00"}] * 500,
+    }
+    assert client.post(path, json=transcript, headers=headers).status_code == 422
+    transcript["version"] = 1
+    transcript["messages"].append({"role": "assistant", "content": "Out of order", "created_at": "2026-01-01T09:00:00Z"})
+    invalid = client.post(path, json=transcript, headers=headers)
+    assert invalid.status_code == 422 and "chronological" in invalid.json()["detail"]
+    assert client.get("/api/chats", headers=headers).json() == []
+
+    transcript["messages"][-1].pop("created_at")
+    imported = client.post(path, json=transcript, headers=headers)
+    assert imported.status_code == 201, imported.text
+    assert imported.json()["message_count"] == 501
+    restored = client.get(f"/api/chats/{imported.json()['id']}/export?format=json", headers=headers).json()
+    assert restored["messages"][0]["created_at"] == "2026-01-01T10:00:00"
+    assert restored["messages"][0]["role"] == "system" and restored["messages"][0]["content"] == ""
+    assert restored["messages"][-1]["created_at"] == "2026-01-01T10:00:00"
+    assert restored["messages"][-1]["role"] == "assistant"
+
+    monkeypatch.setattr(chats_routes, "MAX_PROJECT_SNAPSHOT_BYTES", 10)
+    assert client.post(path, json=transcript, headers=headers).status_code == 413
+    assert len(client.get("/api/chats", headers=headers).json()) == 1

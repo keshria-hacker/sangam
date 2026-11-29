@@ -59,6 +59,10 @@ function buildActions() {
       id: 'export', label: 'Export current chat as Markdown', run: (source) => exportChat(source, 'markdown'),
     },
     { id: 'export-json', label: 'Export current chat as JSON', run: (source) => exportChat(source, 'json') },
+    {
+      id: 'import-chat', label: 'Import conversation JSON',
+      run: (source) => import('../sidebar/chat_import.js').then(({ openChatImportDialog }) => openChatImportDialog(source)),
+    },
     { id: 'theme', label: 'Toggle theme', hint: 'Ctrl+Shift+T', run: () => toggleTheme() },
     { id: 'websearch', label: 'Toggle web search', hint: 'Alt+W', run: () => toggleWebSearch() },
     { id: 'copy', label: 'Copy last response', hint: 'Ctrl+Shift+C', run: () => copyLast() },

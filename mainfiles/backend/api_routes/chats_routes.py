@@ -7,11 +7,12 @@ from datetime import UTC, date, datetime, time, timedelta
 import json
 from hashlib import sha256
 import re
+from typing import Literal
 
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, StrictBool, model_validator
+from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
 from sqlalchemy import and_, func, literal, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,7 +43,7 @@ from .chat_media import prune_generated_media
 from .common import chat_text_matches, router, visible_chat_scope
 from .files_routes import read_file_preview
 from .media_routes import media_attachment_url, media_file_response, read_media_items
-from .projects_routes import _owned_project, lock_owned_project, project_context_revision
+from .projects_routes import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision
 
 
 class ChatHistoryConflict(Exception):
@@ -283,6 +284,71 @@ async def list_chats(
         )
         for chat in chats
     ]
+
+
+class _TranscriptConversation(BaseModel):
+    title: str = Field(max_length=255)
+    model: str = Field(default="", max_length=200)
+    created_at: datetime | None = None
+
+
+class _TranscriptMessage(BaseModel):
+    role: Literal["user", "assistant", "system"]
+    content: str
+    model: str | None = Field(default=None, max_length=200)
+    created_at: datetime | None = None
+
+
+class _ChatTranscript(BaseModel):
+    format: Literal["sangam.chat"]
+    version: Literal[1]
+    conversation: _TranscriptConversation
+    messages: list[_TranscriptMessage] = Field(max_length=50_000)
+
+
+def _transcript_date(value: datetime) -> datetime:
+    try:
+        return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo is not None else value
+    except (OverflowError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Use valid dates in the conversation transcript.") from exc
+
+
+@router.post("/chats/import", status_code=201)
+async def import_chat_transcript(
+    request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Restore the transcript as a new account-owned conversation."""
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
+            raise HTTPException(status_code=413, detail="Conversation JSON exceeds 32 MiB.")
+        data.extend(chunk)
+    try:
+        transcript = _ChatTranscript.model_validate_json(data)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Choose a version 1 Sangam conversation JSON file.") from exc
+
+    source = transcript.conversation
+    now = datetime.now(UTC).replace(tzinfo=None)
+    created_at = _transcript_date(source.created_at) if source.created_at else now
+    previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
+    chat = Chat(title=source.title.strip() or "Imported conversation", owner_id=current_user.id,
+                model=source.model, created_at=created_at, updated_at=now,
+                use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id))
+    db.add(chat)
+    await db.flush()
+    for offset in range(0, len(transcript.messages), 500):
+        batch = []
+        for message in transcript.messages[offset:offset + 500]:
+            stamp = _transcript_date(message.created_at) if message.created_at else previous
+            if stamp < previous:
+                raise HTTPException(status_code=422, detail="Conversation messages must be in chronological order.")
+            batch.append({"chat_id": chat.id, "role": message.role, "content": message.content,
+                          "model": message.model, "created_at": stamp})
+            previous = stamp
+        await db.execute(Message.__table__.insert(), batch)
+    await db.commit()
+    return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
 
 
 async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str]) -> StreamingResponse:
