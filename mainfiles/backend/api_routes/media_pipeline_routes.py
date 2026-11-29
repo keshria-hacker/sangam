@@ -333,7 +333,7 @@ async def graph_run(payload: GraphIn, user=Depends(get_current_user)):
         return {"audio": {"mime": mime, "bytes": len(audio)}}
 
     def _image(inputs: dict) -> dict:
-        atts = generate_images(inputs["prompt"])
+        atts = generate_images(inputs["prompt"], owner_id=user.id)
         return {"image": [a.model_dump(mode="json") for a in atts]}
 
     def _diagram(inputs: dict) -> dict:

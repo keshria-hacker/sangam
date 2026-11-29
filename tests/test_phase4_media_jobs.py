@@ -108,21 +108,24 @@ def test_media_jobs_tts_and_image_and_failure(tmp_path, monkeypatch):
     assert client.get("/api/media-jobs/mj-doesnotexist", headers=h).status_code == 404
 
 
-def test_owned_uploads_stay_private_through_media_jobs(tmp_path, monkeypatch):
+def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch):
     import asyncio
     import io
     import secrets
     import wave
-    from base64 import b64decode
+    from base64 import b64decode, b64encode
+    from types import SimpleNamespace
 
     from backend.api_routes.media_routes import save_media_file
     from backend.auth import _hash_password
     from backend.config import settings
     from backend.database import AsyncSessionLocal
+    from backend.image_gen.engines import GeneratedImage
     from backend.models import User
     from fastapi.testclient import TestClient
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "FEATURE_IMAGE_GEN", True)
     monkeypatch.setattr("backend.feature_flags.is_enabled", lambda name: True)
     client = _api_client(tmp_path, monkeypatch)
     owner_headers = _auth(client)
@@ -197,3 +200,43 @@ def test_owned_uploads_stay_private_through_media_jobs(tmp_path, monkeypatch):
     assert output["status"] == "succeeded"
     assert client.get(output["result"]["url"], headers=owner_headers).content == samples
     assert reader.get(output["result"]["url"], headers=reader_headers).status_code == 404
+
+    image = GeneratedImage(picture, "image/png")
+    engine = SimpleNamespace(name="fixture-image", generate=lambda *args, **kwargs: [image])
+    monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
+    monkeypatch.setattr("backend.api_routes.image_routes.vary", lambda *args: ([image], "fixture"))
+    outputs = []
+    for path, body in (
+        ("/api/image/generate", {"prompt": "Fixture image"}),
+        ("/api/image/generate", {"prompt": "Fixture image with metadata", "metadata": True}),
+        ("/api/image/vary", {"image_b64": b64encode(picture).decode()}),
+    ):
+        produced = client.post(path, json=body, headers=owner_headers)
+        assert produced.status_code == 200, produced.text
+        outputs.extend(produced.json()["images"])
+
+    for job_body in (
+        {"kind": "image", "prompt": "Image job"},
+        {"kind": "image", "prompt": "Staged image job",
+         "pipeline": {"stages": [{"name": "illustration", "action": "image"}]}},
+    ):
+        produced = client.post("/api/media-jobs", json=job_body, headers=owner_headers)
+        assert produced.status_code == 202, produced.text
+        result = _poll(client, produced.json()["id"], owner_headers)
+        assert result["status"] == "succeeded", result
+        payload = result["result"]
+        if "pipeline" in job_body:
+            payload = payload["stage_results"]["illustration"]
+        outputs.extend(payload["images"])
+
+    graph = client.post("/api/media/graph/run", headers=owner_headers, json={"graph": {
+        "nodes": [{"id": "image", "type": "image_generate", "inputs": {"prompt": "Fixture graph image"}}],
+        "links": [],
+    }})
+    assert graph.status_code == 200, graph.text
+    outputs.extend(graph.json()["results"]["image"]["image"])
+    assert len(outputs) == 6
+    for attachment in outputs:
+        owned = client.get(attachment["url"], headers=owner_headers)
+        assert owned.status_code == 200 and owned.content == picture
+        assert reader.get(attachment["url"], headers=reader_headers).status_code == 404

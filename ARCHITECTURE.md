@@ -1225,7 +1225,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/design-systems/{id}/critique` | Yes | Measured prototype critique: contrast, hairline, shadow, type (Batch 11) |
 | POST | `/api/design-systems/{id}/transform` | Yes | bolder/quieter/distill as parameterised token operations (Batch 11) |
 | POST | `/api/media/graph/validate` | Yes | Node-graph validation: typed sockets, cycles, fixed registry (Batch 11) |
-| POST | `/api/media/graph/run` | Yes | Node-graph execution through existing engines only (Batch 11) |
+| POST | `/api/media/graph/run` | Yes | Node-graph execution using existing engines, with account-owned image outputs |
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
 | POST | `/api/media/storyboard` | Yes | Scene plan -> still-image prompts; no video rendered (Batch 11) |
 | POST | `/api/image/mask` | Yes | PNG mask in/out with edge feathering; server never invents a mask (Batch 11) |
@@ -1295,7 +1295,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/voice/stt` | Yes | Speech-to-text |
 | GET | `/api/voice/voices` | Yes | Available voices |
 | GET | `/api/voice/status` | Yes | Voice engine availability and the per-request narration text limit |
-| POST | `/api/image/generate` | Yes | Generate image |
+| POST | `/api/image/generate` | Yes | Generate images owned by the signed-in account |
 | GET | `/api/image/status` | Yes | Image engine status |
 | POST | `/api/learn/lesson` | Yes | Generate a lesson, optionally using a validated learner-edited outline |
 | POST | `/api/learn/feedback` | Yes | Tutor feedback |

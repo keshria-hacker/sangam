@@ -120,7 +120,7 @@ async def generate_image_endpoint(
     if payload.openrouter_model is not None or openrouter_key is not None:
         attachments, sidecar = await _generate_hosted_image(payload, openrouter_key, current_user.id)
     else:
-        attachments, sidecar = _generate_configured_images(payload)
+        attachments, sidecar = _generate_configured_images(payload, current_user.id)
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
     await _record(db, await optional_user_id(request, db), _ae.IMAGE_GENERATED,
@@ -131,7 +131,7 @@ async def generate_image_endpoint(
     return out
 
 
-def _generate_configured_images(payload: ImageGenIn):
+def _generate_configured_images(payload: ImageGenIn, owner_id: str):
     controls = None
     if (payload.sampler or payload.scheduler or payload.steps is not None
             or payload.cfg is not None or payload.seed is not None
@@ -154,6 +154,7 @@ def _generate_configured_images(payload: ImageGenIn):
                 wildcard_seed=payload.wildcard_seed,
                 wildcard_in_order=payload.wildcard_in_order,
                 wildcard_words=payload.wildcard_words,
+                owner_id=owner_id,
             )
         else:
             attachments = generate_images(
@@ -161,6 +162,7 @@ def _generate_configured_images(payload: ImageGenIn):
                 controls=controls, wildcard_seed=payload.wildcard_seed,
                 wildcard_in_order=payload.wildcard_in_order,
                 wildcard_words=payload.wildcard_words,
+                owner_id=owner_id,
             )
             sidecar = None
     except UnsupportedImageControl as exc:
@@ -209,15 +211,15 @@ def _decode_b64(value: str | None, field: str) -> bytes:
         raise HTTPException(status_code=422, detail=f"{field} is not valid base64") from exc
 
 
-def _save_op_images(results, method: str):
+def _save_op_images(results, method: str, owner_id: str):
     attachments = []
     for i, img in enumerate(results):
         ext = "png" if "png" in img.mime_type else "jpg"
-        attachments.append(save_media_file(img.data, f"op_{i + 1}.{ext}", img.mime_type))
+        attachments.append(save_media_file(img.data, f"op_{i + 1}.{ext}", img.mime_type, owner_id=owner_id))
     return {"images": [a.model_dump(mode="json") for a in attachments], "method": method}
 
 
-def _run_op(fn, *args):
+def _run_op(fn, *args, owner_id: str):
     _require_image_gen()
     try:
         results, method = fn(*args)
@@ -225,7 +227,7 @@ def _run_op(fn, *args):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=f"Image operation failed: {exc}") from exc
-    return _save_op_images(results, method)
+    return _save_op_images(results, method, owner_id)
 
 
 class ImageOpIn(BaseModel):
@@ -237,41 +239,41 @@ class ImageOpIn(BaseModel):
 
 
 @router.post("/image/vary")
-async def vary_image_endpoint(payload: ImageOpIn):
+async def vary_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(vary, img, payload.strength)
+    return _run_op(vary, img, payload.strength, owner_id=current_user.id)
 
 
 @router.post("/image/upscale")
-async def upscale_image_endpoint(payload: ImageOpIn):
+async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(upscale, img, payload.factor)
+    return _run_op(upscale, img, payload.factor, owner_id=current_user.id)
 
 
 @router.post("/image/inpaint")
-async def inpaint_image_endpoint(payload: ImageOpIn):
+async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
     mask = base64.b64decode(payload.mask_b64) if payload.mask_b64 else None
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for inpaint")
-    return _run_op(inpaint, img, payload.prompt, mask)
+    return _run_op(inpaint, img, payload.prompt, mask, owner_id=current_user.id)
 
 
 @router.post("/image/outpaint")
-async def outpaint_image_endpoint(payload: ImageOpIn):
+async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
     mask = base64.b64decode(payload.mask_b64) if payload.mask_b64 else None
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for outpaint")
-    return _run_op(outpaint, img, payload.prompt, mask)
+    return _run_op(outpaint, img, payload.prompt, mask, owner_id=current_user.id)
 
 
 @router.post("/image/image-prompt")
-async def image_prompt_endpoint(payload: ImageOpIn):
+async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     img = _decode_b64(payload.image_b64, "image_b64")
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for image-prompt")
-    return _run_op(image_prompt, img, payload.prompt)
+    return _run_op(image_prompt, img, payload.prompt, owner_id=current_user.id)
 
 
 @router.post("/image/describe")

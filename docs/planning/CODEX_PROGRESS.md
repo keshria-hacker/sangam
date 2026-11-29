@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 account-owned generated images
+
+Configured Image Studio generation, image edits, ordinary and staged jobs, and media graphs persist the submitting account on their saved images. The hosted Image Studio path already used account ownership.
+
+The isolated image and media suite passed 62 tests. Its two-account fixture covered six output paths, confirmed exact served bytes and denied reads from the other account. The tests used synthetic engines.
+
 ## November 29 private image and audio uploads
 
 New image and audio uploads store account ownership in their media metadata. Direct downloads, Chat attachment reads, and both ordinary and staged transcription check ownership. Speech and audiobook job outputs belong to the submitting account. Existing installation media remains accessible according to its stored metadata.

@@ -84,7 +84,7 @@ def _run_pipeline_stage(stage: dict, inp: dict, user_id: str) -> dict:
         atts = generate_images(sinput.get("prompt", inp.get("prompt", "")),
                                style=sinput.get("style", inp.get("style")),
                                size=sinput.get("size", inp.get("size")),
-                               n=int(sinput.get("n", inp.get("n", 1))))
+                               n=int(sinput.get("n", inp.get("n", 1))), owner_id=user_id)
         return {"images": [a.model_dump(mode="json") for a in atts]}
     if action in ("tts", "voice_script"):
         from ..api_routes.media_routes import save_media_file
@@ -237,7 +237,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
 
                 attachments = generate_images(
                     inp.get("prompt", ""), style=inp.get("style"),
-                    size=inp.get("size"), n=int(inp.get("n", 1)),
+                    size=inp.get("size"), n=int(inp.get("n", 1)), owner_id=user_id,
                 )
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
             else:

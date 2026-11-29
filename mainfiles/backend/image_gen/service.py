@@ -59,6 +59,8 @@ def generate_images(
     wildcard_seed: int | None = None,
     wildcard_in_order: bool = False,
     wildcard_words: dict[str, list[str]] | None = None,
+    *,
+    owner_id: str | None = None,
 ) -> list[MediaAttachment]:
     """Generate n images; returns saved media attachments. Raises ImageGenError.
 
@@ -160,7 +162,7 @@ def generate_images(
     for i, img in enumerate(results[:n]):
         ext = "png" if "png" in img.mime_type else "jpg"
         attachments.append(
-            save_media_file(img.data, f"generated_{i + 1}.{ext}", img.mime_type)
+            save_media_file(img.data, f"generated_{i + 1}.{ext}", img.mime_type, owner_id=owner_id)
         )
     if not attachments:
         raise ImageGenError("The engine returned no images.")
