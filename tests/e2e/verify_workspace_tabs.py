@@ -1692,7 +1692,7 @@ def verify_files_recovery(page, url):
         const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
         window.fileCalls = [];
         window.fetch = (url, options) => new Promise(resolve => fileCalls.push({
-            url:new URL(url), method:options?.method, resolve,
+            url:new URL(url), method:options?.method, signal:options?.signal, resolve,
         }));
         window.finishRead = (index, data, status=200) => fileCalls[index]
             .resolve(new Response(JSON.stringify(data), {status}));
@@ -1708,14 +1708,18 @@ def verify_files_recovery(page, url):
     filename.fill('draft search')
     files.get_by_role('button', name='Retry loading files').press('Enter')
     assert page.evaluate("fileCalls[2].url.searchParams.get('q')") == ''
-    page.evaluate("finishRead(2, {files:[{id:'old',filename:'old.txt',size_bytes:3}],has_more:true})")
+    page.evaluate("""finishRead(2, {files:[{id:'old',filename:'old.txt',size_bytes:3,
+        created_at:'2026-01-01T00:00:00'}],has_more:true})""")
     expect(filename).to_be_focused()
     expect(filename).to_have_value('draft search')
     files.get_by_role('button', name='Next files').press('Enter')
-    assert page.evaluate("fileCalls[3].url.searchParams.get('offset')") == '50'
+    assert page.evaluate("Object.fromEntries(fileCalls[3].url.searchParams)") == {
+        'q': '', 'cursor_created_at': '2026-01-01T00:00:00', 'cursor_id': 'old',
+    }
     filename.fill('latest.txt')
     filename.press('Enter')
     assert page.evaluate("fileCalls[4].url.searchParams.get('offset')") == '0'
+    assert page.evaluate('fileCalls[3].signal.aborted')
     page.evaluate("finishRead(4, {files:[{id:'latest',filename:'latest.txt',size_bytes:6}],has_more:false})")
     expect(files.get_by_role('list')).to_contain_text('latest.txt')
     page.evaluate("finishRead(3, {files:[{id:'older',filename:'older.txt',size_bytes:5}],has_more:false})")
@@ -1775,6 +1779,34 @@ def verify_files_recovery(page, url):
     expect(files.locator('[data-upload-status]')).to_have_text('destination.txt uploaded.')
     expect(document).to_be_focused()
     expect(document).to_have_value('')
+
+    filename.fill('keyset')
+    filename.press('Enter')
+    page.evaluate("""finishRead(14, {files:[{id:'first',filename:'keyset-first.txt',size_bytes:1,
+        created_at:'2026-08-01T00:00:00'}],has_more:true})""")
+    next_files = files.get_by_role('button', name='Next files')
+    previous_files = files.get_by_role('button', name='Previous files')
+    next_files.press('Enter')
+    page.evaluate("finishRead(15, {detail:'Page unavailable'}, 503)")
+    expect(files.get_by_role('list')).to_contain_text('keyset-first.txt')
+    expect(status).to_contain_text('Page unavailable')
+    files.get_by_role('button', name='Retry loading files').press('Enter')
+    assert page.evaluate('fileCalls[15].url.search === fileCalls[16].url.search')
+    page.evaluate("""finishRead(16, {files:[{id:'second',filename:'keyset-second.txt',size_bytes:1,
+        created_at:'2026-07-01T00:00:00'}],has_more:true})""")
+    expect(status).to_have_text('Page 2 · 1 file')
+    next_files.press('Enter')
+    assert page.evaluate("fileCalls[17].url.searchParams.get('cursor_id')") == 'second'
+    page.evaluate("finishRead(17, {files:[{id:'third',filename:'keyset-third.txt',size_bytes:1}],has_more:false})")
+    expect(files.get_by_role('listitem').locator('summary')).to_be_focused()
+    previous_files.press('Enter')
+    assert page.evaluate('fileCalls[18].url.search === fileCalls[16].url.search')
+    page.evaluate('finishRead(18, {files:[],has_more:false})')
+    page.wait_for_function('fileCalls.length === 20')
+    assert page.evaluate("fileCalls[19].url.searchParams.get('offset')") == '0'
+    page.evaluate('finishRead(19, {files:[],has_more:false})')
+    expect(status).to_have_text('No matching files.')
+    print('PASS: Files browses by stable cursors, keeps the last page on error, and backs up from an empty page')
     page.set_viewport_size(viewport)
     print('PASS: Files retries independent failures, preserves the latest query and fits a narrow viewport')
     print('PASS: Files keeps the selected destination when browsing and requires a new choice if the project disappears')

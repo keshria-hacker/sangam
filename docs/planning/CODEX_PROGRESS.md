@@ -17,11 +17,17 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Files workspace paging
+
+Files uses saved page boundaries for Next and Previous. A page failure keeps the confirmed rows visible and retries the same request. An empty page after deletions backs up one page. Changing the query or project discards the old page boundaries and cancels the old read.
+
+The full Chromium release passed 303 checkpoints. Nine focused Chromium checkpoints covered Files recovery, keyboard focus, upload destination, Design preview, and Settings portability. Five focused native Windows tests passed using the approved fixture cache.
+
 ## November 29 Files cursor compatibility
 
 Upload listing uses the same sortable timestamp for page order and cursor comparison. Whole-second, short fractional and date-only legacy values compare alongside recent uploads without a database rewrite. Existing request fields and metadata response fields remain compatible.
 
-Eight isolated Ubuntu checks passed. The cursor fixture mixes old and new timestamp spellings, inserts a newer upload and deletes the previous page boundary between reads. A synthetic SQL-only measurement over 25,000 rows put the optimized first-page median at 16.3 ms. The native sandbox run timed out before producing results.
+Eight isolated Ubuntu checks passed. The cursor fixture mixes old and new timestamp spellings, inserts a newer upload and deletes the previous page boundary between reads. A synthetic SQL-only measurement over 25,000 rows put the optimized first-page median at 16.3 ms. Five native Windows tests passed with the approved fixture cache after an earlier native sandbox run timed out.
 
 ## November 29 Design preview recovery
 

@@ -41,8 +41,8 @@ export async function renderFilesWorkspace(body) {
       <button class="btn-secondary" type="button" data-file-retry hidden>Retry loading files</button>
       <ul aria-label="Uploaded files"></ul>
       <nav class="artifact-pages" aria-label="File pages">
-        <button class="btn-secondary" type="button" data-previous>Previous files</button>
-        <button class="btn-secondary" type="button" data-next>Next files</button>
+        <button class="btn-secondary" type="button" data-previous disabled>Previous files</button>
+        <button class="btn-secondary" type="button" data-next disabled>Next files</button>
       </nav>
     </section>`;
   const section = body.querySelector('section');
@@ -71,8 +71,10 @@ export async function renderFilesWorkspace(body) {
   let uploadTarget = null;
   let uploading = false;
   let activeQuery = '';
-  let offset = 0;
-  let load = 0;
+  let confirmedPage = 0;
+  let requestedPage = 0;
+  const pageStarts = [null];
+  let load;
 
   function syncWorkspace() {
     setWorkspaceDraftStatus(section, Boolean(fileInput.files.length || linkDrafts.size));
@@ -124,7 +126,6 @@ export async function renderFilesWorkspace(body) {
       projectRefresh.textContent = 'Refresh projects';
       syncWorkspace();
       if (selected !== scope.value) {
-        offset = 0;
         browse();
       }
     } catch (error) {
@@ -307,37 +308,60 @@ export async function renderFilesWorkspace(body) {
   }
 
   async function showFiles({ retrying = false } = {}) {
-    const request = ++load;
+    load?.abort();
+    const request = new AbortController();
+    load = request;
+    const signal = accountSignal ? AbortSignal.any([accountSignal, request.signal]) : request.signal;
+    const page = requestedPage;
     const projectId = scope.value;
-    const params = new URLSearchParams({ q: activeQuery, offset: String(offset) });
+    const params = new URLSearchParams({ q: activeQuery });
+    if (page > 0) {
+      const { created_at, id } = pageStarts[page];
+      params.set('cursor_created_at', created_at);
+      params.set('cursor_id', id);
+    } else params.set('offset', '0');
     if (projectId) params.set('project_id', projectId);
-    previous.disabled = next.disabled = true;
+    previous.setAttribute('aria-disabled', 'true');
+    next.setAttribute('aria-disabled', 'true');
     fileRetry.setAttribute('aria-disabled', 'true');
     status.textContent = 'Loading files…';
     list.setAttribute('aria-busy', 'true');
     try {
-      const data = await (await apiFetch(`/files?${params}`)).json();
-      if (load !== request || !list.isConnected) return;
-      if (!data.files.length && offset > 0) {
-        offset = Math.max(0, offset - 50);
+      const data = await (await apiFetch(`/files?${params}`, { signal })).json();
+      if (signal.aborted || !list.isConnected) return;
+      if (!data.files.length && page > 0) {
+        requestedPage = page - 1;
         await showFiles({ retrying });
         return;
       }
+      const focused = document.activeElement;
+      const boundary = data.files.at(-1);
+      pageStarts.length = page + 1;
+      if (data.has_more && boundary?.created_at && boundary.id) {
+        pageStarts.push({ created_at: boundary.created_at, id: boundary.id });
+      }
+      confirmedPage = page;
       if (retrying && (document.activeElement === fileRetry || document.activeElement === document.body)) input.focus();
       fileRetry.hidden = true;
       linkControls.clear();
       list.replaceChildren(...data.files.map((file) => fileRow(file, projectId)));
-      status.textContent = data.files.length ? `${offset + 1}–${offset + data.files.length} files`
+      const count = data.files.length;
+      status.textContent = count ? `Page ${page + 1} · ${count} ${count === 1 ? 'file' : 'files'}`
         : activeQuery ? 'No matching files.' : projectId ? 'No files linked to this project.' : 'No uploaded files.';
-      previous.disabled = offset === 0;
-      next.disabled = !data.has_more;
+      previous.disabled = page === 0;
+      next.disabled = !pageStarts[page + 1];
+      if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
+        (list.querySelector('summary') || input).focus();
+      }
     } catch (error) {
-      if (load === request && list.isConnected) {
+      if (!signal.aborted && list.isConnected) {
         status.textContent = `Could not load files. ${error.message}`;
         fileRetry.hidden = false;
       }
     } finally {
       if (load === request) {
+        previous.removeAttribute('aria-disabled');
+        next.removeAttribute('aria-disabled');
         fileRetry.removeAttribute('aria-disabled');
         list.removeAttribute('aria-busy');
       }
@@ -345,6 +369,9 @@ export async function renderFilesWorkspace(body) {
   }
 
   function browse() {
+    pageStarts.length = 1;
+    confirmedPage = requestedPage = 0;
+    previous.disabled = next.disabled = true;
     linkControls.clear();
     list.replaceChildren();
     return showFiles();
@@ -352,11 +379,9 @@ export async function renderFilesWorkspace(body) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     activeQuery = input.value.trim();
-    offset = 0;
     browse();
   });
   scope.addEventListener('change', () => {
-    offset = 0;
     syncWorkspace();
     browse();
   });
@@ -384,7 +409,7 @@ export async function renderFilesWorkspace(body) {
         fileInput.disabled = false;
         fileInput.focus();
       }
-      if ((!scope.value || scope.value === id) && offset === 0) showFiles();
+      if ((!scope.value || scope.value === id) && requestedPage === 0) showFiles();
     } catch (error) {
       if (section.isConnected && !accountSignal?.aborted) {
         uploadStatus.textContent = error.message;
@@ -413,8 +438,16 @@ export async function renderFilesWorkspace(body) {
   fileRetry.addEventListener('click', () => {
     if (fileRetry.getAttribute('aria-disabled') !== 'true') showFiles({ retrying: true });
   });
-  previous.addEventListener('click', () => { offset = Math.max(0, offset - 50); browse(); });
-  next.addEventListener('click', () => { offset += 50; browse(); });
+  previous.addEventListener('click', () => {
+    if (list.hasAttribute('aria-busy') || !confirmedPage) return;
+    requestedPage = confirmedPage - 1;
+    void showFiles();
+  });
+  next.addEventListener('click', () => {
+    if (list.hasAttribute('aria-busy') || !pageStarts[confirmedPage + 1]) return;
+    requestedPage = confirmedPage + 1;
+    void showFiles();
+  });
   syncWorkspace();
   await Promise.all([showFiles(), loadProjects()]);
 }
