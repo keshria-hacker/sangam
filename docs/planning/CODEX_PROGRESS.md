@@ -17,6 +17,14 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 continuation verification
+
+- Ubuntu passed 1,835 tests and 61 subtests with 101 skips in `test-results/isolated-pytest-nov29-post-history.log`. This snapshot includes the tool image, transcript portability, Study narration and History API changes. A subsequent 22-test Ubuntu check verified the final Design preview and authentication contracts in `test-results/isolated-pytest-nov29-design-private.log`.
+- Native Windows passed 32 focused tests for authentication, conversation portability, History, Design and route documentation in `test-results/isolated-pytest-nov29-native-final.log`.
+- The final Chromium release gate passed 299 checkpoints in `test-results/browser-release-nov29-release-check.log`. It covered signed-in Design preview and exact HTML downloads, transcript export and import, keyboard History search and saved-session retry.
+- All 91 frontend modules parsed and linked. Nine Chat visual comparisons passed for dark, light and high contrast on desktop, tablet and mobile in `test-results/nov29-final-visual.log`.
+- The traceability totals remain 434 implemented, 295 partially implemented and four unimplemented across 733 audited requirements. The new evidence strengthens the recorded coverage for Chat History, export and portability, and Design previews. Live hosted providers and physical lower-memory devices still need acceptance.
+
 ## November 29 Design Studio preview and download
 
 Design remembers the last completed prototype for the current account and backend. It restores the sandboxed preview and its refinement controls on reopening. Download HTML reads the authenticated file and saves the original bytes, with retry after a failed read. A successful sign-in or sign-out includes the browser session for same-site frontend and API origins on different ports. Preview responses keep the script sandbox and specify `Cache-Control: no-store`.

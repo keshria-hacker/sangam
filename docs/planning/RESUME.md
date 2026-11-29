@@ -10,16 +10,12 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 
 ## Current work
 
-- [Private Chat image tool output](CODEX_PROGRESS.md#november-29-private-chat-image-tool-output) saves generated images under the authenticated account. The focused image suite passed 23 tests, including simultaneous streams from two accounts.
-- [Saved image tool attachments](CODEX_PROGRESS.md#november-29-saved-image-tool-attachments) reopen the original image through saved and branched Chat replies. The focused suite passed 38 tests.
-- [Selected Study narration](CODEX_PROGRESS.md#november-29-selected-study-narration) prepares only text selected within the visible lesson and restores focus after playback stops. Six Chromium checks passed.
-- [Study narration close protection](CODEX_PROGRESS.md#november-29-study-narration-close-protection) tracks submitted requests and releases transient players. The focused suite passed 31 tests and seven Chromium checks.
-- [Conversation JSON export](CODEX_PROGRESS.md#november-29-conversation-json-export) streams ordered messages and portable attachment metadata, with 13 focused tests and 290 Chromium release checkpoints.
-- [Private conversation JSON import](CODEX_PROGRESS.md#november-29-private-conversation-json-import) restores text and timestamps in a separate private Chat tab using fresh IDs. Eight focused tests and 292 Chromium release checkpoints passed.
-- [Chat History read recovery](CODEX_PROGRESS.md#november-29-chat-history-read-recovery) preserves confirmed results and adds retry for failed initial and filtered reads. Twelve targeted Chromium checkpoints passed.
-- [HTTP authentication response scope](CODEX_PROGRESS.md#november-29-http-authentication-response-scope) keeps delayed 401 responses from clearing a newer login. Three targeted Chromium checkpoints passed.
-- [Older Chat History pages](CODEX_PROGRESS.md#november-29-older-chat-history-pages) browse past the first 100 conversations with the same search and archive filters. Three API and four Chromium checks passed.
-- [Saved session startup recovery](CODEX_PROGRESS.md#november-29-saved-session-startup-recovery) keeps a valid saved session through a temporary backend error and focuses the retry control. The full Chromium release passed 296 checkpoints.
+- [Latest integration verification](CODEX_PROGRESS.md#november-29-continuation-verification) records 1,835 Ubuntu tests, 61 subtests, 32 native Windows checks, 299 Chromium checkpoints and nine visual comparisons.
+- Chat tool images belong to the authenticated account and reopen from saved and branched replies. [Image ownership and attachment evidence](CODEX_PROGRESS.md#november-29-saved-image-tool-attachments)
+- Chat exports portable JSON and restores a reviewed transcript in a separate private tab. Import creates fresh IDs and restores text and dates. [Conversation portability evidence](CODEX_PROGRESS.md#november-29-private-conversation-json-import)
+- Study narrates text selected inside the lesson, protects submitted requests when closing and releases temporary players. [Study narration evidence](CODEX_PROGRESS.md#november-29-study-narration-close-protection)
+- History keeps confirmed results through failure, retries by keyboard and loads past the first 100 conversations with the same filters. Enter submits once. [History evidence](CODEX_PROGRESS.md#november-29-older-chat-history-pages)
+- Transient startup errors keep the saved session. A confirmed expiry returns to sign-in, and delayed errors from older sessions leave the current token intact. [Authentication evidence](CODEX_PROGRESS.md#november-29-saved-session-startup-recovery)
 - [Design Studio preview and download](CODEX_PROGRESS.md#november-29-design-studio-preview-and-download) restores the account's last completed prototype, verifies signed-in preview across two local ports and downloads the original HTML bytes.
 - The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`.
 - [Study narration](CODEX_PROGRESS.md#november-29-study-narration) plays owner-scoped audio beside the visible lesson or scene. The focused suite passed 30 tests and Chromium reported four Study checkpoints.

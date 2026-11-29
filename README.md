@@ -158,7 +158,7 @@ of the document reach the model's context.
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
 | Saved artifact | Activity → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
-| Saved memories | Knowledge, then Export JSON | A JSON array of up to 200 visible saved memories. |
+| Saved memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 
 New documents uploaded through Files or Chat can be downloaded with their original bytes under **Download original**. Older uploads without a recorded owner still offer their extracted-text preview.
