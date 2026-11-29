@@ -142,16 +142,27 @@ def memory_export_pages(
     include_installation: bool = False, exclude_chat_ids: set[str] | None = None,
 ) -> Iterator[list[MemoryRecord]]:
     """Capture visible IDs and read their contents in batches as the download advances."""
+    if not user_id:
+        raise ValueError("An account is required")
     collection = _get_collection()
     where = _memory_where(kind, user_id, include_installation, exclude_chat_ids)
     ids = collection.get(where=where, include=[])["ids"]
+    owners = {user_id, ""} if include_installation else {user_id}
+    excluded = exclude_chat_ids or set()
 
     def pages():
         for start in range(0, len(ids), EXPORT_BATCH_SIZE):
-            yield _memory_records(collection.get(
-                ids=ids[start:start + EXPORT_BATCH_SIZE], where=where,
+            records = _memory_records(collection.get(
+                ids=ids[start:start + EXPORT_BATCH_SIZE],
                 include=["documents", "metadatas"],
             ))
+            # Read by ID to avoid rescanning the metadata index for every page.
+            # Recheck the fetched metadata in case an entry changed after selection.
+            yield [
+                record for record in records
+                if record.user_id in owners and record.chat_id not in excluded
+                and (kind is None or record.kind == kind)
+            ]
 
     return pages()
 

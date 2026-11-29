@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 full memory export performance
+
+The export selects visible IDs once and reads subsequent batches by ID. It rechecks each fetched record's ownership, chat scope and requested kind. The isolated suite passed 43 tests, including a saved record changing owners after the initial selection.
+
+The temporary Chroma fixture exported 25,000 synthetic records and 32,013,884 bytes in 4.46 seconds, with a largest emitted batch of 256,200 bytes and 3.22 MB peak traced Python allocations. The earlier filtered reads took 266.32 seconds on the same fixture workload. An independent 5,000-record read comparison measured 8.09 seconds for repeated scoped reads and 0.14 seconds for ID-only reads. Logs are at `test-results/memory-export-25k-optimized-nov29.log` and `test-results/chroma-page-timing-nov29.log`.
+
 ## November 29 stable file export pages
 
 Knowledge export follows the last upload's timestamp and ID. Uploads and deletions before that boundary leave the remaining page in place. Equal timestamps from existing records resolve by ID. New uploads record the actual creation time.
@@ -28,6 +34,8 @@ Fifteen focused API tests and 15 Chromium checkpoints passed. The API fixture re
 The standalone saved-memory button streams all visible records in account-scoped Chroma batches. The default API export and the combined Knowledge bundle retain the existing 200-record limit. The complete export captures a list of visible record IDs first and reads content in pages. See the [Chroma collection guidance](https://cookbook.chromadb.dev/core/collections/#getting-ids-only).
 
 The isolated memory and file suite passed 46 tests. The API returned 206 visible records from a real temporary Chroma store, including legacy installation data, while excluding another account's memory and an inaccessible chat. Chromium passed 16 checkpoints across Knowledge and Study and verified that a failed memory stream reports an error without saving a file.
+
+The integrated Study and Knowledge snapshot passed 1,826 pytest tests and 61 subtests with 101 skips, and 289 Chromium release checkpoints. The logs are at `test-results/isolated-pytest-nov29-study-knowledge-full.log` and `test-results/browser-release-nov29-study-knowledge.log`.
 
 ## November 29 Knowledge export status
 

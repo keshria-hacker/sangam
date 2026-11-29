@@ -411,6 +411,27 @@ def test_full_saved_memory_export_streams_past_the_legacy_limit(tmp_path, monkey
     }
 
 
+def test_memory_export_drops_records_that_change_scope_after_selection(chroma_tmp):
+    from backend.memory.store import _get_collection, memory_export_pages
+
+    collection = _get_collection()
+    owner = "export-owner"
+    retained = MemoryRecord(id="retained", content="Retained fixture", user_id=owner)
+    moved = MemoryRecord(id="moved", content="Moved fixture", user_id=owner)
+    records = [retained, moved]
+    collection.add(
+        ids=[record.id for record in records],
+        documents=[record.content for record in records],
+        metadatas=[record.to_metadata() for record in records],
+        embeddings=[[0.5, 0.5], [0.6, 0.4]],
+    )
+    pages = memory_export_pages(None, user_id=owner)
+    moved.user_id = "different-owner"
+    collection.update(ids=[moved.id], metadatas=[moved.to_metadata()])
+
+    assert [record.id for page in pages for record in page] == [retained.id]
+
+
 def test_memory_api_consolidate(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
