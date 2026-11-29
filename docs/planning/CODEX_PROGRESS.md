@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 conversation JSON export
+
+The sidebar's Share or export dialog and the command palette offer a versioned JSON transcript. The server streams message rows in batches and includes portable attachment references. The archive contains the conversation and message data rather than server-local file paths, tool output or private artifact links. The existing Markdown export remains available.
+
+The focused suite passed 13 tests. It verified a 410-message stream, ordered timestamps, Unicode, attachment metadata and denial from another account. Chromium passed 290 release checkpoints, including both formats downloaded through the real authenticated dialog.
+
 ## November 29 Study narration close protection
 
 Study registers submitted narration with the workspace close guard. The browser uses transient lesson players, which the server releases on completion or after expiry. The returned audio remains playable by the owner after its player has been released.

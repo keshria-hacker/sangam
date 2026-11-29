@@ -1,4 +1,5 @@
 import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
+import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 
 export function openShareDialog(chatId, trigger, { messageId } = {}) {
@@ -9,11 +10,12 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
     <h2 id="chatShareTitle">${messageId ? 'Share message' : 'Share conversation'}</h2>
     ${messageId ? '' : `
     <p>The private link opens this conversation for someone who can sign in to this Sangam server.</p>
-    <p>The Markdown file contains the conversation title and full message text. Review it for personal or sensitive information before sharing it.</p>
+    <p>Each download contains the conversation title and full message text. JSON also includes dates and attachment references. Review it for personal or sensitive information before sharing it.</p>
     <p role="status" data-private-status></p>
     <div class="chat-share-actions">
       <button type="button" class="btn-secondary" data-copy>Copy private link</button>
-      <button type="button" class="btn-secondary" data-download>Download Markdown</button>
+      <button type="button" class="btn-secondary" data-download="markdown">Download Markdown</button>
+      <button type="button" class="btn-secondary" data-download="json">Download JSON</button>
     </div>`}
     <section aria-labelledby="publicShareTitle" data-public-sharing>
       <h3 id="publicShareTitle">Public snapshot link</h3>
@@ -204,24 +206,25 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
       privateStatus.textContent = 'Could not copy the link.';
     }
   });
-  const download = find('[data-download]');
-  download?.addEventListener('click', async () => {
-    download.disabled = true;
-    try {
-      const response = await apiFetch(`${conversationPath}/export`, { signal: lifetime.signal });
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `sangam-chat-${chatId}.md`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      privateStatus.textContent = 'Markdown download started.';
-    } catch (error) {
-      if (!lifetime.signal.aborted) privateStatus.textContent = error.message;
-    } finally {
-      download.disabled = false;
-    }
-  });
+  const downloads = [...dialog.querySelectorAll('[data-download]')];
+  for (const download of downloads) {
+    download.addEventListener('click', async () => {
+      if (download.hasAttribute('aria-disabled')) return;
+      const format = download.dataset.download;
+      const label = format === 'json' ? 'JSON' : 'Markdown';
+      for (const button of downloads) button.setAttribute('aria-disabled', 'true');
+      privateStatus.textContent = `Preparing ${label}…`;
+      try {
+        if (await downloadConversationExport(chatId, format, { signal: lifetime.signal })) {
+          privateStatus.textContent = `${label} download started.`;
+        }
+      } catch (error) {
+        if (!lifetime.signal.aborted) privateStatus.textContent = error.message || 'Export failed.';
+      } finally {
+        for (const button of downloads) button.removeAttribute('aria-disabled');
+      }
+    });
+  }
   dialog.addEventListener('cancel', (event) => { if (close.disabled) event.preventDefault(); });
   dialog.addEventListener('close', () => {
     lifetime.abort();

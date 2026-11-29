@@ -3115,6 +3115,7 @@ export function mountChatWorkspace(container, {
   if (restoreDrafts) workspace.recoverWorkspaceDrafts();
   return {
     regenerate: workspace.regenerate,
+    getActiveChatId: state.getActiveChatId,
     getMessages: state.getMessages,
     getIsGenerating: state.getIsGenerating,
     getLastUserText: state.getLastUserText,

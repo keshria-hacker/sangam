@@ -13,6 +13,16 @@ export function downloadText(text, filename, type = 'text/plain') {
   downloadBlob(new Blob([text], { type: `${type};charset=utf-8` }), filename);
 }
 
+export async function downloadConversationExport(chatId, format, { signal } = {}) {
+  const isJson = format === 'json';
+  const path = `/chats/${encodeURIComponent(chatId)}/export${isJson ? '?format=json' : ''}`;
+  const response = await apiFetch(path, { signal, cache: 'no-store', redirect: 'error' });
+  const blob = await response.blob();
+  if (signal?.aborted) return false;
+  downloadBlob(blob, `sangam-chat-${chatId}.${isJson ? 'json' : 'md'}`);
+  return true;
+}
+
 export function originalFileDownload(file, { signal } = {}) {
   const wrapper = document.createElement('div');
   const button = document.createElement('button');

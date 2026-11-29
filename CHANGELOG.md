@@ -33,6 +33,7 @@
 - Conversation comparison previews the first changed message's attachments and opens saved evidence in its own tab.
 - New conversations and branches belong to the signed-in account, including project restores. New chat and message timestamps use their creation time.
 - Chat saves tool-generated images with the reply and offers an attachment tab for reopening and downloading them.
+- Saved conversations export as Markdown or portable JSON. JSON includes message roles, dates and attachment references.
 - Chat opens saved files, images and audio in dedicated tabs that can sit beside Chat. Opted-in workspaces restore these tabs for the same account.
 - Generated charts and source artifacts keep their original saved revision when reopened from a conversation or branch.
 - Documents opens a saved revision read-only and compares its source with another saved revision.

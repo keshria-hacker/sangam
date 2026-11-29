@@ -2949,6 +2949,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_download() as chat_download:
                 sharing.get_by_role('button', name='Download Markdown').click()
             assert 'Verify model tools are skipped' in chat_download.value.path().read_text(encoding='utf-8')
+            with page.expect_download() as json_download:
+                sharing.get_by_role('button', name='Download JSON').click()
+            assert json_download.value.suggested_filename.endswith('.json')
+            structured = json.loads(json_download.value.path().read_text(encoding='utf-8'))
+            assert structured['format'] == 'sangam.chat' and structured['version'] == 1
+            assert structured['conversation']['id'] == active_path
+            assert any('Verify model tools are skipped' in item['content'] for item in structured['messages'])
+            expect(sharing.get_by_role('button', name='Download JSON')).to_be_focused()
             sharing.get_by_role('button', name='Close', exact=True).click()
             expect(share_trigger).to_be_focused()
             print('PASS: Share warns about transcript privacy and exports through the authenticated API', flush=True)

@@ -8833,7 +8833,7 @@
     "observed_status": "Implemented",
     "evidence": ["README.md", "mainfiles/backend/api_routes/chats_routes.py", "mainfiles/backend/api_routes/projects_routes.py", "mainfiles/backend/api_routes/artifacts_routes.py", "mainfiles/frontend/js/features/settings/settings_portability.js"],
     "dependencies": [],
-    "decision": "Chat and artifacts export their saved text or source, projects export versioned JSON snapshots, and Settings exports a preference JSON object. Settings import previews actual changes and blocks stale reviews.",
+    "decision": "Chat exports Markdown and versioned JSON with attachment references. Artifacts export their saved text or source, projects export versioned JSON snapshots, and Settings exports a preference JSON object. Settings import previews actual changes and blocks stale reviews.",
     "acceptance": "Export and portability: Export conversations, projects, artifacts, and settings in documented formats.",
     "tests": ["Existing API and Chromium checks cover Chat Markdown, versioned project snapshots and revision-pinned artifact downloads.", "2026-11-28: Chromium verifies preference JSON round-trip, cancellation, invalid values, stale review and account switching at 320 px."],
     "commits": []

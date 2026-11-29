@@ -285,6 +285,56 @@ async def list_chats(
     ]
 
 
+async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str]) -> StreamingResponse:
+    metadata = {
+        "format": "sangam.chat",
+        "version": 1,
+        "conversation": {
+            "id": chat.id,
+            "title": chat.title,
+            "model": chat.model,
+            "created_at": chat.created_at.isoformat() if chat.created_at else None,
+            "updated_at": chat.updated_at.isoformat() if chat.updated_at else None,
+        },
+    }
+    rows = await db.stream(select(
+        Message.id, Message.role, Message.content, Message.model, Message.created_at,
+        Message.file_ids, Message.media_json,
+    ).where(Message.chat_id == chat.id).order_by(Message.created_at).execution_options(yield_per=200))
+
+    async def body():
+        chunk = bytearray((json.dumps(metadata, ensure_ascii=False)[:-1] + ',"messages":[').encode("utf-8"))
+        separator = b""
+        try:
+            async for row in rows:
+                entry = {
+                    "id": row.id, "role": row.role, "content": row.content, "model": row.model,
+                    "created_at": row.created_at.isoformat() if row.created_at else None,
+                    "file_ids": [
+                        value for value in (row.file_ids or "").split(",") if re.fullmatch(r"[a-f0-9]{12}", value)
+                    ],
+                    "media": [
+                        {key: item[key] for key in ("id", "kind", "filename", "mime_type") if isinstance(item.get(key), str)}
+                        for item in read_media_items(row.media_json)
+                        if item.get("kind") in ("image", "audio") and isinstance(item.get("id"), str)
+                        and re.fullmatch(r"[a-f0-9]{12}", item["id"])
+                    ],
+                }
+                chunk.extend(separator)
+                chunk.extend(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                separator = b","
+                if len(chunk) >= 64 * 1024:
+                    yield bytes(chunk)
+                    chunk.clear()
+        finally:
+            with CancelScope(shield=True):
+                await rows.close()
+        chunk.extend(b"]}\n")
+        yield bytes(chunk)
+
+    return StreamingResponse(body(), media_type="application/json", headers=headers)
+
+
 @router.get("/chats/{chat_id}/export")
 async def export_chat(
     chat_id: str,
@@ -292,19 +342,29 @@ async def export_chat(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Export a chat as Markdown (open chat platform patterns parity) for download."""
+    """Export a visible conversation as Markdown or portable transcript JSON."""
     from urllib.parse import quote
 
     from fastapi.responses import PlainTextResponse
 
-    if format not in ("markdown", "md"):
-        raise HTTPException(status_code=400, detail="Unsupported format (use markdown)")
-    result = await db.execute(
-        select(Chat).where(*_chat_scope(chat_id, current_user.id)).options(selectinload(Chat.messages))
-    )
+    if format not in ("markdown", "md", "json"):
+        raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown or JSON.")
+    query = select(Chat).where(*_chat_scope(chat_id, current_user.id))
+    if format != "json":
+        query = query.options(selectinload(Chat.messages))
+    result = await db.execute(query)
     chat = result.scalar_one_or_none()
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+
+    extension = "json" if format == "json" else "md"
+    safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
+    ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
+    filename = quote(f"{safe_title}.{extension}", safe="")
+    disposition = f'attachment; filename="{ascii_title}.{extension}"; filename*=UTF-8\'\'{filename}'
+    headers = {"Content-Disposition": disposition, "Cache-Control": "no-store"}
+    if format == "json":
+        return await _json_chat_export(chat, db, headers)
 
     lines = [f"# {chat.title or 'Chat'}", ""]
     created = chat.created_at.isoformat() if chat.created_at else ""
@@ -317,13 +377,10 @@ async def export_chat(
         lines.append(msg.content or "")
         lines.append("")
     markdown = "\n".join(lines).rstrip() + "\n"
-    safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
-    ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
-    disposition = f'attachment; filename="{ascii_title}.md"; filename*=UTF-8\'\'{quote(safe_title + ".md", safe="")}'
     return PlainTextResponse(
         markdown,
         media_type="text/markdown",
-        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
+        headers=headers,
     )
 
 

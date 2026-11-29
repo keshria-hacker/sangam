@@ -7,6 +7,8 @@
  */
 
 import { apiFetch } from '../../shared/http.js';
+import { downloadConversationExport } from '../../shared/downloads.js';
+import { getSettingsAccount } from '../../shared/settings_store.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 console.log('[Module] palette.js loaded');
@@ -54,8 +56,9 @@ function buildActions() {
       },
     },
     {
-      id: 'export', label: 'Export current chat as Markdown', run: () => exportChat(),
+      id: 'export', label: 'Export current chat as Markdown', run: (source) => exportChat(source, 'markdown'),
     },
+    { id: 'export-json', label: 'Export current chat as JSON', run: (source) => exportChat(source, 'json') },
     { id: 'theme', label: 'Toggle theme', hint: 'Ctrl+Shift+T', run: () => toggleTheme() },
     { id: 'websearch', label: 'Toggle web search', hint: 'Alt+W', run: () => toggleWebSearch() },
     { id: 'copy', label: 'Copy last response', hint: 'Ctrl+Shift+C', run: () => copyLast() },
@@ -107,26 +110,22 @@ function buildActions() {
   return actions;
 }
 
-async function exportChat() {
-  const chatId = getActiveChatId();
+async function exportChat(source, format) {
+  const workspace = workspaceTabs?.getChatWorkspaceActions(source);
+  const chatId = workspace ? workspace.getActiveChatId() : getActiveChatId();
   if (!chatId) {
     app().showToast?.({ type: 'info', title: 'No active chat to export' });
     return;
   }
+  const signal = getSettingsAccount()?.signal;
   try {
-    const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/export?format=markdown`);
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'chat-export.md';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    app().showToast?.({ type: 'success', title: 'Chat exported' });
+    if (await downloadConversationExport(chatId, format, { signal })) {
+      app().showToast?.({ type: 'success', title: 'Chat exported' });
+    }
   } catch (err) {
-    app().showToast?.({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
+    if (!signal?.aborted) {
+      app().showToast?.({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
+    }
   }
 }
 

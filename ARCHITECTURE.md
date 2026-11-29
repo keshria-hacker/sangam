@@ -1104,7 +1104,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/chats/{id}/archive` | Yes | Archive or restore a conversation |
 | DELETE | `/api/chats/{id}` | Yes | Delete chat |
 | GET | `/api/chats/{id}/summary` | Yes | Rolling summary + topics |
-| GET | `/api/chats/{id}/export` | Yes | Export chat as Markdown |
+| GET | `/api/chats/{id}/export` | Yes | Download Markdown or stream a version 1 Sangam JSON transcript with attachment references |
 | GET | `/api/chats/{id}/share` | Yes | Read snapshot status or preview exact text, optionally for a saved message |
 | PUT | `/api/chats/{id}/share` | Yes | Publish a reviewed project conversation or message snapshot |
 | DELETE | `/api/chats/{id}/share` | Yes | Revoke the account's active conversation or message snapshot |

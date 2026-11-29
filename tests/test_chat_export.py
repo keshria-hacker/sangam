@@ -1,4 +1,4 @@
-"""Design polish tests: chat markdown export."""
+"""Authenticated conversation transcript exports."""
 from __future__ import annotations
 
 import os
@@ -98,3 +98,68 @@ def test_export_chat_requires_auth(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     resp = client.get("/api/chats/abc/export?format=markdown")
     assert resp.status_code in (401, 403)
+
+
+def test_json_export_keeps_ordered_messages_and_portable_attachment_metadata(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import secrets
+    from datetime import datetime, timedelta
+
+    from backend.auth import _hash_password
+    from backend.database import AsyncSessionLocal
+    from backend.models import Message, User
+    from fastapi.testclient import TestClient
+
+    client = _api_client(tmp_path, monkeypatch)
+    headers = _auth(client)
+    chat_id = _make_chat(client, headers)
+    path = f"/api/chats/{chat_id}/export"
+    assert client.get(path, params={"format": "json"}, headers=headers).json()["messages"] == []
+    reader_credentials = {"username": "export_reader", "password": "ExportReader123"}
+    title = "संगम चैट"
+    assert client.patch(f"/api/chats/{chat_id}", json={"title": title}, headers=headers).status_code == 200
+
+    async def seed():
+        first = datetime(2026, 1, 1)
+        salt = secrets.token_hex(16)
+        async with AsyncSessionLocal() as db:
+            db.add(User(username=reader_credentials["username"], password_salt=salt,
+                        password_hash=_hash_password(reader_credentials["password"], salt)))
+            for index in range(410):
+                db.add(Message(
+                    chat_id=chat_id, role="user" if index % 2 == 0 else "assistant",
+                    content=f"{index} नमस्ते " + "fixture text " * 20,
+                    created_at=first + timedelta(seconds=index),
+                    file_ids="111111111111,invalid" if index == 0 else None,
+                    media_json=json.dumps([{
+                        "id": "222222222222", "kind": "image", "filename": "picture.png",
+                        "mime_type": "image/png", "url": "/api/media/222222222222",
+                        "storage_path": "fixture-private-sidecar",
+                    }]) if index == 0 else None,
+                    tool_calls_json='[{"result":"fixture-private-tool-output"}]' if index == 0 else None,
+                ))
+            await db.commit()
+
+    asyncio.run(seed())
+    response = client.get(path, params={"format": "json"}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/json"
+    assert response.headers["cache-control"] == "no-store"
+    assert '.json"; filename*=UTF-8' in response.headers["content-disposition"]
+    exported = response.json()
+    assert exported["format"] == "sangam.chat" and exported["version"] == 1
+    assert exported["conversation"]["id"] == chat_id and exported["conversation"]["title"] == title
+    assert [int(row["content"].split()[0]) for row in exported["messages"]] == list(range(410))
+    first = exported["messages"][0]
+    assert first["role"] == "user" and first["created_at"] == "2026-01-01T00:00:00"
+    assert first["file_ids"] == ["111111111111"]
+    assert first["media"] == [{
+        "id": "222222222222", "kind": "image", "filename": "picture.png", "mime_type": "image/png",
+    }]
+    assert "fixture-private" not in response.text and "/api/media/" not in response.text
+
+    reader = TestClient(client.app)
+    assert reader.get(path, params={"format": "json"}).status_code == 401
+    assert reader.post("/api/auth/login", json=reader_credentials).status_code == 200
+    assert reader.get(path, params={"format": "json"}).status_code == 404
