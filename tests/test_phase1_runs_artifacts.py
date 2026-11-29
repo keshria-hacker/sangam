@@ -519,8 +519,9 @@ def test_generated_artifacts_reuse_original_revision_across_reload_and_branches(
 
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
-    from backend.models import User
+    from backend.models import Chat, User
     from fastapi.testclient import TestClient
+    from sqlalchemy import update
 
     client = _api_client(tmp_path, monkeypatch)
     owner = _auth_headers(client)
@@ -587,7 +588,17 @@ def test_generated_artifacts_reuse_original_revision_across_reload_and_branches(
     asyncio.run(seed_other_user())
     other = TestClient(client.app)
     assert other.post("/api/auth/login", json={"username": "artifact_other", "password": "ArtifactTest123!"}).status_code == 200
-    assert "saved_artifact" not in other.get(history).json()["messages"][0]["artifacts"][0]
+    assert other.get(history).status_code == 404
+
+    async def make_legacy_conversation():
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(Chat).where(Chat.id == chat["id"]).values(owner_id=None))
+            await db.commit()
+
+    asyncio.run(make_legacy_conversation())
+    legacy_history = other.get(history)
+    assert legacy_history.status_code == 200, legacy_history.text
+    assert "saved_artifact" not in legacy_history.json()["messages"][0]["artifacts"][0]
     assert other.get(artifact, params={"revision_id": reference["revision_id"]}).status_code == 404
 
     assert client.delete(artifact, headers=owner).status_code == 200
