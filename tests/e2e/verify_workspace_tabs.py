@@ -546,6 +546,18 @@ def verify_history_pagination(page, url):
     expect(history.get_by_text('Stale older match')).to_have_count(0)
     print('PASS: older History pages retain filters, support keyboard retry and discard stale results')
 
+    search.fill('Keyboard query')
+    search.press('Enter')
+    page.wait_for_function('pageRequests.length === 7')
+    page.evaluate("finishPage(6, [['keyboard','Keyboard search result']])")
+    page.wait_for_timeout(230)
+    assert page.evaluate('pageRequests.length') == 7
+    expect(history.get_by_role('button', name='Open chat: Keyboard search result')).to_be_visible()
+
+    search.dispatch_event('keydown', {'key': 'Enter', 'isComposing': True})
+    assert page.evaluate('pageRequests.length') == 7
+    print('PASS: Enter runs a typed History search once and leaves text composition alone')
+
 
 def verify_chat_history_ordering(page, url):
     page.goto(url)

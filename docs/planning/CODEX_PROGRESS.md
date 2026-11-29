@@ -29,6 +29,8 @@ History uses the same account scope and filters on every page. The API keeps its
 
 Three focused API checks passed, including pagination through 105 matching rows with identical legacy timestamps, deletion at a page boundary, a concurrent insert, filter scope and the exposed CORS header. Four focused Chromium checks passed, including keyboard page loading, retry, duplicate suppression and a late response after the search changed.
 
+A follow-up cancels the delayed search when Enter submits immediately. Four targeted Chromium checkpoints passed, including a single request from fast keyboard entry and Enter during input-method composition.
+
 ## November 29 HTTP authentication response scope
 
 The browser clears its stored login token only when an active request sends that token and receives a 401. A canceled request or one started with an earlier token can still report its error to the caller. It can no longer clear a newer login.

@@ -5,7 +5,7 @@
 
 import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { debounce, escapeHtml, bucketFor } from '../../shared/utils.js';
+import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';
 import {
   getChats, setChats, getActiveChatId, beginChatHistoryLoad,
@@ -36,6 +36,7 @@ let historyListOwner;
 let historyListCursor;
 let historySearch = { query: '', status: 'idle', chats: [] };
 let historySearchRequest;
+let historySearchTimer;
 let archivedView = false;
 let historyFilters = {};
 const mobileSidebarLayout = window.matchMedia('(max-width: 900px)');
@@ -179,6 +180,7 @@ export async function loadChatList() {
   if (accountSignal !== historyListOwner) {
     historyListOwner = accountSignal;
     accountSignal?.addEventListener('abort', () => {
+      clearTimeout(historySearchTimer);
       historyListStatus = 'idle';
       historyListCursor = null;
       historySearch = { query: '', status: 'idle', chats: [] };
@@ -562,6 +564,7 @@ export function renderChatHistory(filter) {
 }
 
 async function searchHistory() {
+  clearTimeout(historySearchTimer);
   historySearchRequest?.abort();
   const input = elements.searchChats;
   const query = input?.value.trim() || '';
@@ -798,14 +801,16 @@ export function initSidebar() {
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
   document.addEventListener('sangam:tab-changed', closeMobileSidebar);
   elements.sidebarScrim?.addEventListener('click', closeMobileSidebar);
-  const searchLater = debounce(searchHistory, 180);
   elements.searchChats?.addEventListener('input', () => {
+    clearTimeout(historySearchTimer);
     historySearchRequest?.abort();
     historySearch = { query: '', status: 'idle', chats: [] };
     renderChatHistory(elements.searchChats.value);
-    searchLater();
+    historySearchTimer = setTimeout(searchHistory, 180);
   });
-  elements.searchChats?.addEventListener('keydown', (event) => { if (event.key === 'Enter') searchHistory(); });
+  elements.searchChats?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && !event.repeat) searchHistory();
+  });
   elements.archiveToggle?.addEventListener('click', () => {
     archivedView = !archivedView;
     elements.archiveToggle.setAttribute('aria-pressed', String(archivedView));
