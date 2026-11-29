@@ -10,7 +10,8 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 
 ## Current work
 
-- The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`. The next Study task is to expose the verified lesson narration endpoint in the existing Study workspace.
+- The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`.
+- [Study narration](CODEX_PROGRESS.md#november-29-study-narration) plays owner-scoped audio beside the visible lesson or scene. The focused suite passed 30 tests and Chromium reported four Study checkpoints.
 - The traceability index has 733 audited requirements and records 434 implemented, 295 partial and 4 unimplemented. SG-0046 and SG-0224 cover per-reply tool controls and continuity into the final reply. SG-0194, SG-0199 and SG-0200 cover verified ordered lists, emphasis and inline code. Rows overlap and describe requirement coverage.
 - Both Chat composers keep tool restrictions through retries, draft recovery and regeneration. Model capability, project settings and the reply format still govern availability. The [tool selection checkpoint](CODEX_PROGRESS.md#november-28-chat-tool-selection) records the fixtures and their results.
 - Mistral Small 4, Medium 3.5 and Large 4 now use their documented Tune choices and native Chat streams. The [Mistral checkpoint](CODEX_PROGRESS.md#november-28-mistral-chat-controls) records coverage and remaining live acceptance.

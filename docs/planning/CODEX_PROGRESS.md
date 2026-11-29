@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Study narration
+
+Study prepares speech for the visible lesson or scene and leaves suggested answers out of the request. The player supports pause and replay, dismisses on workspace hide, and reuses prepared audio if the user cancels the download. The UI keeps the lesson visible if voice is disabled, the passage exceeds the configured limit, or the engine cannot produce audio.
+
+SG-0675, SG-0677, SG-0680 and SG-0686 gain Study evidence. The isolated Study, voice and route suite passed 30 tests. Chromium passed four Study checkpoints, including reply draft preservation and narration at 320 pixels. The tests use synthetic audio; configured engines remain installation-dependent.
+
 ## November 29 GitHub integration
 
 Merged the local working-history checkpoint with 13 commits from GitHub. Knowledge exports both stand-alone memories and a paginated bundle of account-visible sources. Device confirmations preserve the pending-write controls. Lesson narration media and player state are scoped to their owner.

@@ -141,3 +141,19 @@ def test_mpeg_mime_stored_with_matching_extension(client, monkeypatch):
     assert step["audio"]["mime_type"] == "audio/mpeg"
     served = client.get(step["audio"]["url"], headers=h)
     assert served.status_code == 200 and served.content == b"ID3-fake-mp3"
+
+
+def test_disabled_voice_leaves_lesson_playable_as_text(client, monkeypatch):
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("A disabled voice engine must not receive lesson text")
+
+    monkeypatch.setattr("backend.api_routes.deep_routes.is_enabled", lambda name: False)
+    monkeypatch.setattr("backend.voice.service.synthesize", unexpected_call)
+    headers = _auth_headers(client)
+    player_id = _make_player(client, headers, [_speech_scene()])
+    path = f"/api/lessons/player/{player_id}"
+    assert client.post(path + "/start", headers=headers).status_code == 200
+    step = client.post(path + "/play-step", headers=headers).json()
+    assert step["text"] == "Welcome to the lesson"
+    assert step["finished"] is True and step["audio"] is None
+    assert client.post(path + "/play-step", headers=headers).status_code == 409

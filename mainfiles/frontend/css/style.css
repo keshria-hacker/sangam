@@ -3354,7 +3354,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 }
 
 /* ---------- Learn: scenes + skill importer ---------- */
-.learn-lesson-actions{margin-top:12px; display:flex; gap:8px;}
+.learn-lesson-actions{margin-top:12px; display:flex; flex-wrap:wrap; gap:8px;}
+.lesson-narration{margin-top:12px;}
+.lesson-narration audio{display:block; width:min(100%, 400px); margin-top:8px;}
+.lesson-narration [data-narration-status]:empty{margin:0;}
 .learn-scenes{margin-top:16px;}
 .learn-scenes-title{font-size:14px; margin:0 0 10px; display:flex; align-items:center; gap:8px;}
 .learn-scene-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px;}

@@ -8201,11 +8201,11 @@
     "feature_name": "Text-to-speech responses.",
     "priority": "P1",
     "observed_status": "Implemented",
-    "evidence": ["mainfiles/frontend/js/features/voice/voice.js", "tests/test_voice.py"],
+    "evidence": ["mainfiles/frontend/js/features/voice/voice.js", "tests/test_voice.py", "mainfiles/frontend/js/features/learn/lesson_narration.js"],
     "dependencies": [],
     "decision": "Voice exposes explicit controls, transcription or speech and an unavailable-engine fallback. The isolated browser verifies upload-to-transcript.",
     "acceptance": "Text-to-speech responses.",
-    "tests": ["Evidence in test_voice.py."],
+    "tests": ["Evidence in test_voice.py.", "2026-11-29: Chromium verifies that Study sends visible passage text through the lesson player after an explicit narration request."],
     "commits": []
   },
   {
@@ -8225,11 +8225,11 @@
     "feature_name": "Interruptible spoken responses.",
     "priority": "P1",
     "observed_status": "Implemented",
-    "evidence": ["mainfiles/frontend/js/features/voice/voice.js", "tests/test_voice.py"],
+    "evidence": ["mainfiles/frontend/js/features/voice/voice.js", "tests/test_voice.py", "mainfiles/frontend/js/features/learn/lesson_narration.js"],
     "dependencies": [],
     "decision": "Voice exposes explicit controls, transcription or speech and an unavailable-engine fallback. The isolated browser verifies upload-to-transcript.",
     "acceptance": "Interruptible spoken responses.",
-    "tests": ["Evidence in test_voice.py."],
+    "tests": ["Evidence in test_voice.py.", "2026-11-29: Chromium verifies stopping an in-flight Study audio load, preserving focus and releasing the player on workspace switch."],
     "commits": []
   },
   {
@@ -8261,11 +8261,11 @@
     "feature_name": "Text and audio displayed together.",
     "priority": "P1",
     "observed_status": "Implemented",
-    "evidence": ["mainfiles/frontend/js/features/voice/studio.js", "mainfiles/frontend/js/features/chat/message_view.js", "tests/e2e/verify_app_smoke.py"],
+    "evidence": ["mainfiles/frontend/js/features/voice/studio.js", "mainfiles/frontend/js/features/chat/message_view.js", "tests/e2e/verify_app_smoke.py", "mainfiles/frontend/js/features/learn/lesson_narration.js"],
     "dependencies": [],
     "decision": "Chat displays the saved transcript with an inline player for spoken replies and an option to open the original audio in its own tab. Voice Studio displays the input text with its synthesized audio.",
     "acceptance": "Text and audio displayed together.",
-    "tests": ["Voice Studio browser coverage verifies synthesis and playback controls.", "2026-11-27: Windows and Ubuntu Chromium load a named spoken reply after a temporary failure, verify playable metadata beside the transcript and the player width at 320 pixels, release the inline player when switching tabs and download the original WAV."],
+    "tests": ["Voice Studio browser coverage verifies synthesis and playback controls.", "2026-11-27: Windows and Ubuntu Chromium load a named spoken reply after a temporary failure, verify playable metadata beside the transcript and the player width at 320 pixels, release the inline player when switching tabs and download the original WAV.", "2026-11-29: Chromium verifies playable Study audio beside its passage at 320 pixels."],
     "commits": []
   },
   {
@@ -8333,11 +8333,11 @@
     "feature_name": "Graceful fallback to text-only conversation.",
     "priority": "P1",
     "observed_status": "Implemented",
-    "evidence": ["mainfiles/frontend/js/features/voice/voice.js", "tests/test_voice.py"],
+    "evidence": ["mainfiles/frontend/js/features/voice/voice.js", "tests/test_voice.py", "mainfiles/frontend/js/features/learn/lesson_narration.js"],
     "dependencies": [],
     "decision": "Voice exposes explicit controls, transcription or speech and an unavailable-engine fallback. The isolated browser verifies upload-to-transcript.",
     "acceptance": "Graceful fallback to text-only conversation.",
-    "tests": ["Evidence in test_voice.py."],
+    "tests": ["Evidence in test_voice.py.", "2026-11-29: Backend and Chromium verify disabled voice, oversize passages and text fallback after an engine failure."],
     "commits": []
   },
   {

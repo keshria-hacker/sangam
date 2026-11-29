@@ -11,6 +11,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
 import { trapFocus } from '../../shared/focus_trap.js';
+import { mountLessonNarration } from './lesson_narration.js';
 console.log('[Module] learn.js loaded');
 
 const studyStates = new WeakMap();
@@ -33,6 +34,8 @@ export async function initLearn() {
  * Render the Learn UI into a tab body (replaces the old modal).
  */
 export function renderLearnTab(bodyEl) {
+  const previous = bodyEl.querySelector('.learn-tab');
+  if (previous) studyStates.get(previous)?.releaseNarration?.();
   bodyEl.innerHTML = `
     <div class="learn-tab">
       <div class="learn-controls">
@@ -126,6 +129,7 @@ async function runStudyRequest(root, pending, failure, action) {
 function showLesson(root, lesson) {
   const state = studyStates.get(root);
   const lessonEl = root.querySelector('#learnLesson');
+  state.releaseNarration?.();
   state.lesson = lesson;
   state.submittedAnswer = '';
   state.gradedAnswers = '';
@@ -137,6 +141,7 @@ function showLesson(root, lesson) {
   </div>`;
   renderRichMarkdown(lessonEl.querySelector('[data-lesson-content]'), content);
   if (answer) renderRichMarkdown(lessonEl.querySelector('[data-suggested-answer]'), answer);
+  state.releaseNarration = mountLessonNarration(lessonEl, content);
   lessonEl.querySelector('#learnScenesBtn').addEventListener('click', () => breakIntoScenes(root));
   lessonEl.classList.remove('hidden');
   root.querySelector('#learnAnswerWrap').classList.remove('hidden');

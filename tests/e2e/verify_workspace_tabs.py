@@ -5424,6 +5424,106 @@ def verify_knowledge_state(page, url):
     page.unroute('**/js/features/learn/learn.js')
 
 
+def verify_study_narration(page, url):
+    import io
+    import wave
+    from base64 import b64encode
+
+    recording = io.BytesIO()
+    with wave.open(recording, 'wb') as audio:
+        audio.setparams((1, 2, 8000, 0, 'NONE', ''))
+        audio.writeframes(bytes(8000))
+    page.goto(url)
+    page.set_viewport_size({'width': 320, 'height': 700})
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-narration"></main>')
+    page.evaluate('''async (wav) => {
+        const {renderLearnTab} = await import('/js/features/learn/learn.js');
+        const root = document.querySelector('#study-narration');
+        window.narrationMode = 'disabled';
+        window.narrationCalls = [];
+        window.returnMedia = () => new Response(
+            Uint8Array.from(atob(wav), c => c.charCodeAt(0)),
+            {headers:{'Content-Type':'audio/wav'}},
+        );
+        window.fetch = async (url, options = {}) => {
+            const path = new URL(url).pathname;
+            narrationCalls.push({path, body: options.body && JSON.parse(options.body)});
+            if (path.endsWith('/learn/lesson')) return Response.json({
+                topic:'Context windows',
+                lesson:'## Context\\n\\nA model reads a limited window.\\n\\n## Check yourself\\nWhy?\\nANSWER: Private suggested answer.',
+            });
+            if (path.endsWith('/voice/status')) {
+                if (narrationMode === 'disabled') return new Response(null, {status:404});
+                return Response.json({
+                    tts_engine:'kokoro', max_tts_chars: narrationMode === 'long' ? 5 : 2000,
+                });
+            }
+            if (path.endsWith('/lessons/player')) return Response.json({player_id:'les-111111111111'});
+            if (path.endsWith('/start')) return Response.json({mode:'playing'});
+            if (path.endsWith('/play-step')) return Response.json({
+                action:'speech', audio: narrationMode === 'soft-fail' ? null : {media_id:'222222222222'},
+            });
+            if (path.endsWith('/media/222222222222')) {
+                if (narrationMode === 'held') return new Promise(resolve => {
+                    window.releaseMedia = () => resolve(returnMedia());
+                    options.signal.addEventListener('abort', () => { window.mediaAborted = true; }, {once:true});
+                });
+                return returnMedia();
+            }
+            return new Response(null, {status:404});
+        };
+        renderLearnTab(root);
+    }''', b64encode(recording.getvalue()).decode())
+    root = page.locator('#study-narration')
+    topic = root.get_by_role('textbox', name='Topic')
+    topic.fill('Context windows')
+    topic.press('Enter')
+    prepare = root.get_by_role('button', name='Prepare narration')
+    stop = root.get_by_role('button', name='Stop narration')
+    player = root.locator('audio[aria-label="Lesson narration"]')
+    status = root.locator('[data-narration-status]')
+    expect(root.get_by_text('A model reads a limited window.')).to_be_visible()
+    expect(root.get_by_text('Private suggested answer.')).to_be_hidden()
+    prepare.press('Enter')
+    expect(status).to_contain_text('Voice narration is disabled')
+    page.evaluate("narrationMode = 'long'")
+    prepare.press('Enter')
+    expect(status).to_contain_text('Break it into scenes')
+    assert page.evaluate("narrationCalls.filter(call => call.path.endsWith('/lessons/player')).length") == 0
+    page.evaluate("narrationMode = 'soft-fail'")
+    prepare.press('Enter')
+    expect(status).to_contain_text('You can still read this lesson')
+    expect(player).to_have_count(0)
+    sent = page.evaluate("narrationCalls.find(call => call.path.endsWith('/lessons/player')).body")
+    assert sent['scenes'][0]['actions'] == [{
+        'type': 'speech', 'text': '## Context\n\nA model reads a limited window.\n\n## Check yourself\nWhy?',
+    }]
+    print('PASS: Study narration respects the voice flag, bounds requests and leaves the hidden answer out')
+
+    page.evaluate("narrationMode = 'held'")
+    prepare.press('Enter')
+    page.wait_for_function("typeof releaseMedia === 'function'")
+    stop.press('Enter')
+    expect(prepare).to_be_focused()
+    page.wait_for_function('window.mediaAborted === true')
+    page.evaluate('releaseMedia()')
+    expect(player).to_have_count(0)
+    page.evaluate("narrationMode = 'available'")
+    prepare.press('Enter')
+    expect(player).to_be_visible()
+    expect(player).to_be_focused()
+    page.wait_for_function('document.querySelector(".lesson-narration audio")?.duration > 0')
+    assert player.bounding_box()['width'] <= 320
+    assert page.evaluate("narrationCalls.filter(call => call.path.endsWith('/play-step')).length") == 2
+    page.evaluate('''() => {
+        document.querySelector('#study-narration').hidden = true;
+        document.dispatchEvent(new Event('sangam:workspace-visibility-changed'));
+    }''')
+    expect(player).to_have_count(0)
+    print('PASS: Study cancels stale audio, reuses prepared media, and releases narrow inline playback on tab change')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+
+
 def verify_study_drafts(page, url):
     page.goto(url)
     page.set_content('<style>.hidden{display:none}</style><main id="study-a"></main><main id="study-b"></main>')
@@ -6862,6 +6962,7 @@ def main():
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_knowledge_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_skill_import_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_library_version_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_routing_rule_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')

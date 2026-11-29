@@ -1294,7 +1294,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/voice/tts` | Yes | Text-to-speech |
 | POST | `/api/voice/stt` | Yes | Speech-to-text |
 | GET | `/api/voice/voices` | Yes | Available voices |
-| GET | `/api/voice/status` | Yes | Voice engine status |
+| GET | `/api/voice/status` | Yes | Voice engine availability and the per-request narration text limit |
 | POST | `/api/image/generate` | Yes | Generate image |
 | GET | `/api/image/status` | Yes | Image engine status |
 | POST | `/api/learn/lesson` | Yes | Generate a lesson, optionally using a validated learner-edited outline |
@@ -1417,12 +1417,12 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/notebooks/{notebook_id}/saved-transforms` | Yes | Saved prompt transformations (Deep-read Wave-2) |
 | POST | `/api/notebooks/{notebook_id}/saved-transforms` | Yes | Save a prompt transformation (Deep-read Wave-2) |
 | POST | `/api/lessons/from-outline` | Yes | Lesson dict from an outline (Deep-read Wave-2) |
-| POST | `/api/lessons/player` | Yes | Create a lesson player session (Deep-read Wave-2) |
+| POST | `/api/lessons/player` | Yes | Create a lesson player session scoped to the signed-in account |
 | GET | `/api/lessons/player/{player_id}` | Yes | Lesson player snapshot (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/start` | Yes | Start lesson playback (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/pause` | Yes | Pause lesson playback (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/resume` | Yes | Resume lesson playback at the same scene (Deep-read Wave-2) |
-| POST | `/api/lessons/player/{player_id}/play-step` | Yes | Advance one lesson action (Deep-read Wave-2) |
+| POST | `/api/lessons/player/{player_id}/play-step` | Yes | Advance one action in an owned lesson and return an owned audio reference when voice narration succeeds |
 | POST | `/api/lessons/player/{player_id}/interrupt` | Yes | Interrupt with a learner question (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/end-discussion` | Yes | End discussion, return to paused cursor (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/answer` | Yes | Answer a lesson question action (Deep-read Wave-2) |

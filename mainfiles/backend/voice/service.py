@@ -131,6 +131,7 @@ def voice_status() -> dict:
     return {
         "enabled": is_enabled("voice"),
         "tts_engine": getattr(tts, "name", None),
+        "max_tts_chars": settings.VOICE_MAX_TTS_CHARS,
         "stt_engine": getattr(stt, "name", None),
         "engines": [
             {"name": e.name, "kind": e.kind, "available": e.available, "detail": e.detail}

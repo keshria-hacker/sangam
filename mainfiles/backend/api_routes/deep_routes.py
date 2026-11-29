@@ -33,9 +33,11 @@ from typing import Any
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from ..database import get_db
+from ..feature_flags import is_enabled
 from .common import router
 
 
@@ -703,6 +705,9 @@ def _lesson_narrate(player_id: str, text: str, owner_id: str) -> dict | None:
     no new dependency. Any failure (no engine, empty text, engine
     error, empty bytes) degrades to None so the lesson plays on.
     """
+    if not is_enabled("voice"):
+        return None
+
     from ..voice import service as voice_service
 
     from .media_routes import save_media_file
@@ -728,10 +733,7 @@ async def lesson_player_create(payload: LessonPlayerCreateIn, user: Any = Depend
     pid = f"les-{uuid.uuid4().hex[:12]}"
     owner_id = user.id
     try:
-        player = LessonPlayer(
-            [LessonScene.from_dict(s) for s in payload.scenes],
-            narrate=lambda text: _lesson_narrate(pid, text, owner_id),
-        )
+        player = LessonPlayer([LessonScene.from_dict(s) for s in payload.scenes])
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc))
     _LESSON_PLAYERS[pid] = (owner_id, player)
@@ -767,7 +769,13 @@ async def lesson_player_resume(player_id: str, user: Any = Depends(get_current_u
 
 @router.post("/lessons/player/{player_id}/play-step")
 async def lesson_player_step(player_id: str, user: Any = Depends(get_current_user)):
-    return _player(player_id, user.id).play_step()
+    try:
+        step = _player(player_id, user.id).play_step()
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if step.get("action") == "speech":
+        step["audio"] = await run_in_threadpool(_lesson_narrate, player_id, step["text"], user.id)
+    return step
 
 
 class LessonInterruptIn(BaseModel):
