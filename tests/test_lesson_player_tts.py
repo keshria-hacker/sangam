@@ -56,8 +56,8 @@ def _auth_headers(client):
             "X-CSRF-Token": data["csrf_token"]}
 
 
-def _make_player(client, h, scenes):
-    r = client.post("/api/lessons/player", json={"scenes": scenes}, headers=h)
+def _make_player(client, h, scenes, **options):
+    r = client.post("/api/lessons/player", json={"scenes": scenes, **options}, headers=h)
     assert r.status_code == 201, r.text
     return r.json()["player_id"]
 
@@ -157,3 +157,28 @@ def test_disabled_voice_leaves_lesson_playable_as_text(client, monkeypatch):
     assert step["text"] == "Welcome to the lesson"
     assert step["finished"] is True and step["audio"] is None
     assert client.post(path + "/play-step", headers=headers).status_code == 409
+
+
+def test_transient_narration_sessions_release_after_playback_or_expiry(client, monkeypatch):
+    from backend.api_routes import deep_routes
+
+    now = 100.0
+    monkeypatch.setattr(deep_routes, "monotonic", lambda: now)
+    monkeypatch.setattr("backend.voice.service.synthesize", lambda *args: (b"RIFF-fixture", "audio/wav"))
+    headers = _auth_headers(client)
+    long_lived = _make_player(client, headers, [_speech_scene()])
+    forgotten = _make_player(client, headers, [_speech_scene()], transient=True)
+    now += deep_routes._TRANSIENT_PLAYER_TTL + 1
+    transient = _make_player(client, headers, [_speech_scene()], transient=True)
+    assert forgotten not in deep_routes._LESSON_PLAYERS
+    assert client.get(f"/api/lessons/player/{forgotten}", headers=headers).status_code == 404
+    assert client.get(f"/api/lessons/player/{long_lived}", headers=headers).status_code == 200
+
+    path = f"/api/lessons/player/{transient}"
+    assert client.post(path + "/start", headers=headers).status_code == 200
+    response = client.post(path + "/play-step", headers=headers)
+    assert response.status_code == 200
+    step = response.json()
+    assert step["finished"] and step["audio"]
+    assert client.get(path, headers=headers).status_code == 404
+    assert client.get(step["audio"]["url"], headers=headers).content == b"RIFF-fixture"

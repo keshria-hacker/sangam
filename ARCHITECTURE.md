@@ -1417,7 +1417,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/notebooks/{notebook_id}/saved-transforms` | Yes | Saved prompt transformations (Deep-read Wave-2) |
 | POST | `/api/notebooks/{notebook_id}/saved-transforms` | Yes | Save a prompt transformation (Deep-read Wave-2) |
 | POST | `/api/lessons/from-outline` | Yes | Lesson dict from an outline (Deep-read Wave-2) |
-| POST | `/api/lessons/player` | Yes | Create a lesson player session scoped to the signed-in account |
+| POST | `/api/lessons/player` | Yes | Create an account-owned lesson player. A transient session is released on completion or expires after 15 minutes. |
 | GET | `/api/lessons/player/{player_id}` | Yes | Lesson player snapshot (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/start` | Yes | Start lesson playback (Deep-read Wave-2) |
 | POST | `/api/lessons/player/{player_id}/pause` | Yes | Pause lesson playback (Deep-read Wave-2) |

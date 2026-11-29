@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Study narration close protection
+
+Study registers submitted narration with the workspace close guard. The browser uses transient lesson players, which the server releases on completion or after expiry. The returned audio remains playable by the owner after its player has been released.
+
+The lesson and voice suite passed 31 tests. Seven Chromium Study checkpoints passed, including the close guard marker during a held request and its removal when audio becomes available.
+
 ## November 29 selected Study narration
 
 Study prepares audio for the selected text inside the visible lesson. This gives readers a way to hear part of a passage that exceeds the voice engine's limit. The controls restore focus to the action that started playback and preserve the existing text fallback.
@@ -28,6 +34,8 @@ Six Chromium checkpoints passed at desktop and narrow widths. The new check exer
 Chat keeps an account-owned image reference with the completed reply, including when the provider returns an image without accompanying text. The attachment viewer reads the original stored image through the signed-in account. Copies of the reply in a branch keep the same reference.
 
 The 38-test Chat, media and route suite passed. Its two-account fixture verified reopening and branching, duplicate result handling and exclusion of legacy ownerless media from newly generated attachments.
+
+The full Ubuntu regression for authenticated tools and attachments passed 1,831 tests and 61 subtests with 101 skips.
 
 ## November 29 private Chat image tool output
 

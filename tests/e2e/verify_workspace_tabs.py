@@ -5555,9 +5555,15 @@ def verify_study_narration(page, url):
             }
             if (path.endsWith('/lessons/player')) return Response.json({player_id:'les-111111111111'});
             if (path.endsWith('/start')) return Response.json({mode:'playing'});
-            if (path.endsWith('/play-step')) return Response.json({
-                action:'speech', audio: narrationMode === 'soft-fail' ? null : {media_id:'222222222222'},
-            });
+            if (path.endsWith('/play-step')) {
+                const result = {
+                    action:'speech', audio: narrationMode === 'soft-fail' ? null : {media_id:'222222222222'},
+                };
+                if (narrationMode === 'submitting') return new Promise(resolve => {
+                    window.finishNarration = () => resolve(Response.json(result));
+                });
+                return Response.json(result);
+            }
             if (path.endsWith('/media/222222222222')) {
                 if (narrationMode === 'held') return new Promise(resolve => {
                     window.releaseMedia = () => resolve(returnMedia());
@@ -5652,6 +5658,17 @@ def verify_study_narration(page, url):
         .slice(-2).map(call => call.body.scenes[0].actions[0].text)''')
     assert selected_requests == ['model', 'reads']
     print('PASS: Study narrates only selected visible text, respects its limit and restores focus to the selection control')
+    stop.press('Enter')
+    page.evaluate("narrationMode = 'submitting'; selectNarrationFixture('[data-lesson-content]', 'window')")
+    prepare_selected.press('Enter')
+    page.wait_for_function("typeof finishNarration === 'function'")
+    narration = root.locator('.lesson-narration')
+    expect(narration).to_have_attribute('data-workspace-pending-action', '')
+    assert page.evaluate("narrationCalls.filter(call => call.path.endsWith('/lessons/player')).at(-1).body.transient")
+    page.evaluate('finishNarration()')
+    expect(player).to_be_visible()
+    expect(narration).not_to_have_attribute('data-workspace-pending-action', '')
+    print('PASS: Study marks submitted narration for close protection and releases the marker when audio is ready')
     page.evaluate('''() => {
         document.querySelector('#study-narration').hidden = true;
         document.dispatchEvent(new Event('sangam:workspace-visibility-changed'));

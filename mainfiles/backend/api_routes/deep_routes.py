@@ -29,6 +29,7 @@ import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from fastapi import Depends, HTTPException
@@ -681,7 +682,15 @@ async def lesson_from_outline(payload: LessonFromOutlineIn, user: Any = Depends(
         raise HTTPException(422, str(exc))
 
 
-_LESSON_PLAYERS: dict[str, tuple[str, Any]] = {}
+@dataclasses.dataclass
+class _LessonPlayerEntry:
+    owner_id: str
+    player: Any
+    expires_at: float | None = None
+
+
+_LESSON_PLAYERS: dict[str, _LessonPlayerEntry] = {}
+_TRANSIENT_PLAYER_TTL = 15 * 60
 
 logger = logging.getLogger(__name__)
 
@@ -724,6 +733,7 @@ def _lesson_narrate(player_id: str, text: str, owner_id: str) -> dict | None:
 
 class LessonPlayerCreateIn(BaseModel):
     scenes: list[dict[str, Any]]
+    transient: bool = False
 
 
 @router.post("/lessons/player", status_code=201)
@@ -736,15 +746,30 @@ async def lesson_player_create(payload: LessonPlayerCreateIn, user: Any = Depend
         player = LessonPlayer([LessonScene.from_dict(s) for s in payload.scenes])
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc))
-    _LESSON_PLAYERS[pid] = (owner_id, player)
+    expires_at = None
+    if payload.transient:
+        now = monotonic()
+        expired = [key for key, entry in _LESSON_PLAYERS.items()
+                   if entry.expires_at is not None and entry.expires_at <= now]
+        for key in expired:
+            del _LESSON_PLAYERS[key]
+        expires_at = now + _TRANSIENT_PLAYER_TTL
+    _LESSON_PLAYERS[pid] = _LessonPlayerEntry(owner_id, player, expires_at)
     return {"player_id": pid, "snapshot": player.snapshot()}
 
 
-def _player(pid: str, owner_id: str):
+def _lesson_player_entry(pid: str, owner_id: str) -> _LessonPlayerEntry:
     entry = _LESSON_PLAYERS.get(pid)
-    if entry is None or entry[0] != owner_id:
+    if entry is None or entry.owner_id != owner_id:
         raise HTTPException(404, "Unknown lesson player.")
-    return entry[1]
+    if entry.expires_at is not None and entry.expires_at <= monotonic():
+        del _LESSON_PLAYERS[pid]
+        raise HTTPException(404, "Unknown lesson player.")
+    return entry
+
+
+def _player(pid: str, owner_id: str):
+    return _lesson_player_entry(pid, owner_id).player
 
 
 @router.get("/lessons/player/{player_id}")
@@ -769,10 +794,13 @@ async def lesson_player_resume(player_id: str, user: Any = Depends(get_current_u
 
 @router.post("/lessons/player/{player_id}/play-step")
 async def lesson_player_step(player_id: str, user: Any = Depends(get_current_user)):
+    entry = _lesson_player_entry(player_id, user.id)
     try:
-        step = _player(player_id, user.id).play_step()
+        step = entry.player.play_step()
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if entry.expires_at is not None and step.get("finished"):
+        del _LESSON_PLAYERS[player_id]
     if step.get("action") == "speech":
         step["audio"] = await run_in_threadpool(_lesson_narrate, player_id, step["text"], user.id)
     return step

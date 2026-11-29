@@ -1,7 +1,7 @@
 import { apiFetch } from '../../shared/http.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 
-async function prepareNarration(text, options) {
+async function prepareNarration(text, options, onSubmit) {
   const status = await apiFetch('/voice/status', options, false);
   if (status.status === 404) {
     return { message: 'Voice narration is disabled. You can still read this lesson.' };
@@ -13,11 +13,14 @@ async function prepareNarration(text, options) {
     return { message: 'This passage is too long to narrate. Break it into scenes or select a shorter passage and choose Prepare selected text.' };
   }
 
+  if (options.signal.aborted) return {};
+  onSubmit();
   const creation = await apiFetch('/lessons/player', {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      transient: true,
       scenes: [{
         index: 0,
         kind: 'slide',
@@ -77,6 +80,7 @@ export function mountLessonNarration(lesson, text) {
     audio?.pause();
     audio?.remove();
     if (url) URL.revokeObjectURL(url);
+    panel.removeAttribute('data-workspace-pending-action');
     for (const button of prepareButtons) {
       button.classList.remove('hidden');
       button.removeAttribute('aria-disabled');
@@ -133,8 +137,11 @@ export function mountLessonNarration(lesson, text) {
     try {
       const result = prepared?.account === account && prepared?.text === narrationText
         ? prepared
-        : await prepareNarration(narrationText, options);
+        : await prepareNarration(narrationText, options, () => {
+          panel.setAttribute('data-workspace-pending-action', '');
+        });
       if (signal.aborted || !isVisible()) return;
+      panel.removeAttribute('data-workspace-pending-action');
       if (!result.mediaId) {
         showFailure(result.message);
         return;
