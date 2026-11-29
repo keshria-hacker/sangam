@@ -1786,6 +1786,8 @@ def verify_files_recovery(page, url):
         created_at:'2026-08-01T00:00:00'}],has_more:true})""")
     next_files = files.get_by_role('button', name='Next files')
     previous_files = files.get_by_role('button', name='Previous files')
+    expect(next_files).to_be_enabled()
+    expect(files.get_by_role('list')).to_contain_text('keyset-first.txt')
     next_files.press('Enter')
     page.evaluate("finishRead(15, {detail:'Page unavailable'}, 503)")
     expect(files.get_by_role('list')).to_contain_text('keyset-first.txt')
@@ -2445,7 +2447,7 @@ def verify_design_draft_ownership(page, url):
 
     def design_file(route):
         nonlocal download_attempts
-        headers = {'Access-Control-Allow-Origin': frontend_origin,
+        headers = {'Access-Control-Allow-Origin': frontend_origin, 'Access-Control-Allow-Credentials': 'true',
                    'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"}
         if route.request.method == 'HEAD':
             route.fulfill(status=200 if preview_available else 404, headers=headers)

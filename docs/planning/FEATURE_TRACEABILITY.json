@@ -1063,9 +1063,9 @@
     "observed_status": "Implemented",
     "evidence": ["mainfiles/frontend/js/features/create/hub.js", "mainfiles/frontend/js/features/runs/runs.js", "mainfiles/frontend/js/shared/artifact_preview.js", "tests/e2e/verify_workspace_tabs.py", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. The signed-in Design sandbox embeds supported directly linked project assets and downloads the saved HTML.",
+    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. The Design sandbox embeds supported project assets with or without a session cookie. Download HTML preserves the saved entry file.",
     "acceptance": "Provide interactive artifact previews alongside source-code or editor views when safely supported.",
-    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies a signed-in Design preview and exact HTML download, and a local sandbox fixture renders linked CSS, a classic script and an image. Backend checks require authentication and preserve the sandbox and no-store headers."],
+    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies linked Design assets with a session cookie and with bearer authentication across local hosts, the sandboxed popup, oversized preview recovery, and exact HTML download. Backend checks cover authentication, sandbox and cache headers, CSS asset scoping and byte limits."],
     "commits": []
   },
   {

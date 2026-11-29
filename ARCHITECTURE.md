@@ -1095,7 +1095,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve or deny a pending tool call opened by the signed-in account |
 | POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE) |
-| GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file. `preview=1` embeds supported directly linked project assets into sandboxed HTML. HEAD checks availability without sending the asset body. |
+| GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file. `preview=1` embeds supported project assets. Adding `inline_assets=1` prepares the preview for the browser's sandboxed iframe with bearer authentication. HEAD checks availability. A regular GET preserves the original bytes. |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |

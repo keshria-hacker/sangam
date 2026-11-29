@@ -3,11 +3,11 @@
  * Uses the Code Agent backend with a design-focused brief; renders the
  * generated index.html in a sandboxed iframe with live refresh.
  */
-import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
+import { ApiError, apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
 import { downloadBlob } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 
@@ -15,6 +15,44 @@ console.log('[Module] design-studio.js loaded');
 
 const projectKey = 'sangam:design-project';
 const newProjectId = () => `proj-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+const maxInlinePreviewBytes = 10 * 1024 * 1024;
+const inlinePreviewPolicy = [
+  "default-src 'none'", "script-src 'unsafe-inline' data:", "style-src 'unsafe-inline' data:",
+  'img-src data:', 'font-src data:', 'media-src data:', "base-uri 'none'", "form-action 'none'",
+].join('; ');
+
+async function readInlinePreview(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let source = '';
+  let bytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxInlinePreviewBytes) {
+        await reader.cancel();
+        throw new RangeError('The preview exceeds 10 MiB. Download the original HTML or choose a smaller design.');
+      }
+      source += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  source += decoder.decode();
+  const policy = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${inlinePreviewPolicy}">`;
+  return `<!doctype html>${policy}${source.replace(/^\s*<!doctype[^>]*>/i, '')}`;
+}
+
+function openInlinePreview(html) {
+  const viewer = `<!doctype html><title>Design preview</title>
+    <style>html,body,iframe{height:100%;width:100%;margin:0;border:0}</style>
+    <iframe title="Design preview" sandbox="allow-scripts" srcdoc="${escapeHtml(html)}"></iframe>`;
+  const url = URL.createObjectURL(new Blob([viewer], { type: 'text/html' }));
+  window.open(url, '_blank', 'noopener,noreferrer');
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function readProjectId(key) {
   try {
@@ -97,6 +135,7 @@ export function renderDesignTab(bodyEl) {
   let downloadRequest = null;
   let previewRequest = null;
   let completedBrief = '';
+  let inlinePreview = null;
   let refreshTimer;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
     (Boolean(briefEl.value.trim()) && briefEl.value.trim() !== completedBrief) || Boolean(refineEl.value.trim()));
@@ -126,6 +165,12 @@ export function renderDesignTab(bodyEl) {
     previewStatus.textContent = message;
   }
 
+  function clearPreview() {
+    inlinePreview = null;
+    frame.removeAttribute('srcdoc');
+    frame.src = 'about:blank';
+  }
+
   async function refreshPreview() {
     if (!frame.isConnected || lifetime.signal.aborted) return;
     previewRequest?.abort();
@@ -136,15 +181,35 @@ export function renderDesignTab(bodyEl) {
     refreshBtn.disabled = false;
     showPreviewStatus('Checking preview…');
     try {
-      await apiFetch(path, { method: 'HEAD', signal, cache: 'no-store', redirect: 'error' });
-      if (signal.aborted || !frame.isConnected) return;
-      frame.src = `${getApiBaseUrl()}${path}?preview=1&t=${Date.now()}`;
+      const backendBase = getApiBaseUrl();
+      const backend = new URL(backendBase, window.location.href);
+      const options = { signal, cache: 'no-store', redirect: 'error' };
+      let useInline = backend.hostname !== window.location.hostname || backend.protocol !== window.location.protocol;
+      if (!useInline) {
+        const probe = await fetch(`${backendBase}${path}`, { ...options, method: 'HEAD', credentials: 'include' });
+        if (probe.status === 401) useInline = true;
+        else if (!probe.ok) throw new ApiError('Could not check the preview.', probe.status);
+      }
+      if (useInline) {
+        const response = await apiFetch(`${path}?preview=1&inline_assets=1`, options);
+        const html = await readInlinePreview(response);
+        if (signal.aborted || !frame.isConnected) return;
+        inlinePreview = html;
+        frame.srcdoc = html;
+      } else {
+        if (signal.aborted || !frame.isConnected) return;
+        inlinePreview = null;
+        frame.src = `${backendBase}${path}?preview=1&t=${Date.now()}`;
+        frame.removeAttribute('srcdoc');
+      }
       previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
       showPreviewStatus('');
     } catch (error) {
       if (signal.aborted || !frame.isConnected) return;
-      openBtn.disabled = downloadBtn.disabled = true;
-      showPreviewStatus(error.status === 404
+      openBtn.disabled = true;
+      downloadBtn.disabled = !(error instanceof RangeError);
+      if (error instanceof RangeError) showPreviewStatus(error.message);
+      else showPreviewStatus(error.status === 404
         ? 'The preview file is missing. Use Refresh preview to try again.'
         : 'Could not check the preview. Use Refresh preview to try again.');
     } finally {
@@ -240,7 +305,7 @@ export function renderDesignTab(bodyEl) {
     completedBrief = briefEl.value = refineEl.value = '';
     syncDraft();
     clearLog(logEl);
-    frame.src = 'about:blank';
+    clearPreview();
     previewWidth.value = '';
     applyPreviewWidth();
     previewWidth.disabled = true;
@@ -251,7 +316,10 @@ export function renderDesignTab(bodyEl) {
     showToast({ type: 'info', message: 'New design project started.' });
   });
   refreshBtn.addEventListener('click', refreshPreview);
-  openBtn.addEventListener('click', () => window.open(frame.src, '_blank', 'noopener,noreferrer'));
+  openBtn.addEventListener('click', () => {
+    if (inlinePreview) openInlinePreview(inlinePreview);
+    else window.open(frame.src, '_blank', 'noopener,noreferrer');
+  });
   downloadBtn.addEventListener('click', async () => {
     if (downloadRequest || lifetime.signal.aborted) return;
     const controller = new AbortController();
@@ -281,7 +349,7 @@ export function renderDesignTab(bodyEl) {
     abort?.abort();
     clearTimeout(refreshTimer);
     previewResize.disconnect();
-    frame.src = 'about:blank';
+    clearPreview();
     account?.signal.removeEventListener('abort', dispose);
   }
   account?.signal.addEventListener('abort', dispose, { once: true });

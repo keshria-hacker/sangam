@@ -1,5 +1,5 @@
 """Source preservation and bounded local reads for sandboxed Design previews."""
-from base64 import b64encode
+from base64 import b64decode, b64encode
 
 from backend import design_preview
 
@@ -67,3 +67,44 @@ def test_preview_limits_references_and_falls_back_after_a_parse_error(tmp_path, 
 
     monkeypatch.setattr(design_preview._AssetRewriter, "feed", reject_markup)
     assert design_preview.prepare_design_preview(entry, tmp_path) is None
+
+
+def test_preview_embeds_css_images_and_fonts_relative_to_the_stylesheet(tmp_path):
+    styles = tmp_path / "styles"
+    styles.mkdir()
+    entry = tmp_path / "index.html"
+    entry.write_text('<link rel="stylesheet" href="styles/theme.css">', encoding="utf-8")
+    (tmp_path / "page background.png").write_bytes(b"image fixture")
+    (styles / "font.woff2").write_bytes(b"font fixture")
+    untouched = ["/* url('../page background.png') */", 'content:"url(font.woff2)"',
+                 "url(https://example.invalid/font.woff2)", "url(../missing.png)"]
+    sheet = '\n'.join([
+        "@font-face { src: URL(font.woff2) }",
+        "h1 { background: url('../page%20background.png') }",
+        *untouched,
+    ])
+    (styles / "theme.css").write_text(sheet, encoding="utf-8")
+
+    preview = design_preview.prepare_design_preview(entry, tmp_path)
+    assert preview is not None
+    encoded = preview.split('data:text/css;base64,', 1)[1].split('"', 1)[0]
+    rendered = b64decode(encoded).decode("utf-8")
+    assert 'url("data:font/woff2;base64,' in rendered
+    assert 'url("data:image/png;base64,' in rendered
+    assert all(value in rendered for value in untouched)
+    assert (styles / "theme.css").read_text(encoding="utf-8") == sheet
+
+
+def test_inline_assets_preserve_media_and_defer_scripts_inside_the_frame(tmp_path):
+    entry = tmp_path / "index.html"
+    entry.write_text('<link rel="stylesheet" href="theme.css" media="screen" />'
+                     '<script defer src="page.js"></script><h1>Fixture</h1>', encoding="utf-8")
+    (tmp_path / "theme.css").write_text('h1::after { content: "</style>" }', encoding="utf-8")
+    (tmp_path / "page.js").write_text('window.fixture = "</script>";', encoding="utf-8")
+    preview = design_preview.prepare_design_preview(entry, tmp_path, inline=True)
+    assert preview is not None
+    assert '<style media="screen">h1::after { content: "<\\/style>" }</style>' in preview
+    assert "document.addEventListener('DOMContentLoaded'" in preview
+    assert '\\u003c/script>' in preview
+    assert preview.count('</script>') == 1
+    assert preview.endswith('<h1>Fixture</h1>')

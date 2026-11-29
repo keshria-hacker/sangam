@@ -119,7 +119,8 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
 
 @router.head("/designs/{project_id}/{filename:path}", include_in_schema=False)
 @router.get("/designs/{project_id}/{filename:path}")
-async def serve_design_file(project_id: str, filename: str, request: Request, preview: bool = False):
+async def serve_design_file(project_id: str, filename: str, request: Request, preview: bool = False,
+                            inline_assets: bool = False):
     """Serve a generated design file for the sandboxed preview iframe."""
     from fastapi import HTTPException
     # Keep a preview within the selected project, including resolved paths.
@@ -148,7 +149,7 @@ async def serve_design_file(project_id: str, filename: str, request: Request, pr
         "X-Frame-Options": "SAMEORIGIN",
     }
     if preview and media == "text/html" and request.method == "GET":
-        rendered = await run_in_threadpool(prepare_design_preview, target, project)
+        rendered = await run_in_threadpool(prepare_design_preview, target, project, inline_assets)
         if rendered is not None:
             return HTMLResponse(rendered, headers=headers)
     return FileResponse(str(target), media_type=media, headers=headers)

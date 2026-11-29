@@ -6,6 +6,7 @@ Add --zoom-only to run just startup and the keyboard and page zoom check.
 Add --visual-only to compare Chat shell screenshots, or
 --update-visual-baselines to explicitly capture new platform references.
 Add --code-document-only to run the fenced-code Documents interaction.
+Add --design-preview-only to check live Design previews and downloads.
 No .env, user database, uploads, runtime settings or credentials are copied.
 Artifacts are retained in ignored test-results/app-smoke for diagnosis.
 The isolated application snapshot and its database use native temporary storage.
@@ -38,7 +39,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII="
-DESIGN_FIXTURE = ('<!doctype html><title>Saved Design</title><link rel="stylesheet" href="preview.css">'
+DESIGN_FIXTURE = ('<!doctype html><title>Saved Design</title><link rel="stylesheet" href="styles/preview.css">'
                   '<script defer src="preview.js"></script><h1>Private Design fixture</h1>'
                   '<img src="pixel.png" alt="Fixture preview image">')
 
@@ -573,7 +574,107 @@ def verify_saved_session_startup(browser, frontend_url, backend_url, token):
     print('PASS: startup outages retain the saved session, keyboard retry opens the account and an expired token shows sign-in', flush=True)
 
 
-def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False, media_only=False, share_only=False):
+def open_fixture_design(page):
+    page.evaluate('''async () => {
+        const {getSettingsAccount} = await import('/js/shared/settings_store.js');
+        const {openToolTab} = await import('/js/features/tabs/tabs.js');
+        localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, 'proj-browser-fixture');
+        openToolTab('create.design');
+    }''')
+    return page.locator('[id="tabbody-feat-create.design"]')
+
+
+def verify_design_without_preview_cookie(browser, frontend_url, backend_url, token, *, cross_host):
+    if cross_host:
+        frontend_url = frontend_url.replace('://127.0.0.1:', '://localhost:', 1)
+    context = browser.new_context(service_workers='block')
+    try:
+        context.add_init_script(f"""if (window === window.top) {{
+            localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});
+            localStorage.setItem('sangam-access-token', {json.dumps(token)});
+            localStorage.setItem('sangam:setup-done', '1');
+        }}""")
+        viewer = context.new_page()
+
+        def local_frontend_and_api_only(route):
+            if route.request.url.startswith((frontend_url + '/', backend_url + '/')):
+                route.continue_()
+            else:
+                route.abort()
+
+        viewer.route('**/*', local_frontend_and_api_only)
+        viewer.goto(frontend_url, wait_until='domcontentloaded')
+        expect(viewer.locator('#authOverlay')).to_be_hidden(timeout=15000)
+        assert not any(cookie['name'] == 'sangam_session' for cookie in context.cookies([backend_url]))
+        design = open_fixture_design(viewer)
+        frame = design.locator('iframe')
+        expect(frame).to_have_attribute('sandbox', 'allow-scripts')
+        expect(frame).to_have_attribute('srcdoc', re.compile('Private Design fixture'))
+        heading = design.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')
+        expect(heading).to_have_css('color', 'rgb(27, 66, 99)')
+        expect(heading).to_have_attribute('data-script-ready', 'true')
+        expect(heading).to_have_css('background-image', re.compile(r'^url\("data:image/png;base64,'))
+        assert heading.evaluate('() => window.origin') == 'null'
+
+        if cross_host:
+            with context.expect_page(timeout=15000) as opening:
+                design.get_by_role('button', name='Open in new window').press('Enter')
+            popup = opening.value
+            expect(popup.locator('iframe')).to_have_attribute('sandbox', 'allow-scripts')
+            expect(popup.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')).to_have_attribute(
+                'data-script-ready', 'true',
+            )
+            popup.close()
+            oversized = '**/designs/proj-browser-fixture/index.html?preview=1&inline_assets=1'
+            viewer.route(oversized, lambda route: route.fulfill(
+                content_type='text/html', body=' ' * (10 * 1024 * 1024 + 1),
+                headers={'Access-Control-Allow-Origin': frontend_url},
+            ))
+            refresh = design.get_by_role('button', name='Refresh preview')
+            refresh.press('Enter')
+            expect(design.locator('#dsPreviewStatus')).to_contain_text('The preview exceeds 10 MiB')
+            expect(heading).to_be_visible()
+            expect(design.get_by_role('button', name='Open in new window')).to_be_disabled()
+            with viewer.expect_download() as original:
+                design.get_by_role('button', name='Download HTML').press('Enter')
+            assert original.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
+            viewer.unroute(oversized)
+            refresh.press('Enter')
+            expect(design.locator('#dsPreviewStatus')).to_be_hidden()
+            expect(design.get_by_role('button', name='Open in new window')).to_be_enabled()
+            print('PASS: an oversized prepared preview keeps the last result, supports retry and leaves the original download available', flush=True)
+    finally:
+        context.close()
+    scope = 'Cross-host' if cross_host else 'Same-host'
+    print(f'PASS: {scope} Design renders a sandboxed preview with bearer authentication and no session cookie', flush=True)
+
+
+def verify_design_previews(page, browser, frontend_url, backend_url):
+    with page.expect_response(lambda response: response.request.method == 'HEAD'
+                              and response.url.endswith('/designs/proj-browser-fixture/index.html')) as preview_check:
+        design = open_fixture_design(page)
+    assert preview_check.value.status == 200
+    prototype = design.frame_locator('iframe')
+    prototype_heading = prototype.get_by_role('heading', name='Private Design fixture')
+    expect(prototype_heading).to_be_visible()
+    expect(prototype_heading).to_have_css('color', 'rgb(27, 66, 99)')
+    expect(prototype_heading).to_have_css('background-image', re.compile(r'^url\("data:image/png;base64,'))
+    expect(prototype_heading).to_have_attribute('data-script-ready', 'true')
+    expect(prototype.get_by_role('img', name='Fixture preview image')).to_have_js_property('naturalWidth', 1)
+    with page.expect_download() as design_download:
+        design.get_by_role('button', name='Download HTML').press('Enter')
+    assert design_download.value.suggested_filename == 'index.html'
+    assert design_download.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
+    page.locator('[data-tab-id="feat-create.design"]').press('Delete')
+    page.locator('#mainTab').click()
+    print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads the exact original HTML', flush=True)
+    token = page.evaluate("localStorage.getItem('sangam-access-token')")
+    for cross_host in (True, False):
+        verify_design_without_preview_cookie(browser, frontend_url, backend_url, token, cross_host=cross_host)
+
+
+def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
+                media_only=False, share_only=False, design_only=False):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -603,7 +704,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             page.route('**/*', route_local_only)
             pending_models = []
-            focused = visual or code_only or media_only or share_only
+            focused = visual or code_only or media_only or share_only or design_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -634,6 +735,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if share_only:
                 verify_project_chat_sharing(page, backend_url)
+                assert not page_errors, page_errors
+                return
+            if design_only:
+                verify_design_previews(page, browser, frontend_url, backend_url)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -2423,30 +2528,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-tab-id="feat-work.code"]').press('Delete')
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             print('PASS: the Code wizard sends multiline fields to the real spec API and stages a selected task', flush=True)
-            with page.expect_response(lambda response: response.request.method == 'HEAD'
-                                      and response.url.endswith('/designs/proj-browser-fixture/index.html')) as preview_check:
-                page.evaluate('''async () => {
-                    const {getSettingsAccount} = await import('/js/shared/settings_store.js');
-                    const {openToolTab} = await import('/js/features/tabs/tabs.js');
-                    localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, 'proj-browser-fixture');
-                    openToolTab('create.design');
-                }''')
-            assert preview_check.value.status == 200
-            design = page.locator('[id="tabbody-feat-create.design"]')
-            prototype = design.frame_locator('iframe')
-            prototype_heading = prototype.get_by_role('heading', name='Private Design fixture')
-            expect(prototype_heading).to_be_visible()
-            expect(prototype_heading).to_have_css('color', 'rgb(27, 66, 99)')
-            expect(prototype_heading).to_have_attribute('data-script-ready', 'true')
-            expect(prototype.get_by_role('img', name='Fixture preview image')).to_have_js_property('naturalWidth', 1)
-            with page.expect_download() as design_download:
-                design.get_by_role('button', name='Download HTML').press('Enter')
-            assert design_download.value.suggested_filename == 'index.html'
-            assert design_download.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
-            page.locator('[data-tab-id="feat-create.design"]').press('Delete')
-            page.locator('#mainTab').click()
+            verify_design_previews(page, browser, frontend_url, backend_url)
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
-            print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads the exact original HTML', flush=True)
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="analyze"]').press('Enter')
             expect(page.locator('#modeBtn')).to_contain_text('Analyze')
@@ -4786,6 +4869,7 @@ def main():
     mode.add_argument('--code-document-only', action='store_true')
     mode.add_argument('--hosted-media-only', action='store_true')
     mode.add_argument('--chat-share-only', action='store_true')
+    mode.add_argument('--design-preview-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -4814,6 +4898,7 @@ def main():
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
         frontend_url = f'http://127.0.0.1:{frontend.server_port}'
+        frontend_alias = f'http://localhost:{frontend.server_port}'
         backend_url = f'http://127.0.0.1:{port}'
         # Exercise code inclusion against a small real project instead of
         # indexing the entire application during a browser navigation check.
@@ -4823,7 +4908,9 @@ def main():
         design_directory = code_workspace / 'designs' / 'proj-browser-fixture'
         design_directory.mkdir(parents=True)
         (design_directory / 'index.html').write_text(DESIGN_FIXTURE, encoding='utf-8')
-        (design_directory / 'preview.css').write_text('h1{color:rgb(27,66,99)}', encoding='utf-8')
+        (design_directory / 'styles').mkdir()
+        (design_directory / 'styles' / 'preview.css').write_text(
+            'h1{color:rgb(27,66,99);background-image:url("../pixel.png")}', encoding='utf-8')
         (design_directory / 'preview.js').write_text(
             "document.querySelector('h1').dataset.scriptReady = 'true';", encoding='utf-8')
         (design_directory / 'pixel.png').write_bytes(base64.b64decode(GENERATED_PNG))
@@ -4834,7 +4921,8 @@ def main():
         environment.update(TEST_MODE='1', SANGAM_MOCK_PROVIDER='1', PYTHONUNBUFFERED='1',
                            PYTHONPATH=str(snapshot / 'mainfiles'), MASTER_KEY=Fernet.generate_key().decode(),
                            DATABASE_URL=f'sqlite+aiosqlite:///{snapshot.as_posix()}/smoke.db',
-                           ALLOWED_ORIGINS=json.dumps([frontend_url]), FEATURE_MCP='false', FEATURE_LEARNING='true',
+                           ALLOWED_ORIGINS=json.dumps([frontend_url, frontend_alias]),
+                           FEATURE_MCP='false', FEATURE_LEARNING='true',
                            OLLAMA_AUTO_START='false',
                            VOICE_TTS_ENGINE='none', VOICE_STT_ENGINE='none', IMAGE_GEN_ENGINE='none',
                            DEPLOYMENT_UPDATE_VERSION='1.10.0',
@@ -5046,8 +5134,11 @@ def main():
                     if not args.zoom_only:
                         run_browser(frontend_url, backend_url, artifacts, visual=visual,
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
-                                    media_only=args.hosted_media_only, share_only=args.chat_share_only)
-                    if not visual and not args.code_document_only and not args.hosted_media_only and not args.chat_share_only:
+                                    media_only=args.hosted_media_only, share_only=args.chat_share_only,
+                                    design_only=args.design_preview_only)
+                    focused_smoke = (visual or args.code_document_only or args.hosted_media_only
+                                     or args.chat_share_only or args.design_preview_only)
+                    if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:
                     if backend.poll() is not None:

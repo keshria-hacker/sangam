@@ -22,7 +22,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - [Design Studio preview and download](CODEX_PROGRESS.md#november-29-design-studio-preview-and-download) restores the account's last completed prototype, verifies signed-in preview across two local ports and downloads the original HTML bytes.
 - [Responsive Design previews](CODEX_PROGRESS.md#november-29-responsive-design-previews) check real phone, tablet and desktop viewport widths and keyboard scrolling, and preserve the running prototype and draft.
 - [Design preview recovery](CODEX_PROGRESS.md#november-29-design-preview-recovery) detects a missing entry file before opening the sandbox, supports retry and keeps the last loaded preview during failure.
-- [Linked Design assets](CODEX_PROGRESS.md#november-29-linked-design-assets) renders local stylesheets, classic scripts and image sources within the signed-in sandbox and preserves the original download.
+- [Linked Design assets and bearer previews](CODEX_PROGRESS.md#november-29-design-previews-without-cookies) cover local stylesheets, scripts, images and fonts inside the sandbox. Exact HTML downloads remain available, including after a preview exceeds its size limit.
 - The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`.
 - [Study narration](CODEX_PROGRESS.md#november-29-study-narration) plays owner-scoped audio beside the visible lesson or scene. The focused suite passed 30 tests and Chromium reported four Study checkpoints.
 - [Complete Study scenes](CODEX_PROGRESS.md#november-29-complete-study-scenes) keep the introduction, later sections and fenced code, and protect draft answers when users return to the full lesson. Chromium verified those changes alongside narration and outline recovery.
@@ -54,7 +54,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. GitHub CI is configured for pull requests and pushes to `main`. Branch protection and physical lower-memory devices remain unverified.
 - Attachment ownership covers new uploads, Image Studio, media jobs, media graphs, Study narration and the Chat image tool. Legacy records need ownership provenance before migration.
 - The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
-- The Design preview bundles supported direct links because the sandboxed stylesheet request omits the session cookie. Dynamic asset requests, JavaScript modules and cross-site entry navigation remain open.
+- Design previews passed local same-host and cross-host tests without a session cookie. Test production origins separately. Dynamic asset requests, JavaScript module imports and CSS imports remain open.
 - The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
 
 ## Resume workflow
@@ -75,5 +75,7 @@ For a capped History measurement, run the benchmark in an isolated fixture with 
 Use `rtk proxy .\venv\Scripts\python.exe -X utf8 tests/e2e/verify_workspace_tabs.py --only verify_study_drafts` to run one standalone Chromium check. Pass additional check names to cover a batch.
 
 For the two hosted reply workflows, run `rtk proxy .\venv\Scripts\python.exe -X utf8 tests/e2e/verify_app_smoke.py --hosted-media-only`. That check uses an isolated backend and provider fixtures. The app smoke test and isolated pytest runner use native temporary storage for application snapshots and retain verification output under `test-results`.
+
+Use `--design-preview-only` with the smoke test for Design preview, popup and download checks.
 
 The [master prompt](../../integration-program/SANGAM_Codex_Master_Prompt_FULL.md), [roadmap](IMPLEMENTATION_ROADMAP.md), and [reference inventory](REFERENCE_INVENTORY.json) hold the full project context.

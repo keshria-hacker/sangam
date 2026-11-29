@@ -17,6 +17,14 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 Design previews without cookies
+
+Design can open an authenticated preview when the browser lacks an API session cookie. The supported local stylesheets and classic scripts are embedded for the iframe sandbox, and the popup opens the preview inside its own sandboxed iframe. Stylesheets can keep supported project-local image and font references. When a prepared preview exceeds the size limit, the last loaded preview stays visible and the original download remains available.
+
+Seven focused backend checks passed on Ubuntu and on native Windows. Four real-app Chromium checkpoints cover cookie and bearer authentication, local CSS and script rendering, the sandboxed popup, oversized preview recovery, and exact downloads. The fixture uses `localhost` and `127.0.0.1` for cross-host coverage. Production origins, JavaScript module imports, CSS imports and dynamic asset requests still need acceptance or implementation.
+
+A synthetic maximum-byte preview with data URLs took 136 ms, generated 7.11 MiB of HTML and peaked at 28.47 MiB of traced Python allocations. The sample included nested references from CSS.
+
 ## November 29 reviewed Skill versions
 
 Skill script approvals retain a SHA-256 fingerprint of the reviewed entry file. A different script on the same path requires a new review, even when a reinstall has recorded a valid new package hash. Hashing streams the input. The approval and its original arguments remain tied to the originating account.

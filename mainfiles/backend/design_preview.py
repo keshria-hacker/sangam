@@ -1,6 +1,7 @@
 """Prepare directly linked project assets for an isolated Design preview."""
+import json
 import re
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -17,14 +18,22 @@ _IMAGE_TYPES = {
 }
 _STYLES = {".css": "text/css"}
 _SCRIPTS = {".js": "text/javascript"}
+_CSS_ASSET_TYPES = {**_IMAGE_TYPES, ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf"}
+_CSS_TOKENS = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"""
+    r"""(?<![\w-])url\(\s*(?:"(?P<double>[^"\\\r\n]+)"|'(?P<single>[^'\\\r\n]+)'|"""
+    r"""(?P<bare>[^'"()\\\s]+))\s*\)""",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 class _AssetRewriter(HTMLParser):
-    def __init__(self, source: str, entry: Path, project: Path):
+    def __init__(self, source: str, entry: Path, project: Path, inline: bool):
         super().__init__(convert_charrefs=False)
         self.source = source
         self.entry = entry
         self.project = project
+        self.inline = inline
         self.replacements: list[tuple[int, int, str]] = []
         self.references = 0
         self.remaining = _MAX_ASSET_BYTES
@@ -59,30 +68,60 @@ class _AssetRewriter(HTMLParser):
             return
         if any(not _ATTR_NAME.fullmatch(name) for name, _ in attrs):
             return
-        self.references += 1
-        data_url = self._asset_url(values[key], types)
+        data_url = self._asset_url(values[key], types, self.entry.parent)
         if data_url is None:
             return
-        encoded_attrs = []
-        for name, value in attrs:
-            if name == key:
-                value = data_url
-            encoded_attrs.append(f' {name}' if value is None else f' {name}="{escape(value, quote=True)}"')
+        inline_tag = self.inline and (tag == "link" or ending == ">")
+        replacement = self._inline_tag(tag, values, data_url) if inline_tag else None
+        if replacement is None:
+            encoded_attrs = []
+            for name, value in attrs:
+                if name == key:
+                    value = data_url
+                encoded_attrs.append(f' {name}' if value is None else f' {name}="{escape(value, quote=True)}"')
+            replacement = f"<{tag}{''.join(encoded_attrs)}{ending}"
         line, column = self.getpos()
         while self.source_line < line:
             self.source_line_start = self.source.index("\n", self.source_line_start) + 1
             self.source_line += 1
         start = self.source_line_start + column
         end = start + len(self.get_starttag_text())
-        self.replacements.append((start, end, f"<{tag}{''.join(encoded_attrs)}{ending}"))
+        self.replacements.append((start, end, replacement))
 
-    def _asset_url(self, value: str, types: dict[str, str]) -> str | None:
+    @staticmethod
+    def _inline_tag(tag: str, attrs: dict[str, str | None], data_url: str) -> str | None:
+        if tag not in ("link", "script") or "integrity" in attrs or "nomodule" in attrs:
+            return None
+        try:
+            source = b64decode(data_url.split(",", 1)[1]).decode("utf-8-sig")
+        except UnicodeError:
+            return None
+        if tag == "link":
+            if "disabled" in attrs or "alternate" in (attrs.get("rel") or "").lower().split():
+                return None
+            media = escape(attrs.get("media") or "all", quote=True)
+            safe_css = re.sub(r"</style", lambda match: "<\\/" + match[0][2:], source, flags=re.IGNORECASE)
+            return f'<style media="{media}">{safe_css}</style>'
+        if "defer" in attrs or "async" in attrs:
+            # Creating a script after parsing preserves classic script globals and load order.
+            encoded = json.dumps(source).replace("<", "\\u003c")
+            return ("<script>document.addEventListener('DOMContentLoaded', () => {"
+                    "const element = document.createElement('script');"
+                    f"element.textContent = {encoded}; document.head.append(element);"
+                    "}, {once: true});")
+        safe_js = re.sub(r"</script", lambda match: "<\\/" + match[0][2:], source, flags=re.IGNORECASE)
+        return f"<script>{safe_js}"
+
+    def _asset_url(self, value: str, types: dict[str, str], directory: Path) -> str | None:
+        if self.references >= _MAX_ASSET_REFERENCES or self.remaining <= 0:
+            return None
+        self.references += 1
         try:
             url = urlsplit(value.strip())
             path = unquote(url.path)
             if url.scheme or url.netloc or url.fragment or not path or path.startswith("/") or "\\" in path:
                 return None
-            candidate = (self.entry.parent / path).resolve()
+            candidate = (directory / path).resolve()
             media_type = types.get(candidate.suffix.lower())
             if media_type is None or self.project not in candidate.parents or not candidate.is_file():
                 return None
@@ -93,10 +132,25 @@ class _AssetRewriter(HTMLParser):
         if len(content) > self.remaining:
             return None
         self.remaining -= len(content)
+        if media_type == "text/css":
+            content = self._embed_css_assets(content, candidate.parent)
         return f"data:{media_type};base64,{b64encode(content).decode('ascii')}"
 
+    def _embed_css_assets(self, content: bytes, directory: Path) -> bytes:
+        try:
+            source = content.decode("utf-8-sig")
+        except UnicodeError:
+            return content
 
-def prepare_design_preview(entry: Path, project: Path) -> str | None:
+        def rewrite(match: re.Match) -> str:
+            value = match["double"] or match["single"] or match["bare"]
+            embedded = self._asset_url(value, _CSS_ASSET_TYPES, directory) if value else None
+            return f'url("{embedded}")' if embedded else match[0]
+
+        return _CSS_TOKENS.sub(rewrite, source).encode("utf-8")
+
+
+def prepare_design_preview(entry: Path, project: Path, inline: bool = False) -> str | None:
     """Embed supported local assets, or let the route serve the unchanged page."""
     try:
         with entry.open("rb") as html:
@@ -106,7 +160,7 @@ def prepare_design_preview(entry: Path, project: Path) -> str | None:
         source = content.decode("utf-8-sig")
     except (OSError, UnicodeError):
         return None
-    parser = _AssetRewriter(source, entry, project)
+    parser = _AssetRewriter(source, entry, project, inline)
     try:
         parser.feed(source)
         parser.close()
