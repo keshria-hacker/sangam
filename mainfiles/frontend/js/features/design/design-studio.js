@@ -55,6 +55,14 @@ export function renderDesignTab(bodyEl) {
       <div class="ds-preview">
         <div class="ds-preview-bar">
           <span><i class="fa-solid fa-eye"></i> Preview</span>
+          <label class="ds-preview-width">Preview width
+            <select class="provider-key-input" disabled>
+              <option value="">Fit workspace</option>
+              <option value="390">Phone (390 px)</option>
+              <option value="768">Tablet (768 px)</option>
+              <option value="1280">Desktop (1280 px)</option>
+            </select>
+          </label>
           <div>
             <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate"></i></button>
             <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square"></i></button>
@@ -62,7 +70,9 @@ export function renderDesignTab(bodyEl) {
           </div>
         </div>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
-        <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
+        <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport">
+          <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
+        </div>
       </div>
     </div>`;
 
@@ -71,6 +81,8 @@ export function renderDesignTab(bodyEl) {
   const stopBtn = bodyEl.querySelector('#dsStop');
   const logEl = bodyEl.querySelector('#dsLog');
   const frame = bodyEl.querySelector('#dsFrame');
+  const previewViewport = bodyEl.querySelector('.ds-preview-viewport');
+  const previewWidth = bodyEl.querySelector('.ds-preview-width select');
   const refineRow = bodyEl.querySelector('#dsRefineRow');
   const refineEl = bodyEl.querySelector('#dsRefine');
   const refineBtn = bodyEl.querySelector('#dsRefineBtn');
@@ -88,6 +100,23 @@ export function renderDesignTab(bodyEl) {
   briefEl.addEventListener('input', syncDraft);
   refineEl.addEventListener('input', syncDraft);
 
+  function syncPreviewScroll() {
+    if (previewViewport.clientWidth > 0 && previewViewport.scrollWidth > previewViewport.clientWidth) {
+      previewViewport.tabIndex = 0;
+    } else {
+      previewViewport.removeAttribute('tabindex');
+    }
+  }
+  const previewResize = new ResizeObserver(syncPreviewScroll);
+  previewResize.observe(previewViewport);
+  function applyPreviewWidth() {
+    if (previewWidth.value) frame.style.setProperty('--ds-preview-width', `${previewWidth.value}px`);
+    else frame.style.removeProperty('--ds-preview-width');
+    previewViewport.scrollLeft = 0;
+    syncPreviewScroll();
+  }
+  previewWidth.addEventListener('change', applyPreviewWidth);
+
   const designPath = (id) => `/designs/${id}/index.html`;
   function refreshPreview() {
     if (frame.isConnected && !lifetime.signal.aborted) {
@@ -96,6 +125,7 @@ export function renderDesignTab(bodyEl) {
   }
 
   function showCompletedPreview() {
+    previewWidth.disabled = false;
     refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = false;
     refineRow.classList.remove('hidden');
     refreshPreview();
@@ -183,6 +213,9 @@ export function renderDesignTab(bodyEl) {
     syncDraft();
     clearLog(logEl);
     frame.src = 'about:blank';
+    previewWidth.value = '';
+    applyPreviewWidth();
+    previewWidth.disabled = true;
     refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = true;
     downloadStatus.hidden = true;
     refineRow.classList.add('hidden');
@@ -218,6 +251,7 @@ export function renderDesignTab(bodyEl) {
     lifetime.abort();
     abort?.abort();
     clearTimeout(refreshTimer);
+    previewResize.disconnect();
     frame.src = 'about:blank';
     account?.signal.removeEventListener('abort', dispose);
   }

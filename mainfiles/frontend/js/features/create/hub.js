@@ -764,7 +764,7 @@ async function renderCreateSubview(container, id) {
     } else if (id === 'design') {
       const { renderDesignTab } = await import('../design/design-studio.js');
       if (!container.isConnected) return;
-      await renderDesignTab(container);
+      return renderDesignTab(container);
     } else if (id === 'media') {
       const { renderMediaTab } = await import('../media/media.js');
       if (!container.isConnected) return;

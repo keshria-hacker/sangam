@@ -483,9 +483,9 @@
       "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
     ],
     "dependencies": [],
-    "decision": "Chat and Projects remain reachable at narrow widths and at 200% zoom. Split view collapses to one active pane while retaining the other draft. Broader workspace and touch coverage remains open.",
+    "decision": "Chat and Projects remain reachable at narrow widths and at 200% zoom. Split view collapses to one active pane while retaining the other draft. Design stacks the editor and preview in narrow panes, with keyboard scrolling at fixed device widths. Broader workspace and touch coverage remains open.",
     "acceptance": "Make desktop, tablet, mobile and touch layouts usable without hiding core functionality.",
-    "tests": ["2026-11-15: Chromium at 200% verifies split collapse, navigation, Project fields and visible Send after reload."],
+    "tests": ["2026-11-15: Chromium at 200% verifies split collapse, navigation, Project fields and visible Send after reload.", "2026-11-29: Chromium measures three Design iframe viewport sizes and verifies keyboard scrolling at 320 px with preview state and draft intact."],
     "commits": []
   },
   {

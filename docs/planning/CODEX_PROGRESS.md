@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 responsive Design previews
+
+Design can fit the workspace or give the running prototype a 390, 768 or 1,280 pixel viewport. Narrow workspaces stack the editor and preview. An overflowing preview has its own named keyboard scroll region. Width changes keep iframe state and design drafts intact. Closing either the standalone tab or the Create hub releases the preview.
+
+Four focused Chromium checkpoints passed. They measured the width from inside the iframe, kept its interactive state, exercised keyboard scrolling at a 320 pixel workspace width, and verified nested cleanup. All 91 frontend modules parsed and linked.
+
 ## November 29 continuation verification
 
 - Ubuntu passed 1,835 tests and 61 subtests with 101 skips in `test-results/isolated-pytest-nov29-post-history.log`. This snapshot includes the tool image, transcript portability, Study narration and History API changes. A subsequent 22-test Ubuntu check verified the final Design preview and authentication contracts in `test-results/isolated-pytest-nov29-design-private.log`.

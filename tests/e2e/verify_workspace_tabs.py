@@ -2390,8 +2390,10 @@ def verify_workflow_drafts(page, url):
 
 
 def verify_design_draft_ownership(page, url):
+    previous_viewport = page.viewport_size
+    page.set_viewport_size({'width': 1280, 'height': 850})
     page.goto(url)
-    page.set_content('<style>.hidden{display:none}</style><main id="designTest" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
     run_route = '**/api/code-agent/run'
@@ -2406,6 +2408,7 @@ def verify_design_draft_ownership(page, url):
 
     page.route(run_route, capture_design_route)
     page.route('**/api/user/settings', lambda route: route.fulfill(json={'settings': {}}))
+    page.route('**/api/artifacts', lambda route: route.fulfill(json={'artifacts': []}))
 
     def design_file(route):
         nonlocal download_attempts
@@ -2450,6 +2453,31 @@ def verify_design_draft_ownership(page, url):
         expect(brief).to_have_value('Keep this newer design draft')
         expect(design).to_have_attribute('data-workspace-draft', 'true')
 
+        preview_width = design.get_by_role('combobox', name='Preview width')
+        viewport = design.get_by_role('region', name='Design preview viewport')
+        embedded = design.locator('#dsFrame')
+        heading = design.frame_locator('iframe').get_by_role('heading', name='Fixture design')
+        heading.evaluate("element => { element.dataset.interactiveState = 'kept'; }")
+        for width in (390, 768, 1280):
+            preview_width.select_option(str(width))
+            assert heading.evaluate('() => window.innerWidth') == width
+            expect(heading).to_have_attribute('data-interactive-state', 'kept')
+        expect(viewport).to_have_attribute('tabindex', '0')
+        viewport.press('ArrowRight')
+        page.wait_for_function("document.querySelector('.ds-preview-viewport').scrollLeft > 0")
+        page.set_viewport_size({'width': 320, 'height': 740})
+        assert design.evaluate('element => element.scrollWidth === element.clientWidth')
+        expect(brief).to_be_visible()
+        expect(design.get_by_role('button', name='Download HTML')).to_be_visible()
+        preview_width.press('Home')
+        expect(preview_width).to_have_value('')
+        expect(viewport).not_to_have_attribute('tabindex', '0')
+        assert embedded.evaluate('frame => frame.clientWidth === frame.parentElement.clientWidth')
+        expect(heading).to_have_attribute('data-interactive-state', 'kept')
+        expect(brief).to_have_value('Keep this newer design draft')
+        page.set_viewport_size({'width': 1280, 'height': 850})
+        print('PASS: Design switches real viewport widths without reloading and keeps narrow previews keyboard-accessible')
+
         refinement = design.get_by_role('textbox', name='Refinement request')
         refinement.fill('Keep this refinement on failure')
         with page.expect_request(run_route):
@@ -2479,14 +2507,29 @@ def verify_design_draft_ownership(page, url):
         expect(design.get_by_role('textbox', name='Refinement request')).to_be_visible()
         page.evaluate("designOwner('different-design-account')")
         expect(design.locator('iframe')).to_have_attribute('src', 'about:blank')
-        page.evaluate('renderFixtureDesign(document.getElementById("designTest"))')
+        page.evaluate('window.disposeDesign = renderFixtureDesign(document.getElementById("designTest"))')
         expect(download).to_be_disabled()
         expect(design.get_by_role('textbox', name='Refinement request')).to_be_hidden()
         print('PASS: Design retries an exact HTML download and restores only the active account’s saved preview')
+
+        page.evaluate('''async () => {
+            disposeDesign();
+            designOwner('design-account');
+            const {renderCreateHub} = await import('/js/features/create/hub.js');
+            window.disposeCreate = await renderCreateHub(document.getElementById('designTest'));
+        }''')
+        design.get_by_role('tab', name='Design', exact=True).press('Enter')
+        expect(design.frame_locator('iframe').get_by_role('heading', name='Fixture design')).to_be_visible()
+        page.evaluate('disposeCreate()')
+        expect(design.locator('iframe')).to_have_attribute('src', 'about:blank')
+        print('PASS: closing the Create hub disposes its nested Design preview')
     finally:
         page.unroute(run_route)
         page.unroute(asset_route)
         page.unroute('**/api/user/settings')
+        page.unroute('**/api/artifacts')
+        if previous_viewport:
+            page.set_viewport_size(previous_viewport)
         page.evaluate('entries => { localStorage.clear(); entries.forEach(([key, value]) => localStorage.setItem(key, value)); }',
                       saved_storage)
 
