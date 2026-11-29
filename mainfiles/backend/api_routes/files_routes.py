@@ -5,6 +5,7 @@ text extraction, RAG indexing).
 import logging
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from anyio import CancelScope
@@ -52,6 +53,7 @@ ALLOWED_MIME_TYPES = {
     "r": ["text/plain"],
 }
 
+
 @router.get("/files")
 async def list_files(
     response: Response,
@@ -60,8 +62,13 @@ async def list_files(
     q: str = Query(default="", max_length=150),
     offset: int = Query(default=0, ge=0),
     project_id: str | None = None,
+    cursor_created_at: datetime | None = None,
+    cursor_id: str | None = Query(default=None, min_length=1, max_length=12),
 ):
     """List upload metadata, optionally limited to one of the user's projects."""
+    if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
+        raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
+
     query = select(
         UploadedFile.id, UploadedFile.filename, UploadedFile.extension,
         UploadedFile.size_bytes, UploadedFile.created_at, UploadedFile.deletion_pending,
@@ -77,6 +84,13 @@ async def list_files(
         )
     if name := q.strip():
         query = query.where(UploadedFile.filename.icontains(name, autoescape=True))
+    if cursor_created_at is not None:
+        if cursor_created_at.tzinfo is not None:
+            cursor_created_at = cursor_created_at.astimezone(UTC).replace(tzinfo=None)
+        query = query.where(
+            (UploadedFile.created_at < cursor_created_at)
+            | ((UploadedFile.created_at == cursor_created_at) & (UploadedFile.id > cursor_id))
+        )
     rows = (await db.execute(query.order_by(
         UploadedFile.created_at.desc(), UploadedFile.id,
     ).offset(offset).limit(51))).mappings().all()

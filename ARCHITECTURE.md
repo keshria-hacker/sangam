@@ -1124,7 +1124,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/messages/{id}/labels` | Yes | Update an individual message's pin, favorite and tags |
 | POST | `/api/messages/{id}/feedback` | Yes | Message quality feedback (up/down + note) |
 | POST | `/api/files` | Yes | Upload a document and optionally link it to a project |
-| GET | `/api/files` | Yes | Search paginated upload metadata with an optional owned project filter |
+| GET | `/api/files` | Yes | Search upload metadata with an optional owned project filter. Paginate by offset or pass both `cursor_created_at` and `cursor_id` from the last row. |
 | GET | `/api/files/{id}/preview` | Yes | Read a bounded extracted-text preview |
 | GET | `/api/files/{id}/download` | Yes | Download the original bytes of an owned upload |
 | DELETE | `/api/files/{id}` | Yes | Delete an owned upload and its search chunks. Incomplete cleanup after a deletion commits returns `file_cleanup_pending`. |

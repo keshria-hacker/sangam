@@ -88,3 +88,61 @@ def test_files_upload_then_list(tmp_path, monkeypatch):
         assert entry["created_at"]
         assert "stored_path" not in entry
         assert "extracted_text" not in entry
+
+        newer = client.post(
+            "/api/files", headers=h,
+            files={"file": ("later.txt", b"a later upload", "text/plain")},
+        )
+        assert newer.status_code == 200, newer.text
+        ordered = client.get("/api/files", headers=h).json()["files"]
+        assert [row["filename"] for row in ordered] == ["later.txt", "notes.txt"]
+        assert ordered[0]["created_at"] > ordered[1]["created_at"]
+
+
+def test_files_cursor_survives_upload_and_deletion_between_pages(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from backend.database import AsyncSessionLocal
+    from backend.models import UploadedFile, User
+    from sqlalchemy import delete, select
+
+    when = datetime(2026, 1, 1)
+
+    def upload(file_id, account, date=when):
+        return UploadedFile(id=file_id, owner_id=account, created_at=date,
+                            filename=f"notes-{file_id}.txt", stored_path="fixture.txt",
+                            extension="txt")
+
+    async def seed():
+        async with AsyncSessionLocal() as db:
+            owner = await db.scalar(select(User.id).where(User.username == "kn_user"))
+            other = User(username="other_file_owner", password_salt="00", password_hash="fixture")
+            db.add(other)
+            await db.flush()
+            db.add_all([upload(f"{i:012}", owner) for i in range(55)])
+            db.add(upload("unlisted", other.id))
+            await db.commit()
+            return owner
+
+    async def change_uploads(owner):
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(UploadedFile).where(UploadedFile.id.in_(["000000000002", "000000000049"])))
+            db.add(upload("later", owner, when + timedelta(days=1)))
+            await db.commit()
+
+    client = _api_client(tmp_path, monkeypatch)
+    headers = _auth_headers(client)
+    owner = asyncio.run(seed())
+    first = client.get("/api/files", params={"q": "notes"}, headers=headers).json()
+    assert first["has_more"] is True
+    assert [row["id"] for row in first["files"]] == [f"{i:012}" for i in range(50)]
+    cursor = first["files"][-1]
+    asyncio.run(change_uploads(owner))
+
+    params = {"cursor_created_at": cursor["created_at"], "cursor_id": cursor["id"], "q": "notes"}
+    remaining = client.get("/api/files", params=params, headers=headers)
+    assert remaining.status_code == 200, remaining.text
+    assert remaining.json()["has_more"] is False
+    assert [row["id"] for row in remaining.json()["files"]] == [f"{i:012}" for i in range(50, 55)]
+    assert client.get("/api/files", params={**params, "offset": 1}, headers=headers).status_code == 422
+    assert client.get("/api/files", params={"cursor_id": cursor["id"]}, headers=headers).status_code == 422

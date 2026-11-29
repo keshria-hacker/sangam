@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 stable file export pages
+
+Knowledge export follows the last upload's timestamp and ID. Uploads and deletions before that boundary leave the remaining page in place. Equal timestamps from existing records resolve by ID. New uploads record the actual creation time.
+
+Fifteen focused API tests and 15 Chromium checkpoints passed. The API fixture removed a row before the boundary and the boundary row itself, added a newer upload, and retrieved exactly the five remaining visible rows.
+
 ## November 29 full saved-memory download
 
 The standalone saved-memory button streams all visible records in account-scoped Chroma batches. The default API export and the combined Knowledge bundle retain the existing 200-record limit. The complete export captures a list of visible record IDs first and reads content in pages. See the [Chroma collection guidance](https://cookbook.chromadb.dev/core/collections/#getting-ids-only).

@@ -223,7 +223,7 @@ class UploadedFile(Base):
     extension: Mapped[str] = mapped_column(String(16))
     size_bytes: Mapped[int] = mapped_column(default=0)
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
     @classmethod
     def visible_to(cls, user_id: str | None, *, include_deleting: bool = False):

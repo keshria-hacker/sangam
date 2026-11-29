@@ -5111,13 +5111,15 @@ def verify_knowledge_state(page, url):
             if (path.endsWith('/notebooks')) {
                 return Promise.resolve(Response.json({notebooks:[{id:'study-notebook'}]}));
             }
-            if (path.includes('/files?offset=')) {
-                const offset = Number(new URL(path).searchParams.get('offset'));
-                if (offset > 0 && window.failLaterExportPage) {
+            if (path.includes('/files?offset=') || path.includes('/files?cursor_created_at=')) {
+                const params = new URL(path).searchParams;
+                const later = params.get('cursor_id') === 'document-0'
+                    && params.get('cursor_created_at') === '2026-01-01T00:00:00';
+                if (later && window.failLaterExportPage) {
                     return Promise.resolve(Response.json({detail:'Later file page failed'}, {status:503}));
                 }
                 return Promise.resolve(Response.json({
-                    files:[{id:'document-' + offset}], has_more: offset === 0,
+                    files:[{id:later ? 'document-1' : 'document-0', created_at:'2026-01-01T00:00:00'}], has_more: !later,
                 }));
             }
             if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({
@@ -5188,7 +5190,7 @@ def verify_knowledge_state(page, url):
     assert bundle['memories'] == [{'id': 'saved'}]
     assert bundle['code_graph'] is None
     assert bundle['notebooks'] == [{'id': 'study-notebook'}]
-    assert bundle['documents'] == [{'id': 'document-0'}, {'id': 'document-1'}]
+    assert [row['id'] for row in bundle['documents']] == ['document-0', 'document-1']
     assert bundle['section_status'] == {
         'memories': {'status': 'included', 'max_records': 200},
         'code_graph': {'status': 'unavailable'},
@@ -5204,7 +5206,7 @@ def verify_knowledge_state(page, url):
     with page.expect_download() as partial_export:
         page.evaluate("memoryExports[2].resolve(Response.json({detail:'Memory unavailable'}, {status:503}))")
     partial = json.loads(partial_export.value.path().read_bytes())
-    assert partial['documents'] == [{'id': 'document-0'}]
+    assert [row['id'] for row in partial['documents']] == ['document-0']
     assert partial['section_status']['documents'] == {'status': 'partial'}
     assert partial['section_status']['memories']['status'] == 'unavailable'
     assert partial['notebooks'] == [{'id': 'study-notebook'}]

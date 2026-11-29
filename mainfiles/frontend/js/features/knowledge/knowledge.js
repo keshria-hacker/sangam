@@ -877,17 +877,24 @@ async function exportKnowledge(button) {
   };
   const fetchDocuments = async (section) => {
     const documents = [];
+    let path = '/files?offset=0';
     try {
-      let hasMore;
-      do {
-        const page = await fetchJson('/files?offset=' + documents.length);
+      while (true) {
+        const page = await fetchJson(path);
         const files = exportArray(page.files);
         if (typeof page.has_more !== 'boolean' || (page.has_more && !files.length)) {
           throw new Error('Invalid file export page');
         }
         documents.push(...files);
-        hasMore = page.has_more;
-      } while (hasMore);
+        if (!page.has_more) break;
+        const last = files.at(-1);
+        if (!last?.created_at || !last?.id) throw new Error('File export cursor missing');
+        const next = '/files?' + new URLSearchParams({
+          cursor_created_at: last.created_at, cursor_id: last.id,
+        });
+        if (path === next) throw new Error('File export cursor did not advance');
+        path = next;
+      }
     } catch (err) {
       if (!documents.length || signal?.aborted) throw err;
       section.status = 'partial';
