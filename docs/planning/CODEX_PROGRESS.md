@@ -17,11 +17,19 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 complete Study scenes
+
+Study separates headings outside fenced code, keeps the introduction and every section, and leaves further reading visible after the suggested answer. Scene cards and narration use the same answer boundaries. Opening a scene or returning to the full lesson moves keyboard focus to the passage and protects unfinished answers.
+
+Chromium passed five Study checkpoints covering scenes, narration, outlines and drafts. Node syntax checks passed for the Study modules.
+
 ## November 29 Study narration
 
 Study prepares speech for the visible lesson or scene and leaves suggested answers out of the request. The player supports pause and replay, dismisses on workspace hide, and reuses prepared audio if the user cancels the download. The UI keeps the lesson visible if voice is disabled, the passage exceeds the configured limit, or the engine cannot produce audio.
 
 SG-0675, SG-0677, SG-0680 and SG-0686 gain Study evidence. The isolated Study, voice and route suite passed 30 tests. Chromium passed four Study checkpoints, including reply draft preservation and narration at 320 pixels. The tests use synthetic audio; configured engines remain installation-dependent.
+
+The full Chromium release check passed 286 checkpoints on this narration snapshot.
 
 ## November 29 GitHub integration
 

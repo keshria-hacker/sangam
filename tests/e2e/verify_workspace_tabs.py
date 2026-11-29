@@ -5424,6 +5424,65 @@ def verify_knowledge_state(page, url):
     page.unroute('**/js/features/learn/learn.js')
 
 
+def verify_study_scenes(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-scenes"></main>')
+    lesson = (
+        'Opening context for the lesson.\n\n'
+        '\x60\x60\x60md\n## Check yourself\nANSWER: This is a visible example.\n\x60\x60\x60\n\n'
+        + '\n\n'.join(f'## Section {i}\n\nContent for section {i}.' for i in range(1, 8))
+        + '\n\n## Check yourself\nExplain the concept.\n**ANSWER:** Keep this answer private.'
+        + '\n\n## Further reading\n\nResources remain available after the check.'
+    )
+    page.evaluate('''async (lesson) => {
+        const {renderLearnTab} = await import('/js/features/learn/learn.js');
+        window.fetch = async () => Response.json({topic:'Complete lessons', lesson});
+        renderLearnTab(document.querySelector('#study-scenes'));
+    }''', lesson)
+    root = page.locator('#study-scenes')
+    topic = root.get_by_role('textbox', name='Topic')
+    topic.fill('Complete lessons')
+    topic.press('Enter')
+    passage = root.get_by_role('region', name='Lesson text')
+    expect(passage).to_contain_text('Opening context for the lesson.')
+    expect(passage).to_contain_text('This is a visible example.')
+    expect(passage).to_contain_text('Resources remain available after the check.')
+    expect(passage).not_to_contain_text('Keep this answer private.')
+    expect(root.get_by_text('Keep this answer private.', exact=True)).to_be_hidden()
+    root.get_by_role('button', name='Break into scenes').press('Enter')
+    scenes = root.locator('#learnScenes')
+    expect(scenes.get_by_role('button')).to_have_count(10)
+    expect(scenes).not_to_contain_text('Keep this answer private.')
+    expect(scenes.get_by_role('button', name='Open scene: Check yourself')).to_have_count(1)
+    scenes.get_by_role('button', name='Open scene: Introduction').press('Enter')
+    expect(passage).to_be_focused()
+    expect(passage).to_contain_text('Opening context for the lesson.')
+    expect(passage).to_contain_text('This is a visible example.')
+    expect(passage).not_to_contain_text('Content for section 1.')
+    scenes.get_by_role('button', name='Open scene: Section 7').press('Enter')
+    expect(passage).to_be_focused()
+    expect(passage).to_contain_text('Content for section 7.')
+    answer = root.get_by_role('textbox', name='Your answer')
+    answer.fill('Scene answer in progress')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    root.get_by_role('button', name='Back to full lesson').press('Enter')
+    expect(answer).to_have_value('Scene answer in progress')
+    expect(passage).to_contain_text('Content for section 7.')
+    page.once('dialog', lambda dialog: dialog.accept())
+    root.get_by_role('button', name='Back to full lesson').press('Enter')
+    expect(passage).to_be_focused()
+    expect(passage).to_contain_text('Opening context for the lesson.')
+    expect(passage).to_contain_text('Resources remain available after the check.')
+
+    fallback = page.evaluate('''async (markdown) => {
+        const {splitLessonScenes} = await import('/js/features/learn/lesson_text.js');
+        return splitLessonScenes(markdown);
+    }''', 'Intro\n\n~~~text\nfirst line\n\nsecond line\n~~~\n\nClosing')
+    assert len(fallback) == 3
+    assert fallback[1]['markdown'] == '~~~text\nfirst line\n\nsecond line\n~~~'
+    print('PASS: Study includes the introduction and every section, keeps fenced code intact and protects drafts on return')
+
+
 def verify_study_narration(page, url):
     import io
     import wave
@@ -6963,6 +7022,7 @@ def main():
             verify_knowledge_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_study_scenes(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_skill_import_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_library_version_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_routing_rule_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')

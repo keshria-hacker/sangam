@@ -12,6 +12,7 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { mountLessonNarration } from './lesson_narration.js';
+import { lessonDisplay, splitLessonScenes } from './lesson_text.js';
 console.log('[Module] learn.js loaded');
 
 const studyStates = new WeakMap();
@@ -126,7 +127,7 @@ async function runStudyRequest(root, pending, failure, action) {
   }
 }
 
-function showLesson(root, lesson) {
+function showLesson(root, lesson, { scene = false } = {}) {
   const state = studyStates.get(root);
   const lessonEl = root.querySelector('#learnLesson');
   state.releaseNarration?.();
@@ -134,15 +135,18 @@ function showLesson(root, lesson) {
   state.submittedAnswer = '';
   state.gradedAnswers = '';
   const { content, answer } = lessonDisplay(lesson);
-  lessonEl.innerHTML = '<div class="study-markdown" data-lesson-content></div>'
+  lessonEl.innerHTML = '<div class="study-markdown" data-lesson-content role="region" aria-label="Lesson text"></div>'
     + (answer ? '<details class="advanced-section"><summary>Show suggested answer</summary><div class="study-markdown" data-suggested-answer></div></details>' : '')
     + `<div class="learn-lesson-actions">
-    <button class="btn-secondary btn-sm" id="learnScenesBtn" type="button">Break into scenes</button>
+    ${scene
+      ? '<button class="btn-secondary btn-sm" id="learnWholeLesson" type="button">Back to full lesson</button>'
+      : '<button class="btn-secondary btn-sm" id="learnScenesBtn" type="button">Break into scenes</button>'}
   </div>`;
   renderRichMarkdown(lessonEl.querySelector('[data-lesson-content]'), content);
   if (answer) renderRichMarkdown(lessonEl.querySelector('[data-suggested-answer]'), answer);
   state.releaseNarration = mountLessonNarration(lessonEl, content);
-  lessonEl.querySelector('#learnScenesBtn').addEventListener('click', () => breakIntoScenes(root));
+  lessonEl.querySelector('#learnScenesBtn')?.addEventListener('click', () => breakIntoScenes(root));
+  lessonEl.querySelector('#learnWholeLesson')?.addEventListener('click', () => openLessonPassage(root, state.fullLesson));
   lessonEl.classList.remove('hidden');
   root.querySelector('#learnAnswerWrap').classList.remove('hidden');
   root.querySelector('#learnAnswer').value = '';
@@ -152,15 +156,6 @@ function showLesson(root, lesson) {
     panel.classList.add('hidden');
   }
   syncStudyDraft(root);
-}
-
-function lessonDisplay(lesson) {
-  const check = lesson.search(/^#{2,3}\s+check yourself\s*$/im);
-  if (check < 0) return { content: lesson, answer: '' };
-  const marker = /^\s*(?:\*\*)?ANSWER:(?:\*\*)?\s*/im.exec(lesson.slice(check));
-  if (!marker) return { content: lesson, answer: '' };
-  const end = check + marker.index;
-  return { content: lesson.slice(0, end), answer: lesson.slice(end + marker[0].length).trim() };
 }
 
 async function startLesson(root, outline) {
@@ -349,72 +344,46 @@ async function generateQuiz(root) {
   });
 }
 
-// --- Outline → scenes --------------------------------------------------------
-// No /api/learn/scenes endpoint exists, so scenes are split client-side on
-// H2 (##) headers, falling back to H3 (###).
-
-function splitScenes(markdown) {
-  const lines = (markdown || '').split('\n');
-  const scenes = [];
-  let cur = null;
-  let level = 2; // split on H2; fall back to H3 if no H2 found
-  const push = () => { if (cur && cur.body.trim()) scenes.push(cur); };
-  for (const line of lines) {
-    const h2 = line.match(/^##\s+(.*)/);
-    const h3 = line.match(/^###\s+(.*)/);
-    if (h2) { level = 2; push(); cur = { title: h2[1].trim(), body: '' }; }
-    else if (h3 && (level === 3 || scenes.length === 0)) {
-      if (scenes.length === 0 && !cur) level = 3; // no H2s at all — use H3
-      if (level === 3) { push(); cur = { title: h3[1].trim(), body: '' }; }
-      else if (cur) cur.body += line + '\n';
-    }
-    else if (cur) { cur.body += line + '\n'; }
-  }
-  push();
-  // If no headers at all, chunk by paragraphs into up to 4 scenes
-  if (!scenes.length) {
-    const paras = (markdown || '').split(/\n\s*\n/).filter((p) => p.trim());
-    const per = Math.max(1, Math.ceil(paras.length / 4));
-    for (let i = 0; i < paras.length; i += per) {
-      scenes.push({ title: `Part ${scenes.length + 1}`, body: paras.slice(i, i + per).join('\n\n') });
-    }
-  }
-  return scenes.slice(0, 6);
-}
-
 function breakIntoScenes(root) {
   const wrap = root.querySelector('#learnScenes');
-  const scenes = splitScenes(studyStates.get(root).fullLesson);
+  const scenes = splitLessonScenes(studyStates.get(root).fullLesson);
   if (!scenes.length) {
     showToast({ type: 'info', title: 'No scenes found', message: 'The lesson has no clear sections to split.' });
     return;
   }
-  wrap.innerHTML = `<h4 class="learn-scenes-title">
-      <i class="fa-solid fa-film"></i> ${scenes.length} scenes
-      <span class="settings-hint">— teach each one separately</span></h4>
-    <div class="learn-scene-grid">` + scenes.map((s, i) => `
-      <div class="learn-scene-card" data-scene="${i}">
-        <div class="learn-scene-title">${escapeHtml(s.title)}</div>
-        <div class="learn-scene-excerpt">${escapeHtml(lessonDisplay(`## ${s.title}\n\n${s.body}`).content
-          .split('\n').slice(1).join('\n').replace(/[#*`_>\-]/g, '').slice(0, 180).trim())}…</div>
-        <button class="btn-secondary btn-sm" type="button" data-teach="${i}">
-          <i class="fa-solid fa-person-chalkboard"></i> Teach me
+  wrap.innerHTML = `<h4 class="learn-scenes-title">${scenes.length} scenes</h4>
+    <div class="learn-scene-grid">` + scenes.map((scene, index) => {
+      const passage = lessonDisplay(scene.markdown).content
+        .replace(/^ {0,3}#{1,6}[ \t]+[^\n]*(?:\r?\n|$)/, '')
+        .replace(/\s+/g, ' ').trim();
+      const excerpt = passage.length > 180 ? passage.slice(0, 180).trimEnd() + '\u2026' : passage;
+      return `<div class="learn-scene-card">
+        <div class="learn-scene-title">${escapeHtml(scene.title)}</div>
+        <div class="learn-scene-excerpt">${escapeHtml(excerpt)}</div>
+        <button class="btn-secondary btn-sm" type="button" data-teach="${index}" aria-label="Open scene: ${escapeHtml(scene.title)}">
+          Open scene
         </button>
-      </div>`).join('') + `</div>`;
+      </div>`;
+    }).join('') + '</div>';
   wrap.classList.remove('hidden');
-  wrap.querySelectorAll('[data-teach]').forEach((btn) => {
-    btn.addEventListener('click', () => teachScene(root, scenes[Number(btn.dataset.teach)]));
+  wrap.querySelectorAll('[data-teach]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const scene = scenes[Number(button.dataset.teach)];
+      openLessonPassage(root, scene.markdown, { scene: true });
+    });
   });
-  wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  wrap.scrollIntoView({ block: 'nearest' });
 }
 
-function teachScene(root, scene) {
+function openLessonPassage(root, markdown, { scene = false } = {}) {
   const state = studyStates.get(root);
-  if (!scene || state.pending) return;
-  if (hasAnswerDraft(root, state) && !confirm('Discard your unfinished answers and open this scene?')) return;
-  showLesson(root, `## ${scene.title}\n\n${scene.body}`);
-  root.querySelector('#learnLesson').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  showToast({ type: 'info', title: `Scene: ${scene.title}`, message: 'Answer the check question when ready.' });
+  if (state.pending) return;
+  if (hasAnswerDraft(root, state) && !confirm('Discard your unfinished answers and change the lesson view?')) return;
+  showLesson(root, markdown, { scene });
+  const passage = root.querySelector('[data-lesson-content]');
+  passage.tabIndex = -1;
+  passage.scrollIntoView({ block: 'start' });
+  passage.focus({ preventScroll: true });
 }
 
 // --- Skill importer ----------------------------------------------------------
