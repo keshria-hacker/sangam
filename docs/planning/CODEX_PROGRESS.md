@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 HTTP authentication response scope
+
+The browser clears its stored login token only when an active request sends that token and receives a 401. A canceled request or one started with an earlier token can still report its error to the caller. It can no longer clear a newer login.
+
+Three targeted Chromium checkpoints passed. A deferred response-body fixture verified old, canceled and current requests. Settings cache and History also passed their account-switch checks.
+
 ## November 29 Chat History read recovery
 
 History distinguishes initial loading from an empty result and offers an inline retry for a failed list or filtered search. Refreshing the same search can keep its last confirmed results. A newer read cancels the old one, account changes clear the account's cached descriptions, and keyboard focus returns to a row reused after rendering.

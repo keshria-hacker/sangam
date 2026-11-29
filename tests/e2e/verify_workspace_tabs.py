@@ -6617,6 +6617,58 @@ def verify_settings_portability(page, url):
     print('PASS: JSON settings exports round-trip through reviewed imports, stale edits and account switching at 320 pixels')
 
 
+def verify_http_auth_response_scope(page, url):
+    page.goto(url)
+    result = page.evaluate('''async () => {
+        const {apiFetch} = await import('/js/shared/http.js');
+        const {STORAGE_KEYS} = await import('/js/shared/constants.js');
+        const key = STORAGE_KEYS.ACCESS_TOKEN;
+        const previous = localStorage.getItem(key);
+        const pending = [];
+        window.fetch = (_, options) => Promise.resolve({
+            ok: false, status: 401, json: () => new Promise(resolve => {
+                pending.push({resolve, auth: options.headers.Authorization});
+            }),
+        });
+        try {
+            const request = async (options) => {
+                try { await apiFetch('/chats', options); }
+                catch (error) { return error.status; }
+            };
+            localStorage.setItem(key, 'fixture-first-token');
+            const first = request();
+            await Promise.resolve();
+            const oldAuth = pending[0].auth;
+            localStorage.setItem(key, 'fixture-current-token');
+            pending[0].resolve({detail:'Old session expired'});
+            const firstStatus = await first;
+            const afterOld = localStorage.getItem(key);
+
+            const controller = new AbortController();
+            const canceled = request({signal: controller.signal});
+            await Promise.resolve();
+            controller.abort();
+            pending[1].resolve({detail:'Canceled session expired'});
+            await canceled;
+            const afterCancel = localStorage.getItem(key);
+
+            const current = request();
+            await Promise.resolve();
+            pending[2].resolve({detail:'Current session expired'});
+            const currentStatus = await current;
+            return {oldAuth, afterOld, afterCancel, firstStatus, currentStatus, afterCurrent: localStorage.getItem(key)};
+        } finally {
+            if (previous === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, previous);
+        }
+    }''')
+    assert result == {
+        'oldAuth': 'Bearer fixture-first-token', 'afterOld': 'fixture-current-token',
+        'afterCancel': 'fixture-current-token', 'firstStatus': 401, 'currentStatus': 401, 'afterCurrent': None,
+    }
+    print('PASS: a delayed or canceled 401 preserves the active login and a current 401 clears its own token')
+
+
 def verify_settings_account_cache(page, url):
     page.goto(url)
     result = page.evaluate('''async () => {
@@ -7207,6 +7259,7 @@ def main():
             verify_saved_attachment_and_revision_tabs(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_restoration(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_settings_account_cache(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_http_auth_response_scope(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_settings_portability(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workspace_preset_account(page)
             assert not errors, errors

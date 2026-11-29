@@ -79,7 +79,7 @@ export class ApiError extends Error {
 /**
  * Check if response is OK, otherwise throw ApiError with details.
  */
-async function handleResponse(response) {
+async function handleResponse(response, authorization, signal) {
   if (!response.ok) {
     let detail = response.statusText;
     try {
@@ -88,8 +88,9 @@ async function handleResponse(response) {
     } catch {
       // Non-JSON error body
     }
-    // Special handling for 401 - clear token
-    if (response.status === 401) {
+    const activeToken = getAuthToken();
+    if (response.status === 401 && !signal?.aborted && activeToken
+        && authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
     const message = typeof detail?.message === 'string' ? detail.message : detail;
@@ -115,7 +116,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   try {
     const response = await fetch(url, { ...options, headers });
     if (throwOnError) {
-      return handleResponse(response);
+      return handleResponse(response, headers.Authorization, options.signal);
     }
     return response;
   } catch (error) {
