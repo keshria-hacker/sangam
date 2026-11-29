@@ -2992,6 +2992,7 @@ def verify_runlog_approval_decision(page, url):
     page.set_content('<div id="approvalLog"></div>')
     decisions = []
     endpoint = '**/api/agent/approve/appr-fixture'
+    unavailable = '**/api/agent/approve/appr-unavailable'
 
     def route_approval(route):
         decisions.append(route.request.post_data_json)
@@ -3001,6 +3002,7 @@ def verify_runlog_approval_decision(page, url):
             route.fulfill(json={'ok': True, 'approved': False})
 
     page.route(endpoint, route_approval)
+    page.route(unavailable, lambda route: route.fulfill(status=404, json={'detail': 'Approval not found'}))
     try:
         page.evaluate('''async () => {
             const {appendStep} = await import('/js/shared/runlog.js');
@@ -3013,20 +3015,41 @@ def verify_runlog_approval_decision(page, url):
               appendStep(log, {...gate, approval_id:'appr-stopped'}, {signal:ctrl.signal});
               ctrl.abort();
             };
+            window.appendExpiredApproval = () => {
+              appendStep(log, {...gate, approval_id:'appr-timeout'});
+              appendStep(log, {...gate, approval_id:'appr-unavailable'});
+              log.querySelector('[data-approval-id="appr-timeout"] button').focus();
+              appendStep(log, {kind:'error', approval_id:'appr-timeout', content:'Approval timed out'});
+            };
         }''')
         log = page.locator('#approvalLog')
-        log.get_by_role('button', name='Deny').click()
+        log.get_by_role('button', name='Deny').press('Enter')
         expect(log.get_by_role('status')).to_contain_text('Approval service is unavailable')
-        log.get_by_role('button', name='Deny').click()
+        expect(log.get_by_role('button', name='Deny')).to_be_focused()
+        log.get_by_role('button', name='Deny').press('Enter')
         expect(log.get_by_role('status')).to_have_text('Denied')
+        expect(log.get_by_role('status')).to_be_focused()
         expect(log.get_by_role('button', name='Approve')).to_have_count(0)
         assert decisions == [{'approved': False}, {'approved': False}]
         page.evaluate('stopApproval()')
         expect(log.get_by_role('button', name='Deny')).to_be_disabled()
         expect(log.get_by_role('status').last).to_have_text('Request stopped.')
         print('PASS: Code and Design approval controls show errors, allow retries and stop with their run')
+
+        page.evaluate('appendExpiredApproval()')
+        expired = log.locator('[data-approval-id="appr-timeout"]')
+        expect(expired.get_by_role('status')).to_have_text('Approval expired.')
+        expect(expired.get_by_role('status')).to_be_focused()
+        expect(expired.get_by_role('button', name='Approve')).to_be_disabled()
+        missing = log.locator('[data-approval-id="appr-unavailable"]')
+        missing.get_by_role('button', name='Deny').press('Enter')
+        expect(missing.get_by_role('status')).to_have_text('This approval is no longer available.')
+        expect(missing.get_by_role('status')).to_be_focused()
+        expect(missing.get_by_role('button', name='Deny')).to_be_disabled()
+        print('PASS: expired approvals close only the matching controls and return keyboard focus to the result')
     finally:
         page.unroute(endpoint, route_approval)
+        page.unroute(unavailable)
 
 
 def verify_workspace_reply_limits(page, url):

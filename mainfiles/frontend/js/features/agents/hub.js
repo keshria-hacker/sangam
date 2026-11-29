@@ -400,7 +400,7 @@ function openRunPanel(bodyEl, target) {
         }
         if (step.kind === 'answer' || step.kind === 'done') completed = true;
         if (step.kind === 'error') failure = step.content || 'The Agent run failed.';
-        appendStep(logEl, step);
+        appendStep(logEl, step, { signal: controller.signal });
       }
       if (controller.signal.aborted) {
         finishJob(jobId, 'stopped');

@@ -17,6 +17,14 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 approval expiry and audit privacy
+
+Approval timeouts carry their decision identifier, so the Run Log closes the matching controls. Unavailable decisions also close their controls. A temporary error returns keyboard focus to the chosen action. A final decision or timeout moves focus to its status when appropriate. Chat and the Agents workspace pass their cancellation signal to review cards.
+
+New durable approval rows store the count and recognized names of argument fields and omit values. Known credential patterns in the optional reason are redacted. Earlier stored audit rows require a separate data migration.
+
+Forty-five isolated backend checks and seven focused Chromium checkpoints passed. They cover cancellation, timeout identity, redacted metadata, transient errors, unavailable decisions, keyboard focus and Design draft retention.
+
 ## November 29 account-bound tool approvals
 
 Code and Design apply the account's saved review preferences and the current request's additional choices on top of the built-in approval rules. Settings offers review before reading a local file. The approval endpoint checks the account that created the live decision. Closing an agent stream while it waits for a decision removes the live gate and records cancellation in its audit row. Custom Agent streams include the approval identifier so the run log can submit its decision.

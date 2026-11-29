@@ -12,6 +12,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 
 - [Latest integration verification](CODEX_PROGRESS.md#november-29-continuation-verification) records 1,835 Ubuntu tests, 61 subtests, 32 native Windows checks, 299 Chromium checkpoints and nine visual comparisons.
 - [Account-bound tool approvals](CODEX_PROGRESS.md#november-29-account-bound-tool-approvals) enforce Code and Design review preferences, cancel pending decisions on stop and keep Skill review inputs fixed. The focused backend suite passed 54 checks, with three Skills follow-ups.
+- [Approval expiry and audit privacy](CODEX_PROGRESS.md#november-29-approval-expiry-and-audit-privacy) keeps keyboard focus through retry, closes expired controls, and limits new durable records to redacted metadata.
 - Chat tool images belong to the authenticated account and reopen from saved and branched replies. [Image ownership and attachment evidence](CODEX_PROGRESS.md#november-29-saved-image-tool-attachments)
 - Chat exports portable JSON and restores a reviewed transcript in a separate private tab. Import creates fresh IDs and restores text and dates. [Conversation portability evidence](CODEX_PROGRESS.md#november-29-private-conversation-json-import)
 - Study narrates text selected inside the lesson, protects submitted requests when closing and releases temporary players. [Study narration evidence](CODEX_PROGRESS.md#november-29-study-narration-close-protection)

@@ -1879,9 +1879,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/response_events.py", "tests/test_phase0_contracts.py"],
     "dependencies": [],
-    "decision": "Common secret patterns are redacted from errors. Doctor previews a diagnostic export constructed from known status fields and aggregate counts. Arbitrary log and bug-report text redaction remains open.",
+    "decision": "Common secret patterns are redacted from errors. Doctor previews a diagnostic export constructed from known status fields and aggregate counts. New approval audit records omit argument values and redact known credential patterns in decision reasons. Arbitrary log and bug-report text redaction remains open.",
     "acceptance": "Support redaction of personally identifying text in logs and bug reports.",
-    "tests": ["Evidence in test_phase0_contracts.py.", "2026-11-29: Chromium verifies that the exact preview, copied report and JSON download exclude synthetic account names, paths and URLs."],
+    "tests": ["Evidence in test_phase0_contracts.py.", "2026-11-29: Chromium verifies that the exact preview, copied report and JSON download exclude synthetic account names, paths and URLs.", "2026-11-29: the audit fixture persists only recognized field names and counts and redacts a synthetic credential in the decision reason."],
     "commits": []
   },
   {

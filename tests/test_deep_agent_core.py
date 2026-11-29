@@ -283,19 +283,23 @@ async def test_durable_approvals_timeout_distinct_from_denial():
         await conn.run_sync(hooks.Base.metadata.create_all)
     async with factory() as db:
         assert await hooks.record_approval_row(
-            db, "appr-1", "write_file", {"path": "a.txt"})
+            db, "appr-1", "write_file", {"path": "fixture-directory/a.txt", "content": "private fixture text",
+                                          "sensitive-label": "private fixture value"})
         assert await hooks.transition_approval_row(
             db, "appr-1", "timeout", "timed out (not a refusal)")
         row = await db.get(hooks.AgentApproval, "appr-1")
         assert row.status == "timeout"
         assert "not a refusal" in (row.reason or "")
+        assert json.loads(row.args_json) == {"argument_count": 3, "fields": ["content", "path"]}
         assert await hooks.record_approval_row(
             db, "appr-2", "run_bash", {"command": "ls"})
+        credential = "sk-" + "fixture" * 4
         assert await hooks.transition_approval_row(
-            db, "appr-2", "denied", "denied by user")
+            db, "appr-2", "denied", f"Credential {credential} should be removed")
         row2 = await db.get(hooks.AgentApproval, "appr-2")
         assert row2.status == "denied"
         assert row2.status != row.status
+        assert row2.reason == "Credential ***REDACTED*** should be removed"
 
 
 def test_resolve_approval_in_memory_compat_keeps_reason():
@@ -469,7 +473,9 @@ async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel)
                 pytest.fail("The test run did not reach its review gate")
         else:
             steps = [step async for step in stream]
-            assert any("not a refusal" in step.content for step in steps)
+            requested = next(step for step in steps if step.kind == "approval_needed")
+            expired = next(step for step in steps if "not a refusal" in step.content)
+            assert expired.approval_id == requested.approval_id
         from sqlalchemy import select
         rows = (await db.execute(select(hooks.AgentApproval))).scalars().all()
     assert len(rows) == 1 and rows[0].status == ("cancelled" if cancel else "timeout")

@@ -351,6 +351,10 @@ from sqlalchemy.orm import Mapped, mapped_column  # noqa: E402
 from .database import Base  # noqa: E402
 
 APPROVAL_STATUSES = ("pending", "approved", "denied", "timeout", "cancelled")
+_APPROVAL_ARGUMENT_FIELDS = frozenset({
+    "path", "content", "command", "code", "language", "script", "args",
+    "old_text", "new_text", "old_string", "new_string", "query",
+})
 
 
 class AgentApproval(Base):
@@ -372,13 +376,15 @@ class AgentApproval(Base):
 async def record_approval_row(db: Any, approval_id: str, tool: str,
                               args: dict[str, Any] | None,
                               run_id: str | None = None) -> bool:
-    """Insert a pending approval row. Best-effort: never breaks a run."""
+    """Store approval metadata without argument values or arbitrary field names."""
     if db is None:
         return False
+    arguments = args or {}
+    summary = {"argument_count": len(arguments), "fields": sorted(_APPROVAL_ARGUMENT_FIELDS.intersection(arguments))}
     try:
         db.add(AgentApproval(
             id=approval_id, run_id=run_id, tool=tool,
-            args_json=json.dumps(args or {}, default=str),
+            args_json=json.dumps(summary),
             status="pending"))
         await db.commit()
         return True
@@ -396,12 +402,14 @@ async def transition_approval_row(db: Any, approval_id: str, status: str,
     """Record an approval's resolved, expired or cancelled state."""
     if db is None or status not in APPROVAL_STATUSES:
         return False
+    from .response_events import redact_secrets
+
     try:
         row = await db.get(AgentApproval, approval_id)
         if row is None:
             return False
         row.status = status
-        row.reason = reason
+        row.reason = redact_secrets(reason) if reason is not None else None
         row.decided_at = datetime.now(UTC)
         await db.commit()
         return True

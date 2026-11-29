@@ -42,8 +42,13 @@ export function appendStep(logEl, step, { signal } = {}) {
   } else if (step.kind === 'done' || step.kind === 'answer') {
     div.innerHTML = `<div class="rl-done"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'error') {
+    if (step.approval_id) {
+      logEl.querySelector(`[data-approval-id="${CSS.escape(step.approval_id)}"]`)
+        ?.dispatchEvent(new Event('sangam:approval-expired'));
+    }
     div.innerHTML = `<div class="rl-error-msg"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(text)}</div>`;
   } else if (step.kind === 'approval_needed') {
+    if (step.approval_id) div.dataset.approvalId = step.approval_id;
     div.innerHTML = `<div class="rl-approval">
       <i class="fa-solid fa-shield-halved"></i>
       <span><strong>Approval needed:</strong> <code>${escapeHtml(step.tool || '')}</code>
@@ -53,39 +58,60 @@ export function appendStep(logEl, step, { signal } = {}) {
         <button type="button" class="btn-secondary btn-sm" data-approve="0">Deny</button>
       </span><span role="status"></span></div>`;
     const buttons = div.querySelectorAll('[data-approve]');
+    const group = div.querySelector('.rl-approval-btns');
     const status = div.querySelector('[role="status"]');
     let submitted = false;
+    let submittedFrom;
+    let closed = false;
     const setDisabled = (disabled) => buttons.forEach((button) => { button.disabled = disabled; });
-    const stopped = () => { setDisabled(true); status.textContent = 'Request stopped.'; };
+    function finish(message) {
+      if (closed) return;
+      const focused = group.contains(document.activeElement) || (submittedFrom && document.activeElement === document.body);
+      closed = true;
+      setDisabled(true);
+      status.textContent = message;
+      signal?.removeEventListener('abort', stopped);
+      if (focused) {
+        status.tabIndex = -1;
+        status.focus({ preventScroll: true });
+      }
+    }
+    const stopped = () => finish('Request stopped.');
+    div.addEventListener('sangam:approval-expired', () => finish('Approval expired.'));
     if (signal?.aborted) stopped();
     else signal?.addEventListener('abort', stopped, { once: true });
     if (!step.approval_id) {
-      setDisabled(true);
-      status.textContent = 'This approval request has no identifier.';
+      finish('This approval request has no identifier.');
     }
     buttons.forEach((btn) => {
       btn.addEventListener('click', async () => {
-        if (submitted || signal?.aborted || !step.approval_id) return;
+        if (submitted || closed) return;
         submitted = true;
+        submittedFrom = document.activeElement === btn ? btn : null;
         const approved = btn.dataset.approve === '1';
         setDisabled(true);
         status.textContent = 'Submitting decision…';
         try {
           const { apiFetch } = await import('./http.js');
-          if (!div.isConnected || signal?.aborted) return;
+          if (!div.isConnected || closed) return;
           await apiFetch(`/agent/approve/${encodeURIComponent(step.approval_id)}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ approved }), signal,
           });
-          if (signal?.aborted) return;
-          signal?.removeEventListener('abort', stopped);
-          div.querySelector('.rl-approval-btns').remove();
-          status.textContent = approved ? 'Approved' : 'Denied';
+          if (closed) return;
+          finish(approved ? 'Approved' : 'Denied');
+          group.remove();
         } catch (error) {
-          if (signal?.aborted) return;
+          if (closed || !div.isConnected) return;
+          if (error.status === 404) {
+            finish('This approval is no longer available.');
+            return;
+          }
           submitted = false;
           setDisabled(false);
           status.textContent = `Could not send decision. ${error.message}`;
+          if (submittedFrom && document.activeElement === document.body) submittedFrom.focus();
+          submittedFrom = null;
         }
       });
     });

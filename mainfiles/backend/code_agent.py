@@ -668,7 +668,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                             db, approval_id, "timeout",
                             f"Approval timed out after {approval_timeout}s "
                             "(not a refusal)")
-                    yield AgentStep(kind="error", content=f"Approval timed out for {fname} (not a refusal) — skipped.")
+                    yield AgentStep(kind="error", content=f"Approval timed out for {fname} (not a refusal) — skipped.",
+                                    approval_id=approval_id)
                     messages.append({
                         "role": "tool", "tool_call_id": _field(tc, "id", ""), "name": fname,
                         "content": json.dumps({"error": "Approval timed out (not a refusal). Tool skipped."}),

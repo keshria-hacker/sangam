@@ -11,16 +11,6 @@ import { appendStep } from '../../shared/runlog.js';
 
 console.log('[Module] agent_mode.js loaded');
 
-// Use shared RunLog (includes approval cards)
-function stepCard(step) {
-  const div = document.createElement('div');
-  // appendStep returns the element and handles all kinds including approval_needed
-  const tmp = document.createElement('div');
-  appendStep(tmp, step);
-  if (tmp.firstChild) div.appendChild(tmp.firstChild);
-  return div;
-}
-
 /**
  * Run agent mode for a user message. Appends an assistant node with
  * live step cards, then the final answer. Returns the answer text.
@@ -66,8 +56,8 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
         answer = step.content;
         bodyEl.innerHTML = `<p>${escapeHtml(answer).replace(/\n/g, '<br>')}</p>`;
       } else {
-        const card = stepCard(step);
-        if (card.innerHTML) { stepsEl.appendChild(card); scrollToBottom(true); }
+        const card = appendStep(stepsEl, step, { signal });
+        if (card.isConnected) scrollToBottom(true);
       }
     }
     throw new Error('The Agent stream ended before completion.');
@@ -75,7 +65,7 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
     if (signal.aborted || err?.name === 'AbortError') {
       if (!answer) bodyEl.innerHTML = '<p class="msg-stopped"><i>Stopped.</i></p>';
     } else {
-      stepsEl.appendChild(stepCard({ kind: 'error', content: String(err?.message || err) }));
+      appendStep(stepsEl, { kind: 'error', content: String(err?.message || err) });
       showToast({ type: 'warning', title: 'Agent mode', message: 'Agent run failed.' });
     }
   }
