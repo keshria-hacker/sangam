@@ -1612,13 +1612,13 @@
     "feature_id": "SG-0126",
     "feature_name": "Use small, understandable commits tied to a feature or bug fix.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
-    "evidence": ["AGENTS.md", "docs/planning/RESUME.md"],
+    "observed_status": "Implemented",
+    "evidence": ["AGENTS.md", "docs/planning/RESUME.md", "docs/planning/CODEX_PROGRESS.md"],
     "dependencies": [],
-    "decision": "The integration work is grouped by requirement and verification. The current staged baseline includes earlier work and this continuation remains uncommitted.",
+    "decision": "The integration branch records feature and bug-fix commits with scoped diffs and test evidence. The earlier working-history checkpoint and its integration merge remain in Git.",
     "acceptance": "Use small, understandable commits tied to a feature or bug fix.",
-    "tests": ["Evidence in RESUME.md."],
-    "commits": []
+    "tests": ["Git log and whitespace checks verified the ten feature and bug-fix commits since the previous resume checkpoint."],
+    "commits": ["38d07a0", "f4a46a7", "adb048a", "8444bd5", "c7ee0cd", "bfbf7cc", "e10e517", "f3a700c", "e1f802d", "4493af6"]
   },
   {
     "feature_id": "SG-0127",

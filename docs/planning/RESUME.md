@@ -10,7 +10,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 
 ## Current work
 
-- The Design, Files and approvals checkpoint passed 307 Chromium release checks and 20 focused native Windows tests. The [prior verification](CODEX_PROGRESS.md#november-29-continuation-verification) records nine reviewed Chat visual comparisons.
+- [Latest integration verification](CODEX_PROGRESS.md#november-29-verified-release-checkpoint) records 1,847 Ubuntu tests, 61 subtests, 20 focused native Windows tests, 307 Chromium release checkpoints and nine Chat visual comparisons.
 - [Flow diagram text](CODEX_PROGRESS.md#november-29-diagram-text-for-keyboard-reading) exposes nodes, decisions and labeled connections by keyboard at 320 pixels. Thirteen focused Chromium checkpoints passed.
 - [Account-bound tool approvals](CODEX_PROGRESS.md#november-29-account-bound-tool-approvals) enforce Code and Design review preferences, cancel pending decisions on stop and keep Skill review inputs fixed. The focused backend suite passed 54 checks, with three Skills follow-ups.
 - [Reviewed Skill versions](CODEX_PROGRESS.md#november-29-reviewed-skill-versions) invalidates approval if the reviewed script changes, including a legitimate reinstall.
@@ -25,6 +25,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - [Design preview recovery](CODEX_PROGRESS.md#november-29-design-preview-recovery) detects a missing entry file before opening the sandbox, supports retry and keeps the last loaded preview during failure.
 - [Linked Design assets and bearer previews](CODEX_PROGRESS.md#november-29-design-previews-without-cookies) cover local stylesheets, scripts, images and fonts inside the sandbox. Exact HTML downloads remain available, including after a preview exceeds its size limit.
 - The [November 29 GitHub integration](CODEX_PROGRESS.md#november-29-github-integration) combines the local working-history checkpoint `c77538f` and the GitHub changes through `da36f51` on `integration/full-program`.
+- A live GitHub check confirmed `56f9e64` as the branch tip. The verified continuation is on the local integration branch.
 - [Study narration](CODEX_PROGRESS.md#november-29-study-narration) plays owner-scoped audio beside the visible lesson or scene. The focused suite passed 30 tests and Chromium reported four Study checkpoints.
 - [Complete Study scenes](CODEX_PROGRESS.md#november-29-complete-study-scenes) keep the introduction, later sections and fenced code, and protect draft answers when users return to the full lesson. Chromium verified those changes alongside narration and outline recovery.
 - [Knowledge export status](CODEX_PROGRESS.md#november-29-knowledge-export-status) distinguishes successful, unavailable and partial exports, preserving already fetched files. The focused suite passed 45 tests and Chromium reported 13 checkpoints for Knowledge and Study.
@@ -36,7 +37,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - [Conversation ownership](CODEX_PROGRESS.md#november-29-conversation-ownership-and-timestamps) assigns new direct, streamed, branched and imported conversations to the signed-in account. The isolated Chat and Projects suite passed 97 tests.
 - [Private media uploads](CODEX_PROGRESS.md#november-29-private-image-and-audio-uploads) scope new image and audio uploads, job transcription inputs and generated job audio. The focused media suite passed 18 tests.
 - [Account-owned generated images](CODEX_PROGRESS.md#november-29-account-owned-generated-images) scope outputs from Image Studio, image edits, jobs and media graphs. The isolated image and media suite passed 62 tests.
-- The traceability index has 733 audited requirements and records 434 implemented, 295 partial and 4 unimplemented. SG-0046 and SG-0224 cover per-reply tool controls and continuity into the final reply. SG-0194, SG-0199 and SG-0200 cover verified ordered lists, emphasis and inline code. Rows overlap and describe requirement coverage.
+- The traceability index has 733 audited requirements and records 435 implemented, 294 partial and 4 unimplemented. SG-0126 now has ten scoped Git commits as evidence. SG-0046 and SG-0224 cover per-reply tool controls and continuity into the final reply. SG-0194, SG-0199 and SG-0200 cover verified ordered lists, emphasis and inline code. Rows overlap and describe requirement coverage.
 - Both Chat composers keep tool restrictions through retries, draft recovery and regeneration. Model capability, project settings and the reply format still govern availability. The [tool selection checkpoint](CODEX_PROGRESS.md#november-28-chat-tool-selection) records the fixtures and their results.
 - Mistral Small 4, Medium 3.5 and Large 4 now use their documented Tune choices and native Chat streams. The [Mistral checkpoint](CODEX_PROGRESS.md#november-28-mistral-chat-controls) records coverage and remaining live acceptance.
 - Groq GPT-OSS 20B and 120B use the published Tune choices and native text streams. Chat also checks Think availability by model. See [Chat modes and Groq controls](CODEX_PROGRESS.md#november-29-chat-modes-and-groq-controls).
@@ -56,6 +57,7 @@ Updated 2026-11-29. This repository file is the durable cross-session memory. Ke
 - Attachment ownership covers new uploads, Image Studio, media jobs, media graphs, Study narration and the Chat image tool. Legacy records need ownership provenance before migration.
 - The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
 - Design previews passed local same-host and cross-host tests without a session cookie. Test production origins separately. Dynamic asset requests, JavaScript module imports and CSS imports remain open.
+- The authenticated Design endpoint currently reads the installation's shared Design directory. Before multi-account use, define ownership for existing prototypes and verify that each account can render and download only its own designs.
 - The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
 
 ## Resume workflow

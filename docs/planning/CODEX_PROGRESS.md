@@ -17,11 +17,20 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 verified release checkpoint
+
+- The full Ubuntu suite covering responsive Design previews, Files cursor and page recovery, and account-bound agent and Skill approvals passed 1,847 tests and 61 subtests with 101 skips and 16 warnings. The log is `test-results/isolated-pytest-nov29-release-reverified.log`.
+- Twenty focused native Windows tests passed in `test-results/isolated-pytest-nov29-release-native.log`. Seven additional preview-focused tests ran in `test-results/isolated-pytest-nov29-inline-design-native.log`. The selections overlap.
+- The final Chromium release suite passed 307 checkpoints without skips in `test-results/browser-release-nov29-diagram-text.log`, including the diagram follow-up. Playwright logged a canceled route callback during teardown and the release process exited successfully. The renderer also passed 13 focused checks and all nine Chat visual comparisons. The visual log is `test-results/nov29-diagram-visuals.log`. Changes from reviewed screenshots ranged from 0.02% to 0.05%.
+- The ten feature and bug-fix commits follow `1fa79f5` on `integration/full-program`. GitHub returned `56f9e64` as the remote tip. SG-0126 now has Git evidence. The traceability index totals 435 implemented, 294 partial and four unimplemented requirements. The batch introduced no database migration. If a release rollback is needed, revert the affected commits on a new branch in reverse dependency order and rerun the matching browser and API checks.
+
 ## November 29 diagram text for keyboard reading
 
 Saved flow diagrams rendered by Documents and Artifacts expose their nodes and directed connections through a native Read diagram disclosure. It includes decision nodes, disconnected nodes, full node labels and labels on connections. Long labels stay in the node list and their connections use the original identifier to keep dense descriptions bounded. The preview and the SVG export use the existing layout. [W3C guidance on descriptions for complex images](https://www.w3.org/WAI/tutorials/images/complex/)
 
 Thirteen focused Chromium checkpoints passed in `test-results/nov29-diagram-structured-text.log`. At a 320-pixel viewport, Tab reaches the disclosure from the diagram, Enter exposes the text, and Space closes it with focus intact. The same check verifies labeled connections, literal punctuation, wrapping and SVG export. All 91 frontend modules parsed and linked. This evidence covers the saved flow diagram renderer. Mermaid formats and physical screen-reader testing remain open.
+
+The synthetic 500-node, 800-connection fixture rendered all 1,300 entries in 13.51 ms median in Node on the development machine. The generated HTML was 1.16 MB. The measurement covers string generation. See `test-results/nov29-diagram-max-size.log`.
 
 ## November 29 Design previews without cookies
 
