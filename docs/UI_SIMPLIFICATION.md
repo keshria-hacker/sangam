@@ -116,7 +116,7 @@ or via the command palette. Hiding behind a toggle is not removal.
   and silently did nothing; it now calls the real Alt+W tool toggle.
   Palette gained "Open Home / Work / Create / Knowledge" (every
   destination is now palette-reachable).
-- Relabels: "Smart model gateway (OmniRoute)" with an explainer,
+- Relabels: "Smart model gateway (optional)" with an explainer,
   "Clean up AI clichés — preview", ADHD description shortened to
   "Short sections, short lists, no throat-clearing openers.",
   "Workspace → Features" corrected to "Agents & Safety → Features",

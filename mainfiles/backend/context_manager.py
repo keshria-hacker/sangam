@@ -22,6 +22,7 @@ import tiktoken
 from .providers.base import ModelInfo
 
 logger = logging.getLogger(__name__)
+DEFAULT_CONTEXT_SAFETY_MARGIN = 256
 
 
 # Model-specific encoding mapping
@@ -126,7 +127,7 @@ class ContextBudget:
     """Token budget configuration for a request."""
     model_context_window: int
     reserved_output_tokens: int = 1024
-    safety_margin: int = 256  # Extra buffer for encoding variance
+    safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN  # Extra buffer for encoding variance
 
     @property
     def available_for_context(self) -> int:
@@ -160,7 +161,7 @@ class ContextManager:
         self,
         model_info: ModelInfo,
         reserved_output_tokens: int = 1024,
-        safety_margin: int = 256,
+        safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN,
     ):
         """Initialize context manager for a specific model.
 
@@ -506,7 +507,7 @@ class ContextManager:
 def create_context_manager(
     model_info: ModelInfo,
     reserved_output_tokens: int = 1024,
-    safety_margin: int = 256,
+    safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN,
 ) -> ContextManager:
     """Factory function to create ContextManager.
 

@@ -8,11 +8,12 @@ module should read `os.environ` directly — import `settings` from here instead
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent          # <root>/mainfiles
 PROJECT_ROOT = BASE_DIR.parent                              # repository root
+APP_VERSION = "1.0.0"
 
 # Default workspace root is the project root (parent of backend)
 DEFAULT_WORKSPACE_ROOT = BASE_DIR
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
 
     # --- App ---
     APP_NAME: str = "UniversalAI"
+    DEPLOYMENT_UPDATE_VERSION: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+){2}$", max_length=24)
     ENV: str = "development"          # development | production
     DEBUG: bool = Field(default=False, validation_alias="APP_DEBUG")
     API_PREFIX: str = "/api"
@@ -79,12 +81,13 @@ class Settings(BaseSettings):
 
     # --- Local runtimes (no key needed, just a reachable base URL) ---
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_AUTO_START: bool = True
     LM_STUDIO_BASE_URL: str = "http://localhost:1234/v1"
     VLLM_BASE_URL: str = "http://localhost:8001/v1"
 
     # --- OpenAI-compatible custom providers ---
-    OMNIROUTE_API_KEY: str | None = None
-    OMNIROUTE_BASE_URL: str = "http://localhost:20128/v1"
+    GATEWAY_API_KEY: str | None = None
+    GATEWAY_BASE_URL: str = "http://localhost:20128/v1"
 
     # --- Redis (optional — used for distributed rate limiting) ---
     REDIS_URL: str | None = Field(
@@ -103,17 +106,17 @@ class Settings(BaseSettings):
     # --- Feature flags (foundation for upcoming integrations) ---
     # Each flag gates a capability end-to-end (backend + UI). Override via env,
     # e.g. FEATURE_VOICE=true. The GET /api/features endpoint exposes them.
-    FEATURE_VOICE: bool = True           # VoiceStudio-style local TTS/STT
-    FEATURE_IMAGE_GEN: bool = True       # Fooocus-style local image generation
+    FEATURE_VOICE: bool = True           # local-first TTS/STT
+    FEATURE_IMAGE_GEN: bool = True       # local image generation
     FEATURE_MCP: bool = True             # MCP client: consume external MCP servers
-    FEATURE_MULTI_AGENT: bool = True     # munder-difflin/orca-style agent teams
-    FEATURE_ANALYTICS: bool = False      # openpanel-style analytics (opt-in: privacy)
-    FEATURE_SPEC_KIT: bool = False       # spec-kit style spec-driven workflows
-    FEATURE_LEARNING: bool = True        # OpenMAIC-style interactive classroom
-    QUALITY_NO_SLOP: bool = False        # no-ai-slop style response cleanup
-    QUALITY_ADHD_FRIENDLY: bool = False  # i-have-adhd style scannable formatting
+    FEATURE_MULTI_AGENT: bool = True     # multi-agent teams
+    FEATURE_ANALYTICS: bool = False      # analytics (opt-in: privacy)
+    FEATURE_SPEC_CHAIN: bool = False      # spec-driven workflows (spec -> plan -> tasks chain)
+    FEATURE_LEARNING: bool = True        # interactive classroom
+    QUALITY_NO_SLOP: bool = False        # response cleanup
+    QUALITY_ADHD_FRIENDLY: bool = False  # scannable formatting
 
-    # --- MCP servers (JSON list, e.g. '[{"name":"codebase","command":["codebase-memory-mcp"]}]') ---
+    # --- MCP servers (JSON list, e.g. '[{"name":"example","command":["example-mcp-server"]}]') ---
     MCP_SERVERS_JSON: str | None = Field(
         default=None,
         description="JSON list of MCP server configs: {name, command|url, args, env}",
@@ -124,7 +127,7 @@ class Settings(BaseSettings):
     # "openai" force one; "none" disables that direction explicitly.
     VOICE_TTS_ENGINE: str = "auto"
     VOICE_STT_ENGINE: str = "auto"
-    # OpenAI-compatible audio server (OpenAI, a local VoiceStudio backend via
+    # OpenAI-compatible audio server (OpenAI, a local the voice studio backend via
     # its /v1/audio/* endpoints, speaches, ...). Used when engine == "openai".
     VOICE_OPENAI_BASE_URL: str | None = None
     VOICE_OPENAI_API_KEY: str | None = None
@@ -136,13 +139,17 @@ class Settings(BaseSettings):
 
     # --- Image generation ---
     # Engines: "auto" picks the first available; "openai" forces the
-    # OpenAI-compatible API; "fooocus" drives a local Fooocus Gradio UI
+    # OpenAI-compatible API; "local-diffusion" drives a local Gradio diffusion web UI
     # (experimental); "none" disables.
     IMAGE_GEN_ENGINE: str = "auto"
     IMAGE_OPENAI_BASE_URL: str = "https://api.openai.com"
     IMAGE_OPENAI_API_KEY: str | None = None
     IMAGE_OPENAI_MODEL: str = "dall-e-3"
-    FOOOCUS_URL: str = "http://127.0.0.1:7865"  # local Fooocus --listen UI
+    # Back-compat: the old DIFFUSION_URL spelling still reads correctly.
+    DIFFUSION_URL: str = Field(
+        default="http://127.0.0.1:7865",
+        validation_alias=AliasChoices("DIFFUSION_URL", "the local diffusion driver_URL"),
+    )
     IMAGE_MAX_IMAGES: int = 2                   # per-request cap
     IMAGE_DEFAULT_SIZE: str = "1024x1024"
 
@@ -156,7 +163,7 @@ class Settings(BaseSettings):
             "mcp": self.FEATURE_MCP,
             "multi_agent": self.FEATURE_MULTI_AGENT,
             "analytics": self.FEATURE_ANALYTICS,
-            "spec_kit": self.FEATURE_SPEC_KIT,
+            "spec_chain": self.FEATURE_SPEC_CHAIN,
             "learning": self.FEATURE_LEARNING,
         }
 

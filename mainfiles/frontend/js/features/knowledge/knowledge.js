@@ -9,7 +9,12 @@
  *   5. Memory browser
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { downloadText } from '../../shared/downloads.js';
+import { getSettingsAccount } from '../../shared/settings_store.js';
+import { previewKnowledgeResult } from './search_preview.js';
+import { mountMemoryEditor } from './memory_editor.js';
+import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from './research.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] knowledge.js loaded');
@@ -21,20 +26,24 @@ const TYPE_COLORS = {
   chat: '#f59e0b',
 };
 
-let graphData = { nodes: [], edges: [], stats: {} };
-let includeCode = false;
-let selectedNode = null;
-let zoom = 1;
-let searchTimer = null;
+// Each mounted Knowledge workspace owns its graph and outstanding reads.
+const knowledgeStates = new WeakMap();
+const memoryCleanup = Symbol();
 
 export async function renderKnowledgeTab(bodyEl) {
+  const state = {
+    graphData: { nodes: [], edges: [], stats: {} }, includeCode: false,
+    selectedNode: null, zoom: 1, searchTimer: null, graphRequest: 0, searchRequest: 0,
+    memoryActions: new Set(),
+  };
+  knowledgeStates.set(bodyEl, state);
   bodyEl.innerHTML = `
     <div class="knowledge-view">
       <div class="kn-header">
         <div class="kn-search-wrap">
           <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="text" id="knSearch" placeholder="Search memories, documents, chats…" autocomplete="off" aria-label="Search memories, documents, chats">
-          <div class="kn-search-results hidden" id="knSearchResults"></div>
+          <input type="search" id="knSearch" placeholder="Search memories, documents, chats…" maxlength="200" autocomplete="off" aria-label="Search memories, documents, chats" aria-controls="knSearchResults">
+          <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
         <div class="kn-stats" id="knStats"></div>
         <label class="kn-toggle">
@@ -73,7 +82,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport"><i class="fa-solid fa-download"></i> Export</button>
+          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download up to 200 visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
       </section>
@@ -94,11 +103,11 @@ export async function renderKnowledgeTab(bodyEl) {
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Add from URL</h3>
         <p class="settings-hint">Ingest a public web page as a document. Only public http/https pages are fetched; private addresses and redirects are refused.</p>
-        <div class="kn-mem-controls">
-          <input type="url" id="knIngestUrl" class="provider-key-input" placeholder="https://example.com/article" aria-label="URL to ingest" style="flex:1">
-          <button class="btn-secondary" id="knIngestBtn">Ingest page</button>
-        </div>
-        <div id="knIngestStatus" class="settings-hint"></div>
+        <form class="kn-mem-controls" id="knIngestForm">
+          <input type="url" id="knIngestUrl" class="provider-key-input" placeholder="https://example.com/article" aria-label="URL to ingest" style="flex:1" required>
+          <button type="submit" class="btn-secondary" id="knIngestBtn">Ingest page</button>
+        </form>
+        <div id="knIngestStatus" class="settings-hint" role="status"></div>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-book"></i> Notebooks</h3>
@@ -116,11 +125,11 @@ export async function renderKnowledgeTab(bodyEl) {
         <p class="settings-hint">On-demand AI fact-finding, reflection over recalled memories, entity timelines, verbatim transcripts, and memory updates. AI tools need a configured model.</p>
         <details class="advanced-section" id="knMemToolsAdvanced">
           <summary>Advanced memory tools</summary>
-        <div class="kn-mem-controls">
-          <textarea id="memv2ExtractText" class="provider-key-input" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" style="flex:1"></textarea>
-          <button class="btn-secondary" id="memv2ExtractBtn">Extract facts</button>
-        </div>
-        <div id="memv2ExtractResults" class="kn-mem-list"></div>
+        <form class="kn-mem-controls" id="memv2ExtractForm">
+          <textarea id="memv2ExtractText" class="provider-key-input" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" style="flex:1" required></textarea>
+          <button type="submit" class="btn-secondary" id="memv2ExtractBtn">Extract facts</button>
+        </form>
+        <div id="memv2ExtractResults" class="kn-mem-list" role="status"></div>
         <div class="kn-mem-controls">
           <input type="text" id="memv2ReflectQ" class="provider-key-input" placeholder="Reflect on… e.g. what do I prefer?" aria-label="Reflect query" style="flex:1">
           <button class="btn-secondary" id="memv2ReflectBtn">Reflect</button>
@@ -136,15 +145,18 @@ export async function renderKnowledgeTab(bodyEl) {
           <button class="btn-secondary" id="memv2TranscriptBtn">List transcripts</button>
         </div>
         <div id="memv2TranscriptList" class="kn-mem-list"></div>
-        <div class="kn-mem-controls">
-          <input type="text" id="memv2UpdateId" class="provider-key-input" placeholder="Memory id" aria-label="Memory id to update">
-          <input type="text" id="memv2UpdateContent" class="provider-key-input" placeholder="New content (blank = keep)" aria-label="New memory content" style="flex:1">
-          <input type="text" id="memv2UpdateImportance" class="provider-key-input" placeholder="Importance 0–1" aria-label="New importance">
-          <input type="text" id="memv2UpdateRoom" class="provider-key-input" placeholder="Group" aria-label="New group">
-          <input type="text" id="memv2UpdateDrawer" class="provider-key-input" placeholder="Folder" aria-label="New folder">
-          <button class="btn-secondary" id="memv2UpdateBtn">Update memory</button>
-        </div>
-        <div id="memv2UpdateStatus" class="settings-hint"></div>
+        <form data-memory-editor aria-label="Update saved memory">
+          <div class="kn-mem-controls">
+            <input name="id" type="text" class="provider-key-input" placeholder="Memory ID" aria-label="Memory id to update" required>
+            <input name="content" type="text" class="provider-key-input" placeholder="New content (blank = keep)" aria-label="New memory content" style="flex:1">
+            <input name="importance" type="number" min="0" max="1" step="any" class="provider-key-input" placeholder="Importance 0–1" aria-label="New importance">
+            <input name="room" type="text" maxlength="64" class="provider-key-input" placeholder="Group" aria-label="New group">
+            <input name="drawer" type="text" maxlength="64" class="provider-key-input" placeholder="Folder" aria-label="New folder">
+            <button type="submit" class="btn-secondary">Update memory</button>
+            <button type="button" class="btn-secondary" data-clear-memory-edit>Clear editor</button>
+          </div>
+          <div role="status" class="settings-hint"></div>
+        </form>
         </details>
       </section>
       <section class="kn-section">
@@ -152,24 +164,26 @@ export async function renderKnowledgeTab(bodyEl) {
         <p class="settings-hint">Consolidated beliefs backed by evidence, deep-research jobs with cited reports, workspace packs, and a catalogue of MCP servers and AI app patterns. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
         <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
-        <div class="kn-mem-controls">
-          <input type="text" id="mrObsClaim" class="provider-key-input" placeholder="A belief, e.g. I prefer concise answers" aria-label="Observation claim" style="flex:1">
+        <form class="kn-mem-controls" id="mrObsForm">
+          <input type="text" id="mrObsClaim" class="provider-key-input" placeholder="A belief, e.g. I prefer concise answers" aria-label="Observation claim" style="flex:1" required>
           <select id="mrObsKind" class="provider-key-input" aria-label="Observation kind">
             <option value="fact">Fact</option>
             <option value="decision">Decision</option>
             <option value="preference">Preference</option>
             <option value="correction">Correction</option>
           </select>
-          <button class="btn-secondary" id="mrObsAddBtn">Save observation</button>
-        </div>
+          <button type="submit" class="btn-secondary" id="mrObsAddBtn">Save observation</button>
+        </form>
+        <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
         <h4>Deep research</h4>
         <p class="settings-hint">Ask a question; Sangam searches, curates sources, and writes a report. A report only includes claims that cite a source actually retrieved.</p>
-        <div class="kn-mem-controls">
-          <input type="text" id="mrResearchQ" class="provider-key-input" placeholder="What should Sangam research?" aria-label="Research question" style="flex:1">
-          <button class="btn-secondary" id="mrResearchBtn">Start research</button>
-        </div>
-        <div id="mrResearchStatus" class="kn-mem-list"></div>
+        <form class="kn-mem-controls" id="mrResearchForm">
+          <input type="text" id="mrResearchQ" class="provider-key-input" placeholder="What should Sangam research?" aria-label="Research question" style="flex:1" maxlength="2000" required>
+          <button type="submit" class="btn-secondary" id="mrResearchBtn" disabled>Start research</button>
+          ${RESEARCH_RECIPIENT_DISCLOSURE}
+        </form>
+        <div id="mrResearchStatus" class="kn-mem-list" role="status"></div>
         <details class="advanced-section">
           <summary>Reference catalogue</summary>
         <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
@@ -193,7 +207,7 @@ export async function renderKnowledgeTab(bodyEl) {
     </div>`;
 
   // Batch 1: Study section (Learn) + section activator for palette/aliases.
-  import('../tabs/tabs.js').then((m) => m.registerSectionActivator('knowledge', (section) => {
+  import('../tabs/tabs.js').then((m) => m.registerSectionActivator('knowledge', bodyEl, (section) => {
     if (section === 'study') {
       bodyEl.querySelector('[data-study-section]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -209,11 +223,19 @@ export async function renderKnowledgeTab(bodyEl) {
     if (studyBody) studyBody.innerHTML = '<p class="settings-hint">Study unavailable.</p>';
   });
 
+  state.editMemory = mountMemoryEditor(bodyEl, () => {
+    loadMemories(bodyEl);
+    loadGraph(bodyEl);
+  });
+
   // Batch 4: Notebooks + Memory tools sections (same dynamic-import
   // pattern as the Study section above).
   import('./notebooks.js').then((m) => {
     if (m.initNotebooks) m.initNotebooks(bodyEl);
-    if (m.initMemoryTools) m.initMemoryTools(bodyEl);
+    if (m.initMemoryTools) m.initMemoryTools(bodyEl, () => {
+      loadMemories(bodyEl);
+      loadGraph(bodyEl);
+    });
   }).catch(() => {
     const nbList = bodyEl.querySelector('#nbList');
     if (nbList) nbList.innerHTML = '<p class="settings-hint">Notebooks unavailable.</p>';
@@ -221,24 +243,44 @@ export async function renderKnowledgeTab(bodyEl) {
 
   // Wire search
   const searchInput = bodyEl.querySelector('#knSearch');
+  const searchWrap = searchInput.closest('.kn-search-wrap');
+  const searchResults = bodyEl.querySelector('#knSearchResults');
+  const dismissResults = () => {
+    clearTimeout(state.searchTimer);
+    state.searchRequest++;
+    searchResults.classList.add('hidden');
+  };
   searchInput.addEventListener('input', () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => doSearch(bodyEl), 300);
+    dismissResults();
+    state.searchTimer = setTimeout(() => {
+      if (bodyEl.isConnected && knowledgeStates.get(bodyEl) === state) doSearch(bodyEl);
+    }, 300);
   });
-  searchInput.addEventListener('blur', () => {
-    setTimeout(() => bodyEl.querySelector('#knSearchResults')?.classList.add('hidden'), 200);
+  searchWrap.addEventListener('focusout', (event) => {
+    if (!searchWrap.contains(event.relatedTarget)) dismissResults();
+  });
+  searchWrap.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !searchResults.classList.contains('hidden')) {
+      event.preventDefault();
+      searchInput.focus();
+      dismissResults();
+    } else if (event.key === 'Enter' && event.target === searchInput && !event.isComposing) {
+      event.preventDefault();
+      clearTimeout(state.searchTimer);
+      doSearch(bodyEl);
+    }
   });
 
   // Wire include-code toggle
   bodyEl.querySelector('#knIncludeCode').addEventListener('change', (e) => {
-    includeCode = e.target.checked;
+    state.includeCode = e.target.checked;
     loadGraph(bodyEl);
   });
 
   // Wire zoom
-  bodyEl.querySelector('#knZoomIn').addEventListener('click', () => { zoom = Math.min(zoom * 1.2, 4); applyZoom(bodyEl); });
-  bodyEl.querySelector('#knZoomOut').addEventListener('click', () => { zoom = Math.max(zoom / 1.2, 0.4); applyZoom(bodyEl); });
-  bodyEl.querySelector('#knZoomReset').addEventListener('click', () => { zoom = 1; applyZoom(bodyEl); });
+  bodyEl.querySelector('#knZoomIn').addEventListener('click', () => { state.zoom = Math.min(state.zoom * 1.2, 4); applyZoom(bodyEl); });
+  bodyEl.querySelector('#knZoomOut').addEventListener('click', () => { state.zoom = Math.max(state.zoom / 1.2, 0.4); applyZoom(bodyEl); });
+  bodyEl.querySelector('#knZoomReset').addEventListener('click', () => { state.zoom = 1; applyZoom(bodyEl); });
 
   // Batch 9: Memory & Research section.
   initMemoryResearch(bodyEl);
@@ -247,12 +289,12 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knMemKind').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knMemView').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knTidy').addEventListener('click', () => tidyMemories(bodyEl));
-  bodyEl.querySelector('#knExport').addEventListener('click', () => exportMemories());
+  bodyEl.querySelector('#knExport').addEventListener('click', (event) => exportMemories(event.currentTarget));
   bodyEl.querySelector('#knRetrieveBtn').addEventListener('click', () => retrieveDocuments(bodyEl));
   bodyEl.querySelector('#knRetrieveQ').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') retrieveDocuments(bodyEl);
   });
-  bodyEl.querySelector('#knIngestBtn').addEventListener('click', () => ingestPage(bodyEl));
+  wirePageIngestion(bodyEl);
 
   await Promise.all([loadGraph(bodyEl), loadMcp(bodyEl), loadMemories(bodyEl)]);
 }
@@ -260,19 +302,31 @@ export async function renderKnowledgeTab(bodyEl) {
 // --- Graph ---------------------------------------------------------------
 
 async function loadGraph(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  const request = ++state.graphRequest;
   const svg = bodyEl.querySelector('#knGraph');
+  const isCurrent = () => svg.isConnected && knowledgeStates.get(bodyEl) === state
+    && state.graphRequest === request;
+  svg.setAttribute('aria-busy', 'true');
   svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" class="kn-loading">Loading graph…</text>';
   try {
-    const data = await (await apiFetch(`/knowledge/graph?include_code=${includeCode}&max_nodes=200`)).json();
-    graphData = data;
+    const data = await (await apiFetch(`/knowledge/graph?include_code=${state.includeCode}&max_nodes=200`)).json();
+    if (!isCurrent()) return;
+    state.graphData = data;
+    state.selectedNode = (data.nodes || []).find((node) => node.id === state.selectedNode?.id) || null;
     renderStats(bodyEl);
     layoutAndRender(bodyEl);
+    renderDetail(bodyEl);
   } catch (err) {
+    if (!isCurrent()) return;
     svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" class="kn-loading">Could not load graph.</text>';
+  } finally {
+    if (isCurrent()) svg.setAttribute('aria-busy', 'false');
   }
 }
 
 function renderStats(bodyEl) {
+  const { graphData } = knowledgeStates.get(bodyEl);
   const s = graphData.stats || {};
   bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => `
     <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}">
@@ -335,6 +389,8 @@ function forceLayout(nodes, edges, width, height) {
 }
 
 function layoutAndRender(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  const { graphData, selectedNode } = state;
   const svg = bodyEl.querySelector('#knGraph');
   const wrap = bodyEl.querySelector('.kn-graph-wrap');
   const width = wrap.clientWidth || 800;
@@ -400,7 +456,7 @@ function layoutAndRender(bodyEl) {
     circle.setAttribute('fill', color);
     circle.setAttribute('class', 'kn-node' + (selectedNode?.id === nd.id ? ' selected' : ''));
     circle.style.cursor = 'pointer';
-    circle.addEventListener('click', () => { selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl); });
+    circle.addEventListener('click', () => { state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl); });
     circle.addEventListener('mouseenter', (ev) => {
       tooltip.textContent = nd.label || nd.id;
       tooltip.classList.remove('hidden');
@@ -421,6 +477,7 @@ function layoutAndRender(bodyEl) {
 }
 
 function applyZoom(bodyEl) {
+  const { zoom } = knowledgeStates.get(bodyEl);
   const g = bodyEl.querySelector('#knGraphG');
   if (!g) return;
   const svg = bodyEl.querySelector('#knGraph');
@@ -430,6 +487,8 @@ function applyZoom(bodyEl) {
 }
 
 function renderDetail(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  const { graphData, selectedNode } = state;
   const panel = bodyEl.querySelector('#knDetail');
   if (!selectedNode) { panel.classList.add('hidden'); return; }
   panel.classList.remove('hidden');
@@ -466,14 +525,14 @@ function renderDetail(bodyEl) {
         </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}`;
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
-    selectedNode = null;
+    state.selectedNode = null;
     panel.classList.add('hidden');
     layoutAndRender(bodyEl);
   });
   panel.querySelectorAll('.kn-related-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = (graphData.nodes || []).find((n) => n.id === btn.dataset.id);
-      if (target) { selectedNode = target; renderDetail(bodyEl); layoutAndRender(bodyEl); }
+      if (target) { state.selectedNode = target; renderDetail(bodyEl); layoutAndRender(bodyEl); }
     });
   });
 }
@@ -507,20 +566,27 @@ function showEdgeDetail(bodyEl, edge) {
 // --- Search -----------------------------------------------------------------
 
 async function doSearch(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  const request = ++state.searchRequest;
   const q = bodyEl.querySelector('#knSearch').value.trim();
   const box = bodyEl.querySelector('#knSearchResults');
+  const isCurrent = () => box.isConnected && knowledgeStates.get(bodyEl) === state
+    && state.searchRequest === request;
   if (!q) { box.classList.add('hidden'); return; }
+  box.innerHTML = '<div class="kn-search-empty" role="status">Searching…</div>';
+  box.classList.remove('hidden');
   try {
     const data = await (await apiFetch(`/knowledge/search?q=${encodeURIComponent(q)}`)).json();
+    if (!isCurrent()) return;
     const results = data.results || [];
     if (!results.length) {
-      box.innerHTML = '<div class="kn-search-empty">No results.</div>';
+      box.innerHTML = '<div class="kn-search-empty" role="status">No results.</div>';
     } else {
-      const byType = {};
+      const byType = Object.create(null);
       for (const r of results) {
         (byType[r.type] = byType[r.type] || []).push(r);
       }
-      box.innerHTML = Object.entries(byType).map(([type, items]) => `
+      box.innerHTML = `<span class="sr-only" role="status">${results.length} results</span>` + Object.entries(byType).map(([type, items]) => `
         <div class="kn-search-group">
           <div class="kn-search-type" style="color:${TYPE_COLORS[type] || '#888'}">${escapeHtml(type)}s</div>
           ${items.map((r) => `
@@ -530,28 +596,29 @@ async function doSearch(bodyEl) {
         </div>`).join('');
       box.querySelectorAll('.kn-search-item').forEach((btn) => {
         btn.addEventListener('click', () => {
-          openSearchResult(btn.dataset.type, btn.dataset.id, bodyEl);
+          openSearchResult(btn.dataset.type, btn.dataset.id, btn.textContent.trim(), bodyEl);
           box.classList.add('hidden');
         });
       });
     }
-    box.classList.remove('hidden');
   } catch {
-    box.classList.add('hidden');
+    if (isCurrent()) {
+      box.innerHTML = '<div class="kn-search-empty" role="status">Could not search Knowledge. Press Enter to retry.</div>';
+    }
   }
 }
 
-async function openSearchResult(type, id, bodyEl) {
+async function openSearchResult(type, id, label, bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
   if (type === 'chat') {
     const { openChat } = await import('../sidebar/sidebar.js');
     openChat(id);
   } else if (type === 'memory') {
-    // Select the node in the graph if present
-    const nd = (graphData.nodes || []).find((n) => n.id === `mem:${id}` || n.id === id);
-    if (nd) { selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl); }
-    else showToast({ type: 'info', message: 'Memory found — enable "Include code" or reload to see it in the graph.' });
-  } else {
-    showToast({ type: 'info', title: `${type}: ${id}` });
+    const nd = (state.graphData.nodes || []).find((n) => n.id === `mem:${id}` || n.id === id);
+    if (nd) { state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl); }
+  }
+  if (type === 'memory' || type === 'document') {
+    previewKnowledgeResult(type, id, { label, mount: bodyEl, returnFocus: bodyEl.querySelector('#knSearch') });
   }
 }
 
@@ -583,37 +650,23 @@ function wireEmptyChatButton(box) {
   });
 }
 
-/**
- * Prefill the Update-memory form (inside "Advanced memory tools") from a
- * memory row, so the user never has to type a memory id from elsewhere.
- * Form fields and the backend call in updateMemory() are unchanged.
- */
-function prefillUpdateForm(bodyEl, m) {
-  const advanced = bodyEl.querySelector('#knMemToolsAdvanced');
-  if (advanced) advanced.open = true;
-  const set = (id, val) => { const el = bodyEl.querySelector(`#${id}`); if (el) el.value = val ?? ''; };
-  set('memv2UpdateId', m.id || '');
-  set('memv2UpdateContent', m.content || '');
-  set('memv2UpdateImportance', m.importance != null ? String(m.importance) : '');
-  set('memv2UpdateRoom', m.room || '');
-  set('memv2UpdateDrawer', m.drawer || '');
-  const contentEl = bodyEl.querySelector('#memv2UpdateContent');
-  contentEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  contentEl?.focus();
-}
-
 async function loadMemories(bodyEl) {
   const box = bodyEl.querySelector('#knMemories');
+  const state = knowledgeStates.get(bodyEl);
+  const request = Symbol();
+  state.memoryRequest = request;
+  const isCurrent = () => box.isConnected && state.memoryRequest === request;
   const kind = bodyEl.querySelector('#knMemKind').value;
   const view = bodyEl.querySelector('#knMemView')?.value || 'list';
   box.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     if (view === 'rooms') {
-      await loadMemoryRooms(bodyEl, box);
+      await loadMemoryRooms(bodyEl, box, isCurrent);
       return;
     }
     const url = kind ? `/memory?kind=${kind}&limit=50` : '/memory?limit=50';
     const items = await (await apiFetch(url)).json();
+    if (!isCurrent()) return;
     if (!items.length) {
       box.innerHTML = '<p class="settings-hint">No memories yet.</p><button type="button" class="btn-secondary btn-sm kn-empty-chat">Start a chat</button>';
       wireEmptyChatButton(box);
@@ -627,65 +680,69 @@ async function loadMemories(bodyEl) {
         ${m.importance != null ? `<span class="kn-mem-imp" title="Importance">${Number(m.importance).toFixed(2)}</span>` : ''}
         <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen"></i></button>
         <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open"></i></button>
-        <button class="icon-btn kn-mem-del" title="Forget"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
-      btn.addEventListener('click', () => prefillUpdateForm(bodyEl, items[i]));
+      btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
     });
-    box.querySelectorAll('.kn-mem-move').forEach((btn) => {
-      btn.addEventListener('click', () => openMoveMemory(bodyEl, btn.closest('.kn-mem')));
+    box.querySelectorAll('.kn-mem-move').forEach((btn, i) => {
+      btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i], 'room'));
     });
-    box.querySelectorAll('.kn-mem-del').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = btn.closest('.kn-mem').dataset.id;
-        if (!confirm('Forget this memory?')) return;
+    wireForgetButtons(bodyEl, box, () => loadMemories(bodyEl));
+  } catch {
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load memories.</p>';
+  }
+}
+
+async function runMemoryAction(bodyEl, key, button, run) {
+  const actions = knowledgeStates.get(bodyEl).memoryActions;
+  if (!button.isConnected || actions.has(key)) return;
+  const box = bodyEl.querySelector('#knMemories');
+  actions.add(key);
+  button.disabled = true;
+  box.setAttribute('data-workspace-pending-action', '');
+  try {
+    await run();
+  } finally {
+    actions.delete(key);
+    box.toggleAttribute('data-workspace-pending-action', actions.size > 0);
+    button.disabled = false;
+    if (key !== memoryCleanup) {
+      const current = box.querySelector(`.kn-mem[data-id="${CSS.escape(key)}"] .kn-mem-del`);
+      if (current) current.disabled = false;
+    }
+  }
+}
+
+function wireForgetButtons(bodyEl, box, reload) {
+  const actions = knowledgeStates.get(bodyEl).memoryActions;
+  box.querySelectorAll('.kn-mem-del').forEach((button) => {
+    const id = button.closest('.kn-mem').dataset.id;
+    button.disabled = actions.has(id);
+    button.addEventListener('click', () => {
+      if (actions.has(id) || !confirm('Forget this memory?')) return;
+      return runMemoryAction(bodyEl, id, button, async () => {
         try {
           await apiFetch(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
           showToast({ type: 'success', title: 'Memory forgotten' });
-          loadMemories(bodyEl);
-          loadGraph(bodyEl);
+          if (bodyEl.isConnected) {
+            if (box.isConnected) reload();
+            else loadMemories(bodyEl);
+            loadGraph(bodyEl);
+          }
         } catch {
           showToast({ type: 'error', title: 'Delete failed' });
         }
       });
     });
-  } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load memories.</p>';
-  }
-}
-
-/** Phase 8 D4: move a memory to another room/drawer (PUT /memory/{id}/move). */
-async function openMoveMemory(bodyEl, rowEl) {
-  const id = rowEl?.dataset.id;
-  if (!id) return;
-  // Fetch existing rooms for suggestions
-  let rooms = [];
-  try {
-    const data = await (await apiFetch('/memory/rooms')).json();
-    rooms = (data.rooms || []).map((r) => r.name);
-  } catch { /* ignore */ }
-  const room = prompt(`Move memory to group (existing: ${rooms.join(', ') || 'none yet'}):`, 'default');
-  if (room == null) return;
-  const drawer = prompt('Folder:', 'general');
-  if (drawer == null) return;
-  try {
-    const res = await apiFetch(`/memory/${encodeURIComponent(id)}/move`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ room: room.trim() || 'default', drawer: drawer.trim() || 'general' }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    showToast({ type: 'success', title: 'Memory moved' });
-    loadMemories(bodyEl);
-  } catch (err) {
-    showToast({ type: 'error', title: 'Move failed', message: err?.message || String(err) });
-  }
+  });
 }
 
 /** Phase 7: browsable rooms/drawers hierarchy. */
-async function loadMemoryRooms(bodyEl, box) {
+async function loadMemoryRooms(bodyEl, box, isCurrent) {
   try {
     const data = await (await apiFetch('/memory/rooms')).json();
+    if (!isCurrent()) return;
     const rooms = data.rooms || [];
     if (!rooms.length) {
       box.innerHTML = '<p class="settings-hint">No memories yet.</p><button type="button" class="btn-secondary btn-sm kn-empty-chat">Start a chat</button>';
@@ -727,6 +784,7 @@ async function loadMemoryRooms(bodyEl, box) {
           const items = await (await apiFetch(
             `/memory/rooms/${encodeURIComponent(room)}/${encodeURIComponent(drawer)}`
           )).json();
+          if (!memsEl.isConnected) return;
           if (!items.length) {
             memsEl.innerHTML = '<p class="settings-hint">No memories in this folder yet.</p>';
             return;
@@ -736,61 +794,70 @@ async function loadMemoryRooms(bodyEl, box) {
               <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
               <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 120))}</span>
               <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen"></i></button>
-              <button class="icon-btn kn-mem-del" title="Forget"><i class="fa-solid fa-trash"></i></button>
+              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash"></i></button>
             </div>`).join('');
           memsEl.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
-            btn.addEventListener('click', () => prefillUpdateForm(bodyEl, {
+            btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory({
               ...items[i],
               room: items[i].room || room,
               drawer: items[i].drawer || drawer,
             }));
           });
-          memsEl.querySelectorAll('.kn-mem-del').forEach((btn) => {
-            btn.addEventListener('click', async () => {
-              const id = btn.closest('.kn-mem').dataset.id;
-              if (!confirm('Forget this memory?')) return;
-              await apiFetch(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
-              showToast({ type: 'success', title: 'Memory forgotten' });
-              delete memsEl.dataset.loaded;
+          wireForgetButtons(bodyEl, memsEl, () => {
+            delete memsEl.dataset.loaded;
+            if (drawerEl.open) {
               drawerEl.open = false;
               drawerEl.open = true;
-            });
+            }
           });
         } catch {
-          memsEl.innerHTML = '<p class="settings-hint">Could not load.</p>';
+          if (memsEl.isConnected) {
+            delete memsEl.dataset.loaded;
+            memsEl.innerHTML = '<p class="settings-hint">Could not load. Reopen the folder to retry.</p>';
+          }
         }
       });
     });
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load rooms.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load rooms.</p>';
   }
 }
 
 async function tidyMemories(bodyEl) {
+  const button = bodyEl.querySelector('#knTidy');
+  if (button.disabled) return;
   if (!confirm('Clean up old memories? This decays stale ones and prunes dead entries.')) return;
-  try {
-    const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
-    showToast({ type: 'success', title: 'Memories cleaned up', message: JSON.stringify(data).slice(0, 120) });
-    loadMemories(bodyEl);
-    loadGraph(bodyEl);
-  } catch {
-    showToast({ type: 'error', title: 'Clean-up failed' });
-  }
+  return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
+    try {
+      const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
+      showToast({ type: 'success', title: 'Memories cleaned up', message: JSON.stringify(data).slice(0, 120) });
+      if (bodyEl.isConnected) {
+        loadMemories(bodyEl);
+        loadGraph(bodyEl);
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Clean-up failed' });
+    }
+  });
 }
 
 /** Phase 2 remainder: download the user's memories as JSON. */
-async function exportMemories() {
+async function exportMemories(button) {
+  if (button.hasAttribute('aria-disabled')) return;
+  const signal = getSettingsAccount()?.signal;
+  button.setAttribute('aria-disabled', 'true');
   try {
-    const data = await (await apiFetch('/memory/export')).json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'sangam-memories.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
-    showToast({ type: 'success', title: `Exported ${data.length} memories` });
+    const data = await (await apiFetch('/memory/export', { signal, cache: 'no-store' })).json();
+    if (!button.isConnected || signal?.aborted) return;
+    downloadText(JSON.stringify(data, null, 2), 'sangam-memories.json', 'application/json');
+    showToast({
+      type: 'success', title: `Exported ${data.length} ${data.length === 1 ? 'memory' : 'memories'}`,
+      message: data.length === 200 ? 'The JSON export contains up to 200 visible records.' : undefined,
+    });
   } catch {
-    showToast({ type: 'error', title: 'Export failed' });
+    if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Memory export failed' });
+  } finally {
+    button.removeAttribute('aria-disabled');
   }
 }
 
@@ -820,70 +887,78 @@ async function retrieveDocuments(bodyEl) {
 }
 
 /** Phase 2 remainder: ingest a public page as a document. */
-async function ingestPage(bodyEl) {
-  const url = bodyEl.querySelector('#knIngestUrl').value.trim();
+function wirePageIngestion(bodyEl) {
+  const form = bodyEl.querySelector('#knIngestForm');
+  const input = form.querySelector('#knIngestUrl');
+  const button = form.querySelector('#knIngestBtn');
   const status = bodyEl.querySelector('#knIngestStatus');
-  if (!url) { status.textContent = 'Paste a URL first.'; return; }
-  status.textContent = 'Fetching page…';
-  try {
-    const res = await apiFetch('/knowledge/ingest-url', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-    status.textContent = `Ingested ${data.filename} (${data.chunks_indexed} chunks).`;
-    showToast({ type: 'success', title: 'Page ingested' });
-    loadGraph(bodyEl);
-  } catch (err) {
-    status.textContent = `Ingest failed: ${err?.message || String(err)}`;
-  }
+  const updateDraft = () => setWorkspaceDraftStatus(form, Boolean(input.value.trim()));
+  input.addEventListener('input', updateDraft);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const url = input.value.trim();
+    if (button.disabled || !url) return;
+    button.disabled = true;
+    form.setAttribute('data-workspace-pending-action', '');
+    status.textContent = 'Fetching page…';
+    try {
+      const data = await (await apiFetch('/knowledge/ingest-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })).json();
+      showToast({ type: 'success', title: 'Page ingested' });
+      if (!form.isConnected) return;
+      if (input.value.trim() === url) input.value = '';
+      updateDraft();
+      status.textContent = `Ingested ${data.filename} (${data.chunks_indexed} chunks).`;
+      loadGraph(bodyEl);
+    } catch (err) {
+      if (form.isConnected) status.textContent = `Ingest failed: ${err?.message || String(err)}`;
+    } finally {
+      button.disabled = false;
+      form.removeAttribute('data-workspace-pending-action');
+    }
+  });
 }
 
 // --- Batch 9: Memory & Research ------------------------------------------
 
 function initMemoryResearch(bodyEl) {
+  const obsForm = bodyEl.querySelector('#mrObsForm');
   const obsBtn = bodyEl.querySelector('#mrObsAddBtn');
-  if (!obsBtn) return;
-  obsBtn.addEventListener('click', async () => {
-    const claim = bodyEl.querySelector('#mrObsClaim').value.trim();
-    if (!claim) return;
+  const obsClaim = bodyEl.querySelector('#mrObsClaim');
+  const obsKind = bodyEl.querySelector('#mrObsKind');
+  const obsStatus = bodyEl.querySelector('#mrObsStatus');
+  const syncObservationDraft = () => setWorkspaceDraftStatus(obsForm, Boolean(obsClaim.value.trim()));
+  obsClaim.addEventListener('input', syncObservationDraft);
+  obsForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const claim = obsClaim.value.trim();
+    const kind = obsKind.value;
+    if (!claim || obsBtn.disabled) return;
+    obsBtn.disabled = true;
+    obsForm.setAttribute('data-workspace-pending-action', '');
+    obsStatus.textContent = 'Saving observation…';
     try {
-      const res = await apiFetch('/memory/observations', {
+      const data = await (await apiFetch('/memory/observations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: bodyEl.querySelector('#mrObsKind').value, claim, evidence: [] }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-      showToast({ type: 'success', title: data.created ? 'Observation saved' : 'Observation strengthened' });
+        body: JSON.stringify({ kind, claim, evidence: [] }),
+      })).json();
+      if (!obsForm.isConnected) return;
+      if (obsClaim.value.trim() === claim && obsKind.value === kind) obsClaim.value = '';
+      syncObservationDraft();
+      obsStatus.textContent = data.created ? 'Observation saved.' : 'Observation strengthened.';
       loadObservations(bodyEl);
     } catch (err) {
-      showToast({ type: 'error', title: `Could not save observation: ${err?.message || String(err)}` });
+      if (obsForm.isConnected) obsStatus.textContent = `Could not save observation: ${err?.message || String(err)}`;
+    } finally {
+      obsBtn.disabled = false;
+      obsForm.removeAttribute('data-workspace-pending-action');
     }
   });
-  bodyEl.querySelector('#mrResearchBtn').addEventListener('click', async () => {
-    const q = bodyEl.querySelector('#mrResearchQ').value.trim();
-    const box = bodyEl.querySelector('#mrResearchStatus');
-    if (!q) return;
-    box.innerHTML = '<p class="settings-hint">Starting research…</p>';
-    try {
-      const job = await (await apiFetch('/research/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q }),
-      })).json();
-      box.innerHTML = '<p class="settings-hint">Searching and curating sources…</p>';
-      const done = await (await apiFetch(`/research/jobs/${job.id}/run`, { method: 'POST' })).json();
-      const sources = (done.sources || []).map((s) => `<li>${escapeHtml(s.title || s.url || s.source_id)} (score ${s.curator_score ?? ''})</li>`).join('');
-      box.innerHTML = done.status === 'done'
-        ? `<p class="settings-hint">Done — ${done.sources.length} sources curated. Write a cited report from the API, or read sources below.</p><ul>${sources}</ul>`
-        : `<p class="settings-hint">Research failed: ${escapeHtml(done.error || 'unknown error')}</p>`;
-    } catch {
-      box.innerHTML = '<p class="settings-hint">Research could not start.</p>';
-    }
-  });
+  wireInlineResearch(bodyEl);
   bodyEl.querySelector('#mrCatBtn').addEventListener('click', () => loadCatalogue(bodyEl));
   bodyEl.querySelector('#mrPackBtn').addEventListener('click', async () => {
     const box = bodyEl.querySelector('#mrPackStatus');
@@ -906,11 +981,80 @@ function initMemoryResearch(bodyEl) {
   loadMemoryNotes(bodyEl);
 }
 
+function wireInlineResearch(bodyEl) {
+  const form = bodyEl.querySelector('#mrResearchForm');
+  const input = form.querySelector('#mrResearchQ');
+  const button = form.querySelector('#mrResearchBtn');
+  const box = bodyEl.querySelector('#mrResearchStatus');
+  const recipient = wireResearchRecipient(form);
+  void recipient.refresh();
+  let retry;
+  let savedQuestion = '';
+  const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(input.value.trim()) && input.value.trim() !== savedQuestion);
+  input.addEventListener('input', syncDraft);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const question = input.value.trim();
+    const expectedProvider = recipient.read();
+    if (!question || !expectedProvider || button.disabled) return;
+    recipient.setPending(true);
+    form.setAttribute('data-workspace-pending-action', '');
+    box.textContent = 'Starting research…';
+    try {
+      const job = retry?.question === question ? retry : await (await apiFetch('/research/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question }),
+      })).json();
+      if (!form.isConnected) return;
+      retry = { id: job.id, question };
+      savedQuestion = question;
+      syncDraft();
+      box.textContent = 'Searching and curating sources…';
+      const done = await (await apiFetch(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expected_search_provider: expectedProvider }),
+      })).json();
+      if (!form.isConnected) return;
+      if (done.status !== 'done') {
+        box.textContent = done.error || 'Research did not complete. Submit the question again to retry.';
+        return;
+      }
+      retry = undefined;
+      const sources = done.sources || [];
+      const list = document.createElement('ul');
+      for (const source of sources) {
+        const item = document.createElement('li');
+        const title = source.title || source.url || source.source_id;
+        const score = source.curator_score;
+        item.textContent = Number.isFinite(score) ? `${title} (score ${score})` : title;
+        list.append(item);
+      }
+      box.textContent = `${sources.length} sources curated.`;
+      if (sources.length) box.append(list);
+    } catch (err) {
+      if (form.isConnected) {
+        box.textContent = `Research could not complete: ${err?.message || String(err)}`;
+        if (err.status === 409 || err.status === 403) await recipient.refresh();
+      }
+    } finally {
+      recipient.setPending(false);
+      form.removeAttribute('data-workspace-pending-action');
+    }
+  });
+}
+
 async function loadObservations(bodyEl) {
   const box = bodyEl.querySelector('#mrObsList');
+  const state = knowledgeStates.get(bodyEl);
+  const request = Symbol();
+  state.observationRequest = request;
+  const isCurrent = () => box.isConnected && state.observationRequest === request;
   box.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     const data = await (await apiFetch('/memory/observations?limit=20')).json();
+    if (!isCurrent()) return;
     const items = data.observations || [];
     if (!items.length) {
       box.innerHTML = '<p class="settings-hint">No observations yet. Save a belief above with its evidence, and it will appear here with a proof count.</p>';
@@ -918,7 +1062,7 @@ async function loadObservations(bodyEl) {
     }
     box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${o.proof_count} evidence item(s) · strength ${o.strength}</span></div>`).join('');
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load observations.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load observations.</p>';
   }
 }
 

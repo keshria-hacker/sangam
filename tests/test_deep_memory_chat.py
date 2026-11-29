@@ -135,6 +135,29 @@ def test_md5_dedup_key_ignores_case_and_whitespace():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
+async def test_chat_extraction_omits_project_memories(chroma_tmp, monkeypatch):
+    from backend.memory import save_memory
+    from backend.memory import extract_llm as extraction
+
+    await save_memory("Release decision: restricted project date.", chat_id="project-chat", importance=0.9)
+    await save_memory("Release decision: general process.", chat_id="general-chat", importance=0.8)
+    prompts = []
+
+    async def inspect_prompt(_db, messages):
+        prompts.append(messages[-1]["content"])
+        return '{"memory":[]}'
+
+    monkeypatch.setattr(extraction, "complete_text", inspect_prompt)
+    await extract_chat_memories_llm(
+        [{"role": "user", "content": "What was the release decision?"}],
+        chat_id="current-chat", exclude_chat_ids={"project-chat"},
+    )
+    assert len(prompts) == 1
+    assert "general process" in prompts[0]
+    assert "restricted project date" not in prompts[0]
+
+
+@pytest.mark.asyncio
 async def test_chat_llm_extraction_saves_assistant_fact_with_link(chroma_tmp, monkeypatch):
     import backend.memory.extract_llm as extract_llm_mod
 
@@ -355,7 +378,7 @@ def test_adhd_style_application_prepends_and_does_not_mutate():
 
 
 def test_chat_route_wires_adhd_and_llm_extraction_post_response():
-    src = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text()
+    src = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
     assert "apply_adhd_style_to_messages" in src
     assert "adhd_style_enabled" in src
     assert "graph_user_id" in src

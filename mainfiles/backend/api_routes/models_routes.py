@@ -1,11 +1,30 @@
 """
 api_routes/models_routes.py — model catalogue endpoints.
 """
-from fastapi import Depends
+import asyncio
+
+import httpx
+from fastapi import Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
+from ..config import settings
 from ..database import get_db
+from ..providers.anthropic import anthropic_chat_capabilities, anthropic_chat_context_window
+from ..providers.deepseek_models import DEEPSEEK_CONTEXT_WINDOW, deepseek_chat_capabilities, deepseek_chat_slug
+from ..providers.gemini import (
+    gemini_accepts_chat_images,
+    gemini_chat_auto_reply_tokens,
+    gemini_chat_context_window,
+    gemini_chat_output_limit,
+    gemini_has_separate_output_budget,
+    gemini_prefers_default_sampling,
+    gemini_reasoning_options,
+)
+from ..providers.nvidia import nvidia_reasoning_options
+from ..providers.openai_models import openai_chat_profile
+from ..providers.ollama import ollama_chat_capabilities, read_model_details
+from ..response_events import ModelCapabilities
 from ..schemas import ModelInfo, ProviderModelEntry
 from .common import router
 
@@ -17,24 +36,87 @@ def _to_model_info(model) -> ModelInfo:
             id=model["id"],
             name=model.get("name") or model["id"],
             provider=model.get("provider") or model.get("provider_id", ""),
+            provider_label=model.get("provider_label"),
             litellm_id=model.get("litellm_id") or model["id"],
             context_window=model.get("context_window"),
+            input_price_per_token_usd=model.get("input_price_per_token_usd"),
+            output_price_per_token_usd=model.get("output_price_per_token_usd"),
             capabilities=model.get("capabilities"),
         )
     return ModelInfo(
         id=model.id,
         name=model.name,
         provider=getattr(model, "provider", None) or getattr(model, "provider_id", ""),
+        provider_label=getattr(model, "provider_label", None),
         litellm_id=getattr(model, "litellm_id", None) or model.id,
         context_window=getattr(model, "context_window", None),
+        input_price_per_token_usd=getattr(model, "input_price_per_token_usd", None),
+        output_price_per_token_usd=getattr(model, "output_price_per_token_usd", None),
         capabilities=getattr(model, "capabilities", None),
     )
 
 
 @router.get("/models", response_model=list[ModelInfo])
-async def get_models(db: AsyncSession = Depends(get_db)):
+async def get_models(response: Response, db: AsyncSession = Depends(get_db)):
     """Get all selectable models from every linked provider."""
-    return [_to_model_info(m) for m in await llm.list_models(db)]
+    incomplete: set[str] = set()
+    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete)]
+    if incomplete:
+        response.headers["X-Sangam-Incomplete-Providers"] = ",".join(sorted(incomplete))
+    ollama_models = []
+    for model in models:
+        if model.provider == "anthropic":
+            model.capabilities = anthropic_chat_capabilities(model.litellm_id, model.capabilities)
+            model.context_window = anthropic_chat_context_window(model.litellm_id, model.context_window)
+        if model.provider == "openai" and (profile := openai_chat_profile(model.litellm_id)):
+            model.capabilities = profile.capabilities(model.capabilities)
+            model.context_window = model.context_window or profile.context_window
+        if model.provider == "deepseek" and (slug := deepseek_chat_slug(model.litellm_id)):
+            if model.capabilities is None or model.capabilities.reasoning_efforts is None:
+                model.capabilities = deepseek_chat_capabilities(slug)
+            model.context_window = model.context_window or DEEPSEEK_CONTEXT_WINDOW
+        if model.provider in {"gemini", "nvidia"}:
+            options = {}
+            if model.provider == "nvidia":
+                options = nvidia_reasoning_options(model.litellm_id, settings.NVIDIA_NIM_BASE_URL)
+            elif model.provider == "gemini":
+                options = gemini_reasoning_options(model.litellm_id)
+            capabilities = model.capabilities or ModelCapabilities()
+            gemini_images = model.provider == "gemini" and gemini_accepts_chat_images(model.litellm_id)
+            model.capabilities = capabilities.model_copy(update={
+                "reasoning": capabilities.reasoning or bool(options), "reasoning_efforts": list(options),
+                "vision": capabilities.vision or gemini_images,
+                "chat_image_input": capabilities.chat_image_input or gemini_images,
+            })
+            if model.provider == "gemini":
+                model.context_window = gemini_chat_context_window(model.litellm_id, model.context_window)
+                model.capabilities.auto_reply_tokens = gemini_chat_auto_reply_tokens(model.litellm_id)
+                model.capabilities.separate_output_budget = gemini_has_separate_output_budget(model.litellm_id)
+                model.capabilities.max_output_tokens = gemini_chat_output_limit(
+                    model.litellm_id, model.capabilities.max_output_tokens,
+                )
+                if gemini_prefers_default_sampling(model.litellm_id):
+                    model.capabilities.temperature_adjustable = False
+        if model.provider == "ollama":
+            model.capabilities = ollama_chat_capabilities({})
+            ollama_models.append(model)
+
+    if ollama_models:
+        base_url = settings.OLLAMA_BASE_URL.rstrip("/")
+        limits = httpx.Limits(max_connections=6)
+        async with httpx.AsyncClient(timeout=2.0, limits=limits) as client:
+            async def enrich(model: ModelInfo) -> None:
+                name = model.litellm_id.removeprefix("ollama/")
+                details = await read_model_details(client, base_url, name)
+                model.capabilities = ollama_chat_capabilities(details)
+
+            try:
+                async with asyncio.timeout(2.0):
+                    await asyncio.gather(*(enrich(model) for model in ollama_models))
+            except TimeoutError:
+                # The model list remains usable with the metadata already returned.
+                pass
+    return models
 
 
 @router.get("/models/{provider}", response_model=list[ProviderModelEntry])

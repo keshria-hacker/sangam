@@ -10,7 +10,7 @@
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] media/studio.js loaded');
 
@@ -30,7 +30,7 @@ export async function renderStudioSection(container) {
             <option value="audiobook">Audiobook (chapters → audio)</option>
           </select>
         </label>
-        <textarea id="studioText" class="create-ed-input" rows="4"
+        <textarea id="studioText" class="create-ed-input" rows="4" aria-label="Pipeline script or prompt"
           placeholder="Text to voice, image prompt, or audiobook text…"></textarea>
         <label class="settings-hint"><input type="checkbox" id="studioCheckpoint">
           Pause for my approval between steps</label>
@@ -42,84 +42,130 @@ export async function renderStudioSection(container) {
       <p class="settings-hint">Paste a typed diagram (architecture, ERD, sequence, workflow,
         timeline) as JSON to validate it, or check a layout's 4px grid and overlap.</p>
       <div class="studio-form">
-        <textarea id="studioDiagram" class="create-ed-input" rows="4"
+        <textarea id="studioDiagram" class="create-ed-input" rows="4" aria-label="Diagram JSON"
           placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
         <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
-        <pre id="studioValidateOut" class="settings-hint"></pre>
+        <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
       </div>
       <h4 class="hub-section-title">Subtitles for video</h4>
       <p class="settings-hint">Subtitles for video fits a script onto timed subtitle segments and
         exports SRT, VTT and word-level ASS. It needs timed segments — timings are never
         invented. The Media jobs "dub" kind only voices a script; this section builds the timed subtitles.</p>
       <div class="studio-form">
-        <textarea id="studioDub" class="create-ed-input" rows="3"
+        <textarea id="studioDub" class="create-ed-input" rows="3" aria-label="Timed subtitle segments and script"
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
-        <pre id="studioDubOut" class="settings-hint"></pre>
+        <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
     </div>`;
 
-  container.querySelector('#studioCreate').addEventListener('click', async () => {
-    const kind = container.querySelector('#studioKind').value;
-    const text = container.querySelector('#studioText').value.trim();
-    const checkpoint = container.querySelector('#studioCheckpoint').checked;
-    if (!text) { showToast({ type: 'error', title: 'Enter some text or a prompt first' }); return; }
-    const stage = kind === 'image'
-      ? { name: 'generate', action: 'image', checkpoint_required: checkpoint, input: { prompt: text } }
-      : kind === 'audiobook'
-        ? { name: 'plan', action: 'audiobook_plan', checkpoint_required: checkpoint, input: { text } }
-        : { name: 'voice', action: 'voice_script', checkpoint_required: checkpoint, input: { text } };
+  const select = (id) => container.querySelector(id);
+  const kindInput = select('#studioKind');
+  const script = select('#studioText');
+  const checkpoint = select('#studioCheckpoint');
+  const diagramInput = select('#studioDiagram');
+  const dubInput = select('#studioDub');
+  const jobs = select('#studioJobs');
+  const activeRequests = new Set();
+  let listRevision = 0;
+
+  async function submit(button, run, key = button) {
+    if (activeRequests.has(key)) return;
+    activeRequests.add(key);
+    button.disabled = true;
+    container.setAttribute('data-workspace-pending-action', '');
     try {
+      await run();
+    } finally {
+      activeRequests.delete(key);
+      button.disabled = false;
+      for (const other of jobs.querySelectorAll('[data-approve]')) {
+        other.disabled = activeRequests.has(other.dataset.approve);
+      }
+      container.toggleAttribute('data-workspace-pending-action', activeRequests.size > 0);
+    }
+  }
+
+  function bindDraft({ buttonId, read, run, onError }) {
+    const button = select(buttonId);
+    const form = button.closest('.studio-form');
+    let saved = JSON.stringify(read());
+    const update = () => setWorkspaceDraftStatus(form, JSON.stringify(read()) !== saved);
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    button.addEventListener('click', () => submit(button, async () => {
+      const input = read();
+      try {
+        if (await run(input) === false) return;
+        saved = JSON.stringify(input);
+        update();
+      } catch (err) {
+        if (container.isConnected) onError(err?.message || String(err));
+      }
+    }));
+  }
+
+  bindDraft({
+    buttonId: '#studioCreate',
+    read: () => ({ kind: kindInput.value, text: script.value, checkpoint: checkpoint.checked }),
+    onError: (message) => showToast({ type: 'error', title: 'Job failed', message }),
+    async run({ kind, text, checkpoint: pause }) {
+      text = text.trim();
+      if (!text) throw new Error('Enter some text or a prompt first');
+      const stage = kind === 'image'
+        ? { name: 'generate', action: 'image', checkpoint_required: pause, input: { prompt: text } }
+        : kind === 'audiobook'
+          ? { name: 'plan', action: 'audiobook_plan', checkpoint_required: pause, input: { text } }
+          : { name: 'voice', action: 'voice_script', checkpoint_required: pause, input: { text } };
       const res = await apiPost('/media-jobs', {
-        kind: kind === 'audiobook' ? 'audiobook' : kind,
+        kind,
         text: kind === 'image' ? undefined : text,
         prompt: kind === 'image' ? text : undefined,
         pipeline: { stages: [stage] },
       });
       const data = await res.json();
+      if (!container.isConnected) return;
       showToast({ type: 'success', title: `Pipeline job ${data.id} created (${data.status})` });
-      await loadJobs(container);
-    } catch (err) {
-      showToast({ type: 'error', title: 'Job failed', message: err?.message || String(err) });
-    }
+      void loadJobs();
+    },
   });
 
-  container.querySelector('#studioValidate').addEventListener('click', async () => {
-    const out = container.querySelector('#studioValidateOut');
-    try {
-      const diagram = JSON.parse(container.querySelector('#studioDiagram').value);
-      const res = await apiPost('/diagrams/validate', { diagram });
-      out.textContent = JSON.stringify(await res.json(), null, 2);
-    } catch (err) {
-      out.textContent = `Could not validate: ${escapeHtml(err?.message || String(err))}`;
-    }
+  const validation = select('#studioValidateOut');
+  bindDraft({
+    buttonId: '#studioValidate',
+    read: () => diagramInput.value,
+    onError: (message) => { validation.textContent = `Could not validate: ${message}`; },
+    async run(source) {
+      const res = await apiPost('/diagrams/validate', { diagram: JSON.parse(source) });
+      const result = await res.json();
+      validation.textContent = JSON.stringify(result, null, 2);
+      return result.valid;
+    },
   });
 
-  container.querySelector('#studioDubBtn').addEventListener('click', async () => {
-    const out = container.querySelector('#studioDubOut');
-    try {
-      const payload = JSON.parse(container.querySelector('#studioDub').value);
-      const res = await apiPost('/voice/dub', payload);
+  const subtitles = select('#studioDubOut');
+  bindDraft({
+    buttonId: '#studioDubBtn',
+    read: () => dubInput.value,
+    onError: (message) => { subtitles.textContent = `Could not build subtitles: ${message}`; },
+    async run(source) {
+      const res = await apiPost('/voice/dub', JSON.parse(source));
       const data = await res.json();
-      out.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}`;
-    } catch (err) {
-      out.textContent = `Could not build subtitles: ${escapeHtml(err?.message || String(err))}`;
-    }
+      subtitles.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}`;
+    },
   });
 
-  await loadJobs(container);
-}
-
-async function loadJobs(container) {
-  const wrap = container.querySelector('#studioJobs');
-  try {
-    const data = await (await apiFetch('/media-jobs')).json();
-    const jobs = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
-    if (!jobs.length) {
-      wrap.innerHTML = '<p class="settings-hint">No pipeline jobs yet — create one above.</p>';
-      return;
-    }
-    wrap.innerHTML = jobs.map((j) => `
+  async function loadJobs() {
+    const revision = ++listRevision;
+    try {
+      const data = await (await apiFetch('/media-jobs')).json();
+      if (!container.isConnected || revision !== listRevision) return;
+      const staged = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
+      if (!staged.length) {
+        jobs.innerHTML = '<p class="settings-hint">No pipeline jobs yet — create one above.</p>';
+        return;
+      }
+      jobs.innerHTML = staged.map((j) => `
       <div class="hub-card">
         <div class="hub-card-head"><strong>${escapeHtml(j.id)}</strong>
           <span class="settings-hint">${escapeHtml(j.kind)} · ${escapeHtml(j.status)}</span></div>
@@ -128,18 +174,26 @@ async function loadJobs(container) {
           ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
           : ''}
       </div>`).join('');
-    wrap.querySelectorAll('[data-approve]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        try {
-          await apiPost(`/media-jobs/${b.dataset.approve}/approve`, {});
-          showToast({ type: 'success', title: 'Approved — pipeline continues' });
-          await loadJobs(container);
-        } catch (err) {
-          showToast({ type: 'error', title: 'Approve failed', message: err?.message || String(err) });
-        }
+      jobs.querySelectorAll('[data-approve]').forEach((b) => {
+        const id = b.dataset.approve;
+        b.disabled = activeRequests.has(id);
+        b.addEventListener('click', () => submit(b, async () => {
+          try {
+            await apiPost(`/media-jobs/${encodeURIComponent(id)}/approve`, {});
+            if (!container.isConnected) return;
+            showToast({ type: 'success', title: 'Approved — pipeline continues' });
+            await loadJobs();
+          } catch (err) {
+            if (container.isConnected) showToast({ type: 'error', title: 'Approve failed', message: err?.message || String(err) });
+          }
+        }, id));
       });
-    });
-  } catch {
-    wrap.innerHTML = '<p class="settings-hint">Could not load pipeline jobs.</p>';
+    } catch {
+      if (container.isConnected && revision === listRevision) {
+        jobs.innerHTML = '<p class="settings-hint">Could not load pipeline jobs.</p>';
+      }
+    }
   }
+
+  await loadJobs();
 }

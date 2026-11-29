@@ -8,12 +8,26 @@
  * the object form showToast({ message }).
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] notebooks.js loaded');
 
-let currentNotebookId = null;
+const notebookReads = new WeakMap();
+const noteDraftStates = new WeakMap();
+let noteUnloadWired = false;
+const notebookForms = {
+  note: { fields: ['nbNoteTitle', 'nbNoteContent'], button: 'nbNoteBtn' },
+  source: { fields: ['nbSourceKind', 'nbSourceRef', 'nbSourceMode'], button: 'nbAddSourceBtn' },
+  chat: { fields: ['nbFromChatId', 'nbFromChatMsg'], button: 'nbFromChatBtn' },
+  transform: { fields: ['nbTransformName', 'nbTransformPrompt'], button: 'nbTransformBtn' },
+};
+
+function beginRead(box) {
+  const request = Symbol();
+  notebookReads.set(box, request);
+  return () => box.isConnected && notebookReads.get(box) === request;
+}
 
 function el(bodyEl, id) {
   return bodyEl.querySelector(`#${id}`);
@@ -29,16 +43,102 @@ export function initNotebooks(bodyEl) {
   const createBtn = el(bodyEl, 'nbCreateBtn');
   if (!createBtn || createBtn.dataset.wired) return;
   createBtn.dataset.wired = '1';
+  noteDraftStates.set(bodyEl, { drafts: new Map(), pending: new Set() });
+  if (!noteUnloadWired) {
+    noteUnloadWired = true;
+    window.addEventListener('beforeunload', (event) => {
+      if (!document.querySelector('[data-notebook-dirty="true"]')) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+  }
   createBtn.addEventListener('click', () => createNotebook(bodyEl));
+  for (const field of ['nbName', 'nbDesc']) {
+    el(bodyEl, field).addEventListener('input', () => syncNoteDraftStatus(bodyEl));
+  }
   loadNotebooks(bodyEl);
+}
+
+function syncNoteDraftStatus(bodyEl) {
+  const dirty = String(Boolean(noteDraftStates.get(bodyEl).drafts.size
+    || el(bodyEl, 'nbName').value || el(bodyEl, 'nbDesc').value));
+  if (bodyEl.dataset.notebookDirty === dirty) return;
+  bodyEl.dataset.notebookDirty = dirty;
+  bodyEl.dispatchEvent(new Event('sangam:notebook-dirty-changed', { bubbles: true }));
+}
+
+function rememberDraft(bodyEl, id, kind, panel) {
+  const { drafts } = noteDraftStates.get(bodyEl);
+  const values = notebookForms[kind].fields.map((field) => el(panel, field).value);
+  const saved = drafts.get(id) || {};
+  if (kind === 'source' ? values[1] : values.some(Boolean)) saved[kind] = values;
+  else delete saved[kind];
+  if (Object.keys(saved).length) drafts.set(id, saved);
+  else drafts.delete(id);
+  syncNoteDraftStatus(bodyEl);
+  return values;
+}
+
+function visibleNotebook(bodyEl, id) {
+  const detail = el(bodyEl, 'nbDetail');
+  return detail?.isConnected && detail.dataset.notebookId === id ? detail.firstElementChild : null;
+}
+
+async function withNotebookWrite(bodyEl, key, perform, getControl) {
+  const { pending } = noteDraftStates.get(bodyEl);
+  if (!bodyEl.isConnected || pending.has(key)) return;
+  pending.add(key);
+  bodyEl.setAttribute('data-workspace-pending-action', '');
+  const control = getControl?.();
+  if (control) control.disabled = true;
+  try {
+    await perform();
+  } finally {
+    pending.delete(key);
+    bodyEl.toggleAttribute('data-workspace-pending-action', pending.size > 0);
+    const current = getControl?.();
+    if (current) current.disabled = false;
+  }
+}
+
+async function saveNotebookDraft(bodyEl, id, kind, draft, path, payload, success, refresh) {
+  const { fields, button } = notebookForms[kind];
+  const { drafts } = noteDraftStates.get(bodyEl);
+  const currentControl = () => visibleNotebook(bodyEl, id)?.querySelector(`#${button}`);
+  await withNotebookWrite(bodyEl, `${kind}:${id}`, async () => {
+    try {
+      await apiFetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      showToast({ type: 'success', message: success });
+      const visible = visibleNotebook(bodyEl, id);
+      const saved = drafts.get(id);
+      if (saved?.[kind] === draft) {
+        delete saved[kind];
+        if (!Object.keys(saved).length) drafts.delete(id);
+        if (visible) {
+          const consumed = kind === 'source' ? ['nbSourceRef'] : fields;
+          for (const field of consumed) el(visible, field).value = '';
+        }
+        syncNoteDraftStatus(bodyEl);
+      }
+      if (visible) refresh(visible);
+    } catch (err) {
+      showToast({ type: 'error', message: errMessage(err) });
+    }
+  }, currentControl);
 }
 
 async function loadNotebooks(bodyEl) {
   const box = el(bodyEl, 'nbList');
-  if (!box) return;
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
   box.innerHTML = '<p class="settings-hint">Loading notebooks…</p>';
   try {
     const data = await (await apiFetch('/notebooks')).json();
+    if (!isCurrent()) return;
     const items = data.notebooks || [];
     if (!items.length) {
       box.innerHTML = '<p class="settings-hint">No notebooks yet. Create one above to group sources, notes, and transforms.</p>';
@@ -55,51 +155,73 @@ async function loadNotebooks(bodyEl) {
       btn.addEventListener('click', () => openNotebook(bodyEl, btn.dataset.nbOpen));
     });
     box.querySelectorAll('[data-nb-del]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      const id = btn.dataset.nbDel;
+      const key = `delete:${id}`;
+      btn.disabled = noteDraftStates.get(bodyEl).pending.has(key);
+      btn.addEventListener('click', () => {
         if (!confirm('Delete this notebook and its sources, notes, and transforms?')) return;
-        try {
-          await apiFetch(`/notebooks/${encodeURIComponent(btn.dataset.nbDel)}`, { method: 'DELETE' });
-          showToast({ type: 'success', message: 'Notebook deleted' });
-          if (currentNotebookId === btn.dataset.nbDel) {
-            currentNotebookId = null;
+        return withNotebookWrite(bodyEl, key, async () => {
+          try {
+            await apiFetch(`/notebooks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            noteDraftStates.get(bodyEl).drafts.delete(id);
+            syncNoteDraftStatus(bodyEl);
+            showToast({ type: 'success', message: 'Notebook deleted' });
+            if (!box.isConnected) return;
             const detail = el(bodyEl, 'nbDetail');
-            if (detail) detail.innerHTML = '';
+            if (detail?.dataset.notebookId === id) {
+              delete detail.dataset.notebookId;
+              detail.replaceChildren();
+            }
+            await loadNotebooks(bodyEl);
+          } catch (err) {
+            showToast({ type: 'error', message: `Delete failed: ${errMessage(err)}` });
           }
-          loadNotebooks(bodyEl);
-        } catch (err) {
-          showToast({ type: 'error', message: `Delete failed: ${errMessage(err)}` });
-        }
+        }, () => box.querySelector(`[data-nb-del="${CSS.escape(id)}"]`));
       });
     });
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
   }
 }
 
 async function createNotebook(bodyEl) {
-  const name = el(bodyEl, 'nbName').value.trim();
-  const description = el(bodyEl, 'nbDesc').value.trim();
+  const nameInput = el(bodyEl, 'nbName');
+  const descriptionInput = el(bodyEl, 'nbDesc');
+  const draftName = nameInput.value;
+  const draftDescription = descriptionInput.value;
+  const name = draftName.trim();
+  const description = draftDescription.trim();
+  const detail = el(bodyEl, 'nbDetail');
+  const previousPanel = detail.firstElementChild;
+  const createBtn = el(bodyEl, 'nbCreateBtn');
   if (!name) { showToast({ type: 'error', message: 'Give the notebook a name first.' }); return; }
-  try {
-    const nb = await (await apiFetch('/notebooks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description }),
-    })).json();
-    showToast({ type: 'success', message: `Notebook "${nb.name}" created` });
-    el(bodyEl, 'nbName').value = '';
-    el(bodyEl, 'nbDesc').value = '';
-    await loadNotebooks(bodyEl);
-    openNotebook(bodyEl, nb.id);
-  } catch (err) {
-    showToast({ type: 'error', message: `Create failed: ${errMessage(err)}` });
-  }
+  await withNotebookWrite(bodyEl, 'create', async () => {
+    try {
+      const nb = await (await apiFetch('/notebooks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description }),
+      })).json();
+      showToast({ type: 'success', message: `Notebook "${nb.name}" created` });
+      if (!detail.isConnected) return;
+      if (nameInput.value === draftName && descriptionInput.value === draftDescription) {
+        nameInput.value = '';
+        descriptionInput.value = '';
+        syncNoteDraftStatus(bodyEl);
+      }
+      await loadNotebooks(bodyEl);
+      if (detail.isConnected && detail.firstElementChild === previousPanel) openNotebook(bodyEl, nb.id);
+    } catch (err) {
+      showToast({ type: 'error', message: `Create failed: ${errMessage(err)}` });
+    }
+  }, () => createBtn);
 }
 
 async function openNotebook(bodyEl, nbId) {
-  currentNotebookId = nbId;
   const detail = el(bodyEl, 'nbDetail');
-  if (!detail) return;
+  if (!detail?.isConnected) return;
+  detail.dataset.notebookId = nbId;
+  const path = `/notebooks/${encodeURIComponent(nbId)}`;
   detail.innerHTML = `
     <div class="nb-detail">
       <h4>Notebook</h4>
@@ -160,22 +282,35 @@ async function openNotebook(bodyEl, nbId) {
         <div id="nbTransforms" class="kn-mem-list"></div>
       </section>
     </div>`;
-  detail.querySelector('#nbAddSourceBtn').addEventListener('click', () => addSource(bodyEl));
-  detail.querySelector('#nbRetrieveBtn').addEventListener('click', () => retrieveNotebook(bodyEl));
-  detail.querySelector('#nbRetrieveQ').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') retrieveNotebook(bodyEl);
+  const panel = detail.firstElementChild;
+  const state = noteDraftStates.get(bodyEl);
+  for (const [kind, { fields, button }] of Object.entries(notebookForms)) {
+    const draft = state.drafts.get(nbId)?.[kind];
+    el(panel, button).disabled = state.pending.has(`${kind}:${nbId}`);
+    fields.forEach((field, index) => {
+      const input = el(panel, field);
+      if (draft) input.value = draft[index];
+      input.addEventListener('input', () => rememberDraft(bodyEl, nbId, kind, panel));
+    });
+  }
+  panel.querySelector('#nbAddSourceBtn').addEventListener('click', () => addSource(bodyEl, panel, nbId, path));
+  panel.querySelector('#nbRetrieveBtn').addEventListener('click', () => retrieveNotebook(panel, path));
+  panel.querySelector('#nbRetrieveQ').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') retrieveNotebook(panel, path);
   });
-  detail.querySelector('#nbNoteBtn').addEventListener('click', () => addNote(bodyEl));
-  detail.querySelector('#nbFromChatBtn').addEventListener('click', () => noteFromChat(bodyEl));
-  detail.querySelector('#nbTransformBtn').addEventListener('click', () => runTransform(bodyEl));
-  await Promise.all([loadSources(bodyEl), loadNotes(bodyEl), loadTransforms(bodyEl)]);
+  panel.querySelector('#nbNoteBtn').addEventListener('click', () => addNote(bodyEl, panel, nbId, path));
+  panel.querySelector('#nbFromChatBtn').addEventListener('click', () => noteFromChat(bodyEl, panel, nbId, path));
+  panel.querySelector('#nbTransformBtn').addEventListener('click', () => runTransform(bodyEl, panel, nbId, path));
+  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(panel, path), loadTransforms(panel, path)]);
 }
 
-async function loadSources(bodyEl) {
-  const box = el(bodyEl, 'nbSources');
-  if (!box || !currentNotebookId) return;
+async function loadSources(bodyEl, panel, id, path) {
+  const box = el(panel, 'nbSources');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
   try {
-    const data = await (await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/sources`)).json();
+    const data = await (await apiFetch(`${path}/sources`)).json();
+    if (!isCurrent()) return;
     const items = data.sources || [];
     box.innerHTML = items.length ? items.map((s) => `
       <div class="nb-row">
@@ -186,50 +321,50 @@ async function loadSources(bodyEl) {
         </select>
       </div>`).join('') : '<p class="settings-hint">No sources yet.</p>';
     box.querySelectorAll('[data-nb-mode]').forEach((sel) => {
-      sel.addEventListener('change', async () => {
-        try {
-          await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/sources/${encodeURIComponent(sel.dataset.nbMode)}/context`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ context_mode: sel.value }),
-          });
-          showToast({ type: 'success', message: `Context mode set to ${sel.value}` });
-        } catch (err) {
-          showToast({ type: 'error', message: `Mode change failed: ${errMessage(err)}` });
-        }
+      const sourceId = sel.dataset.nbMode;
+      const key = `mode:${id}:${sourceId}`;
+      sel.disabled = noteDraftStates.get(bodyEl).pending.has(key);
+      sel.addEventListener('change', () => {
+        const mode = sel.value;
+        return withNotebookWrite(bodyEl, key, async () => {
+          try {
+            await apiFetch(`${path}/sources/${encodeURIComponent(sourceId)}/context`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ context_mode: mode }),
+            });
+            showToast({ type: 'success', message: `Context mode set to ${mode}` });
+          } catch (err) {
+            showToast({ type: 'error', message: `Mode change failed: ${errMessage(err)}` });
+          }
+          const visible = visibleNotebook(bodyEl, id);
+          if (visible) await loadSources(bodyEl, visible, id, path);
+        }, () => visibleNotebook(bodyEl, id)?.querySelector(`[data-nb-mode="${CSS.escape(sourceId)}"]`));
       });
     });
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load sources.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load sources.</p>';
   }
 }
 
-async function addSource(bodyEl) {
-  const kind = el(bodyEl, 'nbSourceKind').value;
-  const ref = el(bodyEl, 'nbSourceRef').value.trim();
-  const contextMode = el(bodyEl, 'nbSourceMode').value;
+function addSource(bodyEl, panel, id, path) {
+  const draft = rememberDraft(bodyEl, id, 'source', panel);
+  const [kind, ref, contextMode] = draft.map((value) => value.trim());
   if (!ref) { showToast({ type: 'error', message: 'Enter a source reference first.' }); return; }
-  try {
-    await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/sources`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, ref, context_mode: contextMode }),
-    });
-    showToast({ type: 'success', message: 'Source added' });
-    el(bodyEl, 'nbSourceRef').value = '';
-    loadSources(bodyEl);
-  } catch (err) {
-    showToast({ type: 'error', message: `Add source failed: ${errMessage(err)}` });
-  }
+  return saveNotebookDraft(bodyEl, id, 'source', draft, `${path}/sources`,
+    { kind, ref, context_mode: contextMode }, 'Source added', (visible) => loadSources(bodyEl, visible, id, path));
 }
 
-async function retrieveNotebook(bodyEl) {
-  const q = el(bodyEl, 'nbRetrieveQ').value.trim();
-  const box = el(bodyEl, 'nbRetrieveResults');
+async function retrieveNotebook(panel, path) {
+  const q = el(panel, 'nbRetrieveQ').value.trim();
+  const box = el(panel, 'nbRetrieveResults');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
   if (!q) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; return; }
   box.innerHTML = '<p class="settings-hint">Retrieving…</p>';
   try {
-    const data = await (await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/retrieve?q=${encodeURIComponent(q)}`)).json();
+    const data = await (await apiFetch(`${path}/retrieve?q=${encodeURIComponent(q)}`)).json();
+    if (!isCurrent()) return;
     const entries = data.context || [];
     if (!entries.length) {
       box.innerHTML = '<p class="settings-hint">Nothing in this notebook matches (excluded sources are skipped).</p>';
@@ -241,15 +376,17 @@ async function retrieveNotebook(bodyEl) {
         <span class="kn-mem-content">${e.text ? escapeHtml(e.text.slice(0, 400)) : escapeHtml(e.note || e.ref || '')}</span>
       </div>`).join('');
   } catch {
-    box.innerHTML = '<p class="settings-hint">Retrieval failed.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Retrieval failed.</p>';
   }
 }
 
-async function loadNotes(bodyEl) {
-  const box = el(bodyEl, 'nbNotes');
-  if (!box || !currentNotebookId) return;
+async function loadNotes(panel, path) {
+  const box = el(panel, 'nbNotes');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
   try {
-    const data = await (await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/notes`)).json();
+    const data = await (await apiFetch(`${path}/notes`)).json();
+    if (!isCurrent()) return;
     const items = data.notes || [];
     box.innerHTML = items.length ? items.map((n) => `
       <div class="nb-row">
@@ -258,56 +395,39 @@ async function loadNotes(bodyEl) {
         <button class="btn-secondary btn-sm" data-nb-note-view="${escapeHtml(n.id)}">View</button>
       </div>`).join('') : '<p class="settings-hint">No notes yet.</p>';
     box.querySelectorAll('[data-nb-note-view]').forEach((btn) => {
-      btn.addEventListener('click', () => viewNote(bodyEl, btn.dataset.nbNoteView));
+      btn.addEventListener('click', () => viewNote(panel, path, btn.dataset.nbNoteView));
     });
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
   }
 }
 
-async function addNote(bodyEl) {
-  const title = el(bodyEl, 'nbNoteTitle').value.trim();
-  const content = el(bodyEl, 'nbNoteContent').value.trim();
+function addNote(bodyEl, panel, id, path) {
+  const draft = rememberDraft(bodyEl, id, 'note', panel);
+  const [title, content] = draft.map((value) => value.trim());
   if (!title) { showToast({ type: 'error', message: 'Give the note a title first.' }); return; }
-  try {
-    await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/notes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, content }),
-    });
-    showToast({ type: 'success', message: 'Note added' });
-    el(bodyEl, 'nbNoteTitle').value = '';
-    el(bodyEl, 'nbNoteContent').value = '';
-    loadNotes(bodyEl);
-  } catch (err) {
-    showToast({ type: 'error', message: `Add note failed: ${errMessage(err)}` });
-  }
+  return saveNotebookDraft(bodyEl, id, 'note', draft, `${path}/notes`,
+    { title, content }, 'Note added', (visible) => loadNotes(visible, path));
 }
 
-async function noteFromChat(bodyEl) {
-  const chatId = el(bodyEl, 'nbFromChatId').value.trim();
-  const messageId = el(bodyEl, 'nbFromChatMsg').value.trim();
+function noteFromChat(bodyEl, panel, id, path) {
+  const draft = rememberDraft(bodyEl, id, 'chat', panel);
+  const [chatId, messageId] = draft.map((value) => value.trim());
   if (!chatId) { showToast({ type: 'error', message: 'Enter a chat id first.' }); return; }
-  try {
-    await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/notes/from-chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId || null }),
-    });
-    showToast({ type: 'success', message: 'Chat message saved as note' });
-    loadNotes(bodyEl);
-  } catch (err) {
-    showToast({ type: 'error', message: `Save from chat failed: ${errMessage(err)}` });
-  }
+  return saveNotebookDraft(bodyEl, id, 'chat', draft, `${path}/notes/from-chat`,
+    { chat_id: chatId, message_id: messageId || null }, 'Chat message saved as note', (visible) => loadNotes(visible, path));
 }
 
-async function viewNote(bodyEl, noteId) {
-  const box = el(bodyEl, 'nbNoteDetail');
-  if (!box) return;
+async function viewNote(panel, path, noteId) {
+  const box = el(panel, 'nbNoteDetail');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
   box.innerHTML = '<p class="settings-hint">Loading note…</p>';
   try {
-    const note = await (await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/notes/${encodeURIComponent(noteId)}`)).json();
-    const backs = await (await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/notes/${encodeURIComponent(noteId)}/backlinks`)).json();
+    const note = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`)).json();
+    if (!isCurrent()) return;
+    const backs = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/backlinks`)).json();
+    if (!isCurrent()) return;
     const links = backs.backlinks || [];
     box.innerHTML = `
       <div class="nb-note-detail">
@@ -319,15 +439,17 @@ async function viewNote(bodyEl, noteId) {
         </div>
       </div>`;
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load note.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load note.</p>';
   }
 }
 
-async function loadTransforms(bodyEl) {
-  const box = el(bodyEl, 'nbTransforms');
-  if (!box || !currentNotebookId) return;
+async function loadTransforms(panel, path) {
+  const box = el(panel, 'nbTransforms');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
   try {
-    const data = await (await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/transforms`)).json();
+    const data = await (await apiFetch(`${path}/transforms`)).json();
+    if (!isCurrent()) return;
     const items = data.transforms || [];
     box.innerHTML = items.length ? items.map((t) => `
       <div class="nb-row">
@@ -335,45 +457,55 @@ async function loadTransforms(bodyEl) {
         <span class="kn-mem-content">${escapeHtml((t.output || '').slice(0, 200))}</span>
       </div>`).join('') : '<p class="settings-hint">No transforms yet.</p>';
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load transforms.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load transforms.</p>';
   }
 }
 
-async function runTransform(bodyEl) {
-  const name = el(bodyEl, 'nbTransformName').value.trim();
-  const prompt = el(bodyEl, 'nbTransformPrompt').value.trim();
+function runTransform(bodyEl, panel, id, path) {
+  const draft = rememberDraft(bodyEl, id, 'transform', panel);
+  const [name, prompt] = draft.map((value) => value.trim());
   if (!name || !prompt) { showToast({ type: 'error', message: 'Enter a transform name and prompt.' }); return; }
-  try {
-    await apiFetch(`/notebooks/${encodeURIComponent(currentNotebookId)}/transforms`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, prompt }),
+  return saveNotebookDraft(bodyEl, id, 'transform', draft, `${path}/transforms`,
+    { name, prompt }, 'Transform saved as a note', (visible) => {
+      loadTransforms(visible, path);
+      loadNotes(visible, path);
     });
-    showToast({ type: 'success', message: 'Transform saved as a note' });
-    loadTransforms(bodyEl);
-    loadNotes(bodyEl);
-  } catch (err) {
-    showToast({ type: 'error', message: `Transform failed: ${errMessage(err)}` });
-  }
 }
 
 // ------------------------------------------------------------- memory tools
 
-export function initMemoryTools(bodyEl) {
+export function initMemoryTools(bodyEl, refresh) {
+  const form = el(bodyEl, 'memv2ExtractForm');
   const extractBtn = el(bodyEl, 'memv2ExtractBtn');
   if (!extractBtn || extractBtn.dataset.wired) return;
   extractBtn.dataset.wired = '1';
-  extractBtn.addEventListener('click', () => runExtract(bodyEl));
+  const textField = el(bodyEl, 'memv2ExtractText');
+  const updateDraft = () => setWorkspaceDraftStatus(form, Boolean(textField.value.trim()));
+  textField.addEventListener('input', updateDraft);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submitted = textField.value.trim();
+    if (extractBtn.disabled || !submitted) return;
+    extractBtn.disabled = true;
+    form.setAttribute('data-workspace-pending-action', '');
+    try {
+      if (await runExtract(bodyEl, submitted) && form.isConnected) {
+        if (textField.value.trim() === submitted) textField.value = '';
+        updateDraft();
+        refresh();
+      }
+    } finally {
+      extractBtn.disabled = false;
+      form.removeAttribute('data-workspace-pending-action');
+    }
+  });
   el(bodyEl, 'memv2ReflectBtn').addEventListener('click', () => runReflect(bodyEl));
   el(bodyEl, 'memv2TimelineBtn').addEventListener('click', () => loadTimeline(bodyEl));
   el(bodyEl, 'memv2TranscriptBtn').addEventListener('click', () => loadTranscripts(bodyEl));
-  el(bodyEl, 'memv2UpdateBtn').addEventListener('click', () => updateMemory(bodyEl));
 }
 
-async function runExtract(bodyEl) {
-  const text = el(bodyEl, 'memv2ExtractText').value.trim();
+async function runExtract(bodyEl, text) {
   const box = el(bodyEl, 'memv2ExtractResults');
-  if (!text) { box.innerHTML = '<p class="settings-hint">Paste text first.</p>'; return; }
   box.innerHTML = '<p class="settings-hint">Extracting…</p>';
   try {
     const data = await (await apiFetch('/memory/extract', {
@@ -381,16 +513,19 @@ async function runExtract(bodyEl) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
     })).json();
+    if (!box.isConnected) return false;
     if (!data.model_used) {
       box.innerHTML = '<p class="settings-hint">No model is configured, so AI fact-finding is unavailable. Facts already stored by the chat loop still show in Memories above.</p>';
-      return;
+      return false;
     }
     const facts = data.facts || [];
     box.innerHTML = facts.length
       ? `<ul>${facts.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>`
       : '<p class="settings-hint">No durable facts found in that text.</p>';
+    return data.saved > 0;
   } catch (err) {
-    box.innerHTML = `<p class="settings-hint">Extraction failed: ${escapeHtml(errMessage(err))}</p>`;
+    if (box.isConnected) box.innerHTML = `<p class="settings-hint">Extraction failed: ${escapeHtml(errMessage(err))}</p>`;
+    return false;
   }
 }
 
@@ -441,31 +576,5 @@ async function loadTranscripts(bodyEl) {
       : '<p class="settings-hint">No transcripts yet — transcripts appear after chats that save memories.</p>';
   } catch {
     box.innerHTML = '<p class="settings-hint">Could not load transcripts.</p>';
-  }
-}
-
-async function updateMemory(bodyEl) {
-  const id = el(bodyEl, 'memv2UpdateId').value.trim();
-  const status = el(bodyEl, 'memv2UpdateStatus');
-  if (!id) { status.textContent = 'Enter a memory id first.'; return; }
-  const payload = {};
-  const content = el(bodyEl, 'memv2UpdateContent').value.trim();
-  const importance = el(bodyEl, 'memv2UpdateImportance').value.trim();
-  const room = el(bodyEl, 'memv2UpdateRoom').value.trim();
-  const drawer = el(bodyEl, 'memv2UpdateDrawer').value.trim();
-  if (content) payload.content = content;
-  if (importance !== '') payload.importance = Number(importance);
-  if (room) payload.room = room;
-  if (drawer) payload.drawer = drawer;
-  try {
-    await apiFetch(`/memory/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    status.textContent = 'Memory updated.';
-    showToast({ type: 'success', message: 'Memory updated' });
-  } catch (err) {
-    status.textContent = `Update failed: ${errMessage(err)}`;
   }
 }

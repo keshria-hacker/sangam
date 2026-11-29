@@ -224,7 +224,7 @@ class SkillDefinition:
     # until explicitly requested. ``source_dir`` is the skill dir.
     reference_files: list[str] = field(default_factory=list)
     source_dir: Path | None = None
-    # Batch 10 (scientific-agent-skills frontmatter contract + ego-lite
+    # Batch 10 (science pack frontmatter contract + the bootstrap command
     # bootstrap): validated fields, enforced by verify.run_skill_checks.
     # ``allowed_tools`` names tools the runtime must actually offer;
     # ``bootstrap_command`` serves the body from the tool at run time
@@ -330,6 +330,7 @@ class SkillRegistry:
                 tags=metadata.get("tags", []),
                 triggers=[str(t) for t in (metadata.get("triggers") or [])],
                 source_repo=skill_file.parent.name,
+                version=str(metadata.get("version") or "1.0.0"),
                 model_invocation=model_invocation,
                 reference_files=reference_files,
                 source_dir=skill_file.parent,

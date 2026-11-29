@@ -1,5 +1,5 @@
 /**
- * Model Fit section — Settings > Models & Routing (Batch 7, llmfit analogue).
+ * Model Fit section — Settings > Models & Routing (Batch 7).
  *
  * Hardware summary, recommend form + ranked results, benchmark button +
  * results, Ollama pull/delete. Rendered by settings_page.js into the
@@ -9,13 +9,11 @@
  * report: "unknown" stays "unknown".
  */
 import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
-import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] create/fit.js loaded');
 
 function renderRows(recs) {
-  if (!recs.length) return '<p class="settings-hint">No models match that use case.</p>';
   return `<div class="fit-ranked">${recs.map((r) => `
     <div class="fit-row">
       <strong>${escapeHtml(r.name)}</strong>
@@ -31,11 +29,12 @@ export function renderModelFitSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section fit-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-microchip"></i> Model Fit</h3>
-    <p class="settings-hint">Which model will actually run well on this machine? Memory figures are estimates from public model-card sizes, not live measurements. VRAM shows "unknown" unless nvidia-smi answers — it is never guessed.</p>
+    <h3 class="sp-section-title"><i class="fa-solid fa-microchip" aria-hidden="true"></i> Model Fit</h3>
+    <p class="settings-hint">Model memory estimates come from published model sizes. Benchmarks measure a short reply on this installation.</p>
     <div class="sp-section-body">
-      <div data-fit-hardware><p class="settings-hint">Loading hardware…</p></div>
-      <div class="fit-form">
+      <div data-fit-hardware role="status"></div>
+      <button class="btn-secondary btn-sm" type="button" data-fit-hardware-retry hidden>Retry hardware check</button>
+      <form class="fit-form" data-fit-recommend-form>
         <label>Use case
           <select class="provider-key-input" data-fit-usecase aria-label="Use case">
             <option value="">Any (chat models)</option>
@@ -45,94 +44,211 @@ export function renderModelFitSection(container) {
             <option value="embeddings">Embeddings</option>
           </select>
         </label>
-        <label>Max context
-          <input class="provider-key-input" type="number" data-fit-context value="8192" min="1024" max="131072" aria-label="Max context">
+        <label>Minimum context (tokens)
+          <input class="provider-key-input" type="number" data-fit-context value="8192" min="1024" max="131072">
         </label>
-        <button class="btn-primary btn-sm" type="button" data-fit-recommend>Recommend models</button>
-      </div>
+        <button class="btn-primary btn-sm" type="submit" data-fit-recommend>Recommend models</button>
+      </form>
+      <p role="status" data-fit-recommend-status></p>
       <div data-fit-recommend-out></div>
       <hr>
-      <div class="fit-form">
+      <form class="fit-form" data-fit-benchmark-form>
         <label>Benchmark model
-          <input class="provider-key-input" type="text" data-fit-bench-model placeholder="ollama:llama3.1 (blank = default model)" aria-label="Benchmark model">
+          <input class="provider-key-input" type="text" data-fit-bench-model placeholder="Use default model" maxlength="200">
         </label>
-        <label><input type="checkbox" data-fit-allow-remote> Allow remote model (cloud models cost tokens)</label>
-        <button class="btn-secondary btn-sm" type="button" data-fit-bench>Benchmark</button>
-      </div>
-      <div data-fit-bench-out></div>
+        <label><input type="checkbox" data-fit-allow-remote> Allow a benchmark that may incur provider charges</label>
+        <button class="btn-secondary btn-sm" type="submit" data-fit-bench>Benchmark</button>
+      </form>
+      <p data-fit-bench-out role="status"></p>
       <hr>
       <div class="fit-form">
         <label>Ollama model
-          <input class="provider-key-input" type="text" data-fit-ollama-model placeholder="llama3.1" aria-label="Ollama model">
+          <input class="provider-key-input" type="text" data-fit-ollama-model placeholder="llama3.1" maxlength="200">
         </label>
         <button class="btn-secondary btn-sm" type="button" data-fit-pull>Pull model</button>
         <button class="btn-secondary btn-sm" type="button" data-fit-delete>Delete model</button>
       </div>
-      <div data-fit-ollama-out></div>
+      <p data-fit-ollama-out role="status"></p>
+      <button class="btn-secondary btn-sm" type="button" data-fit-poll-retry hidden>Retry download status</button>
     </div>`;
   container.appendChild(wrap);
 
   const hwEl = wrap.querySelector('[data-fit-hardware]');
-  apiGet('/models/hardware').then(async (r) => {
-    const hw = await r.json();
-    hwEl.innerHTML = `<p><strong>Hardware:</strong> ${escapeHtml(String(hw.cpu_count ?? '?'))} CPUs · ${escapeHtml(hw.cpu_model || 'unknown CPU')} · RAM ${escapeHtml(String(hw.ram_gb ?? 'unknown'))} GB · VRAM ${hw.vram_gb ? `${escapeHtml(String(hw.vram_gb))} GB (${escapeHtml(hw.vram_status)})` : `unknown (${escapeHtml(hw.vram_status || 'unknown')})`}</p>`;
-  }).catch(() => { hwEl.innerHTML = '<p class="settings-hint">Hardware unavailable.</p>'; });
+  const hwRetry = wrap.querySelector('[data-fit-hardware-retry]');
+  const recommendForm = wrap.querySelector('[data-fit-recommend-form]');
+  const recommendStatus = wrap.querySelector('[data-fit-recommend-status]');
+  const recommendations = wrap.querySelector('[data-fit-recommend-out]');
+  const benchmarkForm = wrap.querySelector('[data-fit-benchmark-form]');
+  const benchmarkModel = wrap.querySelector('[data-fit-bench-model]');
+  const allowRemote = wrap.querySelector('[data-fit-allow-remote]');
+  const benchmark = wrap.querySelector('[data-fit-bench]');
+  const benchmarkStatus = wrap.querySelector('[data-fit-bench-out]');
+  const ollamaModel = wrap.querySelector('[data-fit-ollama-model]');
+  const pull = wrap.querySelector('[data-fit-pull]');
+  const remove = wrap.querySelector('[data-fit-delete]');
+  const pullRetry = wrap.querySelector('[data-fit-poll-retry]');
+  const ollamaStatus = wrap.querySelector('[data-fit-ollama-out]');
+  let recommendationRequest = 0;
+  let recommending = false;
+  let benchmarking = false;
+  let benchmarkDraftSaved = { model: '', allowRemote: false };
+  let savedOllamaModel = '';
+  let modelAction = null;
 
-  wrap.querySelector('[data-fit-recommend]').addEventListener('click', async () => {
-    const out = wrap.querySelector('[data-fit-recommend-out]');
-    const useCase = wrap.querySelector('[data-fit-usecase]').value || null;
-    const maxContext = parseInt(wrap.querySelector('[data-fit-context]').value, 10) || null;
-    out.innerHTML = '<p class="settings-hint">Ranking…</p>';
+  function syncActions() {
+    setWorkspaceDraftStatus(wrap, benchmarkModel.value.trim() !== benchmarkDraftSaved.model
+      || allowRemote.checked !== benchmarkDraftSaved.allowRemote || ollamaModel.value.trim() !== savedOllamaModel);
+    wrap.toggleAttribute('data-workspace-pending-action', benchmarking || Boolean(modelAction));
+    benchmark.setAttribute('aria-disabled', String(benchmarking));
+    pull.setAttribute('aria-disabled', String(Boolean(modelAction)));
+    remove.setAttribute('aria-disabled', String(Boolean(modelAction)));
+  }
+
+  async function loadHardware() {
+    if (hwRetry.getAttribute('aria-disabled') === 'true') return;
+    hwRetry.setAttribute('aria-disabled', 'true');
+    hwEl.textContent = 'Checking hardware…';
+    try {
+      const hw = await (await apiGet('/models/hardware')).json();
+      const ram = hw.ram_gb == null ? 'unknown' : `${hw.ram_gb} GB`;
+      const vram = hw.vram_gb == null ? 'unknown' : `${hw.vram_gb} GB`;
+      hwEl.textContent = `Hardware: ${hw.cpu_model || 'Unknown CPU'} · ${hw.cpu_count ?? '?'} logical CPUs · RAM ${ram} · VRAM ${vram}`;
+      if (document.activeElement === hwRetry) recommendForm.querySelector('select').focus();
+      hwRetry.hidden = true;
+    } catch (error) {
+      hwEl.textContent = `Could not check hardware. ${error.message}`;
+      hwRetry.hidden = false;
+    } finally {
+      hwRetry.removeAttribute('aria-disabled');
+    }
+  }
+  hwRetry.addEventListener('click', loadHardware);
+  loadHardware();
+
+  recommendForm.addEventListener('input', () => {
+    recommendationRequest++;
+    recommending = false;
+    recommendStatus.textContent = '';
+    recommendations.replaceChildren();
+  });
+  recommendForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (recommending) return;
+    const request = ++recommendationRequest;
+    const useCase = recommendForm.querySelector('select').value || null;
+    const maxContext = recommendForm.querySelector('[data-fit-context]').valueAsNumber || null;
+    recommending = true;
+    recommendStatus.textContent = 'Ranking models…';
     try {
       const data = await (await apiPost('/models/recommend', { use_case: useCase, max_context: maxContext })).json();
-      out.innerHTML = renderRows(data.recommendations || []);
-    } catch (err) {
-      out.innerHTML = `<p class="team-error">Recommend failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (request !== recommendationRequest || !wrap.isConnected) return;
+      const rows = data.recommendations || [];
+      recommendStatus.textContent = rows.length ? `Found ${rows.length} matching models.` : 'No models match those filters.';
+      recommendations.innerHTML = rows.length ? renderRows(rows) : '';
+    } catch (error) {
+      if (request === recommendationRequest) recommendStatus.textContent = `Could not rank models. ${error.message}`;
+    } finally {
+      if (request === recommendationRequest) recommending = false;
     }
   });
 
-  wrap.querySelector('[data-fit-bench]').addEventListener('click', async () => {
-    const out = wrap.querySelector('[data-fit-bench-out]');
-    const modelId = wrap.querySelector('[data-fit-bench-model]').value.trim() || null;
-    const allowRemote = wrap.querySelector('[data-fit-allow-remote]').checked;
-    out.innerHTML = '<p class="settings-hint">Benchmarking…</p>';
+  benchmarkForm.addEventListener('input', syncActions);
+  ollamaModel.addEventListener('input', syncActions);
+  benchmarkForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (benchmarking) return;
+    const submitted = { model: benchmarkModel.value.trim(), allowRemote: allowRemote.checked };
+    benchmarking = true;
+    syncActions();
+    benchmarkStatus.textContent = `Benchmarking ${submitted.model || 'the default model'}…`;
     try {
-      const data = await (await apiPost('/models/benchmark', { model_id: modelId, allow_remote: allowRemote })).json();
-      out.innerHTML = `<p>TTFT ${escapeHtml(String(data.ttft_s))}s · ${escapeHtml(String(data.tok_per_s))} tok/s · ${escapeHtml(String(data.tokens))} tokens (${escapeHtml(data.token_source_note || data.token_source || '')})</p>`;
-    } catch (err) {
-      out.innerHTML = `<p class="team-error">Benchmark failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      const { model_id, ttft_s, tok_per_s, tokens, token_source_note, token_source } =
+        await (await apiPost('/models/benchmark', {
+          model_id: submitted.model || null, allow_remote: submitted.allowRemote,
+        })).json();
+      benchmarkDraftSaved = submitted;
+      benchmarkStatus.textContent = `${model_id} · First text ${ttft_s}s · ${tok_per_s} tokens/s · ${tokens} tokens (${token_source_note || token_source})`;
+    } catch (error) {
+      benchmarkStatus.textContent = `Could not benchmark the model. ${error.message}`;
+    } finally {
+      benchmarking = false;
+      syncActions();
     }
   });
 
-  wrap.querySelector('[data-fit-pull]').addEventListener('click', async () => {
-    const out = wrap.querySelector('[data-fit-ollama-out]');
-    const model = wrap.querySelector('[data-fit-ollama-model]').value.trim();
-    if (!model) { showToast({ type: 'info', title: 'Enter a model name first' }); return; }
-    try {
-      const data = await (await apiPost('/models/ollama/pull', { model })).json();
-      out.innerHTML = `<p>Pull started for ${escapeHtml(model)} (id ${escapeHtml(data.id)}). Polling…</p>`;
-      const timer = setInterval(async () => {
-        try {
-          const st = await (await apiGet(`/models/ollama/pulls/${data.id}`)).json();
-          out.innerHTML = `<p>Pull ${escapeHtml(model)}: ${escapeHtml(st.status)}${st.detail ? ` — ${escapeHtml(st.detail)}` : ''}</p>`;
-          if (st.status === 'success' || st.status === 'error') clearInterval(timer);
-        } catch { clearInterval(timer); }
-      }, 3000);
-    } catch (err) {
-      out.innerHTML = `<p class="team-error">Pull failed: ${escapeHtml(err?.message || String(err))}</p>`;
+  async function pollDownload(action) {
+    if (!action?.id || action !== modelAction || action.polling || !wrap.isConnected) return;
+    if (wrap.closest('.hidden, [hidden]')) {
+      setTimeout(() => pollDownload(action), 3000);
+      return;
     }
-  });
+    action.polling = true;
+    pullRetry.setAttribute('aria-disabled', 'true');
+    try {
+      const { status, detail } = await (await apiGet(`/models/ollama/pulls/${encodeURIComponent(action.id)}`)).json();
+      if (document.activeElement === pullRetry) pull.focus();
+      pullRetry.hidden = true;
+      if (status === 'success') {
+        savedOllamaModel = action.model;
+        modelAction = null;
+        ollamaStatus.textContent = `${action.model} downloaded.`;
+      } else if (status === 'error') {
+        modelAction = null;
+        ollamaStatus.textContent = `Could not download ${action.model}. ${detail || ''}`;
+      } else {
+        ollamaStatus.textContent = `Downloading ${action.model}…${detail ? ` ${detail}` : ''}`;
+        setTimeout(() => pollDownload(action), 3000);
+      }
+    } catch (error) {
+      ollamaStatus.textContent = `Could not check the download for ${action.model}. ${error.message}`;
+      if (error.status === 404) {
+        if (document.activeElement === pullRetry) pull.focus();
+        modelAction = null;
+        pullRetry.hidden = true;
+      } else {
+        pullRetry.hidden = false;
+      }
+    } finally {
+      action.polling = false;
+      pullRetry.removeAttribute('aria-disabled');
+      syncActions();
+    }
+  }
 
-  wrap.querySelector('[data-fit-delete]').addEventListener('click', async () => {
-    const out = wrap.querySelector('[data-fit-ollama-out]');
-    const model = wrap.querySelector('[data-fit-ollama-model]').value.trim();
-    if (!model) { showToast({ type: 'info', title: 'Enter a model name first' }); return; }
-    try {
-      await apiDelete(`/models/ollama/${encodeURIComponent(model)}`);
-      showToast({ type: 'success', title: `Deleted ${model}` });
-      out.innerHTML = `<p>Deleted ${escapeHtml(model)}.</p>`;
-    } catch (err) {
-      out.innerHTML = `<p class="team-error">Delete failed: ${escapeHtml(err?.message || String(err))}</p>`;
+  async function changeLocalModel(deleting) {
+    if (modelAction) return;
+    const model = ollamaModel.value.trim();
+    if (!model) {
+      ollamaStatus.textContent = 'Enter an Ollama model name.';
+      ollamaModel.focus();
+      return;
     }
-  });
+    if (deleting && !window.confirm(`Delete the installed Ollama model ${model}?`)) return;
+    modelAction = { model };
+    syncActions();
+    ollamaStatus.textContent = deleting ? `Deleting ${model}…` : `Starting download for ${model}…`;
+    try {
+      if (deleting) {
+        await apiDelete(`/models/ollama/${encodeURIComponent(model)}`);
+        savedOllamaModel = model;
+        ollamaStatus.textContent = `Deleted ${model}.`;
+        modelAction = null;
+      } else {
+        const { id } = await (await apiPost('/models/ollama/pull', { model })).json();
+        if (!id) throw new Error('The server did not return a download identifier.');
+        modelAction.id = id;
+        pollDownload(modelAction);
+      }
+    } catch (error) {
+      modelAction = null;
+      ollamaStatus.textContent = `Could not ${deleting ? 'delete' : 'download'} ${model}. ${error.message}`;
+    } finally {
+      syncActions();
+    }
+  }
+
+  pull.addEventListener('click', () => changeLocalModel(false));
+  remove.addEventListener('click', () => changeLocalModel(true));
+  pullRetry.addEventListener('click', () => pollDownload(modelAction));
+  syncActions();
 }

@@ -1,5 +1,5 @@
 """
-crawl_job.py — Wave-2 deep-knowledge: BFS deep-crawl job (crawl4ai
+crawl_job.py — Wave-2 deep-knowledge: BFS deep-crawl job (the crawl toolkit
 pipeline shape, Sangam-native).
 
 Sangam previously had no deep crawler: single-URL ingest plus a
@@ -9,7 +9,7 @@ is the crawl half:
 * BFS frontier with depth/page caps, same-domain filter (external
   links only when ``include_external`` is set), and a scorer
   (keyword relevance + path-depth score with optimal depth 3, the
-  crawl4ai defaults reduced to two plug-in points).
+  the crawl toolkit defaults reduced to two plug-in points).
 * SSRF gating: every discovered URL passes ``ingest_url.validate_url``
   unless ``allow_local`` is set — which exists ONLY for tests
   against a local fixture server and for explicitly local docs; the
@@ -116,7 +116,7 @@ def crawl_page_out(row: CrawlPage) -> dict:
 
 def score_url(url: str, keywords: list[str], depth: int,
               optimal_depth: int = OPTIMAL_DEPTH) -> float:
-    """Keyword relevance + path-depth score (crawl4ai's two scorers,
+    """Keyword relevance + path-depth score (the crawl toolkit's two scorers,
     reduced). Keyword hits count in the path/query tokens; depth
     scores 1.0 at the optimal depth and decays linearly away from
     it. A page with no keyword hits still scores on depth alone, so
@@ -359,7 +359,7 @@ async def run_crawl(
     and returned). Returns {seed_url, pages, indexed, errors} where
     each page carries url/parent_url/depth/file_id/title/chars.
     Frontier order per level is score-descending, capped by the
-    remaining page budget — crawl4ai's top-by-score frontier rule."""
+    remaining page budget — the crawl toolkit's top-by-score frontier rule."""
     from .ingest_url import validate_url, IngestUrlError
 
     keywords = keywords or []

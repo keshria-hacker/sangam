@@ -1,5 +1,5 @@
 ---
-id: archify
+id: typed-diagram-ir
 name: Architecture Diagrams
 category: engineering
 invocation: both

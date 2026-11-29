@@ -1,8 +1,8 @@
-"""Non-destructive SVG annotation overlays (SketchVLM salvage).
+"""Non-destructive SVG annotation overlays (the overlay contract salvage).
 
-SketchVLM's portable mechanism, read from its repo: a vision model
+the overlay contract's portable mechanism, read from its repo: a vision model
 explains itself by producing an *editable SVG overlay* on top of an
-input image — pointing, labelling and drawing — without modifying the
+input image — pointing, labelling and drawing — without moworkflow depthing the
 image itself. Sangam ports exactly that: validated annotations in
 normalised (0..1) coordinates, rendered as a standalone SVG overlay
 that sits over an image. No model is run here; the overlay is the

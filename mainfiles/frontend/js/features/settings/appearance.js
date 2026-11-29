@@ -19,16 +19,24 @@ export function applyAppearance() {
   const effective = theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     : theme;
-  root.setAttribute('data-theme', effective);
+  root.setAttribute('data-theme', effective === 'contrast' ? 'dark' : effective);
+  root.toggleAttribute('data-high-contrast', effective === 'contrast');
+  root.dataset.accent = getSetting('accentColor');
+  root.dataset.fontFamily = getSetting('fontFamily');
 
   const themeIcon = document.getElementById('themeToggle')?.querySelector('i');
-  if (themeIcon) themeIcon.className = effective === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+  if (themeIcon) themeIcon.className = effective === 'light' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
 
-  document.body.setAttribute('data-font-size', String(getSetting('fontSize') ?? 14));
+  const fontSize = getSetting('fontSize') ?? 14;
+  document.body.setAttribute('data-font-size', String(fontSize));
+  document.body.style.setProperty('--font-scale', String(fontSize / 15));
   document.body.setAttribute('data-density', String(getSetting('density') || 'comfortable'));
+  document.body.toggleAttribute('data-reduce-motion', Boolean(getSetting('reduceMotion')));
 
-  // Code highlight theme follows the effective theme (no separate setting).
-  const codeTheme = effective === 'dark' ? 'github-dark' : 'github';
+  const selectedCodeTheme = getSetting('codeTheme');
+  const codeTheme = selectedCodeTheme === 'auto' || effective === 'contrast'
+    ? (effective === 'light' ? 'github' : 'github-dark')
+    : selectedCodeTheme;
   const themeEl = document.getElementById('hljs-theme');
   if (themeEl && CODE_THEME_URLS[codeTheme]) {
     themeEl.href = CODE_THEME_URLS[codeTheme];
@@ -50,9 +58,12 @@ export function initAppearance() {
   if (wired) return;
   wired = true;
   document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (getSetting('theme') === 'system') applyAppearance();
+  });
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
-    if (!key || key === '*' || ['theme', 'fontSize', 'density'].includes(key)) {
+    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion'].includes(key)) {
       applyAppearance();
     }
   });

@@ -14,14 +14,14 @@
  */
 import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { renderMermaidSvg } from '../../shared/markdown.js';
 
 console.log('[Module] create/diagrams.js loaded');
 
 let catalogue = [];
-let brands = [];
 let renderSeq = 0;
-let lastSvg = null;
+const previewIds = new WeakMap();
 
 async function loadCatalogue() {
   if (catalogue.length) return catalogue;
@@ -31,11 +31,8 @@ async function loadCatalogue() {
 }
 
 async function loadBrands() {
-  try {
-    const data = await (await apiGet('/diagrams/brands')).json();
-    brands = (data && data.brands) || [];
-  } catch { brands = []; }
-  return brands;
+  const data = await (await apiGet('/diagrams/brands')).json();
+  return (data && data.brands) || [];
 }
 
 function download(filename, blob) {
@@ -50,30 +47,29 @@ async function renderPreview(root) {
   const editor = root.querySelector('[data-diag-editor]');
   const preview = root.querySelector('[data-diag-preview]');
   const code = editor.value;
-  lastSvg = null;
+  const seq = ++renderSeq;
+  previewIds.set(root, seq);
+  preview.replaceChildren();
   if (!window.mermaid) {
     preview.innerHTML = '<p class="settings-hint">Mermaid is not loaded yet (CDN) — the source below is still editable and lint still runs.</p>';
     return;
   }
-  const seq = ++renderSeq;
   try {
-    if (typeof window.mermaid.initialize === 'function') {
-      window.mermaid.initialize({ startOnLoad: false, theme: 'base' });
-    }
-    const { svg } = await window.mermaid.render(`batch7-diag-${seq}`, code);
-    if (seq !== renderSeq) return;
+    const svg = await renderMermaidSvg(code);
+    if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = svg;
-    lastSvg = preview.querySelector('svg');
   } catch (err) {
-    if (seq !== renderSeq) return;
+    if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = `<p class="team-error">Mermaid could not render this diagram: ${escapeHtml(err?.message || String(err))}</p>`;
   }
 }
 
-function renderBrandOptions(root) {
+function renderBrandOptions(root, brands) {
   const sel = root.querySelector('[data-diag-brand]');
+  const previous = sel.value;
   sel.innerHTML = '<option value="">Default style</option>' + brands.map((b) =>
     `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)} (${escapeHtml(b.accent)})</option>`).join('');
+  if (brands.some(({ id }) => id === previous)) sel.value = previous;
 }
 
 export async function renderDiagramsSection(bodyEl) {
@@ -86,7 +82,6 @@ export async function renderDiagramsSection(bodyEl) {
         statically checkable (accent count, node count, label length, title) — overlap and
         clipping are visual checks on the rendered diagram. Imports are best-effort:
         only basic shapes and connectors convert; the rest becomes warnings, never invented nodes.
-        <span data-diag-brand-form></span>
       </div>
       <details class="advanced-section"><summary>Advanced: brand style</summary>
       <div class="diagrams-brand-row">
@@ -103,110 +98,187 @@ export async function renderDiagramsSection(bodyEl) {
         <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
         <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-lint>Run lint</button>
+        <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
-        <label class="btn-secondary btn-sm" style="cursor:pointer">Import file
-          <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json">
-        </label>
+        <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
+        <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json">
       </div>
-      <div data-diag-lint-out></div>
-      <div data-diag-import-out></div>
+      <div data-diag-lint-out role="status"></div>
+      <div data-diag-import-out role="status"></div>
       <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
     </div>`;
 
   const picker = bodyEl.querySelector('[data-diag-picker]');
   const editor = bodyEl.querySelector('[data-diag-editor]');
+  const preview = bodyEl.querySelector('[data-diag-preview]');
   const lintOut = bodyEl.querySelector('[data-diag-lint-out]');
   const importOut = bodyEl.querySelector('[data-diag-import-out]');
+  const brandForm = bodyEl.querySelector('.diagrams-brand-row');
+  const brandName = brandForm.querySelector('[data-diag-brand-name]');
+  const brandAccent = brandForm.querySelector('[data-diag-brand-accent]');
+  const brandCreate = brandForm.querySelector('[data-diag-brand-create]');
+  let savedSource = '';
+  let savedBrand = JSON.stringify(['', '']);
+  let sourceRevision = 0;
+  let brandRevision = 0;
+  let lintRevision = 0;
+  let activeRequests = 0;
+  let debounce = null;
+  const readBrand = () => JSON.stringify([brandName.value, brandAccent.value]);
+  const syncBrand = () => setWorkspaceDraftStatus(brandForm, savedBrand !== readBrand());
+  const syncSource = () => setWorkspaceDraftStatus(editor, savedSource !== editor.value);
+  brandForm.addEventListener('input', syncBrand);
 
-  try {
-    const cats = await loadCatalogue();
-    picker.innerHTML = cats.map((c) =>
-      `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`).join('') +
-      `<p class="settings-hint">${cats.map((c) => `${escapeHtml(c.name)} — ${escapeHtml(c.use)}`).join(' · ')}</p>`;
-    picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const entry = cats.find((c) => c.id === btn.dataset.diagType);
-        if (entry) { editor.value = entry.template; renderPreview(bodyEl); }
-      });
-    });
-  } catch {
-    picker.innerHTML = '<p class="team-error">Catalogue unavailable.</p>';
+  async function post(path, payload) {
+    activeRequests += 1;
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    try {
+      return await (await apiPost(path, payload)).json();
+    } finally {
+      activeRequests -= 1;
+      bodyEl.toggleAttribute('data-workspace-pending-action', activeRequests > 0);
+    }
   }
 
-  await loadBrands();
-  renderBrandOptions(bodyEl);
+  async function refreshBrands() {
+    const revision = ++brandRevision;
+    const brands = await loadBrands();
+    if (bodyEl.isConnected && revision === brandRevision) renderBrandOptions(bodyEl, brands);
+  }
 
-  let debounce = null;
-  editor.addEventListener('input', () => {
+  function sourceChanged(delay = 0) {
+    sourceRevision += 1;
+    lintOut.replaceChildren();
+    importOut.replaceChildren();
+    syncSource();
     clearTimeout(debounce);
-    debounce = setTimeout(() => renderPreview(bodyEl), 400);
-  });
+    preview.replaceChildren();
+    if (delay) debounce = setTimeout(() => bodyEl.isConnected && renderPreview(bodyEl), delay);
+    else void renderPreview(bodyEl);
+  }
 
-  bodyEl.querySelector('[data-diag-brand-create]').addEventListener('click', async () => {
-    const name = bodyEl.querySelector('[data-diag-brand-name]').value.trim();
-    const accent = bodyEl.querySelector('[data-diag-brand-accent]').value.trim() || '#3A7BD5';
-    if (!name) { showToast({ type: 'info', title: 'Name your brand first' }); return; }
+  editor.addEventListener('input', () => sourceChanged(400));
+  function replaceSource(value) {
+    editor.value = value;
+    sourceChanged();
+  }
+
+  const confirmReplace = () => !editor.value || editor.value === savedSource || confirm('Replace the unsaved diagram source?');
+
+  async function renderCatalogue() {
     try {
-      await (await apiPost('/diagrams/brands', { name, accent })).json();
-      await loadBrands();
-      renderBrandOptions(bodyEl);
+      const cats = await loadCatalogue();
+      if (!bodyEl.isConnected) return;
+      picker.innerHTML = cats.map((c) =>
+        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`).join('') +
+        `<p class="settings-hint">${cats.map((c) => `${escapeHtml(c.name)} — ${escapeHtml(c.use)}`).join(' · ')}</p>`;
+      picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const entry = cats.find((c) => c.id === btn.dataset.diagType);
+          if (entry && confirmReplace()) replaceSource(entry.template);
+        });
+      });
+    } catch {
+      picker.innerHTML = '<p class="team-error">Catalogue unavailable.</p>';
+    }
+  }
+
+  brandCreate.addEventListener('click', async () => {
+    const submitted = readBrand();
+    const name = brandName.value.trim();
+    const accent = brandAccent.value.trim() || '#3A7BD5';
+    if (!name) { showToast({ type: 'info', title: 'Name your brand first' }); return; }
+    brandCreate.disabled = true;
+    try {
+      await post('/diagrams/brands', { name, accent });
+      if (!bodyEl.isConnected) return;
+      savedBrand = submitted;
+      syncBrand();
       showToast({ type: 'success', title: 'Brand saved' });
+      try { await refreshBrands(); }
+      catch { showToast({ type: 'error', title: 'Could not reload brand options' }); }
     } catch (err) {
-      showToast({ type: 'error', title: 'Could not save brand', message: err?.message || String(err) });
+      if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not save brand', message: err?.message || String(err) });
+    } finally {
+      brandCreate.disabled = false;
     }
   });
 
   bodyEl.querySelector('[data-diag-apply-brand]').addEventListener('click', async () => {
     const brandId = bodyEl.querySelector('[data-diag-brand]').value;
     if (!brandId) { showToast({ type: 'info', title: 'Pick a brand first' }); return; }
+    const revision = ++sourceRevision;
     try {
-      const data = await (await apiPost('/diagrams/brands/apply', { template: editor.value, brand_id: brandId })).json();
-      editor.value = data.mermaid || editor.value;
-      renderPreview(bodyEl);
+      const data = await post('/diagrams/brands/apply', { template: editor.value, brand_id: brandId });
+      if (!bodyEl.isConnected || revision !== sourceRevision) return;
+      replaceSource(data.mermaid || editor.value);
       showToast({ type: 'success', title: 'Brand applied' });
     } catch (err) {
-      showToast({ type: 'error', title: 'Could not apply brand', message: err?.message || String(err) });
+      if (bodyEl.isConnected && revision === sourceRevision) {
+        showToast({ type: 'error', title: 'Could not apply brand', message: err?.message || String(err) });
+      }
     }
   });
 
   bodyEl.querySelector('[data-diag-lint]').addEventListener('click', async () => {
+    const revision = ++lintRevision;
+    const source = editor.value;
+    const current = () => bodyEl.isConnected && lintRevision === revision && editor.value === source;
     try {
-      const data = await (await apiPost('/diagrams/lint', { mermaid: editor.value })).json();
+      const data = await post('/diagrams/lint', { mermaid: source });
+      if (!current()) return;
       const issues = data.issues || [];
       lintOut.innerHTML = issues.length
         ? `<ul>${issues.map((i) => `<li>[${escapeHtml(i.level)}] ${escapeHtml(i.rule)}: ${escapeHtml(i.message)}</li>`).join('')}</ul>`
         : '<p class="settings-hint">Lint passed — no statically checkable issues. Overlap/clipping still need a visual check.</p>';
       if (data.note) lintOut.innerHTML += `<p class="settings-hint">${escapeHtml(data.note)}</p>`;
     } catch (err) {
-      lintOut.innerHTML = `<p class="team-error">Lint failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (current()) lintOut.innerHTML = `<p class="team-error">Lint failed: ${escapeHtml(err?.message || String(err))}</p>`;
     }
   });
 
-  bodyEl.querySelector('[data-diag-import]').addEventListener('change', async (e) => {
+  const importInput = bodyEl.querySelector('[data-diag-import]');
+  bodyEl.querySelector('[data-diag-open-import]').addEventListener('click', () => importInput.click());
+  importInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const content = await file.text();
+    e.target.value = '';
+    if (!file || !confirmReplace()) return;
+    const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
     const format = name.endsWith('.drawio') || name.endsWith('.xml') ? 'drawio'
       : (name.endsWith('.excalidraw') ? 'excalidraw' : 'mermaid');
     try {
-      const data = await (await apiPost('/diagrams/import', { format, content })).json();
-      editor.value = data.mermaid || '';
+      const content = await file.text();
+      if (!bodyEl.isConnected || sourceRevision !== revision) return;
+      const data = await post('/diagrams/import', { format, content });
+      if (!bodyEl.isConnected || sourceRevision !== revision) return;
+      replaceSource(data.mermaid || '');
       importOut.innerHTML = (data.warnings || []).map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`).join('');
-      renderPreview(bodyEl);
     } catch (err) {
-      importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (bodyEl.isConnected && sourceRevision === revision) {
+        importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      }
     }
   });
 
+  bodyEl.querySelector('[data-diag-export-source]').addEventListener('click', () => {
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Enter a diagram first' }); return; }
+    download('diagram.mmd', new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
+    savedSource = editor.value;
+    syncSource();
+  });
+
+  const currentSvg = () => preview.querySelector('svg');
   bodyEl.querySelector('[data-diag-export-svg]').addEventListener('click', () => {
+    const lastSvg = currentSvg();
     if (!lastSvg) { showToast({ type: 'info', title: 'Diagram not rendered yet' }); return; }
     const text = new XMLSerializer().serializeToString(lastSvg);
     download('diagram.svg', new Blob([text], { type: 'image/svg+xml' }));
   });
 
   bodyEl.querySelector('[data-diag-export-png]').addEventListener('click', () => {
+    const lastSvg = currentSvg();
     if (!lastSvg) { showToast({ type: 'info', title: 'Diagram not rendered yet' }); return; }
     const text = new XMLSerializer().serializeToString(lastSvg);
     const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml;charset=utf-8' }));
@@ -222,4 +294,8 @@ export async function renderDiagramsSection(bodyEl) {
     img.onerror = () => { URL.revokeObjectURL(url); showToast({ type: 'error', title: 'PNG export failed' }); };
     img.src = url;
   });
+
+  await Promise.all([renderCatalogue(), refreshBrands().catch(() => {
+    if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });
+  })]);
 }

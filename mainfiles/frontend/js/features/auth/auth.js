@@ -6,7 +6,12 @@ import { getApiBaseUrl, apiFetch, apiPost } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
+import { initSettingsAccount } from '../../shared/settings_store.js';
 import { openSettings } from '../settings/open.js';
+import { restoreWorkspaceSession } from '../tabs/tabs.js';
+import { initDraftRecovery, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
+import { initTunePresetAccount } from '../composer/popovers.js';
+import { initDocumentDraftRecovery, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
 
 console.log('[Module] auth.js loaded');
 
@@ -79,10 +84,14 @@ export async function logout() {
   try {
     const res = await apiFetch('/auth/logout', {
       method: 'POST',
-      credentials: 'include',
     });
 
     if (res.ok) {
+      initSettingsAccount(null);
+      setDraftRecoveryEnabled(false);
+      setDocumentDraftRecoveryEnabled(false);
+      initTunePresetAccount(null);
+      localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
       // Reload the page to show the auth screen
       window.location.reload();
     } else {
@@ -345,6 +354,11 @@ export async function initializeAuth() {
         const user = await response.json();
         setProfile(user.username);
         elements.authOverlay.classList.add('hidden');
+        initSettingsAccount(user.username);
+        initDraftRecovery(user.username);
+        initDocumentDraftRecovery(user.username);
+        initTunePresetAccount(user.username);
+        restoreWorkspaceSession(user.username);
         startApplication();
         return;
       }
@@ -430,6 +444,11 @@ async function submitAuthForm(event) {
     localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
     setProfile(data.username);
     elements.authOverlay.classList.add('hidden');
+    initSettingsAccount(data.username);
+    initDraftRecovery(data.username);
+    initDocumentDraftRecovery(data.username);
+    initTunePresetAccount(data.username);
+    restoreWorkspaceSession(data.username);
     showToast({ type: 'success', title: registering ? 'Account created' : 'Signed in', message: `Welcome, ${data.username}.` });
     startApplication();
   } catch (err) {

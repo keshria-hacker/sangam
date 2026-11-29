@@ -1,4 +1,4 @@
-"""Response quality tests: no-ai-slop cleanup, ADHD-friendly formatting."""
+"""Response quality tests: the slop lint cleanup, ADHD-friendly formatting."""
 from __future__ import annotations
 
 import os

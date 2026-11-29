@@ -1,5 +1,5 @@
 """
-analytics/events.py — local-first event recording (openpanel-style).
+analytics/events.py — local-first event recording (the analytics feed-style).
 
 Opt-in via FEATURE_ANALYTICS. Events are aggregate-friendly only: a type
 plus small JSON properties. Message content and prompts are NEVER stored.
@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Well-known event types emitted across the backend.
 MESSAGE_SENT = "message_sent"
+CHAT_STREAM_SAMPLE = "chat_stream_sample"
 TEAM_RUN = "team_run"
 LESSON_STARTED = "lesson_started"
 IMAGE_GENERATED = "image_generated"
@@ -68,15 +69,12 @@ async def record_event(
     # Phase 8 C: respect the per-user analyticsOptIn setting.
     try:
         from ..models import UserPreference
-        import json as _json
-        # db is an AsyncSession; get the user's preference.
+
         pref = await db.get(UserPreference, user_id)
-        if pref and pref.settings_json:
-            s = _json.loads(pref.settings_json)
-            if not s.get('analyticsOptIn', False):
-                return False
-        else:
-            # No settings => opt-in not granted.
+        if not pref or not pref.settings_json:
+            return False
+        preferences = json.loads(pref.settings_json)
+        if not isinstance(preferences, dict) or preferences.get("analyticsOptIn") is not True:
             return False
     except Exception:
         # On error, do not record (privacy-conservative).

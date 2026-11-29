@@ -1,6 +1,6 @@
 """
 goal_models.py — Wave-2 deep-knowledge: Goal + Task threads
-(paperclip port, single-user scope only).
+(the runs mirror port, single-user scope only).
 
 Sangam previously could not represent "work that remains open": the
 only "goals" were free-text strings on a spec payload. These tables
@@ -19,7 +19,7 @@ module (or goals_routes) is imported.
   things Sangam already has — a team-run id, a workflow id, or a
   notebook id — so a task links to the run that closed it.
 * ``status_version`` is an optimistic-concurrency counter, bumped
-  on every status change (paperclip's ``statusVersion``).
+  on every status change (the runs mirror's ``statusVersion``).
 
 Deliberately NOT ported: companies, multi-user, budgets, org chart.
 """

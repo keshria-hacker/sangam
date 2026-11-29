@@ -3,9 +3,7 @@ api_routes/code_agent_routes.py — Code Agent (autonomous coding) endpoints.
 Sangam-native; no external product names in the API.
 """
 import json
-from pathlib import Path
-
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +44,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             data = {"kind": step.kind, "content": step.content}
             if step.tool_name:
                 data["tool"] = step.tool_name
+            if step.approval_id:
+                data["approval_id"] = step.approval_id
             yield f"data: {json.dumps(data)}\n\n"
         yield "data: {\"kind\": \"end\"}\n\n"
 
@@ -74,7 +74,8 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
 
     max_steps = max(1, min(int(payload.max_steps or 8), 15))
     # Only allow known-safe chat tools
-    tool_names = [t for t in (payload.tools or CHAT_AGENT_TOOLS) if t in CHAT_AGENT_TOOLS]
+    requested_tools = CHAT_AGENT_TOOLS if payload.tools is None else payload.tools
+    tool_names = [name for name in requested_tools if name in CHAT_AGENT_TOOLS]
 
     async def _stream():
         async for step in run_agent(message, model_id, db,
@@ -92,23 +93,33 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
 
 
 @router.get("/designs/{project_id}/{filename:path}")
-async def serve_design_file(project_id: str, filename: str):
+async def serve_design_file(project_id: str, filename: str, request: Request):
     """Serve a generated design file for the sandboxed preview iframe."""
     from fastapi import HTTPException
-    # Only allow safe project ids and html/css/js assets
+    # Keep a preview within the selected project, including resolved paths.
     if not project_id.replace("-", "").replace("_", "").isalnum():
         raise HTTPException(status_code=400, detail="Bad project id")
     if ".." in filename or filename.startswith("/"):
         raise HTTPException(status_code=400, detail="Bad filename")
     from ..tools.builtin import _get_workspace_root
-    target = (_get_workspace_root() / "designs" / project_id / filename).resolve()
     root = (_get_workspace_root() / "designs").resolve()
-    if root not in target.parents and target != root:
-        raise HTTPException(status_code=403, detail="Outside designs root")
+    project = root / project_id
+    target = (project / filename).resolve()
+    if project not in target.parents:
+        raise HTTPException(status_code=403, detail="Outside design project")
+    if target.suffix.lower() not in {
+        ".html", ".css", ".js", ".mjs", ".json", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+        ".avif", ".ico", ".svg", ".woff", ".woff2", ".ttf",
+    }:
+        raise HTTPException(status_code=404, detail="Not a preview asset")
     if not target.is_file():
         raise HTTPException(status_code=404, detail="Not found")
-    media = "text/html" if target.suffix == ".html" else None
-    return FileResponse(str(target), media_type=media)
+    media = "text/html" if target.suffix.lower() == ".html" else None
+    ancestors = " ".join(["'self'", *getattr(request.app.state, "design_frame_origins", [])])
+    return FileResponse(str(target), media_type=media, headers={
+        "Content-Security-Policy": f"sandbox allow-scripts; frame-ancestors {ancestors}; object-src 'none'",
+        "X-Frame-Options": "SAMEORIGIN",
+    })
 
 
 class CodeMapIn(BaseModel):

@@ -258,14 +258,14 @@ provider_configs:
     - stream_optimized
     timeout_seconds: 30.0
     weight: 2.0
-  omniroute:
+  gateway:
     cost_per_1k_tokens: 0.0
     enabled: true
     error_rate_threshold: 0.05
     latency_baseline_ms: 50.0
     max_concurrent_requests: 10
     priority: 0
-    provider_id: omniroute
+    provider_id: gateway
     quality_score: 0.75
     retry_attempts: 3
     retry_backoff_factor: 2.0

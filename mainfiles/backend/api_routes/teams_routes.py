@@ -8,11 +8,13 @@ returned for the UI to render.
 """
 from __future__ import annotations
 
+from contextlib import aclosing
+
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import settings
+from ..auth import get_current_user
 from ..feature_flags import is_enabled
 from ..database import get_db
 from ..teams import TeamError, list_teams, run_team
@@ -67,6 +69,7 @@ async def run_team_stream_endpoint(
     payload: TeamRunIn,
     request: Request,
     db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """Stream a team run as SSE: per-specialist output + synthesis."""
     _require_teams()
@@ -81,11 +84,13 @@ async def run_team_stream_endpoint(
     run_id = new_run_id()
 
     async def _gen():
-        async for event in stream_team_run(payload.team_id, payload.task, model_id, db, run_id=run_id):
-            # Check if client disconnected
-            if await request.is_disconnected():
-                break
-            yield format_sse(event)
+        async with aclosing(stream_team_run(
+            payload.team_id, payload.task, model_id, db, run_id=run_id, user_id=user.id,
+        )) as events:
+            async for event in events:
+                if await request.is_disconnected():
+                    break
+                yield format_sse(event)
 
     return StreamingResponse(_gen(), media_type="text/event-stream")
 
@@ -96,12 +101,12 @@ class TeamStopIn(BaseModel):
 
 
 @router.post("/teams/stop-agent")
-async def stop_agent_endpoint(payload: TeamStopIn):
+async def stop_agent_endpoint(payload: TeamStopIn, user=Depends(get_current_user)):
     """Stop a single specialist mid-stream via task cancellation."""
     _require_teams()
     from ..teams.streaming import stop_specialist
 
-    stopped = stop_specialist(payload.run_id, payload.agent_id)
+    stopped = stop_specialist(payload.run_id, payload.agent_id, user_id=user.id)
     return {"run_id": payload.run_id, "agent_id": payload.agent_id, "stopped": stopped}
 
 

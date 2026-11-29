@@ -4,6 +4,16 @@
  * former dom.js were merged to remove duplicated exports like $, $$,
  * createEl, debounce, trapFocus and the class helpers).
  */
+export function webLink(value) {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 
 import { FILE_ICON_MAP, SUPPORTED_FILE_EXTENSIONS, NON_CHAT_MARKERS } from './constants.js';
 
@@ -99,6 +109,24 @@ export function debounce(fn, delay) {
     clearTimeout(timeoutId);
     timeoutId = setTimeout(() => fn(...args), delay);
   };
+}
+
+let workspaceDraftUnloadWired = false;
+
+export function setWorkspaceDraftStatus(root, dirty, { warnOnUnload = true } = {}) {
+  root.toggleAttribute('data-workspace-own-unload', !warnOnUnload);
+  const value = String(dirty);
+  if (root.dataset.workspaceDraft === value) return;
+  root.dataset.workspaceDraft = value;
+  root.dispatchEvent(new Event('sangam:workspace-draft-changed', { bubbles: true }));
+  if (!workspaceDraftUnloadWired) {
+    workspaceDraftUnloadWired = true;
+    window.addEventListener('beforeunload', (event) => {
+      if (!document.querySelector('[data-workspace-draft="true"]:not([data-workspace-own-unload])')) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+  }
 }
 
 /**

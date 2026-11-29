@@ -201,10 +201,11 @@ def test_benchmark_api_503_with_no_model(client, monkeypatch):
     assert "No model is configured" in r.text
 
 
-def test_benchmark_api_remote_needs_explicit_flag(client):
+@pytest.mark.parametrize("model_id", ["openai:gpt-4o", "openrouter::fixture/ollama-named-model"])
+def test_benchmark_api_remote_needs_explicit_flag(client, model_id):
     h = _auth_headers(client)
     r = client.post("/api/models/benchmark",
-                    json={"model_id": "openai:gpt-4o"}, headers=h)
+                    json={"model_id": model_id}, headers=h)
     assert r.status_code == 422, r.text
 
 
@@ -212,6 +213,7 @@ def test_benchmark_api_stores_and_lists(client, monkeypatch):
     h = _auth_headers(client)
 
     async def _fake_stream(model_id, messages, db, max_tokens=None, **kw):
+        assert model_id == "ollama::llama3.1"
         yield _Chunk("Hello ", None)
         yield _Chunk("world", 4)
 
@@ -238,3 +240,58 @@ def test_ollama_pull_503_when_unreachable(client, monkeypatch):
     r = client.post("/api/models/ollama/pull", json={"model": "llama3.1"}, headers=h)
     assert r.status_code == 503, r.text
     assert "ollama serve" in r.text
+
+
+@pytest.mark.parametrize(("status_frames", "status", "detail"), [
+    (['{"status":"pulling manifest"}', '{"status":"success"}'], "success", ""),
+    (['{"status":"pulling manifest"}'], "error", "before confirming success"),
+    (['{"error":"Fixture remote error"}'], "error", "Fixture remote error"),
+])
+def test_ollama_pull_requires_terminal_confirmation(monkeypatch, status_frames, status, detail):
+    from contextlib import contextmanager
+
+    class PullResponse:
+        def raise_for_status(self):
+            return None
+
+        def iter_lines(self):
+            yield from status_frames
+
+    @contextmanager
+    def stream(method, url, **kwargs):
+        assert method == "POST" and url.endswith("/api/pull")
+        assert kwargs["json"]["model"] == "fixture:latest"
+        yield PullResponse()
+
+    monkeypatch.setattr(fit_routes, "_PULLS", {"fixture": {"status": "pulling", "detail": ""}})
+    monkeypatch.setattr(fit_routes.httpx, "stream", stream)
+    fit_routes._pull_worker("fixture", "fixture:latest")
+    record = fit_routes._PULLS["fixture"]
+    assert record["status"] == status
+    assert detail in record["detail"] if detail else record["detail"] == ""
+
+
+def test_ollama_pull_reuses_the_active_download(client, monkeypatch):
+    import httpx
+
+    h = _auth_headers(client)
+    workers = []
+
+    class FixtureWorker:
+        def __init__(self, target, args, daemon):
+            workers.append(args)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(fit_routes, "_PULLS", {})
+    monkeypatch.setattr(fit_routes.httpx, "get", lambda *a, **k: httpx.Response(
+        200, request=httpx.Request("GET", "http://test/api/tags")))
+    # Replace only this module's threading reference, preserving the real lock
+    # and the thread pool used for ASGI and the SQLite test database.
+    monkeypatch.setattr(fit_routes, "threading", type("FixtureThreading", (), {"Thread": FixtureWorker}))
+    first = client.post("/api/models/ollama/pull", json={"model": "fixture"}, headers=h)
+    second = client.post("/api/models/ollama/pull", json={"model": "fixture:latest"}, headers=h)
+    assert first.status_code == second.status_code == 202
+    assert first.json()["id"] == second.json()["id"]
+    assert workers == [(first.json()["id"], "fixture")]

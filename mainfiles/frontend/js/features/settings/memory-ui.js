@@ -35,13 +35,24 @@ export function renderMemorySection(host) {
   const list = host.querySelector('[data-mem-list]');
   const tidy = host.querySelector('[data-mem-tidy]');
   let searchTimer = null;
+  let listRequest = 0;
+  let statsRequest = 0;
+  const deletionIds = new Set();
+
+  const updatePending = () => host.toggleAttribute(
+    'data-workspace-pending-action', tidy.disabled || deletionIds.size > 0,
+  );
 
   async function renderList(query) {
+    if (!host.isConnected) return;
+    const request = ++listRequest;
+    const isCurrent = () => host.isConnected && listRequest === request;
     list.innerHTML = '<div class="memory-empty">Loading&hellip;</div>';
     try {
       const params = new URLSearchParams({ limit: '30' });
       if (query) params.set('q', query);
       const memories = await (await apiFetch(`/memory?${params.toString()}`)).json();
+      if (!isCurrent()) return;
       if (!memories.length) {
         list.innerHTML = `<div class="memory-empty">${query ? 'No memories match.' : 'Nothing remembered yet. Sangam will remember facts, preferences, and corrections automatically.'}</div>`;
         return;
@@ -50,31 +61,22 @@ export function renderMemorySection(host) {
         <div class="memory-row" data-id="${escapeHtml(m.id)}">
           <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(m.kind)}</span>
           <span class="memory-text">${escapeHtml(m.content)}</span>
-          <button class="memory-del" type="button" title="Forget this memory" aria-label="Forget this memory">&times;</button>
+          <button class="memory-del" type="button" title="Forget this memory" aria-label="Forget this memory"${deletionIds.has(m.id) ? ' disabled' : ''}>&times;</button>
         </div>`).join('');
-      list.querySelectorAll('.memory-del').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const row = btn.closest('.memory-row');
-          const id = row?.dataset.id;
-          if (!id) return;
-          try {
-            await apiDelete(`/memory/${encodeURIComponent(id)}`);
-            row.remove();
-            showToast({ type: 'success', title: 'Memory forgotten' });
-            await refresh();
-          } catch {
-            showToast({ type: 'error', title: 'Could not delete memory' });
-          }
-        });
-      });
     } catch {
-      list.innerHTML = '<div class="memory-empty">Could not load memories.</div>';
+      if (!isCurrent()) return;
+      list.innerHTML = `<div class="memory-empty" role="status">Could not load memories.
+        <button type="button" class="btn-secondary btn-sm" data-mem-retry>Retry memory search</button></div>`;
     }
   }
 
-  async function refresh() {
+  async function refreshStats() {
+    if (!host.isConnected) return;
+    const request = ++statsRequest;
+    const isCurrent = () => host.isConnected && statsRequest === request;
     try {
       const data = await (await apiFetch('/memory/stats')).json();
+      if (!isCurrent()) return;
       const byKind = data.by_kind || {};
       stats.innerHTML =
         `<span class="memory-stat"><strong>${data.total || 0}</strong>memories</span>` +
@@ -82,26 +84,61 @@ export function renderMemorySection(host) {
           `<span class="memory-stat"><strong>${byKind[kind] || 0}</strong>${kind}</span>`
         ).join('');
     } catch {
-      stats.innerHTML = '<span class="memory-stat">unavailable</span>';
+      if (isCurrent()) stats.innerHTML = '<span class="memory-stat">unavailable</span>';
     }
-    await renderList(search.value.trim());
   }
+
+  function refresh() {
+    clearTimeout(searchTimer);
+    refreshStats();
+    renderList(search.value.trim());
+  }
+
+  list.addEventListener('click', async (event) => {
+    if (event.target.closest('[data-mem-retry]')) {
+      search.focus();
+      renderList(search.value.trim());
+      return;
+    }
+    const button = event.target.closest('.memory-del');
+    const id = button?.closest('.memory-row')?.dataset.id;
+    if (!id || deletionIds.has(id)) return;
+    deletionIds.add(id);
+    button.disabled = true;
+    updatePending();
+    try {
+      await apiDelete(`/memory/${encodeURIComponent(id)}`);
+      showToast({ type: 'success', title: 'Memory forgotten' });
+      refresh();
+    } catch {
+      showToast({ type: 'error', title: 'Could not delete memory' });
+    } finally {
+      deletionIds.delete(id);
+      const current = list.querySelector(`.memory-row[data-id="${CSS.escape(id)}"] .memory-del`);
+      if (current) current.disabled = false;
+      updatePending();
+    }
+  });
 
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
+    ++listRequest;
     searchTimer = setTimeout(() => renderList(search.value.trim()), 250);
   });
   tidy.addEventListener('click', async () => {
+    if (tidy.disabled) return;
     tidy.disabled = true;
+    updatePending();
     try {
       const result = await (await apiPost('/memory/consolidate', {})).json();
       showToast({ type: 'success', title: 'Memory tidied',
         message: `${result.pruned || 0} pruned, ${result.decayed || 0} decayed.` });
-      await refresh();
+      refresh();
     } catch {
       showToast({ type: 'error', title: 'Could not tidy memories' });
     } finally {
       tidy.disabled = false;
+      updatePending();
     }
   });
 

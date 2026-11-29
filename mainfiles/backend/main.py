@@ -2,6 +2,7 @@
 main.py — application entrypoint. Run with:
     uvicorn main:app --reload --port 8001
 """
+import re
 import sys
 import time
 import uuid
@@ -20,7 +21,7 @@ from .api import public_router
 from .api import router as api_router
 from .auth import get_current_user, verify_csrf
 from .auth import router as auth_router
-from .config import BASE_DIR, settings
+from .config import APP_VERSION, BASE_DIR, settings
 from .database import init_db
 from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
@@ -100,9 +101,9 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Process-Time"] = f"{process_time:.4f}"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
 
@@ -133,6 +134,23 @@ def create_app() -> FastAPI:
         (BASE_DIR / "history").mkdir(parents=True, exist_ok=True)
         (BASE_DIR / "logs").mkdir(parents=True, exist_ok=True)
         await init_db()
+        # Model gateway: legacy installs stored the configured gateway
+        # API key under the old provider id; migrate it once so the
+        # renamed gateway module keeps working.
+        try:
+            from .database import AsyncSessionLocal
+            from .models import ProviderKey
+            async with AsyncSessionLocal() as _s:
+                row = await _s.get(ProviderKey, "omniroute")
+                if row is not None:
+                    _enc = row.api_key_encrypted
+                    await _s.delete(row)
+                    await _s.flush()
+                    if await _s.get(ProviderKey, "gateway") is None:
+                        _s.add(ProviderKey(provider_id="gateway", api_key_encrypted=_enc))
+                    await _s.commit()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"Gateway key migration skipped: {exc}")
         # Foundation F1/F2: unify tools + skills into the extension registry.
         # Best-effort — the API works even if extension init fails.
         try:
@@ -236,6 +254,10 @@ def create_app() -> FastAPI:
         debug=settings.DEBUG,
         lifespan=lifespan,
     )
+    app.state.design_frame_origins = [
+        origin for origin in _cors_origins
+        if re.fullmatch(r"https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?", origin)
+    ]
 
     # Add security headers (applied to every response)
     class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -244,7 +266,7 @@ def create_app() -> FastAPI:
 
             # Content Security Policy - strict but allows inline scripts/styles for SPA
             # 'unsafe-eval' needed for some JS frameworks; 'unsafe-inline' for inline event handlers/styles
-            response.headers["Content-Security-Policy"] = (
+            response.headers.setdefault("Content-Security-Policy", (
                 "default-src 'self'; "
                 "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
                 "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
@@ -255,13 +277,13 @@ def create_app() -> FastAPI:
                 "frame-ancestors 'none'; "
                 "base-uri 'self'; "
                 "form-action 'self'"
-            )
+            ))
 
             # Additional security headers
             response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["X-Frame-Options"] = "DENY"
+            response.headers.setdefault("X-Frame-Options", "DENY")
             response.headers["X-XSS-Protection"] = "1; mode=block"
-            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
             response.headers["Permissions-Policy"] = (
                 "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
                 "magnetometer=(), microphone=(), payment=(), usb=()"
@@ -291,6 +313,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Sangam-Incomplete-Providers", "Content-Disposition"],
     )
 
     # Add CSRF validation middleware (after CORS, before protected routes)
@@ -336,7 +359,7 @@ def create_app() -> FastAPI:
         checks = {
             "status": "healthy",
             "app": settings.APP_NAME,
-            "version": "1.0.0",
+            "version": APP_VERSION,
             "database": "unknown",
             "ollama": "unknown",
         }

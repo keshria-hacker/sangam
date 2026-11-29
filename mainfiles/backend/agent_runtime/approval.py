@@ -1,7 +1,7 @@
 """agent_runtime/approval.py — async approval channel (Batch 10).
 
-claw-code's portable lesson (out-of-context notification routing) +
-coucou's ambient approval UX, on top of Sangam's existing approval
+the async approvals's portable lesson (out-of-context notification routing) +
+the approvals tray's ambient approval UX, on top of Sangam's existing approval
 backend — NOT a replacement for it:
 
 * The per-run approval policy (default/automatic/always_ask), the

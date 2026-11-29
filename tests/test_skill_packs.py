@@ -42,8 +42,8 @@ def test_list_packs_finds_bundled_packs(pack_state_tmp):
     packs = {p.name: p for p in list_packs()}
     assert {"spec-driven", "diagramming", "science-essentials", "agent-loop"} <= set(packs)
     assert packs["spec-driven"].skills == ["sdd-workflow"]
-    assert packs["spec-driven"].source == "github/spec-kit"
-    assert packs["diagramming"].skills == ["archify"]
+    assert packs["spec-driven"].source == "github/the spec chain"
+    assert packs["diagramming"].skills == ["typed-diagram-ir"]
     assert set(packs["science-essentials"].skills) == {
         "literature-review", "data-analysis", "citation-hygiene",
         "science-lit-review", "citation-verify",
@@ -73,29 +73,29 @@ def test_enabled_pack_skill_roots(pack_state_tmp):
     assert enabled_pack_skill_roots() == []
     enable_pack("diagramming")
     roots = enabled_pack_skill_roots()
-    assert len(roots) == 1 and (roots[0] / "archify" / "SKILL.md").exists()
+    assert len(roots) == 1 and (roots[0] / "typed-diagram-ir" / "SKILL.md").exists()
 
 
 def test_registry_picks_up_pack_skills(pack_state_tmp):
     from backend.skills.registry import get_registry
 
-    assert "archify" not in get_registry().skills
+    assert "typed-diagram-ir" not in get_registry().skills
     enable_pack("diagramming")
-    assert "archify" in get_registry().skills
-    skill = get_registry().get("archify")
+    assert "typed-diagram-ir" in get_registry().skills
+    skill = get_registry().get("typed-diagram-ir")
     assert "Mermaid" in skill.description or "mermaid" in skill.prompt_template.lower()
     disable_pack("diagramming")
-    assert "archify" not in get_registry().skills
+    assert "typed-diagram-ir" not in get_registry().skills
 
 
 def test_pack_skills_do_not_clobber_user_skills(pack_state_tmp, tmp_path):
     """A user skill with the same id wins over the pack skill."""
     import backend.skills.registry as reg_mod
 
-    user_root = tmp_path / "user_skills" / "archify"
+    user_root = tmp_path / "user_skills" / "typed-diagram-ir"
     user_root.mkdir(parents=True)
     (user_root / "SKILL.md").write_text(
-        "---\nid: archify\nname: My Archify\ncategory: engineering\n"
+        "---\nid: typed-diagram-ir\nname: My architecture diagrams\ncategory: engineering\n"
         "invocation: both\ndescription: user version\n---\nuser prompt",
         encoding="utf-8",
     )
@@ -104,7 +104,7 @@ def test_pack_skills_do_not_clobber_user_skills(pack_state_tmp, tmp_path):
         skills_root=tmp_path / "user_skills",
         extra_roots=[pack.skills_root],
     )
-    assert reg.get("archify").description == "user version"
+    assert reg.get("typed-diagram-ir").description == "user version"
 
 
 def test_pack_extensions_registered(pack_state_tmp):

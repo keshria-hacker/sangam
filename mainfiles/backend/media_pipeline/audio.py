@@ -1,4 +1,4 @@
-"""Audio depth, cloning-free (VoiceStudio salvage).
+"""Audio depth, cloning-free (the voice studio salvage).
 
 Pure helpers — no engine, no model, no reference audio anywhere:
 
@@ -97,7 +97,7 @@ def join_chunk_gaps(n_chunks: int, gap_ms: int = 250) -> list[int]:
 # ---------------------------------------------------------------- audiobook
 
 def segment_seed(seed: int, chapter_index: int, span_index: int) -> int:
-    """Deterministic per-span seed (VoiceStudio's ``segment_seed``)."""
+    """Deterministic per-span seed (the voice studio's ``segment_seed``)."""
     digest = hashlib.sha256(
         f"{seed}:{chapter_index}:{span_index}".encode()).hexdigest()
     return int(digest[:8], 16)

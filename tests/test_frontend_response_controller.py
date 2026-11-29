@@ -80,6 +80,29 @@ class FrontendResponseControllerTests(unittest.TestCase):
         """)
         self.assertEqual([item for item in seen if item[0] == "text"], [["text", "valid"]])
 
+    def test_sequence_gap_flushes_valid_prefix_and_rejects_suffix(self):
+        result = self._run_controller_script("""
+            const seen = [];
+            const controller = createResponseController({
+              textDelta: (text) => seen.push(['text', text]),
+              messageEnd: () => seen.push(['end']),
+              error: (error) => seen.push(['error', error.code]),
+            });
+            const send = (data) => controller.handleSSE({event:'response_event', data});
+            send({type:'message_start', sequence:0});
+            send({type:'text_start', sequence:1});
+            send({type:'text_delta', sequence:2, content:'Valid prefix'});
+            send({type:'text_delta', sequence:4, content:'A later fragment'});
+            send({type:'text_end', sequence:5});
+            send({type:'message_end', sequence:6});
+            controller.handleSSE({event:'message', data:'[DONE]'});
+            console.log(JSON.stringify({seen, terminal: controller.terminal}));
+        """)
+        self.assertEqual(result, {
+            "seen": [["text", "Valid prefix"], ["error", "missing_response_event"]],
+            "terminal": True,
+        })
+
     def test_buffer_coalesces_multiple_deltas_before_flush(self):
         """Verify that multiple rapid text_delta events are coalesced into a single flush."""
         seen = self._run_controller_script("""

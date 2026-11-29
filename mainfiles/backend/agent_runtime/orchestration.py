@@ -4,22 +4,22 @@ Converges the three parallel orchestration systems onto single,
 testable primitives. No model calls here — the caller supplies a
 ``review`` callable / task runner; this module owns the shape.
 
-* :class:`TaskGraph` — superpowers §12 + mattpocock §14 subagent-per-
+* :class:`TaskGraph` — the task graph §12 + mattpocock §14 subagent-per-
   task: tasks with blocking edges, a ready frontier (tasks whose deps
   are done), fresh context per task (the caller creates it — the graph
   never reuses a task's context for another task), a review gate per
   task, and a branch review at the end. ``four_stop_rule`` encodes
-  superpowers' only-4-stop-reasons contract (irreversible/destructive,
+  the task graph' only-4-stop-reasons contract (irreversible/destructive,
   security-sensitive, side-effect outside the worktree, plan broken).
-* Hive mode (munder-difflin §11): :func:`drain_inbox` (an agent drains
+* Hive mode (the teams design §11): :func:`drain_inbox` (an agent drains
   its inbox before finishing) and :func:`escalate_critical_only`
   (routine traffic is resolved by the coordinator; only destructive /
   spend / scope / conflict items reach the human tray).
-* Orca §10 typed nodes: :class:`AskNode` (blocking question with a
+* teams §10 typed nodes: :class:`AskNode` (blocking question with a
   timeout) and :class:`GateNode` (human-or-rule decision before an edge
   proceeds); :func:`handoff_to_worktree` moves ownership to a fresh
   worktree + fresh context (not a subagent call in the same context).
-* Overmind §6: :func:`propose_from_eval` — after a cassette/replay run,
+* the eval proposer §6: :func:`propose_from_eval` — after a cassette/replay run,
   PROPOSE (never silently apply) a model/prompt change with the eval
   delta as evidence.
 """
@@ -40,7 +40,7 @@ FOUR_STOP_REASONS = (
 
 
 def four_stop_rule(reason: str) -> dict:
-    """superpowers 'rulings, not stalls': only 4 reasons may stop a run.
+    """the task graph 'rulings, not stalls': only 4 reasons may stop a run.
 
     Anything else must be recorded as a decision and the run continues.
     Returns {stop: bool, reason, ruling}.
@@ -192,7 +192,7 @@ def drain_inbox(inbox: list[dict]) -> dict:
 
 
 def escalate_critical_only(items: list[dict]) -> dict:
-    """God-orchestrator escalation contract (munder-difflin).
+    """God-orchestrator escalation contract (the teams design).
 
     Routine items are resolved by the coordinator (``handled``);
     only items matching destructive / spend / scope / conflict /
@@ -212,7 +212,7 @@ def escalate_critical_only(items: list[dict]) -> dict:
 # ------------------------------------------------------------ ask/gate nodes
 @dataclass
 class AskNode:
-    """Orca blocking ask: coordinator/worker question with a timeout."""
+    """teams blocking ask: coordinator/worker question with a timeout."""
 
     id: str
     question: str
@@ -233,7 +233,7 @@ class AskNode:
 
 @dataclass
 class GateNode:
-    """Orca decision gate: a DAG edge proceeds only on an explicit pass."""
+    """teams decision gate: a DAG edge proceeds only on an explicit pass."""
 
     id: str
     rule: str  # human-readable rule, e.g. "human approves the plan"
@@ -256,7 +256,7 @@ class GateNode:
 
 def handoff_to_worktree(repo: str | Path, parent_dir: str | Path,
                         name: str, branch: str | None = None) -> dict:
-    """Orca ownership handoff: move work to a FRESH worktree + context.
+    """teams ownership handoff: move work to a FRESH worktree + context.
 
     This is not a subagent call in the same context: the caller gets a
     new worktree path and must start a fresh context there. Raises
@@ -274,7 +274,7 @@ def handoff_to_worktree(repo: str | Path, parent_dir: str | Path,
 # --------------------------------------------------------- optimise from evals
 def propose_from_eval(eval_before: dict, eval_after: dict,
                       change: dict) -> dict:
-    """Overmind optimisation loop, proposal-only (never silently applied).
+    """the eval proposer optimisation loop, proposal-only (never silently applied).
 
     ``eval_before``/``eval_after`` are {score, cases, passed} style
     summaries from a cassette/replay run; ``change`` describes the

@@ -2,7 +2,7 @@
 backend.voice — local-first text-to-speech and speech-to-text.
 
 Engines are pluggable and optional (kokoro, faster-whisper, any
-OpenAI-compatible audio server such as a local VoiceStudio backend).
+OpenAI-compatible audio server such as a local the voice studio backend).
 Nothing here is imported at app startup cost: engines load lazily on
 first use, and every failure degrades to "engine unavailable".
 """

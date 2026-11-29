@@ -2,24 +2,172 @@
 api_routes/chats_routes.py — chat CRUD, user preferences, rolling summary,
 and per-message feedback endpoints.
 """
-from datetime import UTC, datetime
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, time, timedelta
+import json
+from hashlib import sha256
+import re
 
-from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel
-from sqlalchemy import select
+from anyio import CancelScope
+from fastapi import Depends, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field, StrictBool, model_validator
+from sqlalchemy import and_, func, literal, or_, select, text, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import llm
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import Chat, Message
+from ..models import (
+    Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
+    ChatTurnFailure, Message, Project,
+    SavedChatArtifact, SavedChatCode, User, UserPreference,
+)
+from ..providers import get_catalog_model
 from ..schemas import (
     ChatDetailOut,
     ChatOut,
     FeedbackIn,
+    MessageOut,
+    _parse_evidence_json,
 )
-from .common import router
+from ..tools.charts import CHART_MIME, LINE_CHART_MIME, create_bar_chart, create_line_chart
+from .artifacts_routes import (
+    ArtifactIn, locked_reply, saved_family_version, stage_artifact, stage_reply_artifact,
+    stage_reply_document, visible_reply_family,
+)
+from .chat_media import prune_generated_media
+from .common import chat_text_matches, router, visible_chat_scope
+from .files_routes import read_file_preview
+from .media_routes import media_file_response, read_media_items
+from .projects_routes import _owned_project, lock_owned_project, project_context_revision
+
+
+class ChatHistoryConflict(Exception):
+    def __init__(self):
+        super().__init__("The conversation changed. Load the latest conversation before sending again.")
+
+
+def chat_history_revision(message_ids: Iterable[str]) -> str | None:
+    ids = sorted(message_ids)
+    return sha256("\0".join(ids).encode("utf-8")).hexdigest() if ids else None
+
+
+async def _chat_artifact_links(db: AsyncSession, chat_id: str, user_id: str):
+    query = (
+        select(SavedChatArtifact.message_id, SavedChatArtifact.position,
+               ArtifactVersion.artifact_id, SavedChatArtifact.revision_id)
+        .join(Message, Message.id == SavedChatArtifact.message_id)
+        .join(ArtifactVersion, ArtifactVersion.id == SavedChatArtifact.revision_id)
+        .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
+        .where(Message.chat_id == chat_id, SavedChatArtifact.user_id == user_id, Artifact.user_id == user_id)
+    )
+    return (await db.execute(query)).all()
+
+
+def _generated_artifact_payload(item: dict) -> ArtifactIn:
+    content = item.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise HTTPException(status_code=422, detail="This generated artifact has no source to save.")
+    title = item.get("title")
+    title = title.strip() if isinstance(title, str) else ""
+    mime = item.get("mime")
+    kind = item.get("type")
+    language = item.get("language")
+    if mime in (CHART_MIME, LINE_CHART_MIME):
+        try:
+            raw = json.loads(content)
+        except (ValueError, RecursionError):
+            raw = None
+        if not isinstance(raw, dict):
+            raise HTTPException(status_code=422, detail="This chart data is unavailable.")
+        builder = create_line_chart if mime == LINE_CHART_MIME else create_bar_chart
+        chart = builder(raw.get("title"), raw.get("rows"))
+        if "error" in chart:
+            raise HTTPException(status_code=422, detail=chart["error"])
+        return ArtifactIn(title=chart["title"], type="chart", content=json.dumps(chart, ensure_ascii=False))
+    if kind == "html" or mime == "text/html":
+        kind, language = "code", "html"
+    elif kind in ("mermaid", "diagram") or mime == "text/x-mermaid":
+        kind, language = "diagram", None
+    elif kind in ("markdown", "doc", "text") or mime in ("text/markdown", "text/plain"):
+        kind = "code" if kind == "code" else "doc"
+    if kind not in ("doc", "diagram", "code", "design"):
+        raise HTTPException(status_code=422, detail="This generated artifact type cannot open in Documents.")
+    if kind != "code" or not isinstance(language, str) or not re.fullmatch(r"[a-zA-Z0-9_+.-]{1,32}", language):
+        language = None
+    return ArtifactIn(title=title or "Generated artifact", type=kind, language=language, content=content)
+
+
+async def read_chat_history_revision(db: AsyncSession, chat_id: str) -> str | None:
+    return chat_history_revision(await db.scalars(select(Message.id).where(Message.chat_id == chat_id)))
+
+
+async def record_reply_failure(db: AsyncSession, chat_id: str, message_id: str, user_id: str, details: dict) -> None:
+    locked = await db.execute(
+        update(Chat).where(*_chat_scope(chat_id, user_id)).values(updated_at=Chat.updated_at)
+    )
+    reply = await db.scalar(select(Message.id).where(
+        Message.id == message_id, Message.chat_id == chat_id, Message.role == "assistant",
+    )) if locked.rowcount == 1 else None
+    if reply is None:
+        await db.rollback()
+        return
+    failure = await db.get(ChatReplyFailure, (user_id, message_id))
+    serialized = json.dumps(details)
+    if failure:
+        failure.details_json = serialized
+    else:
+        db.add(ChatReplyFailure(user_id=user_id, message_id=message_id, details_json=serialized))
+    await db.commit()
+
+
+async def record_turn_failure(db: AsyncSession, chat_id: str | None, user_id: str, attempt_id: str, details: dict) -> bool:
+    # Serialize competing attempts for the same account and scope before upserting.
+    lock = (update(Chat).where(*_chat_scope(chat_id, user_id)).values(updated_at=Chat.updated_at)
+            if chat_id else update(User).where(User.id == user_id).values(username=User.username))
+    if (await db.execute(lock)).rowcount != 1:
+        await db.rollback()
+        return False
+    slot = chat_id or "new"
+    failure = await db.get(ChatTurnFailure, (user_id, slot))
+    serialized = json.dumps(details)
+    if failure:
+        failure.attempt_id = attempt_id
+        failure.details_json = serialized
+    else:
+        db.add(ChatTurnFailure(user_id=user_id, slot=slot, chat_id=chat_id, attempt_id=attempt_id, details_json=serialized))
+    await db.commit()
+    return True
+
+
+async def advance_chat_history(
+    db: AsyncSession, chat_id: str, previous_revision: str | None, model: str | None = None,
+    *, user_id: str,
+) -> None:
+    values = {"updated_at": datetime.now(UTC)}
+    if model is not None:
+        values["model"] = model
+    # Acquire the chat's write lock before checking its saved messages.
+    result = await db.execute(
+        update(Chat).where(Chat.id == chat_id, visible_chat_scope(user_id))
+        .values(**values).execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1 or await read_chat_history_revision(db, chat_id) != previous_revision:
+        raise ChatHistoryConflict()
+
+
+async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str) -> bool:
+    preference = await db.get(UserPreference, user_id)
+    if not preference or not preference.settings_json:
+        return True
+    try:
+        values = json.loads(preference.settings_json)
+    except (ValueError, TypeError):
+        return True
+    return not isinstance(values, dict) or values.get("newChatUsesSavedMemory") is not False
 
 
 @router.post("/chats", response_model=ChatDetailOut)
@@ -28,15 +176,28 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
     body = await request.json()
     title = body.get("title", "New chat")
     model_id = body.get("model")
+    project_id = body.get("project_id")
+    project = None
+    if project_id is not None:
+        if not isinstance(project_id, str) or len(project_id) != 12:
+            raise HTTPException(status_code=422, detail="Choose a valid project.")
+        await lock_owned_project(db, project_id, current_user.id)
+        project = await _owned_project(db, project_id, current_user.id)
+        if project.archived_at is not None:
+            raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
+        model_id = model_id or project.default_model
 
-    if not model_id:
+    if not isinstance(model_id, str) or not model_id:
         raise HTTPException(status_code=400, detail="Model is required")
 
-    model_info = llm._resolve_model(model_id)
+    model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
     if not model_info:
         raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
 
-    chat = Chat(title=title[:60], model=model_id)
+    use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
+        db, current_user.id
+    )
+    chat = Chat(title=title[:60], model=model_id, project_id=project_id, use_saved_memory=use_saved_memory)
     db.add(chat)
     await db.flush()
     await db.commit()
@@ -49,18 +210,63 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         chat_id=chat.id,
         created_at=chat.created_at,
         updated_at=chat.updated_at,
+        use_saved_memory=chat.use_saved_memory,
         message_count=0,
+        project_id=chat.project_id,
+        project_allows_model_tools=project.allow_model_tools if project else True,
+        project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
+        project_context_revision=project_context_revision(project),
     )
 
 
 @router.get("/chats", response_model=list[ChatOut])
-async def list_chats(db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
-    """List chats newest-first. Messages are loaded with selectinload — a lazy
-    load here would raise MissingGreenlet inside the async response loop."""
-    result = await db.execute(
-        select(Chat).order_by(Chat.updated_at.desc()).limit(100).options(selectinload(Chat.messages))
+async def list_chats(
+    db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+    q: str = Query(default="", max_length=200),
+    archived: bool = False,
+    group_name: str | None = Query(default=None, max_length=80),
+    model: str | None = Query(default=None, max_length=200),
+    updated_since: date | None = None,
+    updated_through: date | None = None,
+    tag: str | None = Query(default=None, max_length=40),
+    source: str | None = Query(default=None, max_length=500),
+    project_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{12}$"),
+):
+    """List recent chats or search saved titles and message text."""
+    query = select(Chat).where(
+        visible_chat_scope(current_user.id), Chat.archived_at.is_not(None) if archived else Chat.archived_at.is_(None),
     )
-    chats = result.scalars().unique().all()
+    if group_name:
+        query = query.where(Chat.group_name == group_name)
+    if project_id:
+        query = query.where(Chat.project_id == project_id)
+    if model:
+        query = query.where(or_(Chat.model == model, Chat.messages.any(Message.model == model)))
+    if tag:
+        tagged = text(
+            "EXISTS (SELECT 1 FROM messages AS msg, "
+            "json_each(CASE WHEN json_valid(msg.labels_json) THEN msg.labels_json END, '$.tags') AS tag "
+            "WHERE msg.chat_id = chats.id AND lower(tag.value) = lower(:search_tag))"
+        ).bindparams(search_tag=tag)
+        query = query.where(tagged)
+    if source:
+        cited = text(
+            "EXISTS (SELECT 1 FROM messages AS msg, "
+            "json_each(CASE WHEN json_valid(msg.citations_json) THEN msg.citations_json END) AS citation "
+            "WHERE msg.chat_id = chats.id AND CASE WHEN citation.type = 'object' THEN "
+            "(json_extract(citation.value, '$.source_id') = :source "
+            "OR json_extract(citation.value, '$.url') = :source) ELSE 0 END)"
+        ).bindparams(source=source)
+        query = query.where(cited)
+    if updated_since and updated_through and updated_since > updated_through:
+        raise HTTPException(status_code=422, detail="The start date must be before or equal to the end date.")
+    if updated_since:
+        query = query.where(Chat.updated_at >= datetime.combine(updated_since, time.min))
+    if updated_through and updated_through < date.max:
+        query = query.where(Chat.updated_at < datetime.combine(updated_through + timedelta(days=1), time.min))
+    if term := q.strip():
+        query = query.where(chat_text_matches(term))
+    chats = await db.scalars(query.order_by(Chat.updated_at.desc(), Chat.id).limit(100))
 
     return [
         ChatOut(
@@ -68,9 +274,11 @@ async def list_chats(db: AsyncSession = Depends(get_db), current_user=Depends(ge
             title=chat.title,
             model=chat.model,
             summary=chat.summary,
+            archived_at=chat.archived_at,
+            group_name=chat.group_name,
+            project_id=chat.project_id,
             created_at=chat.created_at,
             updated_at=chat.updated_at,
-            message_count=len(chat.messages),
         )
         for chat in chats
     ]
@@ -83,13 +291,15 @@ async def export_chat(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Export a chat as Markdown (open-webui parity) for download."""
+    """Export a chat as Markdown (open chat platform patterns parity) for download."""
+    from urllib.parse import quote
+
     from fastapi.responses import PlainTextResponse
 
     if format not in ("markdown", "md"):
         raise HTTPException(status_code=400, detail="Unsupported format (use markdown)")
     result = await db.execute(
-        select(Chat).where(Chat.id == chat_id).options(selectinload(Chat.messages))
+        select(Chat).where(*_chat_scope(chat_id, current_user.id)).options(selectinload(Chat.messages))
     )
     chat = result.scalar_one_or_none()
     if not chat:
@@ -107,44 +317,497 @@ async def export_chat(
         lines.append("")
     markdown = "\n".join(lines).rstrip() + "\n"
     safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
+    ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
+    disposition = f'attachment; filename="{ascii_title}.md"; filename*=UTF-8\'\'{quote(safe_title + ".md", safe="")}'
     return PlainTextResponse(
         markdown,
         media_type="text/markdown",
-        headers={"Content-Disposition": f'attachment; filename="{safe_title}.md"'},
+        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
     )
+
+
+class ChatBranchIn(BaseModel):
+    message_id: str = Field(min_length=1, max_length=12)
+    content: str | None = Field(default=None, min_length=1, max_length=100_000)
+    model: str = Field(min_length=1)
+
+
+@router.post("/chats/{chat_id}/branches", status_code=201)
+async def branch_chat(
+    chat_id: str,
+    payload: ChatBranchIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    content = payload.content.strip() if payload.content is not None else None
+    if content == "":
+        raise HTTPException(status_code=422, detail="The edited prompt is empty.")
+    if not llm._resolve_model(payload.model):
+        raise HTTPException(status_code=400, detail="Select an available model.")
+    source = await db.scalar(
+        select(Chat).where(*_chat_scope(chat_id, current_user.id)).options(selectinload(Chat.messages))
+    )
+    if source is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    cutoff = next((index for index, message in enumerate(source.messages)
+                   if message.id == payload.message_id), None)
+    if cutoff is None:
+        raise HTTPException(status_code=409, detail="The message changed. Reopen the conversation to refresh it.")
+    source_message = source.messages[cutoff]
+    if content is not None and source_message.role != "user":
+        raise HTTPException(status_code=409, detail="Only a user prompt can be edited.")
+
+    now = datetime.now(UTC)
+    title = content if content is not None else source.title
+    branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
+                  instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
+                  owner_id=source.owner_id,
+                  use_saved_memory=source.use_saved_memory,
+                  archive_retention_days=source.archive_retention_days,
+                  created_at=now, updated_at=now)
+    db.add(branch)
+    await db.flush()
+    copied_count = cutoff if content is not None else cutoff + 1
+    copies = {}
+    for message in source.messages[:copied_count]:
+        copy = Message(
+            chat_id=branch.id, role=message.role, content=message.content,
+            model=message.model, file_ids=message.file_ids, response_time=message.response_time,
+            media_json=message.media_json, tool_calls_json=message.tool_calls_json,
+            citations_json=message.citations_json, artifacts_json=message.artifacts_json,
+            generation_json=message.generation_json, labels_json=message.labels_json,
+            created_at=message.created_at,
+        )
+        copies[message.id] = copy
+        db.add(copy)
+    linked = [link for link in await _chat_artifact_links(db, chat_id, current_user.id) if link.message_id in copies]
+    code_links = [
+        link for link in await db.scalars(select(SavedChatCode)
+            .join(Message, Message.id == SavedChatCode.message_id)
+            .where(Message.chat_id == chat_id, SavedChatCode.user_id == current_user.id))
+        if link.message_id in copies
+    ]
+    media_links = [
+        link for link in await db.scalars(select(ChatMediaReference)
+            .join(Message, Message.id == ChatMediaReference.message_id).where(Message.chat_id == chat_id))
+        if link.message_id in copies
+    ]
+    copied_replies = {message_id: copy for message_id, copy in copies.items() if copy.role == "assistant"}
+    if copied_replies:
+        origins = dict((await db.execute(select(ChatReplyOrigin.message_id, ChatReplyOrigin.origin_message_id)
+            .join(Message, Message.id == ChatReplyOrigin.message_id).where(Message.chat_id == chat_id))).all())
+    if linked or code_links or media_links or copied_replies:
+        await db.flush()
+        db.add_all(SavedChatArtifact(
+            user_id=current_user.id, message_id=copies[link.message_id].id,
+            position=link.position, revision_id=link.revision_id,
+        ) for link in linked)
+        db.add_all(SavedChatCode(
+            user_id=current_user.id, message_id=copies[link.message_id].id,
+            source_digest=link.source_digest, revision_id=link.revision_id,
+        ) for link in code_links)
+        db.add_all(ChatMediaReference(message_id=copies[link.message_id].id, media_id=link.media_id)
+                   for link in media_links)
+        if copied_replies:
+            db.add_all(ChatReplyOrigin(message_id=copy.id, origin_message_id=origins.get(message_id, message_id))
+                       for message_id, copy in copied_replies.items())
+    if content is not None:
+        db.add(Message(chat_id=branch.id, role="user", content=content,
+                       file_ids=source_message.file_ids, media_json=source_message.media_json, created_at=now))
+    await db.commit()
+    return {
+        "id": branch.id,
+        "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
+    }
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/artifacts/{position}")
+async def save_generated_artifact(
+    chat_id: str,
+    message_id: str,
+    position: int = Path(ge=0, le=99),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Save one artifact from the authoritative reply, reusing the account's original revision."""
+    message = await locked_reply(db, chat_id, message_id, current_user.id)
+    artifacts = _parse_evidence_json(message.artifacts_json)
+    if position >= len(artifacts):
+        raise HTTPException(status_code=404, detail="This generated artifact is no longer in the reply.")
+
+    payload = _generated_artifact_payload(artifacts[position])
+    result = await stage_reply_artifact(db, message, current_user.id, position, payload)
+    await db.commit()
+    return result
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/document")
+async def save_reply_document(
+    chat_id: str,
+    message_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    message = await locked_reply(db, chat_id, message_id, current_user.id)
+    result = await stage_reply_document(db, message, current_user.id)
+    await db.commit()
+    return result
+
+
+class CodeDocumentIn(BaseModel):
+    content: str = Field(min_length=1, max_length=1_000_000)
+    language: str = Field(default="", pattern=r"^[a-zA-Z0-9_+.-]{0,32}$")
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/code-document")
+async def save_code_document(
+    chat_id: str,
+    message_id: str,
+    payload: CodeDocumentIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    message = await locked_reply(db, chat_id, message_id, current_user.id)
+    if not payload.content.strip():
+        raise HTTPException(status_code=422, detail="This code selection is empty.")
+    language = payload.language.lower()
+    source_digest = sha256(f"{language}\0{payload.content}".encode("utf-8")).hexdigest()
+    linked = await db.get(SavedChatCode, (current_user.id, message.id, source_digest))
+    if linked:
+        version = await db.get(ArtifactVersion, linked.revision_id)
+        artifact_id = version.artifact_id
+    else:
+        family = visible_reply_family(message.id, current_user.id)
+        version = await saved_family_version(
+            db, family, SavedChatCode, current_user.id, SavedChatCode.source_digest == source_digest,
+        )
+        if version is None:
+            title = f"Chat code ({language})" if language else "Chat code"
+            artifact, version = stage_artifact(db, current_user.id,
+                ArtifactIn(title=title, type="code", language=language, content=payload.content))
+            artifact_id = artifact.id
+        else:
+            artifact_id = version.artifact_id
+        await db.flush()
+        await db.execute(insert(SavedChatCode).from_select(
+            ["user_id", "message_id", "source_digest", "revision_id"],
+            family.with_only_columns(literal(current_user.id), Message.id, literal(source_digest), literal(version.id)),
+        ).on_conflict_do_nothing())
+    await db.commit()
+    return {"id": artifact_id, "revision_id": version.id}
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)
 async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     """Get a chat by ID."""
-    result = await db.execute(
-        select(Chat).where(Chat.id == chat_id).options(selectinload(Chat.messages))
-    )
+    result = await db.execute(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     chat = result.scalar_one_or_none()
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
 
-    return ChatDetailOut(
+    project = await db.scalar(select(Project).where(
+        Project.id == chat.project_id, Project.user_id == current_user.id,
+    )) if chat.project_id else None
+    linked = {(link.message_id, link.position): {"id": link.artifact_id, "revision_id": link.revision_id}
+              for link in await _chat_artifact_links(db, chat_id, current_user.id)}
+
+    # Keep one database cursor and send bounded chunks of the existing JSON contract.
+    messages = await db.stream_scalars(
+        select(Message).where(Message.chat_id == chat.id).order_by(Message.created_at)
+        .execution_options(yield_per=200)
+    )
+    details = ChatDetailOut(
         id=chat.id,
         title=chat.title,
         model=chat.model,
-        chat_id=chat.id,
         created_at=chat.created_at,
         updated_at=chat.updated_at,
-        message_count=len(chat.messages),
-        messages=list(chat.messages),
+        instructions=chat.instructions,
+        use_saved_memory=chat.use_saved_memory,
+        archived_at=chat.archived_at,
+        group_name=chat.group_name,
+        project_id=chat.project_id,
+        project_allows_model_tools=project.allow_model_tools if project else True,
+        project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
+        project_context_revision=project_context_revision(project),
     )
+
+    async def stream_history():
+        chunk = bytearray(b'{"messages":[')
+        message_ids: list[str] = []
+        try:
+            async for message in messages:
+                if message_ids:
+                    chunk.extend(b",")
+                entry = MessageOut.model_validate(message)
+                for position, artifact in enumerate(entry.artifacts):
+                    artifact.pop("saved_artifact", None)
+                    if reference := linked.get((message.id, position)):
+                        artifact["saved_artifact"] = reference
+                chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
+                message_ids.append(message.id)
+                if len(chunk) >= 64 * 1024:
+                    yield bytes(chunk)
+                    chunk.clear()
+        finally:
+            with CancelScope(shield=True):
+                await messages.close()
+        details.message_count = len(message_ids)
+        details.history_revision = chat_history_revision(message_ids)
+        chunk.extend(b"],")
+        chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
+        yield bytes(chunk)
+
+    return StreamingResponse(stream_history(), media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/chat/last-failed-turn")
+async def get_last_failed_turn(
+    chat_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{12}$"),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    if chat_id:
+        row = (await db.execute(
+            select(ChatTurnFailure.attempt_id, ChatTurnFailure.details_json)
+            .select_from(Chat).outerjoin(ChatTurnFailure, and_(
+                ChatTurnFailure.chat_id == Chat.id, ChatTurnFailure.user_id == current_user.id,
+            )).where(*_chat_scope(chat_id, current_user.id))
+        )).one_or_none()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    else:
+        row = await db.get(ChatTurnFailure, (current_user.id, "new"))
+    attempt = {"id": row.attempt_id, **json.loads(row.details_json)} if row and row.attempt_id else None
+    return JSONResponse({"attempt": attempt}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/chats/{chat_id}/messages/{message_id}/last-failure")
+async def get_last_reply_failure(
+    chat_id: str,
+    message_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    row = (await db.execute(
+        select(Message.id, ChatReplyFailure.details_json)
+        .join(Chat, Chat.id == Message.chat_id)
+        .outerjoin(ChatReplyFailure, and_(
+            ChatReplyFailure.message_id == Message.id, ChatReplyFailure.user_id == current_user.id,
+        ))
+        .where(*_chat_scope(chat_id, current_user.id), Message.id == message_id, Message.role == "assistant")
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Saved reply not found")
+    return JSONResponse({"attempt": json.loads(row.details_json) if row.details_json else None},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get("/chats/{chat_id}/messages/{message_id}/attachments/{attachment_id}")
+async def get_chat_attachment(
+    chat_id: str,
+    message_id: str,
+    attachment_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Read a saved attachment only through an accessible message that references it."""
+    source = (await db.execute(
+        select(Message.file_ids, Message.media_json, ChatGeneratedMedia.content.label("generated_content"),
+               ChatGeneratedMedia.mime_type.label("generated_mime"),
+               ChatGeneratedMedia.filename.label("generated_filename")).select_from(Message)
+        .join(Chat, Chat.id == Message.chat_id)
+        .outerjoin(ChatMediaReference, and_(
+            ChatMediaReference.message_id == Message.id, ChatMediaReference.media_id == attachment_id,
+        ))
+        .outerjoin(ChatGeneratedMedia, ChatGeneratedMedia.id == ChatMediaReference.media_id)
+        .where(*_chat_scope(chat_id, current_user.id), Message.id == message_id)
+    )).one_or_none()
+    if source is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if source.generated_content is not None:
+        return Response(source.generated_content, media_type=source.generated_mime, headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'inline; filename="{source.generated_filename}"',
+        })
+    if attachment_id in (source.file_ids or "").split(",") and re.fullmatch(r"[a-f0-9]{12}", attachment_id):
+        preview = await read_file_preview(attachment_id, db, current_user.id)
+        return JSONResponse(preview.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+    if any(item.get("id") == attachment_id and not item.get("generated") for item in read_media_items(source.media_json)):
+        return media_file_response(attachment_id, user_id=current_user.id)
+    raise HTTPException(status_code=404, detail="Attachment not found in this message")
+
+
+class ChatInstructionsIn(BaseModel):
+    instructions: str | None = Field(max_length=2000)
+    expected_instructions: str | None = Field(max_length=2000)
+    use_saved_memory: StrictBool | None = None
+    expected_use_saved_memory: StrictBool | None = None
+    archive_retention_days: int | None = Field(default=None, strict=True, ge=0, le=3650)
+    expected_archive_retention_days: int | None = Field(default=None, strict=True, ge=0, le=3650)
+
+    @model_validator(mode="after")
+    def require_preference_revisions(self):
+        supplied = {"use_saved_memory", "expected_use_saved_memory"} & self.model_fields_set
+        if supplied and (self.use_saved_memory is None or self.expected_use_saved_memory is None):
+            raise ValueError("Provide the saved-memory choice and its previously read value.")
+        retention = {"archive_retention_days", "expected_archive_retention_days"} & self.model_fields_set
+        if len(retention) == 1:
+            raise ValueError("Provide the archive retention setting and its previously read value.")
+        return self
+
+
+class ChatRenameIn(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    group_name: str | None = Field(default=None, max_length=80)
+
+
+class ChatArchiveIn(BaseModel):
+    archived: bool
+
+
+@router.put("/chats/{chat_id}/archive")
+async def set_chat_archived(
+    chat_id: str,
+    payload: ChatArchiveIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    archived_at = func.coalesce(Chat.archived_at, datetime.now(UTC)) if payload.archived else None
+    result = await db.execute(
+        update(Chat).where(*_chat_scope(chat_id, current_user.id))
+        .values(archived_at=archived_at, updated_at=Chat.updated_at)
+        .returning(Chat.archived_at)
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    await db.commit()
+    return {"archived_at": row.archived_at}
+
+
+@router.patch("/chats/{chat_id}")
+async def rename_chat(
+    chat_id: str,
+    payload: ChatRenameIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    fields = payload.model_dump(exclude_unset=True)
+    if not fields:
+        raise HTTPException(status_code=422, detail="Provide a title or group.")
+    if "title" in fields:
+        fields["title"] = (payload.title or "").strip()
+        if not fields["title"]:
+            raise HTTPException(status_code=422, detail="Enter a conversation title.")
+    if "group_name" in fields:
+        fields["group_name"] = (payload.group_name or "").strip() or None
+    result = await db.execute(update(Chat).where(*_chat_scope(chat_id, current_user.id))
+                              .values(**fields, updated_at=Chat.updated_at))
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    await db.commit()
+    return fields
+
+
+def _chat_scope(chat_id: str, user_id: str):
+    return Chat.id == chat_id, visible_chat_scope(user_id)
+
+
+@router.get("/privacy/archive-review")
+async def list_archive_review(
+    db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """List archived chats whose configured review dates have arrived."""
+    days = func.coalesce(Chat.archive_retention_days, Project.archive_retention_days).label("days")
+    now = datetime.now(UTC)
+    rows = await db.stream(
+        select(Chat.id, Chat.title, Chat.archived_at, Project.name.label("project_name"), days)
+        .outerjoin(Project, Chat.project_id == Project.id)
+        .where(visible_chat_scope(current_user.id), Chat.archived_at <= now - timedelta(days=1), days > 0)
+        .order_by(Chat.archived_at, Chat.id)
+        .execution_options(yield_per=100)
+    )
+    items = []
+    try:
+        async for row in rows:
+            archived = row.archived_at
+            if archived.tzinfo is None:
+                archived = archived.replace(tzinfo=UTC)
+            review_date = archived + timedelta(days=row.days)
+            if review_date > now:
+                continue
+            items.append({
+                "id": row.id, "title": row.title, "project_name": row.project_name,
+                "archived_at": archived.isoformat(), "review_at": review_date.isoformat(),
+            })
+            if len(items) > 50:
+                break
+    finally:
+        await rows.close()
+    return JSONResponse({"conversations": items[:50], "more": len(items) > 50},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get("/chats/{chat_id}/instructions")
+async def get_chat_instructions(
+    chat_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    result = await db.execute(select(Chat.instructions, Chat.use_saved_memory, Chat.archive_retention_days).where(
+        *_chat_scope(chat_id, current_user.id)
+    ))
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return {"instructions": row.instructions, "use_saved_memory": row.use_saved_memory,
+            "archive_retention_days": row.archive_retention_days}
+
+
+@router.put("/chats/{chat_id}/instructions")
+async def save_chat_instructions(
+    chat_id: str,
+    payload: ChatInstructionsIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    instructions = (payload.instructions or "").strip() or None
+    scope = _chat_scope(chat_id, current_user.id)
+    query = update(Chat).where(*scope, Chat.instructions == payload.expected_instructions)
+    fields = {"instructions": instructions}
+    if payload.use_saved_memory is not None:
+        query = query.where(Chat.use_saved_memory == payload.expected_use_saved_memory)
+        fields["use_saved_memory"] = payload.use_saved_memory
+    if "archive_retention_days" in payload.model_fields_set:
+        query = query.where(Chat.archive_retention_days == payload.expected_archive_retention_days)
+        fields["archive_retention_days"] = payload.archive_retention_days
+    result = await db.execute(query.values(**fields, updated_at=Chat.updated_at))
+    if not result.rowcount:
+        if await db.scalar(select(Chat.id).where(*scope)) is None:
+            raise HTTPException(status_code=404, detail="Chat not found")
+        raise HTTPException(status_code=409, detail="Chat preferences changed in another view. Reload them before saving.")
+    await db.commit()
+    return fields
 
 
 @router.delete("/chats/{chat_id}", status_code=204)
-async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    # Lock the chat before gathering assets so a parallel reply cannot leave unreferenced media.
     result = await db.execute(
-        select(Chat).where(Chat.id == chat_id).options(selectinload(Chat.messages))
+        update(Chat).where(*_chat_scope(chat_id, current_user.id))
+        .values(updated_at=Chat.updated_at).returning(Chat).options(selectinload(Chat.messages))
     )
     chat = result.scalar_one_or_none()
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    media_ids = (await db.scalars(select(ChatMediaReference.media_id)
+        .join(Message, Message.id == ChatMediaReference.message_id)
+        .where(Message.chat_id == chat_id).distinct())).all()
     await db.delete(chat)
+    await db.flush()
+    await prune_generated_media(db, media_ids)
     await db.commit()
 
 
@@ -161,9 +824,9 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/chats/{chat_id}/summary")
-async def get_chat_summary(chat_id: str, db: AsyncSession = Depends(get_db)):
+async def get_chat_summary(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     """Return the chat's rolling summary and key topics."""
-    chat = await db.get(Chat, chat_id)
+    chat = await db.scalar(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     if chat is None:
         raise HTTPException(status_code=404, detail="Chat not found")
     return {
@@ -174,18 +837,47 @@ async def get_chat_summary(chat_id: str, db: AsyncSession = Depends(get_db)):
     }
 
 
+class MessageLabelsIn(BaseModel):
+    pinned: bool = False
+    favorite: bool = False
+    tags: list[str] = Field(default_factory=list, max_length=12)
+
+
+@router.put("/messages/{message_id}/labels")
+async def save_message_labels(
+    message_id: str,
+    payload: MessageLabelsIn,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    tags = list(dict.fromkeys(tag.strip() for tag in payload.tags if tag.strip()))
+    if any(len(tag) > 40 for tag in tags):
+        raise HTTPException(status_code=422, detail="Each tag can have up to 40 characters.")
+    labels = {"pinned": payload.pinned, "favorite": payload.favorite, "tags": tags}
+    result = await db.execute(update(Message).where(
+        Message.id == message_id, Message.chat_id.in_(select(Chat.id).where(visible_chat_scope(current_user.id))),
+    ).values(labels_json=json.dumps(labels)))
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="Message not found")
+    await db.commit()
+    return labels
+
+
 @router.post("/messages/{message_id}/feedback")
 async def submit_feedback(
     message_id: str,
     body: FeedbackIn,
     db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     """Record quality feedback (thumbs up/down) on an assistant message.
 
     Sending the same value again clears the feedback (toggle-off undo), so a
     mis-click is recoverable. A note is optional free-text context.
     """
-    msg = await db.get(Message, message_id)
+    msg = await db.scalar(select(Message).join(Chat).where(
+        Message.id == message_id, visible_chat_scope(current_user.id),
+    ))
     if msg is None:
         raise HTTPException(status_code=404, detail="Message not found")
 
@@ -225,6 +917,7 @@ def _append_evidence_json(value):
 
 class AppendMessagesIn(BaseModel):
     messages: list[dict]  # [{role, content, tool_calls?, citations?, artifacts?}]
+    expected_history_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 @router.post("/chats/{chat_id}/messages")
@@ -232,9 +925,16 @@ async def append_messages(chat_id: str, payload: AppendMessagesIn,
                           db: AsyncSession = Depends(get_db),
                           current_user=Depends(get_current_user)):
     """Append messages to a chat (used by Agent mode, which bypasses /chat/stream)."""
-    chat = (await db.execute(select(Chat).where(Chat.id == chat_id))).scalar_one_or_none()
+    chat = await db.scalar(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    previous_revision = await read_chat_history_revision(db, chat_id)
+    if "expected_history_revision" in payload.model_fields_set and payload.expected_history_revision != previous_revision:
+        raise HTTPException(status_code=409, detail=str(ChatHistoryConflict()))
+    try:
+        await advance_chat_history(db, chat_id, previous_revision, user_id=current_user.id)
+    except ChatHistoryConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     saved = []
     for m in payload.messages:
         role = m.get("role", "user")
@@ -247,7 +947,9 @@ async def append_messages(chat_id: str, payload: AppendMessagesIn,
                       artifacts_json=_append_evidence_json(m.get("artifacts")),
                       created_at=datetime.now(UTC))
         db.add(msg)
-        saved.append(role)
-    chat.updated_at = datetime.now(UTC)
+        saved.append(msg)
+    await db.flush()
+    message_ids = [msg.id for msg in saved]
+    history_revision = await read_chat_history_revision(db, chat_id)
     await db.commit()
-    return {"ok": True, "saved": saved}
+    return {"ok": True, "saved": [msg.role for msg in saved], "message_ids": message_ids, "history_revision": history_revision}

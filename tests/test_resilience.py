@@ -330,6 +330,27 @@ async def test_stream_with_resilience_non_retryable_raises_fast():
 
 
 @needs_providers_pkg
+async def test_stream_with_resilience_reports_provider_wait_without_opening_circuit():
+    provider_id = "test-provider-wait"
+    request = httpx.Request("POST", "https://provider.example.test/chat")
+    response = httpx.Response(429, request=request, headers={"Retry-After": "31"})
+    calls = 0
+
+    async def factory():
+        nonlocal calls
+        calls += 1
+        raise httpx.HTTPStatusError("Too many requests", request=request, response=response)
+        yield "never"  # pragma: no cover
+
+    for _ in range(6):
+        with pytest.raises(httpx.HTTPStatusError):
+            async for _ in providers_pkg._stream_with_resilience(provider_id, factory):
+                pass
+    assert calls == 6
+    assert providers_pkg.breakers.get(provider_id).state == providers_pkg.CircuitState.CLOSED
+
+
+@needs_providers_pkg
 async def test_stream_with_resilience_open_circuit_raises():
     breaker = providers_pkg.breakers.get("test-open")
     for _ in range(5):

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm, websearch
 from ..auth import get_current_user
-from ..config import settings
+from ..config import APP_VERSION, settings
 from ..database import get_db
 from ..models import ProviderKey
 from ..schemas import (
@@ -125,18 +125,23 @@ async def refresh_provider_models(provider_id: str, db: AsyncSession = Depends(g
 
 
 @router.get("/websearch")
-async def get_websearch(q: str, max_results: int = 5):
+async def get_websearch(
+    q: str, max_results: int = 5, expected_search_provider: websearch.WebSearchProvider | None = None,
+):
     """Live web search. Works out of the box via DuckDuckGo (no key); upgrade
     by setting WEB_SEARCH_PROVIDER + WEB_SEARCH_API_KEY in .env."""
     if not q or not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
+    provider = websearch.configured_search_provider()
+    if expected_search_provider is not None and expected_search_provider != provider:
+        raise HTTPException(status_code=409, detail="The web search provider changed. Review the new provider and search again.")
     try:
-        results = await websearch.web_search(q, max_results=max_results)
+        results = await websearch.web_search(q, max_results=max_results, provider=provider)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {
         "query": q,
-        "provider": (settings.WEB_SEARCH_PROVIDER or "duckduckgo"),
+        "provider": provider,
         "results": [
             {"title": r.title, "url": r.url, "snippet": r.snippet} for r in results
         ],
@@ -160,6 +165,14 @@ from .common import public_router  # noqa: E402
 async def health():
     """Public liveness probe (no auth)."""
     return {"status": "ok", "app": settings.APP_NAME}
+
+
+@router.get("/version")
+async def app_version():
+    """Report the running version and the optional operator-configured release."""
+    latest = settings.DEPLOYMENT_UPDATE_VERSION
+    available = bool(latest and tuple(map(int, latest.split("."))) > tuple(map(int, APP_VERSION.split("."))))
+    return {"version": APP_VERSION, "latest_version": latest, "update_available": available}
 
 
 # ---------------------------------------------------------------------------

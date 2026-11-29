@@ -1,11 +1,14 @@
 """
 Base provider types and abstract interface.
 """
+import json
 import os
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any
+
+import httpx
 
 from ..response_events import (
     FinishReason,
@@ -57,6 +60,8 @@ class ModelInfo:
     owned_by: str | None = None
     description: str = ""
     model_id: str = ""  # Raw model ID from provider (after strip_prefix, before litellm_prefix)
+    input_price_per_token_usd: float | None = None
+    output_price_per_token_usd: float | None = None
 
     def __post_init__(self) -> None:
         if self.capabilities is None:
@@ -96,6 +101,24 @@ class ProviderStreamChunk:
     usage: UsageInfo | None = None
     metadata: dict[str, Any] | None = None
     terminal: bool = False
+    # Private continuation data. The response facade must never serialize it.
+    native_assistant_blocks: list[dict] | None = field(default=None, repr=False)
+
+
+async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
+    data: list[str] = []
+    async for line in response.aiter_lines():
+        if line.startswith("data:"):
+            data.append(line[5:].lstrip(" "))
+        elif not line and data:
+            message = "\n".join(data)
+            data.clear()
+            if message == "[DONE]":
+                return
+            if message.strip():
+                frame = json.loads(message)
+                if isinstance(frame, dict):
+                    yield frame
 
 
 def parse_litellm_stream_chunk(chunk: Any) -> ProviderStreamChunk | None:
@@ -115,7 +138,9 @@ def parse_litellm_stream_chunk(chunk: Any) -> ProviderStreamChunk | None:
         # Convert tool_calls to serializable dicts
         tool_calls = []
         for tc in raw_tool_calls:
+            index = getattr(tc, "index", None)
             tc_dict = {
+                **({"index": index} if isinstance(index, int) else {}),
                 "id": getattr(tc, "id", None),
                 "type": getattr(tc, "type", "function"),
                 "function": {
@@ -185,7 +210,7 @@ class BaseProvider(ABC):
         pass
 
     @abstractmethod
-    async def stream_completion(self, model_id: str, messages: list[dict], temperature: float = 0.7, max_tokens: int | None = None, reasoning_effort: str | None = None, api_key: str | None = None, **kwargs: Any) -> AsyncGenerator[str | ProviderStreamChunk]:
+    async def stream_completion(self, model_id: str, messages: list[dict], temperature: float | None = 0.7, max_tokens: int | None = None, reasoning_effort: str | None = None, api_key: str | None = None, **kwargs: Any) -> AsyncGenerator[str | ProviderStreamChunk]:
         """Stream a completion from the provider."""
         pass
 

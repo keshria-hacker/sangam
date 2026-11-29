@@ -1,22 +1,43 @@
 /**
  * Browser-like tab system (mount-once).
  *
- * - The "main" tab is the only chat. It is pinned: always open, never closable.
- * - Tool tabs open as separate tabs so they never block chat.
- * - Each tool view is mounted ONCE and hidden/shown on switch — state
+ * - The default Chat tab is pinned. Additional Chat tabs own their conversation state.
+ * - Every tool section is a first-class independent tab (features.js):
+ *   Work → Agents/Code/Workflows/Activity/Security/Engineering/Dev & QA,
+ *   Create → Documents/Diagrams/Image/Voice/Design/Media/Studio,
+ *   Library → Skills/MCP/Extensions/Prompts.
+ * - Destination pages (Work, Create, …) still open as whole-page tabs with
+ *   their internal sub-tabs for browsing; feature tabs go straight to one tool.
+ * - Each tab view is mounted ONCE and hidden/shown on switch — state
  *   (running logs, results, form input) survives tab switches.
- * - The "+" picker respects feature flags.
+ * - Old tab ids resolve through LEGACY_MAP to feature tabs, so existing
+ *   palette actions, composer pills and specs keep working.
+ * - The "+" picker lists features grouped by destination, plus pages.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
+import { getSetting } from '../../shared/settings_store.js';
+import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { getActiveJobs, stopJob } from '../../core/jobs.js';
+import {
+  getActiveChatId, getMaxTokens, getReasoningEffort, getSelectedModel, getTemperature, subscribeActiveChatId,
+} from '../../core/state.js';
+import { getMode, getPinnedSampling, isChatPreset, validatedTuneValues } from '../composer/popovers.js';
+import {
+  discardWorkspaceChatDrafts, getDraftRecoveryPreference, readWorkspaceDrafts, setDraftRecoveryEnabled,
+} from '../chat/draft_recovery.js';
+import {
+  discardWorkspaceDocumentDrafts, getDocumentDraftRecoveryPreference, hasWorkspaceDocumentDrafts,
+  setDocumentDraftRecoveryEnabled,
+} from '../create/document_drafts.js';
+import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
 
 /**
- * Consolidated destinations (Batch 1 UX consolidation). Chat is the pinned
- * main tab and is NOT in this map. Everything else is one of these six;
- * older tab ids survive only as aliases below, so existing palette actions,
- * composer pills and specs keep resolving instead of silently dying.
+ * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
+ * main tab and is NOT in this map. Feature tabs go finer: one per section.
  */
 const TOOL_DEFS = {
-  home:      { title: 'Home',      icon: 'fa-house',               desc: 'Continue where you left off, and see what is ready.' },
+  home:      { title: 'Overview',  icon: 'fa-house', hidden: true, desc: 'Continue where you left off, and see what is ready.' },
   work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Activity).' },
   create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
   knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Everything the app remembers and knows, plus Study.' },
@@ -24,19 +45,8 @@ const TOOL_DEFS = {
   settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'Configure the app, providers, features, and devices.' },
 };
 
-/** Old tab ids -> { destination, section inside it }. */
+/** Old tab ids that are NOT feature ids: destination + section deep links. */
 const ALIASES = {
-  agents:    { dest: 'work',      section: 'agents' },
-  teams:     { dest: 'work',      section: 'agents' },
-  compare:   { dest: 'work',      section: 'agents' },
-  code:      { dest: 'work',      section: 'code' },
-  workflows: { dest: 'work',      section: 'workflows' },
-  runs:      { dest: 'work',      section: 'activity' },
-  media:     { dest: 'create',    section: 'media' },
-  images:    { dest: 'create',    section: 'image' },
-  voice:     { dest: 'create',    section: 'voice' },
-  design:    { dest: 'create',    section: 'design' },
-  skills:    { dest: 'library',   section: 'skills' },
   learn:     { dest: 'knowledge', section: 'study' },
   analytics: { dest: 'settings',  section: 'usage' },
 };
@@ -44,47 +54,225 @@ const ALIASES = {
 /** Section activators registered by destination modules on render:
  *  dest -> fn(section) that switches/ scrolls to the section. */
 const sectionActivators = new Map();
-export function registerSectionActivator(dest, fn) {
-  sectionActivators.set(dest, fn);
+export function registerSectionActivator(dest, owner, fn) {
+  if (owner.isConnected) sectionActivators.set(dest, { owner, fn });
 }
 
 function resolveTool(tool) {
-  if (TOOL_DEFS[tool]) return { dest: tool, section: null };
-  const alias = ALIASES[tool];
-  if (alias) return { ...alias };
+  if (Object.hasOwn(TOOL_DEFS, tool)) return { dest: tool, section: null };
+  if (Object.hasOwn(ALIASES, tool)) return { ...ALIASES[tool] };
   return null;
+}
+
+function whenSectionReady(tabId, select) {
+  const tab = openTabs.find((item) => item.id === tabId);
+  if (!tab) return;
+  clearTimeout(tab.sectionTimer);
+  let attempts = 0;
+  const attempt = () => {
+    const mount = document.getElementById(`tabbody-${tabId}`);
+    if (!mount || activeTabId !== tabId || !openTabs.includes(tab)) return;
+    if (!select(mount) && ++attempts <= 25) tab.sectionTimer = setTimeout(attempt, 120);
+  };
+  attempt();
 }
 
 /** Activate a section inside an already-shown destination (polls briefly
  *  for async renders, then falls back to known section-button attributes). */
-function activateSection(dest, section) {
+function activateSection(tabId, dest, section) {
   if (!section) return;
-  const tryActivate = () => {
-    const fn = sectionActivators.get(dest);
-    if (fn) { try { fn(section); } catch {} return true; }
+  whenSectionReady(tabId, (mount) => {
+    const activator = sectionActivators.get(dest);
+    if (activator && mount.contains(activator.owner)) {
+      try { activator.fn(section); } catch {}
+      return true;
+    }
     for (const attr of ['data-worksection', 'data-createsub', 'data-libtab']) {
-      const btn = document.querySelector(`[${attr}="${section}"]`);
+      const btn = mount.querySelector(`[${attr}="${CSS.escape(section)}"]`);
       if (btn) { btn.click(); return true; }
     }
     return false;
-  };
-  if (tryActivate()) return;
-  let n = 0;
-  const t = setInterval(() => {
-    if (tryActivate() || ++n > 25) clearInterval(t);
-  }, 120);
+  });
 }
 
 /** Show a destination and, if given, its section. */
 export function showToolSection(dest, section) {
-  showTool(dest);
-  activateSection(dest, section);
+  activateSection(showTool(dest), dest, section);
 }
 
 const openTabs = []; // [{ id, tool, title, icon, mounted }]
 let activeTabId = 'main';
 let renderers = {};
 let featureCache = null;
+let sessionKey = null;
+let rememberWorkspaces = false;
+let restoring = false;
+let rememberedChatId = null;
+const MAX_SAVED_TABS = 32;
+const MAX_SAVED_WORKSPACE_LENGTH = 16_384;
+const DOCUMENTS_FEATURE = 'create.documents';
+const CHAT_WORKSPACE = 'chat-workspace';
+const CHAT_ATTACHMENT_WORKSPACE = 'chat-attachment';
+const DEFAULT_CHAT = { id: 'main', title: 'Chat', pinned: true };
+const splitViews = new Set([
+  DOCUMENTS_FEATURE, 'library.templates', 'library.skills', CHAT_WORKSPACE, CHAT_ATTACHMENT_WORKSPACE,
+  'knowledge', 'work', 'knowledge.projects', 'knowledge.files', 'knowledge.research',
+  'settings.models', 'work.artifacts',
+]);
+const wideWorkspace = matchMedia('(min-width: 1120px)');
+let besideTabId = null;
+
+function supportsSplit(tab) {
+  if (tab === DEFAULT_CHAT) return Boolean($('#workspaceViews'));
+  return splitViews.has(tab?.featId || tab?.tool);
+}
+
+function splitTab(id) {
+  return id === 'main' ? DEFAULT_CHAT : openTabs.find((tab) => tab.id === id);
+}
+
+function panelFor(id) {
+  return id === 'main' ? $('#chatView') : document.getElementById(`tabbody-${id}`);
+}
+
+function visibleToolTabId() {
+  return activeTabId === 'main' ? besideTabId : activeTabId;
+}
+const CHAT_ID = /^[a-f0-9]{12}$/;
+const MODEL_ID = /^[^"\\\x00-\x1f]{1,128}$/;
+
+function validatedAttachment(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { chatId, messageId, attachmentId, kind } = value;
+  if (![chatId, messageId, attachmentId].every((id) => typeof id === 'string' && CHAT_ID.test(id))) return null;
+  return { chatId, messageId, attachmentId, kind: kind === 'image' || kind === 'audio' ? kind : 'file' };
+}
+
+function saveWorkspaceSession() {
+  if (!sessionKey || !rememberWorkspaces || restoring) return;
+  try {
+    const tabs = openTabs.slice(0, MAX_SAVED_TABS);
+    const pinned = tabs.filter((tab) => tab.pinned).map((tab) => tab.id);
+    const instances = tabs.map((tab) => tab.instance || 0);
+    const artifacts = tabs.map((tab) => validArtifactId(tab.artifactId) ? tab.artifactId : null);
+    const documentRevisions = tabs.map((tab) => tab.revisionId || null);
+    const attachments = tabs.map((tab) => tab.attachment || null);
+    const chats = tabs.map((tab) => tab.tool === CHAT_WORKSPACE && CHAT_ID.test(tab.chatId) ? tab.chatId : null);
+    const models = tabs.map((tab) => typeof tab.modelId === 'string' && MODEL_ID.test(tab.modelId) ? tab.modelId : null);
+    const tuning = tabs.map((tab) => validatedTuneValues(tab.tune));
+    const modes = tabs.map((tab) => tab.tool === CHAT_WORKSPACE && isChatPreset(tab.taskMode) && tab.taskMode !== 'chat' ? tab.taskMode : null);
+    const chatId = activeTabId === 'main' || besideTabId === 'main' ? getActiveChatId() || rememberedChatId : null;
+    localStorage.setItem(sessionKey, JSON.stringify({
+      version: 1,
+      tabs: tabs.map((tab) => tab.featId || tab.tool),
+      active: activeTabId,
+      ...(pinned.length ? { pinned } : {}),
+      ...(instances.some(Boolean) ? { instances } : {}),
+      ...(artifacts.some(Boolean) ? { artifacts } : {}),
+      ...(documentRevisions.some(Boolean) ? { documentRevisions } : {}),
+      ...(attachments.some(Boolean) ? { attachments } : {}),
+      ...(chats.some(Boolean) ? { chats } : {}),
+      ...(models.some(Boolean) ? { models } : {}),
+      ...(tuning.some(Boolean) ? { tuning } : {}),
+      ...(modes.some(Boolean) ? { modes } : {}),
+      ...(typeof chatId === 'string' && CHAT_ID.test(chatId) ? { chatId } : {}),
+      ...(besideTabId === 'main' || tabs.some((tab) => tab.id === besideTabId) ? { beside: besideTabId } : {}),
+    }));
+  } catch {
+    rememberWorkspaces = false;
+    showToast({ type: 'error', title: 'Could not remember workspaces', message: 'Browser storage is unavailable. Your open workspaces are still available this session.' });
+  }
+}
+
+/** Call only after authentication, before asynchronous application startup. */
+export function restoreWorkspaceSession(username) {
+  if (sessionKey || typeof username !== 'string' || !username) return;
+  sessionKey = `sangam:workspaces:${encodeURIComponent(getApiBaseUrl())}:${encodeURIComponent(username)}`;
+  let saved;
+  try {
+    const raw = localStorage.getItem(sessionKey);
+    if (!raw || raw.length > MAX_SAVED_WORKSPACE_LENGTH) return;
+    saved = JSON.parse(raw);
+  } catch { return; }
+  if (saved?.version !== 1 || !Array.isArray(saved.tabs) || saved.tabs.length > MAX_SAVED_TABS) return;
+  rememberWorkspaces = true;
+  if ((saved.active === 'main' || saved.beside === 'main') && typeof saved.chatId === 'string' && CHAT_ID.test(saved.chatId)) {
+    rememberedChatId = saved.chatId;
+  }
+  restoring = true;
+  try {
+    const instances = Array.isArray(saved.instances) && saved.instances.length === saved.tabs.length
+      ? saved.instances : [];
+    const artifacts = Array.isArray(saved.artifacts) && saved.artifacts.length === saved.tabs.length
+      ? saved.artifacts : [];
+    const documentRevisions = Array.isArray(saved.documentRevisions) && saved.documentRevisions.length === saved.tabs.length
+      ? saved.documentRevisions : [];
+    const attachments = Array.isArray(saved.attachments) && saved.attachments.length === saved.tabs.length
+      ? saved.attachments : [];
+    const chats = Array.isArray(saved.chats) && saved.chats.length === saved.tabs.length
+      ? saved.chats : [];
+    const models = Array.isArray(saved.models) && saved.models.length === saved.tabs.length
+      ? saved.models : [];
+    const tuning = Array.isArray(saved.tuning) && saved.tuning.length === saved.tabs.length
+      ? saved.tuning : [];
+    const modes = Array.isArray(saved.modes) && saved.modes.length === saved.tabs.length ? saved.modes : [];
+    for (const [index, id] of saved.tabs.entries()) {
+      if (typeof id !== 'string') continue;
+      // Accept only canonical registry entries, never aliases or object properties.
+      const feature = resolveFeature(id);
+      const instance = instances[index];
+      if (id === CHAT_ATTACHMENT_WORKSPACE) {
+        openChatAttachmentWorkspace(attachments[index]);
+      } else if (id === CHAT_WORKSPACE && Number.isSafeInteger(instance) && instance > 0 && instance <= MAX_SAVED_TABS) {
+        const chatId = typeof chats[index] === 'string' && CHAT_ID.test(chats[index]) ? chats[index] : null;
+        const modelId = typeof models[index] === 'string' && MODEL_ID.test(models[index]) ? models[index] : '';
+        openChatWorkspace(instance, chatId, modelId, validatedTuneValues(tuning[index]), modes[index]);
+      } else if (feature?.id === DOCUMENTS_FEATURE && id === DOCUMENTS_FEATURE) {
+        const copy = Number.isSafeInteger(instance) && instance > 0 ? instance : 0;
+        const artifactId = validArtifactId(artifacts[index]) ? artifacts[index] : null;
+        const revisionId = artifactId && validArtifactRevisionId(documentRevisions[index])
+          ? documentRevisions[index] : null;
+        if (revisionId && !copy) continue;
+        openFeatureTab(feature, copy, artifactId, revisionId);
+      } else if (feature?.id === id || Object.hasOwn(TOOL_DEFS, id)) {
+        openToolTab(id);
+      }
+    }
+    if (Array.isArray(saved.pinned) && saved.pinned.length <= MAX_SAVED_TABS) {
+      for (const tab of openTabs) tab.pinned = saved.pinned.includes(tab.id);
+    }
+  } finally { restoring = false; }
+  switchTab(saved.active === 'main' || openTabs.some((tab) => tab.id === saved.active) ? saved.active : 'main');
+  const primary = splitTab(activeTabId);
+  const beside = splitTab(saved.beside);
+  if (wideWorkspace.matches && supportsSplit(primary) && supportsSplit(beside)
+      && primary !== beside) showTabBeside(beside, false);
+}
+
+export function takeRememberedChatId() {
+  const chatId = activeTabId === 'main' || besideTabId === 'main' ? rememberedChatId : null;
+  if (rememberedChatId) {
+    rememberedChatId = null;
+    saveWorkspaceSession();
+  }
+  return chatId;
+}
+
+function toggleWorkspaceMemory() {
+  if (!sessionKey) return;
+  if (rememberWorkspaces) {
+    try { localStorage.removeItem(sessionKey); }
+    catch {
+      showToast({ type: 'error', title: 'Could not forget workspaces', message: 'Browser storage is unavailable. Try again when storage is available.' });
+      return;
+    }
+    rememberWorkspaces = false;
+    rememberedChatId = null;
+  } else {
+    rememberWorkspaces = true;
+    saveWorkspaceSession();
+  }
+}
 
 export function registerTabRenderer(tool, fn) {
   renderers[tool] = fn;
@@ -92,18 +280,64 @@ export function registerTabRenderer(tool, fn) {
 
 function $(sel) { return document.querySelector(sel); }
 
-function closeTabPicker() {
+function closeTabPicker(restoreFocus = false) {
   const picker = $('#tabPicker');
   const addButton = $('#tabAdd');
-  picker?.remove();
+  if (!picker) return;
+  picker.remove();
   addButton?.setAttribute('aria-expanded', 'false');
+  addButton?.removeAttribute('aria-controls');
+  if (restoreFocus) addButton?.focus({ preventScroll: true });
 }
 
-function openTabPicker() {
+function appendDraftRecoveryOption(picker, label, hint, hintId, getPreference, setEnabled) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('role', 'menuitemcheckbox');
+  button.setAttribute('aria-describedby', hintId);
+  const render = () => {
+    const { available, enabled } = getPreference();
+    button.disabled = !available;
+    button.setAttribute('aria-checked', String(enabled));
+    button.textContent = `${label}: ${enabled ? 'On' : 'Off'}`;
+  };
+  const description = document.createElement('p');
+  description.className = 'settings-hint';
+  description.id = hintId;
+  description.textContent = hint;
+  button.addEventListener('click', () => {
+    if (!setEnabled(!getPreference().enabled)) {
+      showToast({ type: 'error', title: 'Could not change draft recovery', message: 'Browser session storage is unavailable.' });
+    }
+    render();
+  });
+  render();
+  picker.append(button, description);
+}
+
+function moveMenuFocus(event, buttons, close) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    close(true);
+    return;
+  }
+  const current = Math.max(0, buttons.indexOf(document.activeElement));
+  let next;
+  if (event.key === 'ArrowDown') next = (current + 1) % buttons.length;
+  else if (event.key === 'ArrowUp') next = (current - 1 + buttons.length) % buttons.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = buttons.length - 1;
+  else return;
+  event.preventDefault();
+  buttons[next]?.focus();
+}
+
+function openTabPicker(fromEnd = false) {
   const addButton = $('#tabAdd');
   if (!addButton) return;
   if ($('#tabPicker')) {
-    closeTabPicker();
+    closeTabPicker(true);
     return;
   }
 
@@ -111,24 +345,85 @@ function openTabPicker() {
   picker.id = 'tabPicker';
   picker.className = 'tool-picker-menu tab-picker-menu';
   picker.setAttribute('role', 'menu');
-  picker.innerHTML = Object.entries(TOOL_DEFS).map(([tool, def]) => `
-    <button type="button" role="menuitem" data-tab-tool="${tool}">
+  picker.setAttribute('aria-label', 'Open a new tab');
+
+  // Features grouped by destination, then whole destination pages.
+  const groups = featuresByGroup();
+  let html = `<div class="tab-picker-group" role="presentation">Chat</div>
+    <button type="button" role="menuitem" data-new-chat-workspace>
+      <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
+    </button>`;
+  for (const { dest, feats } of groups) {
+    html += `<div class="tab-picker-group" role="presentation">${GROUP_LABELS[dest] || dest}</div>`;
+    html += feats.map((f) => `
+      <button type="button" role="menuitem" data-tab-tool="${f.id}" title="${f.desc}">
+        <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${f.title}</span>
+      </button>`).join('');
+  }
+  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
+  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
+    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
       <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
-      <span class="tool-picker-desc">${def.desc}</span>
-    </button>
-  `).join('');
+    </button>`).join('');
+  picker.innerHTML = html;
+  const memoryButton = document.createElement('button');
+  memoryButton.type = 'button';
+  memoryButton.setAttribute('role', 'menuitemcheckbox');
+  memoryButton.setAttribute('aria-checked', String(rememberWorkspaces));
+  memoryButton.textContent = `Remember open workspaces: ${rememberWorkspaces ? 'On' : 'Off'}`;
+  memoryButton.disabled = !sessionKey;
+  const memoryHint = document.createElement('p');
+  memoryHint.className = 'settings-hint';
+  memoryHint.textContent = 'Restores open tabs and saved Chat or Documents selections for this account.';
+  memoryHint.id = 'workspaceMemoryHint';
+  memoryButton.setAttribute('aria-describedby', memoryHint.id);
+  memoryButton.addEventListener('click', () => {
+    toggleWorkspaceMemory();
+    memoryButton.setAttribute('aria-checked', String(rememberWorkspaces));
+    memoryButton.textContent = `Remember open workspaces: ${rememberWorkspaces ? 'On' : 'Off'}`;
+  });
+  picker.append(memoryButton, memoryHint);
+
+  appendDraftRecoveryOption(picker, 'Recover Chat drafts on reload',
+    'Saves draft text for this account in this browser tab. Additional Chat tabs also need workspace memory. Files stay in memory.', 'draftRecoveryHint',
+    getDraftRecoveryPreference, setDraftRecoveryEnabled);
+  appendDraftRecoveryOption(picker, 'Recover Documents drafts on reload',
+    'Saves editor text and its base version in this browser tab.', 'documentDraftRecoveryHint',
+    getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled);
 
   document.body.appendChild(picker);
   const buttonRect = addButton.getBoundingClientRect();
+  picker.style.maxHeight = `${Math.max(0, Math.min(innerHeight * 0.7, innerHeight - buttonRect.bottom - 12))}px`;
   picker.style.top = `${buttonRect.bottom + 6}px`;
-  picker.style.left = `${Math.max(12, buttonRect.right - 190)}px`;
+  picker.style.left = `${Math.max(8, Math.min(buttonRect.right - picker.offsetWidth, innerWidth - picker.offsetWidth - 8))}px`;
   addButton.setAttribute('aria-expanded', 'true');
+  addButton.setAttribute('aria-controls', picker.id);
+  const buttons = [...picker.querySelectorAll('button:not(:disabled)')];
+  buttons.forEach((button) => { button.tabIndex = -1; });
+  picker.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') closeTabPicker(true);
+    else moveMenuFocus(event, buttons, closeTabPicker);
+  });
+  const choose = (event, open) => {
+    closeTabPicker();
+    const id = open();
+    if (event.detail === 0 && id) document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
+  };
+  picker.querySelector('[data-new-chat-workspace]').addEventListener('click', (event) => {
+    choose(event, () => openChatWorkspace());
+  });
   picker.querySelectorAll('[data-tab-tool]').forEach((button) => {
-    button.addEventListener('click', () => {
-      openToolTab(button.dataset.tabTool, { newTab: true });
-      closeTabPicker();
+    button.addEventListener('click', (event) => {
+      choose(event, () => openToolTab(button.dataset.tabTool));
     });
   });
+  picker.querySelectorAll('[data-tab-page]').forEach((button) => {
+    button.addEventListener('click', () => {
+      closeTabPicker();
+      showTool(button.dataset.tabPage);
+    });
+  });
+  (fromEnd ? buttons.at(-1) : buttons[0])?.focus();
 }
 
 async function getFeatures() {
@@ -145,19 +440,177 @@ async function getFeatures() {
 /** Refresh the cached flags (call after a toggle in Settings). */
 export function invalidateFeatureCache() { featureCache = null; }
 
+let draggedTabId = null;
+let closeTabActions = null;
+
+function beginTabDrag(event, tabId) {
+  if (!event.dataTransfer || event.target.closest('.tab-close')) {
+    event.preventDefault();
+    return;
+  }
+  draggedTabId = tabId;
+  updateDocumentsDropZone();
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', tabId);
+}
+
+function endTabDrag() {
+  draggedTabId = null;
+  updateDocumentsDropZone();
+  for (const marker of document.querySelectorAll('#toolTabList [data-tab-drop]')) delete marker.dataset.tabDrop;
+}
+
+function moveTab(tabId, targetId, after) {
+  const from = openTabs.findIndex((tab) => tab.id === tabId);
+  const target = openTabs.findIndex((tab) => tab.id === targetId);
+  if (from < 0 || target < 0 || from === target) return;
+  const position = target + Number(after) - Number(from < target);
+  if (position === from) return;
+  const [tab] = openTabs.splice(from, 1);
+  openTabs.splice(position, 0, tab);
+  renderTabStrip();
+  saveWorkspaceSession();
+  const status = $('#tabOrderStatus');
+  if (status) status.textContent = `${tab.title} moved to position ${position + 2} of ${openTabs.length + 1}.`;
+}
+
+function openTabActions(tab, anchor, x, y) {
+  closeTabActions?.();
+  closeTabPicker();
+  const menu = document.createElement('div');
+  menu.className = 'tool-picker-menu tab-context-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', `${tab.title} tab actions`);
+  anchor.setAttribute('aria-expanded', 'true');
+  const lifetime = new AbortController();
+  const close = (focus = false) => {
+    lifetime.abort();
+    menu.remove();
+    closeTabActions = null;
+    anchor.setAttribute('aria-expanded', 'false');
+    if (focus) anchor.focus();
+  };
+  closeTabActions = close;
+  const addAction = (label, action) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.tabIndex = -1;
+    button.setAttribute('role', 'menuitem');
+    button.textContent = label;
+    button.addEventListener('click', () => { close(true); action(); });
+    menu.appendChild(button);
+  };
+  if (tab !== DEFAULT_CHAT) addAction(tab.pinned ? 'Unpin tab' : 'Pin tab', () => {
+    tab.pinned = !tab.pinned;
+    renderTabStrip();
+    saveWorkspaceSession();
+    const status = $('#tabOrderStatus');
+    if (status) status.textContent = `${tab.title} ${tab.pinned ? 'pinned' : 'unpinned'}.`;
+  });
+  const index = openTabs.indexOf(tab);
+  if (tab === DEFAULT_CHAT || tab.tool === CHAT_WORKSPACE) {
+    addAction('Duplicate Chat tab', () => duplicateChatTab(tab));
+  } else if (tab.featId === DOCUMENTS_FEATURE) {
+    addAction('Duplicate Documents tab', () => {
+      let instance = 1;
+      while (openTabs.some((item) => item.featId === DOCUMENTS_FEATURE && item.instance === instance)) instance += 1;
+      const copyId = openFeatureTab(resolveFeature(DOCUMENTS_FEATURE), instance, tab.artifactId, tab.revisionId);
+      document.getElementById(`tab-${copyId}`)?.focus();
+    });
+  }
+  if (wideWorkspace.matches && supportsSplit(tab) && supportsSplit(splitTab(activeTabId))) {
+    if (besideTabId && (tab.id === activeTabId || tab.id === besideTabId)) addAction('Swap panes', swapPanes);
+    if (tab.id === activeTabId) {
+      for (const candidate of [DEFAULT_CHAT, ...openTabs]) {
+        if (supportsSplit(candidate) && candidate.id !== tab.id && candidate.id !== besideTabId) {
+          addAction(`Show ${candidate.title} beside current tab`, () => showTabBeside(candidate));
+        }
+      }
+    } else if (tab.id !== besideTabId) {
+      addAction('Show beside current tab', () => showTabBeside(tab));
+    }
+  }
+  if (index > 0) addAction('Move left', () => moveTab(tab.id, openTabs[index - 1].id, false));
+  if (index >= 0 && index < openTabs.length - 1) addAction('Move right', () => moveTab(tab.id, openTabs[index + 1].id, true));
+  if (!tab.pinned) addAction('Close tab', () => closeTab(tab.id));
+  if (openTabs.some((other) => other.id !== tab.id && !other.pinned)) {
+    addAction('Close other tabs', () => closeTabs(openTabs.filter((other) => other.id !== tab.id), tab.id));
+  }
+  if (!menu.childElementCount) {
+    close(true);
+    return;
+  }
+  document.body.appendChild(menu);
+  const rect = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(0, Math.min(x ?? rect.left, innerWidth - menu.offsetWidth))}px`;
+  menu.style.top = `${Math.max(0, Math.min(y ?? rect.bottom, innerHeight - menu.offsetHeight))}px`;
+  const buttons = [...menu.querySelectorAll('button')];
+  menu.addEventListener('keydown', (event) => moveMenuFocus(event, buttons, close));
+  menu.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) close();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.contains(event.target)) close();
+  }, { signal: lifetime.signal });
+  buttons[0].focus();
+}
+
+function hasDraft(mount, selector) {
+  return Boolean(mount?.matches(selector) || mount?.querySelector(selector));
+}
+
+const hasUnsavedDocument = (mount) => hasDraft(mount, '[data-document-dirty="true"]');
+const hasUnsavedNote = (mount) => hasDraft(mount, '[data-notebook-dirty="true"]');
+const hasWorkspaceDraft = (mount) => hasDraft(mount, '[data-workspace-draft="true"]');
+const hasRestorableChatDraft = (tab) => tab.restoreDrafts && !tab.chatWorkspace
+  && readWorkspaceDrafts(tab.id, tab.chatId).length > 0;
+
+function updateTabLabel(tab, element) {
+  const mount = document.getElementById(`tabbody-${tab.id}`);
+  const dirty = hasUnsavedDocument(mount);
+  const note = hasUnsavedNote(mount);
+  const workspace = hasWorkspaceDraft(mount) || hasRestorableChatDraft(tab);
+  const beside = tab.id === besideTabId;
+  element.toggleAttribute('data-unsaved-document', dirty);
+  element.toggleAttribute('data-unsaved-note', note);
+  element.toggleAttribute('data-unsaved-workspace', workspace);
+  element.toggleAttribute('data-beside', beside);
+  const title = [tab.title, tab.pinned && 'pinned', dirty && 'unsaved document changes',
+    note && 'unsaved notebook draft', workspace && 'unsaved workspace draft', beside && 'shown beside current tab'];
+  element.setAttribute('aria-label', title.filter(Boolean).join(', '));
+}
+
 function renderTabStrip() {
+  closeTabActions?.();
+  const strip = $('#tabStrip');
+  if (besideTabId) strip?.setAttribute('aria-multiselectable', 'true');
+  else strip?.removeAttribute('aria-multiselectable');
   const list = $('#toolTabList');
   if (!list) return;
+  const focusedTabId = document.activeElement?.closest('[data-tab-id]')?.dataset.tabId;
   list.innerHTML = '';
   for (const t of openTabs) {
     const el = document.createElement('div');
     el.className = 'tab' + (t.id === activeTabId ? ' tab-active' : '');
     el.setAttribute('role', 'tab');
-    el.setAttribute('aria-selected', t.id === activeTabId);
+    el.setAttribute('aria-selected', t.id === activeTabId || t.id === besideTabId);
     el.setAttribute('tabindex', t.id === activeTabId ? '0' : '-1');
     el.dataset.tabId = t.id;
-    el.innerHTML = `<i class="fa-solid ${t.icon}"></i><span>${t.title}</span>
-      <button class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1"><i class="fa-solid fa-xmark"></i></button>`;
+    el.id = `tab-${t.id}`;
+    el.setAttribute('aria-controls', `tabbody-${t.id}`);
+    el.setAttribute('aria-keyshortcuts', `Shift+F10 Control+Shift+ArrowLeft Control+Shift+ArrowRight${t.pinned ? '' : ' Delete'}`);
+    el.title = 'Drag to move or use Ctrl+Shift+Arrow. Right-click for tab actions.';
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('aria-expanded', 'false');
+    updateTabLabel(t, el);
+    el.draggable = true;
+    el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
+      ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
+        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+    el.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      openTabActions(t, el, event.clientX, event.clientY);
+    });
     el.addEventListener('click', (e) => {
       if (e.target.closest('.tab-close')) {
         closeTab(t.id);
@@ -165,13 +618,52 @@ function renderTabStrip() {
         switchTab(t.id);
       }
     });
+    // Middle-click closes a tab, like every web browser.
+    el.addEventListener('auxclick', (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        closeTab(t.id);
+      }
+    });
+    const isAfter = (e) => e.clientX > el.getBoundingClientRect().left + el.offsetWidth / 2;
+    el.addEventListener('dragstart', (e) => beginTabDrag(e, t.id));
+    el.addEventListener('dragover', (e) => {
+      if (!draggedTabId || draggedTabId === 'main' || draggedTabId === t.id) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      el.dataset.tabDrop = isAfter(e) ? 'after' : 'before';
+    });
+    el.addEventListener('dragleave', () => { delete el.dataset.tabDrop; });
+    el.addEventListener('dragend', endTabDrag);
+    el.addEventListener('drop', (e) => {
+      if (!draggedTabId || draggedTabId === 'main') return;
+      e.preventDefault();
+      const source = draggedTabId;
+      draggedTabId = null;
+      updateDocumentsDropZone();
+      delete el.dataset.tabDrop;
+      moveTab(source, t.id, isAfter(e));
+    });
     list.appendChild(el);
   }
   const mainTab = $('#mainTab');
+  const closeButton = $('#toolViewClose');
+  if (closeButton) {
+    closeButton.disabled = Boolean(splitTab(visibleToolTabId())?.pinned);
+  }
   if (mainTab) {
+    mainTab.setAttribute('aria-controls', 'chatView');
     mainTab.classList.toggle('tab-active', activeTabId === 'main');
-    mainTab.setAttribute('aria-selected', activeTabId === 'main');
+    mainTab.setAttribute('aria-selected', activeTabId === 'main' || besideTabId === 'main');
+    mainTab.toggleAttribute('data-beside', besideTabId === 'main');
     mainTab.setAttribute('tabindex', activeTabId === 'main' ? '0' : '-1');
+  }
+  if (focusedTabId) {
+    const focusTarget = [...$('#tabStrip').querySelectorAll('[role="tab"]')]
+      .find((el) => el.dataset.tabId === focusedTabId)
+      || [...$('#tabStrip').querySelectorAll('[role="tab"]')]
+        .find((el) => el.dataset.tabId === activeTabId);
+    focusTarget?.focus({ preventScroll: true });
   }
 }
 
@@ -185,12 +677,32 @@ function initTabKeyboard() {
     const cur = document.activeElement;
     const i = tabs.indexOf(cur);
     if (i === -1) return;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      const tab = splitTab(cur.dataset.tabId);
+      if (tab) {
+        e.preventDefault();
+        openTabActions(tab, cur);
+      }
+      return;
+    }
+    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey
+        && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const after = e.key === 'ArrowRight';
+      const target = tabs[i + (after ? 1 : -1)];
+      if (target) moveTab(cur.dataset.tabId, target.dataset.tabId, after);
+      return;
+    }
     let next = -1;
     if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
     else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = tabs.length - 1;
-    else if (e.key === 'Enter' || e.key === ' ') {
+    else if (e.key === 'Delete') {
+      e.preventDefault();
+      closeTab(cur.dataset.tabId);
+      return;
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       cur.click();
       return;
@@ -202,142 +714,421 @@ function initTabKeyboard() {
   });
 }
 
-/** Open (or focus) a tool tab. Old ids resolve through ALIASES to their
- *  destination + section, so they never silently do nothing. Returns the tab id. */
-export function openToolTab(tool, { newTab = false } = {}) {
+/** Open a feature tab or focus its existing instance. */
+function openFeatureTab(feat, instance = 0, artifactId = null, revisionId = null) {
+  const tabId = `feat-${feat.id}${instance ? `--${instance}` : ''}`;
+  let tab = openTabs.find((t) => t.id === tabId);
+  if (!tab) {
+    const label = revisionId ? 'Document revision' : feat.title;
+    const title = instance ? `${label} (${instance + 1})` : label;
+    tab = { id: tabId, featId: feat.id, title, icon: feat.icon, mounted: false, isFeature: true, instance, artifactId, revisionId };
+    openTabs.push(tab);
+  }
+  switchTab(tab.id);
+  return tab.id;
+}
+
+export function openChatWorkspace(instance, chatId = null, modelId = '', tune = null, mode = null) {
+  if (instance === undefined) {
+    instance = 1;
+    while (instance <= MAX_SAVED_TABS && openTabs.some((tab) => tab.id === `${CHAT_WORKSPACE}-${instance}`)) instance += 1;
+    if (instance > MAX_SAVED_TABS) {
+      showToast({ type: 'info', title: 'Close a Chat tab before opening another' });
+      return;
+    }
+  }
+  const id = `${CHAT_WORKSPACE}-${instance}`;
+  if (!openTabs.some((tab) => tab.id === id)) {
+    if (!restoring) discardWorkspaceChatDrafts(id);
+    const preference = mode ?? (!restoring && !chatId ? getSetting('defaultMode') : 'chat');
+    openTabs.push({ id, tool: CHAT_WORKSPACE, title: `Chat (${instance + 1})`, icon: 'fa-message',
+      instance, chatId, modelId, tune, taskMode: isChatPreset(preference) ? preference : 'chat',
+      mounted: false, restoreDrafts: restoring });
+  }
+  switchTab(id);
+  return id;
+}
+
+function duplicateChatTab(tab) {
+  const pinned = tab === DEFAULT_CHAT;
+  const tune = pinned ? {
+    tokens: String(getMaxTokens()),
+    temperature: getTemperature(),
+    effort: getReasoningEffort(),
+    style: getSetting('outputStyle'),
+    sampling: getPinnedSampling(),
+  } : tab.tune;
+  const id = openChatWorkspace(
+    undefined,
+    pinned ? getActiveChatId() : tab.chatId,
+    pinned ? getSelectedModel()?.id : tab.modelId,
+    validatedTuneValues(tune),
+    pinned ? getMode() : tab.taskMode,
+  );
+  if (id) document.getElementById(`tab-${id}`)?.focus();
+}
+
+export function openArtifactWorkspace(artifactId, { revisionId = null } = {}) {
+  if (!validArtifactId(artifactId) || (revisionId !== null && !validArtifactRevisionId(revisionId))) return null;
+  const existing = openTabs.find((tab) => tab.featId === DOCUMENTS_FEATURE
+    && tab.artifactId === artifactId && tab.revisionId === revisionId);
+  if (existing) {
+    switchTab(existing.id);
+    return existing.id;
+  }
+  let instance = revisionId ? 1 : 0;
+  while (instance < MAX_SAVED_TABS
+      && openTabs.some((tab) => tab.featId === DOCUMENTS_FEATURE && tab.instance === instance)) instance += 1;
+  if (instance === MAX_SAVED_TABS) {
+    showToast({ type: 'info', title: 'Close a Documents tab before opening another' });
+    return null;
+  }
+  return openFeatureTab(resolveFeature(DOCUMENTS_FEATURE), instance, artifactId, revisionId);
+}
+
+export function openChatAttachmentWorkspace(selection) {
+  const attachment = validatedAttachment(selection);
+  if (!attachment) return null;
+  const { chatId, messageId, attachmentId, kind } = attachment;
+  const id = `${CHAT_ATTACHMENT_WORKSPACE}-${chatId}-${messageId}-${attachmentId}`;
+  if (!openTabs.some((tab) => tab.id === id)) {
+    if (openTabs.filter((tab) => tab.tool === CHAT_ATTACHMENT_WORKSPACE).length >= MAX_SAVED_TABS) {
+      showToast({ type: 'info', title: 'Close an attachment tab before opening another' });
+      return null;
+    }
+    const title = kind === 'image' ? 'Image attachment' : kind === 'audio' ? 'Audio attachment' : 'File attachment';
+    openTabs.push({ id, tool: CHAT_ATTACHMENT_WORKSPACE, attachment, title, icon: 'fa-paperclip', mounted: false });
+  }
+  switchTab(id);
+  return id;
+}
+
+export function focusChatWorkspace(chatId) {
+  const active = openTabs.find((item) => item.id === activeTabId);
+  const tab = active?.tool === CHAT_WORKSPACE && active.chatId === chatId
+    ? active : openTabs.find((item) => item.tool === CHAT_WORKSPACE && item.chatId === chatId);
+  if (!tab) return false;
+  switchTab(tab.id);
+  return true;
+}
+
+export function getChatWorkspaceActions(target) {
+  if (target?.closest?.('#chatView')) return null;
+  const panel = target?.closest?.('.tool-tab-body');
+  const id = panel ? panel.id.slice('tabbody-'.length) : activeTabId;
+  return openTabs.find((tab) => tab.id === id)?.chatWorkspace || null;
+}
+
+/** Open (or focus) a tool tab. Feature ids (and legacy versions of them)
+ *  open independent feature tabs; destination ids open whole-page tabs;
+ *  remaining old ids resolve through ALIASES to their destination + section.
+ *  Returns the tab id. */
+export function openToolTab(tool) {
+  const feat = resolveFeature(tool);
+  if (feat) return openFeatureTab(feat);
   const resolved = resolveTool(tool);
   if (!resolved) return null;
   const { dest, section } = resolved;
   const def = TOOL_DEFS[dest];
-  if (!newTab && section) {
-    // Aliases open in the main view (rail navigation), not as strip tabs.
-    showToolSection(dest, section);
-    return `view-${dest}`;
-  }
-  let tab = newTab ? null : openTabs.find((t) => t.tool === dest);
+  // Destination renderers own singleton state, just like feature renderers.
+  let tab = openTabs.find((t) => t.tool === dest);
   if (!tab) {
-    const suffix = newTab ? `-${Date.now()}-${openTabs.length}` : '';
-    tab = { id: `tool-${dest}${suffix}`, tool: dest, title: def.title, icon: def.icon, mounted: false };
+    tab = { id: `tool-${dest}`, tool: dest, title: def.title, icon: def.icon, mounted: false };
     openTabs.push(tab);
   }
   switchTab(tab.id);
-  if (section) activateSection(dest, section);
+  if (section) activateSection(tab.id, dest, section);
   return tab.id;
 }
 
-// ---------------------------------------------------------------------------
-// Main-view navigation (Phase 8 B6).
-//
-// Rail items REPLACE the main view — one page at a time, no strip tab.
-// The strip tabs remain only for explicit "open beside chat" split views
-// (max 2, enforced above). Main-view containers are mount-once like tabs.
-// ---------------------------------------------------------------------------
-
-const viewCache = new Map(); // tool -> container
-let activeViewTool = null;
-
-/** Show a tool in the main view (rail navigation). Mount-once per tool.
- *  Aliases resolve to their destination + section. The pinned main tab
- *  always says "Chat" — it is never renamed to the active tool. */
+/** Sidebar, palette and legacy deep links share the same tab ownership. */
 export function showTool(requested) {
-  const resolved = resolveTool(requested);
-  if (!resolved) return;
-  const { dest: tool, section } = resolved;
-  const def = TOOL_DEFS[tool];
-  activeViewTool = tool;
-  activeTabId = 'main'; // strip shows main active; the rail owns the highlight
-  const body = $('#toolViewBody');
-  let container = viewCache.get(tool);
-  if (!container || !container.isConnected) {
-    container = document.createElement('div');
-    container.id = `viewbody-${tool}`;
-    container.className = 'tool-tab-body';
-    container.dataset.tool = tool;
-    body.appendChild(container);
-    const render = renderers[tool];
-    if (render) {
-      try { render(container); } catch (err) { console.error('view render failed', tool, err); }
-    } else {
-      container.innerHTML = `<p class="settings-hint">Loading ${def.title}…</p>`;
-    }
-    viewCache.set(tool, container);
-  }
-  document.querySelectorAll('#toolViewBody .tool-tab-body').forEach((el) => {
-    el.classList.toggle('hidden', el !== container);
-  });
-  $('#chatView')?.classList.add('hidden');
-  $('#toolView')?.classList.remove('hidden');
+  const tabId = openToolTab(requested);
+  if (!tabId) return;
   const titleEl = $('#toolViewTitle');
   if (titleEl) {
-    titleEl.innerHTML = `<i class="fa-solid ${def.icon}"></i> ${def.title}`;
-    // UI-simplify: landing via picker/palette must land keyboard focus on
-    // the destination title, not leave it stranded on the picker button.
-    // (Rail clicks already do this via markRailActive; showTool is the
-    // shared path for every other navigation, so focus here covers all.)
     if (!titleEl.hasAttribute('tabindex')) titleEl.setAttribute('tabindex', '-1');
     titleEl.focus({ preventScroll: true });
   }
-  renderTabStrip();
-  if (section) activateSection(tool, section);
+  return tabId;
 }
 
-/** Which tool (if any) is currently shown in the main view. */
-export function getActiveViewTool() { return activeViewTool; }
+/** Destination represented by the active workspace; Chat has no tool. */
+export function getActiveViewTool() {
+  const tab = openTabs.find((t) => t.id === activeTabId);
+  if (tab?.tool === CHAT_WORKSPACE) return 'chat';
+  if (tab?.tool === CHAT_ATTACHMENT_WORKSPACE) return 'knowledge';
+  return tab?.tool || (tab?.featId ? resolveFeature(tab.featId)?.dest : null);
+}
 
 /**
  * Phase 8 B7: deep-link into a merged page's sub-view.
  * Shows the tool, then clicks its sub-tab (polls briefly for async renders).
  */
 export function showToolSub(tool, subAttr, subId) {
-  showTool(tool);
-  const tryClick = () => {
-    const btn = document.querySelector(`[${subAttr}="${subId}"]`);
+  const tabId = showTool(tool);
+  whenSectionReady(tabId, (mount) => {
+    const btn = mount.querySelector(`[${CSS.escape(subAttr)}="${CSS.escape(subId)}"]`);
     if (btn) { btn.click(); return true; }
     return false;
-  };
-  if (tryClick()) return;
-  let n = 0;
-  const t = setInterval(() => {
-    if (tryClick() || ++n > 25) clearInterval(t);
-  }, 120);
+  });
 }
 
 export function closeTab(tabId) {
-  if (tabId === 'main') return;
-  const i = openTabs.findIndex((t) => t.id === tabId);
-  if (i >= 0) {
-    // Remove the mounted container so a reopen starts fresh
-    document.getElementById(`tabbody-${tabId}`)?.remove();
-    openTabs.splice(i, 1);
+  closeTabs(openTabs.filter((tab) => tab.id === tabId));
+}
+
+function closeTabs(requested, keep = 'main') {
+  const closing = requested.filter((tab) => !tab.pinned);
+  if (!closing.length) return;
+  const mountIds = new Set(closing.map((tab) => `tabbody-${tab.id}`));
+  const mounts = [...mountIds].map((id) => document.getElementById(id));
+  const documentsDirty = mounts.some(hasUnsavedDocument) || [...mountIds].some(hasWorkspaceDocumentDrafts);
+  const notesDirty = mounts.some(hasUnsavedNote);
+  const workDirty = mounts.some(hasWorkspaceDraft) || closing.some(hasRestorableChatDraft);
+  const dirty = documentsDirty || notesDirty || workDirty;
+  const changes = notesDirty || workDirty ? 'unsaved workspace changes' : 'unsaved document changes';
+  const jobs = getActiveJobs().filter((job) => mountIds.has(job.workspaceId));
+  const pendingRequests = mounts.some((mount) => hasDraft(mount, '[data-workspace-pending-action]'));
+  const target = closing.length === 1 ? 'this workspace' : 'these workspaces';
+  const actions = [
+    dirty && `discard ${changes}`,
+    jobs.length && 'stop active work',
+    pendingRequests && 'leave submitted server requests running',
+  ].filter(Boolean);
+  if (actions.length) {
+    const description = actions.join(', ');
+    const question = description[0].toUpperCase() + description.slice(1);
+    if (!confirm(`${question} and close ${target}?`)) return;
   }
-  if (activeTabId === tabId) switchTab('main');
-  else renderTabStrip();
+  const focused = document.activeElement;
+  const restoreFocus = focused === $('#toolViewClose') || mounts.some((mount) => mount?.contains(focused));
+  for (const job of jobs) stopJob(job.id);
+  const closingPrimary = closing.some((tab) => tab.id === activeTabId);
+  const remainingPane = besideTabId && !closing.some((tab) => tab.id === besideTabId) ? besideTabId : null;
+  besideTabId = closingPrimary ? null : remainingPane;
+  for (const tab of closing) {
+    const index = openTabs.indexOf(tab);
+    if (index < 0) continue;
+    clearTimeout(tab.sectionTimer);
+    tab.dispose?.();
+    if (tab.tool === CHAT_WORKSPACE) discardWorkspaceChatDrafts(tab.id);
+    if (tab.tool) sectionActivators.delete(tab.tool);
+    const mountId = `tabbody-${tab.id}`;
+    discardWorkspaceDocumentDrafts(mountId);
+    document.getElementById(mountId)?.remove();
+    openTabs.splice(index, 1);
+  }
+  if (closingPrimary) switchTab(keep === 'main' && remainingPane ? remainingPane : keep);
+  else {
+    renderToolPanes();
+    renderTabStrip();
+  }
+  if (restoreFocus) document.getElementById(activeTabId === 'main' ? 'mainTab' : `tab-${activeTabId}`)?.focus();
+  saveWorkspaceSession();
 }
 
 /** Mount the tool view once into its own persistent container. */
-function mountTab(tab) {
+async function mountTab(tab) {
   if (tab.mounted) return;
+  tab.mounted = true;
   const body = $('#toolViewBody');
   const container = document.createElement('div');
   container.id = `tabbody-${tab.id}`;
   container.className = 'tool-tab-body';
-  container.dataset.tool = tab.tool;
+  container.setAttribute('role', 'tabpanel');
+  container.tabIndex = -1;
+  container.setAttribute('aria-labelledby', `tab-${tab.id}`);
+  container.dataset.tool = tab.isFeature ? tab.featId : tab.tool;
+  const refreshLabel = () => {
+    const element = document.getElementById(`tab-${tab.id}`);
+    if (element) updateTabLabel(tab, element);
+  };
+  container.addEventListener('sangam:document-dirty-changed', refreshLabel);
+  container.addEventListener('sangam:notebook-dirty-changed', refreshLabel);
+  container.addEventListener('sangam:workspace-draft-changed', refreshLabel);
+  const rememberSelectedArtifact = () => {
+    if (tab.featId !== DOCUMENTS_FEATURE || tab.revisionId || !container.isConnected) return;
+    const artifactId = container.dataset.editingArtifact || null;
+    if (artifactId === tab.artifactId) return;
+    tab.artifactId = artifactId;
+    saveWorkspaceSession();
+  };
+  container.addEventListener('sangam:document-selection-changed', rememberSelectedArtifact);
   body.appendChild(container);
-  const render = renderers[tab.tool];
-  if (render) {
-    try { render(container); } catch (err) { console.error('tab render failed', tab.tool, err); }
-  } else {
-    container.innerHTML = `<p class="settings-hint">Loading ${tab.title}…</p>`;
+  if (tab.tool === CHAT_WORKSPACE) {
+    try {
+      const { mountChatWorkspace } = await import('../chat/chat.js');
+      if (!container.isConnected) return;
+      tab.chatWorkspace = mountChatWorkspace(container, {
+        tabId: tab.id,
+        chatId: tab.chatId,
+        modelId: tab.modelId,
+        tune: tab.tune,
+        taskMode: tab.taskMode,
+        restoreDrafts: tab.restoreDrafts,
+        canRecover: () => container.isConnected && rememberWorkspaces && openTabs.indexOf(tab) < MAX_SAVED_TABS,
+        onConversationChange(chatId) {
+          tab.chatId = chatId;
+          saveWorkspaceSession();
+        },
+        onModelChange(modelId) {
+          tab.modelId = modelId;
+          saveWorkspaceSession();
+        },
+        onTuneChange(tune) {
+          tab.tune = tune;
+          saveWorkspaceSession();
+        },
+        onTaskModeChange(mode) {
+          tab.taskMode = mode;
+          saveWorkspaceSession();
+        },
+      });
+      refreshLabel();
+      tab.dispose = tab.chatWorkspace.dispose;
+    } catch (error) {
+      const message = document.createElement('p');
+      message.setAttribute('role', 'alert');
+      message.textContent = `Could not open Chat. ${error.message}`;
+      container.replaceChildren(message);
+    }
+    return;
   }
-  tab.mounted = true;
+  async function renderTool() {
+    if (!container.isConnected || container.getAttribute('aria-busy') === 'true') return;
+    const loading = document.createElement('p');
+    loading.className = 'settings-hint';
+    loading.setAttribute('role', 'status');
+    loading.textContent = `Loading ${tab.title}…`;
+    container.setAttribute('aria-busy', 'true');
+    container.replaceChildren(loading);
+    try {
+      const render = tab.attachment ? (await import('../chat/attachment_view.js')).renderChatAttachment
+        : tab.isFeature ? await getFeatureRenderer(tab.featId) : renderers[tab.tool];
+      if (!container.isConnected) return;
+      if (typeof render !== 'function') throw new Error('This workspace is temporarily unavailable.');
+      loading.remove();
+      const options = tab.attachment
+        || (tab.artifactId ? { artifactId: tab.artifactId, revisionId: tab.revisionId } : undefined);
+      const dispose = await render(container, options);
+      if (typeof dispose === 'function') {
+        if (container.isConnected) tab.dispose = dispose;
+        else dispose();
+      }
+      rememberSelectedArtifact();
+    } catch (err) {
+      if (!container.isConnected) return;
+      const error = document.createElement('p');
+      error.className = 'team-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = `Could not load: ${err?.message || String(err)}`;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.textContent = `Retry ${tab.title}`;
+      retry.addEventListener('click', () => {
+        if (document.activeElement === retry) container.focus({ preventScroll: true });
+        void renderTool();
+      });
+      container.replaceChildren(error, retry);
+    } finally {
+      container.removeAttribute('aria-busy');
+    }
+  }
+  await renderTool();
+}
+
+
+function draggedSplitTab() {
+  if (!wideWorkspace.matches || (draggedTabId === activeTabId && !besideTabId)
+      || !supportsSplit(splitTab(activeTabId))) return null;
+  const tab = splitTab(draggedTabId);
+  return supportsSplit(tab) ? tab : null;
+}
+
+function updateDocumentsDropZone() {
+  const zone = $('#documentsSplitDrop');
+  if (!zone) return;
+  const tab = draggedSplitTab();
+  zone.classList.toggle('hidden', !tab);
+  zone.parentElement?.toggleAttribute('data-documents-drag', Boolean(tab));
+  zone.removeAttribute('data-drop-ready');
+  if (!tab) return;
+  const intoPrimary = tab.id === besideTabId;
+  zone.dataset.dropSide = intoPrimary ? 'primary' : 'secondary';
+  zone.textContent = intoPrimary ? 'Drop to make primary' : tab.id === activeTabId ? 'Drop to swap panes' : 'Drop to open beside';
+}
+
+function showTabBeside(tab, focus = true) {
+  if (!wideWorkspace.matches) return;
+  besideTabId = tab.id;
+  if (tab !== DEFAULT_CHAT) mountTab(tab);
+  renderToolPanes();
+  renderTabStrip();
+  saveWorkspaceSession();
+  if (focus) panelFor(tab.id)?.focus();
+}
+
+function swapPanes() {
+  const newPrimary = besideTabId;
+  if (!newPrimary) return;
+  switchTab(newPrimary);
+  panelFor(newPrimary)?.focus();
+}
+
+function renderToolPanes() {
+  const body = $('#toolViewBody');
+  if (!body) return;
+  const chat = $('#chatView');
+  const workspace = $('#workspaceViews');
+  const mainPane = besideTabId && (activeTabId === 'main' ? 'primary' : besideTabId === 'main' ? 'secondary' : null);
+  chat?.classList.toggle('hidden', activeTabId !== 'main' && besideTabId !== 'main');
+  $('#toolView')?.classList.toggle('hidden', !visibleToolTabId());
+  if (workspace && chat) {
+    if (mainPane) {
+      workspace.dataset.mainSplit = mainPane;
+      chat.dataset.splitPane = mainPane;
+    } else {
+      delete workspace.dataset.mainSplit;
+      delete chat.dataset.splitPane;
+    }
+  }
+  const visibleTool = splitTab(visibleToolTabId());
+  const title = $('#toolViewTitle');
+  if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
+  body.toggleAttribute('data-split-documents', Boolean(besideTabId) && !mainPane);
+  $('#toolViewSplitClose')?.classList.toggle('hidden', !besideTabId);
+  for (const panel of body.querySelectorAll('.tool-tab-body')) {
+    const primary = panel.id === `tabbody-${activeTabId}`;
+    const secondary = panel.id === `tabbody-${besideTabId}`;
+    panel.classList.toggle('hidden', !primary && !secondary);
+    if (besideTabId && (primary || secondary)) panel.dataset.splitPane = primary ? 'primary' : 'secondary';
+    else delete panel.dataset.splitPane;
+  }
+  document.dispatchEvent(new Event('sangam:workspace-visibility-changed'));
+}
+
+function closeSplit() {
+  if (!besideTabId) return;
+  const secondary = panelFor(besideTabId);
+  const restoreFocus = secondary?.contains(document.activeElement) || document.activeElement === $('#toolViewSplitClose');
+  besideTabId = null;
+  renderToolPanes();
+  renderTabStrip();
+  saveWorkspaceSession();
+  if (restoreFocus) document.getElementById(activeTabId === 'main' ? 'mainTab' : `tab-${activeTabId}`)?.focus();
 }
 
 export function switchTab(tabId) {
+  if (tabId !== 'main' && !openTabs.some((t) => t.id === tabId)) return;
+  if (activeTabId !== tabId) {
+    clearTimeout(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
+    besideTabId = tabId === besideTabId ? activeTabId : null;
+  }
   activeTabId = tabId;
-  activeViewTool = null; // leaving the rail view (if any)
+  if (restoring) return;
   const isMain = tabId === 'main';
-  $('#chatView')?.classList.toggle('hidden', !isMain);
-  $('#toolView')?.classList.toggle('hidden', isMain);
   if (isMain) {
     // Restore the pinned tab's chat label after a rail view renamed it.
     const mainTab = $('#mainTab');
@@ -346,37 +1137,84 @@ export function switchTab(tabId) {
   if (!isMain) {
     const tab = openTabs.find((t) => t.id === tabId);
     if (tab) {
-      $('#toolViewTitle').innerHTML = `<i class="fa-solid ${tab.icon}"></i> ${tab.title}`;
       mountTab(tab); // mount once
-      // Show this tab's container, hide the others
-      document.querySelectorAll('#toolViewBody .tool-tab-body').forEach((el) => {
-        el.classList.toggle('hidden', el.id !== `tabbody-${tabId}`);
-      });
     }
   }
+  renderToolPanes();
   renderTabStrip();
+  document.dispatchEvent(new CustomEvent('sangam:tab-changed', {
+    detail: { tabId, destination: getActiveViewTool() || 'chat' },
+  }));
+  saveWorkspaceSession();
 }
 
 export function getActiveTabId() {
   return activeTabId;
 }
 
+export function getOpenWorkspaceTabs() {
+  return [{ id: 'main', title: 'Chat' }, ...openTabs.map(({ id, title }) => ({ id, title }))];
+}
+
 export function initTabs() {
+  subscribeActiveChatId(saveWorkspaceSession);
+  wideWorkspace.addEventListener('change', (event) => {
+    closeTabActions?.(true);
+    if (!event.matches) closeSplit();
+    updateDocumentsDropZone();
+  });
+  $('#toolViewSplitClose')?.addEventListener('click', closeSplit);
+  const dropZone = $('#documentsSplitDrop');
+  dropZone?.addEventListener('dragover', (event) => {
+    if (!draggedSplitTab()) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    dropZone.setAttribute('data-drop-ready', '');
+  });
+  dropZone?.addEventListener('dragleave', () => dropZone.removeAttribute('data-drop-ready'));
+  dropZone?.addEventListener('drop', (event) => {
+    const tab = draggedSplitTab();
+    if (!tab) return;
+    event.preventDefault();
+    draggedTabId = null;
+    updateDocumentsDropZone();
+    if (tab.id === activeTabId || tab.id === besideTabId) swapPanes();
+    else showTabBeside(tab);
+  });
   const mainTab = $('#mainTab');
+  const chatPanel = $('#chatView');
+  chatPanel?.setAttribute('role', 'tabpanel');
+  chatPanel?.setAttribute('aria-labelledby', 'mainTab');
+  if (chatPanel) chatPanel.tabIndex = -1;
+  mainTab?.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    openTabActions(DEFAULT_CHAT, mainTab, event.clientX, event.clientY);
+  });
+  if (mainTab && supportsSplit(DEFAULT_CHAT)) {
+    mainTab.draggable = true;
+    mainTab.addEventListener('dragstart', (event) => beginTabDrag(event, 'main'));
+    mainTab.addEventListener('dragend', endTabDrag);
+  }
   mainTab?.addEventListener('click', () => switchTab('main'));
   if (mainTab && !mainTab.hasAttribute('tabindex')) mainTab.setAttribute('tabindex', '0');
   initTabKeyboard();
-  $('#tabAdd')?.addEventListener('click', (e) => {
+  const addButton = $('#tabAdd');
+  addButton?.setAttribute('aria-haspopup', 'menu');
+  addButton?.addEventListener('click', (e) => {
     e.stopPropagation();
     openTabPicker();
+  });
+  addButton?.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    event.stopPropagation();
+    openTabPicker(event.key === 'ArrowUp');
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#tabAdd, #tabPicker')) closeTabPicker();
   });
   $('#toolViewClose')?.addEventListener('click', () => {
-    // Closing a rail view returns to chat; closing a strip tab closes it.
-    if (activeViewTool) switchTab('main');
-    else closeTab(activeTabId);
+    closeTab(visibleToolTabId());
   });
   renderTabStrip();
 }

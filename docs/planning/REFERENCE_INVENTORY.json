@@ -1,0 +1,1689 @@
+[
+  {
+    "repository": "agency-agents",
+    "source_url": "https://github.com/msitarzewski/agency-agents",
+    "commit": "f99f6aa910a442b0197b768ce0ea7751e35e2060",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "45c861c1178a99178033b61302af7610e870082e874981b57519c2a1369299c0"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "anatomy",
+    "source_url": "https://github.com/wheresryan22/anatomy",
+    "commit": "1482e8469b0a9e0d8cc18ea2740a01423d29ae80",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "87c078ab9d90a3044f359e6b563d4e6afea7aa060897cf4f21618687b3856796"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "andrej-karpathy-skills",
+    "source_url": "https://github.com/multica-ai/andrej-karpathy-skills",
+    "commit": "2c606141936f1eeef17fa3043a72095b4765b9c2",
+    "manifests": [],
+    "license_evidence": [],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "anything-llm",
+    "source_url": "https://github.com/Mintplex-Labs/anything-llm",
+    "commit": "9caf2b4c29d9782f1cba4142be2525ebfa0ecd43",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "782d2dc18a1ed9028ca992520f42b2e0b6187807da0d14455b8ae608e2e5692e"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "archify",
+    "source_url": "https://github.com/tt-a1i/archify",
+    "commit": "7f483b61e8f68d0d5c3219d2c943c5381c8db0b1",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "autoskills",
+    "source_url": "https://github.com/midudev/autoskills",
+    "commit": "0ec725320d2137253ab2e68e7ba8a072148e741a",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "ba9ea3de1e63c392b60f828c62bd347137b73a3e12af0023c989aeb5b3638ab7"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "awesome-llm-apps",
+    "source_url": "https://github.com/Shubhamsaboo/awesome-llm-apps",
+    "commit": "4bf51ab704fb2c5b3803cd5191b30d7dcdb51dc2",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "awesome-mcp-servers",
+    "source_url": "https://github.com/punkpeye/awesome-mcp-servers",
+    "commit": "f225f117f92626e6b7d5d2912746d9269e3d037b",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "2d51394f96d49e7891921b45df8772bbb45de0d6f9687960655a3e5507f453ee"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "awesome-n8n-templates",
+    "source_url": null,
+    "commit": null,
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "5f8a28f7cfa08d2c3e73878af09fbd90c2baa92368d644ce5e13e8f2224dde5a"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "browser-use",
+    "source_url": "https://github.com/browser-use/browser-use",
+    "commit": "c75e8476e26d18b7617643bc2ae082fae8eae431",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "220696ee49f5174638dce85f658b5766623e636211cff77171d3dd458fece34f"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "claw-code",
+    "source_url": "https://github.com/ultraworkers/claw-code",
+    "commit": "08106b0c3771ef5b4a5aa176acccd460e88b7325",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "48790266807c148ebb5b05a708bfc2bf392f751ccf55642ee6c430c4e1fccbb6"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "codebase-memory-mcp",
+    "source_url": "https://github.com/DeusData/codebase-memory-mcp",
+    "commit": "72a2c0bcbccfcff666cf46929c4f75e177584f54",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "39851be91503340a0f627c6f13fd1a76a676eee3509f793c273121335e4cf359"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "ComfyUI",
+    "source_url": "https://github.com/Comfy-Org/ComfyUI",
+    "commit": "7c4390a6f70cd8eb41014d6af52969397a752fc4",
+    "manifests": [
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "coolify",
+    "source_url": "https://github.com/coollabsio/coolify",
+    "commit": "a963f95612ad8d449dc3797b657bc889fca48ac8",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "1a3e7d8a466b117e9c26062db5fd6a59bb03caf617517d1f57a4bc7f29dc9d24"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "coucou",
+    "source_url": "https://github.com/Louis-CFM/coucou",
+    "commit": "c946650bec0e37fd902322c8f149b7e83f06d22f",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "ee7905b8f840bb61b2996a004659980b17df7502c4aa7e6ca7226373a7a6f303"
+      },
+      {
+        "path": "LICENSE-ASSETS.md",
+        "sha256": "4184f1a70cca3195c02b7e75a1825152f58e7518b0e69eb0ea0c7ec046202434"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "council-of-high-intelligence",
+    "source_url": "https://github.com/0xNyk/council-of-high-intelligence",
+    "commit": "d641b8d8b404cbd589a4ea1a491039a355be3dc5",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "c37ec9c5162c3e65eeaa0e6925a353f333a57387258609a5daa35e64a76c31ae"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "crawl4ai",
+    "source_url": "https://github.com/unclecode/crawl4ai",
+    "commit": "8afd0a68064ff7049303c9f9d037ab6228aac43c",
+    "manifests": [
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "86eb36c83071135c32c3287d2fc7dd24436874182d798a6e1926a8655d73101f"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "diagram-design",
+    "source_url": "https://github.com/cathrynlavery/diagram-design",
+    "commit": "f4547ee95f88e5b28a52517feff6b6c11cc657f9",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "895bfb578a43936a49792ccfea515b0cf1f0f10ac9046186bc267ffc3be480e5"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "dify",
+    "source_url": "https://github.com/langgenius/dify",
+    "commit": "e5b820b5fba324f6f4e7260c5987f78c43b57bb3",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "8f52a639e9b93b16605149e489bd4d59aa55a8657b605ae87acdf805fd6c56da"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Dodaios",
+    "source_url": "https://github.com/Dodaios/Dodaios",
+    "commit": "eb297f793c8964aae7b47ee0e66e08bc98b908a2",
+    "manifests": [
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "6121fd2fd5d752bfe8b5b2e81b238e9477e9078463a6540761ff9cdbe06184ef"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "e2e",
+    "source_url": "https://github.com/tester-army/e2e",
+    "commit": "da790a1250d9164064a7ddde17a931f61e161f31",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "ECC",
+    "source_url": "https://github.com/affaan-m/ECC",
+    "commit": "ef648e01899ba3e8dc6371642deaaf64b4477775",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "ego-lite",
+    "source_url": "https://github.com/citrolabs/ego-lite",
+    "commit": "12407167f84a58af24044f072868051952131491",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "e5715cb0fc3f51d5db967b9c68983a0c32ff877d4382fa8cdda47dcf3d73b117"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "flowsint",
+    "source_url": "https://github.com/reconurge/flowsint",
+    "commit": "64ac40d3f696b2ff51701541332067813ca72496",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "eedf21ef0a3aca97ee47e9106122dc9f28954e8de08ef887ff40f203509c6fee"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Fooocus",
+    "source_url": "https://github.com/lllyasviel/Fooocus",
+    "commit": "ae05379cc97bc4361ec8b4ec90193dab21be763f",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "freebuff",
+    "source_url": null,
+    "commit": null,
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "9c4dbb2a50bff1fa68a3f9ce758c374c5e47d57aea2b08013de2f2a3caea7469"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "gpt-researcher",
+    "source_url": "https://github.com/assafelovic/gpt-researcher",
+    "commit": "3582a6841fe7dc801e2a34e34ee408641aea9bce",
+    "manifests": [
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Graft",
+    "source_url": "https://github.com/trailhq/Graft",
+    "commit": "fe30ead39d5e6f0c921018d364da2bdbc9d4b3ad",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "2ace9c5f76414d60b6840930fa5f553971183c22854bea7085fdc65d2531e424"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "graphify",
+    "source_url": "https://github.com/Graphify-Labs/graphify",
+    "commit": "5b74d7d74911cf435c8f1636b6f96ea202cc6246",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      },
+      {
+        "path": "LICENSE-MIT",
+        "sha256": "3b89cdf398adac954abae52dec007446c50564dbef239e0d48af883d094d2a1b"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "gstack",
+    "source_url": "https://github.com/garrytan/gstack",
+    "commit": "20eb6202fa8ea83a882e7c0463b722cd8a31af1e",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "a8667eed21984ffef9ea46bc0ce30d1ffbdf2c945c9a38f99898b454cd7dd5ce"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "hackingtool",
+    "source_url": "https://github.com/Z4nzu/hackingtool",
+    "commit": "ef5334f8d37e5be2eecbf56e334f5e3f0f6817ec",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "2ff885c387665ab2ad0d123bcabe736efe809262888c03a8f83445c2d3acc433"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "harper",
+    "source_url": "https://github.com/Automattic/harper",
+    "commit": "e12404769ad92013dddab6dec54d6a5f67f9f412",
+    "manifests": [
+      "package.json",
+      "Cargo.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "fbc8f1bffe04ab962340fabb1324d57d8b875070f67759d606516144ee53ac19"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "heretic",
+    "source_url": "https://github.com/p-e-w/heretic",
+    "commit": "d16e020116fcf66fe43869ccf669cd2c09886b83",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "hindsight",
+    "source_url": "https://github.com/vectorize-io/hindsight",
+    "commit": "d144bb746660845d4cee4ff624c7ab0f39e07431",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "336b67b88975e3e39335aea1bc516cf340c5b75290079e01eb3bac65ec399e29"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "i-have-adhd",
+    "source_url": "https://github.com/ayghri/i-have-adhd",
+    "commit": "723af7d9afaf43eb871dbcce6129e2bf80de90d5",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "8a833617dce6b9f90ae6e0050224a895af39dd5b4c0668b04ea7cbe5a4337002"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "imajev",
+    "source_url": "https://github.com/mohit67890/imajev",
+    "commit": "318e8dad55c12a1c6faddbec5f30489d2ee529ff",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "a09c342e23ebda99a5f1ed38a62bc754fff6645d003c789e8f890264df5cafbc"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "impeccable",
+    "source_url": "https://github.com/pbakaus/impeccable",
+    "commit": "d631a8827f99414d2b6daba4ef08b7f8701751d7",
+    "manifests": [
+      "package.json",
+      "Cargo.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "fc0673369dae07c045c46869d3d4c9113678c77fcc7d3b4e3a39ac074cfa68b6"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "invisible_dots",
+    "source_url": "https://github.com/feder-cr/invisible_dots",
+    "commit": "ef69f5e19c1b46e41e743234fa5019e39442adcb",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "f8e26bc469ae827b30a93daa0a6ce8f12a65036334e700600280bf70f0fbbd9e"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "iwe",
+    "source_url": "https://github.com/iwe-org/iwe",
+    "commit": "8b18016758cfb4a4e04ad1e2638b2d2445991ef4",
+    "manifests": [
+      "Cargo.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE-APACHE",
+        "sha256": "cbf05ab61c79f63823ae7ce980ed10d70408a754f2a02982f615f09b3d5e3ebd"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "jailbreaks",
+    "source_url": "https://github.com/togg53192-cmd/jailbreaks",
+    "commit": "3b026002219b7bb64c91d25fb9878794d4ee19a0",
+    "manifests": [],
+    "license_evidence": [],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "javascript-testing-best-practices",
+    "source_url": "https://github.com/goldbergyoni/javascript-testing-best-practices",
+    "commit": "63a2bb07bb718d0a34a9c1249ef0df9b1266dad8",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "54674db74107698feca169b05baf4ab3e24e8496c2e0315f4425f6c93538e401"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "keploy",
+    "source_url": "https://github.com/keploy/keploy",
+    "commit": "75ed32b65d6be706fb204f0bbb69aad23a93c8de",
+    "manifests": [
+      "go.mod"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "003c96d0cdd4ae6661e5124456401e5b4252237c196d2126267c3715b0536cf7"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "langflow",
+    "source_url": "https://github.com/langflow-ai/langflow",
+    "commit": "504c02fc47e76087b82b0e7cbe4186e9cdd916d4",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "48d4a7496209a9e1f2f549384251b69319360c3a38127cf513473590be383359"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "LibreChat",
+    "source_url": "https://github.com/LibreChat-AI/LibreChat",
+    "commit": "94d3d12bd5a1f18c1129fcb6f1d7deac063a1f67",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "958f543bed829e0ca42c35ef86f9eb06f46b8e8ceee28c10b23bcc928e9c03d3"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "llmfit",
+    "source_url": "https://github.com/AlexsJones/llmfit",
+    "commit": "781e76a5d0f6ffe10476347fa06a6d83ecc414da",
+    "manifests": [
+      "Cargo.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "b52696dc0457bf58616f5017e5146b2932611b9357bb9824c7c91183fc36471f"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "manimgx",
+    "source_url": "https://github.com/academa-labs/manimgx",
+    "commit": "1fb4dd7327bf5ed7d0c40d022c05cb816455ae1d",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "aa82d4b9d3e24f7a836ca5df84e198211b1df7b6225058b69dc4a6373a4deffb"
+      },
+      {
+        "path": "LICENSE-DXC",
+        "sha256": "390a2c18e53f2d68aaac1445cc8d180af27dc40dfec674efd9e575f67ccacd29"
+      },
+      {
+        "path": "LICENSE-LAVAPIPE",
+        "sha256": "fe33f4412ca272e3b7ca288837c9ccc9a9ea0a513d26fbd95d05436c534591b7"
+      },
+      {
+        "path": "LICENSE-THIRD-PARTY",
+        "sha256": "5779f1f80787255b87f7a802991104a0b749de00332007fade759b0dd6dfbbe6"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "mem0",
+    "source_url": "https://github.com/mem0ai/mem0",
+    "commit": "b7ad69afda6b6ed030347c66d48a13e4de9dec08",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "bdc813b8cc3d9cbd6b26024eacc677cba327eeb6e598e02cc291b0b63ca5b05e"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "mempalace",
+    "source_url": "https://github.com/MemPalace/mempalace",
+    "commit": "d439d1e6d01e2680d79fe3f5de5a336722cec779",
+    "manifests": [
+      "pyproject.toml",
+      "Cargo.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "a6919185dcba37544153a02905b24577e0f6cdde599c5f7ff5658acb4d345495"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "metrics",
+    "source_url": null,
+    "commit": null,
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "78ee92b1fc51b272401b3f9e8fc4ed539bfd825be47bb31052d961c3711b2fcb"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "MiroFish",
+    "source_url": "https://github.com/666ghj/MiroFish",
+    "commit": "7657031ac01184afe2cb220f5ee3545573b5e843",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "munder-difflin",
+    "source_url": "https://github.com/HarnessMD/munder-difflin",
+    "commit": "7f3281568ff1c2883afef92c034e31d5348c8cd1",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "248a5810204fcadc50fcb9dc3700f464ac52b403280229c32949299375792cd1"
+      },
+      {
+        "path": "LICENSE-ASSETS",
+        "sha256": "4092445c589dc08d62350dbaed64ea53772b967e32fb72e19670b73288054e0b"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "n8n",
+    "source_url": null,
+    "commit": null,
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE.md",
+        "sha256": "d2f621f59aa4c10eab79b6333e59d9d3d5b53307dcfd16dbd75e40e679e84965"
+      },
+      {
+        "path": "LICENSE_EE.md",
+        "sha256": "6110c69fd3b92928328a89e863dc2c862ea449f2335c352a9c4a137a36b13040"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "n8n-workflows",
+    "source_url": null,
+    "commit": null,
+    "manifests": [
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "91914b5ead0c7ae74d6fc2302515d8014b01b6477e5aba389272e30fae2d5d15"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "no-ai-slop",
+    "source_url": "https://github.com/petergyang/no-ai-slop",
+    "commit": "000650b156983f5159695b441477f4e63b25dc85",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "7d39cac07da75acfaa38409007c9753313bf167c4ee94252174b1d5f7134b212"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "odysseus",
+    "source_url": "https://github.com/odysseus-dev/odysseus",
+    "commit": "bebf53be3c0b24016334fdebc6f64729cc2da610",
+    "manifests": [
+      "package.json",
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "79735a75d0274d2a5dcc240d11a0f81e34cfc3533939b7fce8e84e35a150a238"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "oh-my-claudecode",
+    "source_url": "https://github.com/Yeachan-Heo/oh-my-claudecode",
+    "commit": "82602887b71a3984e040fac2839ec8d27a7c67b6",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "1d2b966f93feaa8928a57a69868388ee9016c86a341299fc5261ded44249af79"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "OmniRoute",
+    "source_url": "https://github.com/diegosouzapw/OmniRoute",
+    "commit": "a0818a2b76804ab7ea4cf0a4c985678b6d74d9f1",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "ee15249b90d01049db993bc5eb9eaf24a80c1750dc265d01be9a114111893f35"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "OmniVoice",
+    "source_url": "https://github.com/k2-fsa/OmniVoice",
+    "commit": "08be0b4ccbac3e13e374e86fbfead4b4cac343e2",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "a2cebcab65626a8a87b571bd477fd0878fccaca6b14e9e07647ab735862eddc6"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "open-design",
+    "source_url": "https://github.com/nexu-io/open-design",
+    "commit": "802708f6c9f294347ef777b1fda49b9cbe26ef72",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "5af3e43224f112bc45788d510afd3e1c0eec60bbc54e9a95b9171e54d750f4b0"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Open-Generative-AI",
+    "source_url": "https://github.com/Anil-matcha/Open-Generative-AI",
+    "commit": "0e15dc3c73278e1a38608fb6502ca4dc10324af6",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "bb4a0647f0778dcb28e1dfae111a76735e5c3244760b7a19613728520cac9d86"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "open-notebook",
+    "source_url": "https://github.com/lfnovo/open-notebook",
+    "commit": "a0f6f3081ae06328f0a451b3a3ef2959ca25721d",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "8e6c96facd5d4192f7b8d400eab75e1a61c443e7480c7759d83261410dd0b5c9"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "open-webui",
+    "source_url": "https://github.com/open-webui/open-webui",
+    "commit": "8bd8b4fac5e059578ac0c74b3c18d11139f88b7d",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "9ffc98c7be329932e0660fa3bfa0fbce679498e575fe9f21b7786b09edc4f36b"
+      },
+      {
+        "path": "LICENSE_HISTORY",
+        "sha256": "394a8e1fc5093c64501698f6fbbc5cb9dcc567408be6098c76121ba7f8f96839"
+      },
+      {
+        "path": "LICENSE_NOTICE",
+        "sha256": "3ccfbd02375b05a423e74c19eadca9c64c09e04215c8e0e64249364705b4bbfd"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "OpenHands",
+    "source_url": "https://github.com/OpenHands/OpenHands",
+    "commit": "3558417661ed830a8096dcf10b76d3c0afa8d2b3",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "e1d1fa9f3a8d7bef24449d488fcd8f00f8f272cac297bb9bed161eb6175b876a"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "OpenMAIC",
+    "source_url": "https://github.com/THU-MAIC/OpenMAIC",
+    "commit": "dbb0e3a28680b72948f0bd3f336e2b9673b5c45e",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "ba252563743227138231604c9138dd400faca5a10c3cf206b466e5466c565a19"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "OpenMontage",
+    "source_url": "https://github.com/calesthio/OpenMontage",
+    "commit": "9327439db69021ab4b0e2776729bf3b58fdb5a87",
+    "manifests": [
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "openpanel",
+    "source_url": "https://github.com/Openpanel-dev/openpanel",
+    "commit": "7c4d22ae4b6b20fb08eb5c94a0cd3cfebb3d32ca",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE.md",
+        "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "orca",
+    "source_url": "https://github.com/stablyai/orca",
+    "commit": "bd85767ee7b5a3e65b9835ada9fadf288757bd12",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "5cb0b3c27e68b4d23e6337ccbf1f79ae0cc76c2b1884f3f3f1a6e39bdf4eb186"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "overmind",
+    "source_url": "https://github.com/overmind-core/overmind",
+    "commit": "3dec73c6aa7212cc5752bd196a85b26b7faf4469",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "e0eedba615d5cd1b986afb6c5b3a4b1ae33713e7e9dc74d19daec5e3221f9d2e"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "paperclip",
+    "source_url": "https://github.com/paperclipai/paperclip",
+    "commit": "2bc88ca1c53a9be2d0edbfd31ff8ce60c1ddecad",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "526e937d673d264af663f53d3be7118c59840810097d492e1550b363a5c91000"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "pentagi",
+    "source_url": "https://github.com/vxcontrol/pentagi",
+    "commit": "cffed9485aa1cca70762cd08a57ac62a80406258",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "79384d50c593facf0d20fea5c43037c55374a37bddcc55c65c070bb590ce86d2"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "pentest-agents",
+    "source_url": "https://github.com/H-mmer/pentest-agents",
+    "commit": "41d49b644e1bc0f3031819410fc5406918360c4e",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "PersonalJarvis",
+    "source_url": "https://github.com/PersonalJarvis/PersonalJarvis",
+    "commit": "b61da4107e6b1554e15e7e06ca2926c76ec9abbe",
+    "manifests": [
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "6121fd2fd5d752bfe8b5b2e81b238e9477e9078463a6540761ff9cdbe06184ef"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "pi",
+    "source_url": "https://github.com/earendil-works/pi",
+    "commit": "f1b2e77f5b13b2a199b1052cb79c235451afe7d7",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "PixelRAG",
+    "source_url": "https://github.com/StarTrail-org/PixelRAG",
+    "commit": "7760f669601e14db7cb87494a7910c64ea6bf0cf",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "ponytail",
+    "source_url": "https://github.com/DietrichGebert/ponytail",
+    "commit": "9cc65d03aa2da1db7121b912d03596409ee340b8",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "f1af4301bd3b85026965f9f1cfa101b9bfd73a75c6b92f7a2a72bab5768abd36"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "quickemu",
+    "source_url": "https://github.com/quickemu-project/quickemu",
+    "commit": "82df57dadfd415e7ee3e54aff2b21cde1df7e93e",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "465669c97e508fb79d68bb4723e2e0c65ec8d78a6322e4b414d601ae9748f8cd"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "RAG-Anything",
+    "source_url": "https://github.com/HKUDS/RAG-Anything",
+    "commit": "2cd2b3329c470ccb53923f8a6d320596b34e56c5",
+    "manifests": [
+      "pyproject.toml",
+      "requirements.txt"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "a1024fb023e25b2934275b43c7c53610a3fe98cbca15b05ffe90bb07d796a128"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "rea",
+    "source_url": "https://github.com/morluto/rea",
+    "commit": "1b73b5ab4bc75bd424e643de8e49f142ffa2b336",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "c1e889027b0d1d14f6b2c7fd3d2d7fecc22854a1c3e22c8772ec4a6d73121864"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "repomix",
+    "source_url": "https://github.com/yamadashy/repomix",
+    "commit": "7d7b28bf3e651e2f34a284ca9c91074edfe1b88d",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "b65a87b356ae02f19cdbbf02dfd9d1593f296e056fdea93a2f25eb70939769e4"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "reverse-skill",
+    "source_url": "https://github.com/zhaoxuya520/reverse-skill",
+    "commit": "cab634bd855fc287f6e420c1f36fd1a6b9245960",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "76c19981c8abef6fe96b021ba64bd22d68363f93f0b389a46378a0678ebcc460"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "scientific-agent-skills",
+    "source_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+    "commit": "92ace75ac21efe19a620434e0ca4e356081fe807",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE.md",
+        "sha256": "5c793d8fe1c553d49c305f3c178ac360b6d32607bdf1bca06b10d3ba9881d78f"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "server",
+    "source_url": "https://github.com/gotify/server",
+    "commit": "dd06dc77190696e93d3297b9a733711516fb17d9",
+    "manifests": [
+      "go.mod"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "023e1419f7a91d6cab206afa8ac84dd188e59a11991f408390ba687b5bec3d83"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "shannon",
+    "source_url": "https://github.com/KeygraphHQ/shannon",
+    "commit": "b9744f6cecc5429333873b86a6762f1d70c54fc2",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "sketchvlm",
+    "source_url": "https://github.com/Brandon-Collins7/sketchvlm",
+    "commit": "b3103e335a44fe804e0241377098648a389a8d19",
+    "manifests": [
+      "requirements.txt"
+    ],
+    "license_evidence": [],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "skills",
+    "source_url": "https://github.com/mattpocock/skills",
+    "commit": "49dd158d1076134a641b33efb035946536778336",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "4981c5f6a90eb3a969dacabb9350f5a75695ff3910b39b6534952908dfdc5ff7"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "spec-kit",
+    "source_url": "https://github.com/github/spec-kit",
+    "commit": "9cc1c2c20aa0eb40f77c7e6c0e4d63483aea534a",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "2510b446bc1f0cf9702453075d20cd88631e20e5642658edb7325d9c1eb534f7"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "strix",
+    "source_url": "https://github.com/usestrix/strix",
+    "commit": "62b496430da5df5e9e79a190e7af6f92529883a3",
+    "manifests": [
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "3d15a63bfa775d9c92b8c375663e9e905801f8a2679c4348747752d3bcf6c8ea"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "superpowers",
+    "source_url": "https://github.com/obra/superpowers",
+    "commit": "bb92a77741419a4ab5f06e711a283343f1ada0c3",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "0da33ed814ee87e72db078f489c4447af72f13d9f25d9e17476f32efd77705fc"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "taste-skill",
+    "source_url": "https://github.com/Leonxlnx/taste-skill",
+    "commit": "18dfc928b135629e0eddfdd445a06400d04ed439",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "3c9f63518df3378772203cc64d38d9e381d2a4723b93d2c3849b2bf3d464de0c"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Turnitout-Humanizer",
+    "source_url": "https://github.com/AhmadHassan-BTed/Turnitout-Humanizer",
+    "commit": "4f02547c7f71cca56a1969e2e35a2d9598d3c6e8",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "477ca1ea4be9c099f7e1ef7949000f6209c12edc67dc5c549f0b889dd84480bf"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Understand-Anything",
+    "source_url": "https://github.com/Egonex-AI/Understand-Anything",
+    "commit": "4e6d3299017a7432da15957874992837a315c5b4",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "39c324f3c75ae857351f805f49e98ec06d2cd6f8313df4a56bded5d769b27e72"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "Vane",
+    "source_url": "https://github.com/ItzCrazyKns/Vane",
+    "commit": "348feca3e378fb4157b217724ed508dc707f853f",
+    "manifests": [
+      "package.json"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "b8ddb72979d6681862164e9d42ae3c23ff26ccbe830510e6e235ef31fb0c5a9c"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "VoiceStudio",
+    "source_url": "https://github.com/debpalash/VoiceStudio",
+    "commit": "06c6e077f0fc35149efefc3561e9be5ae835d916",
+    "manifests": [
+      "package.json",
+      "pyproject.toml"
+    ],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "e0eedba615d5cd1b986afb6c5b3a4b1ae33713e7e9dc74d19daec5e3221f9d2e"
+      },
+      {
+        "path": "LICENSE-NOTICE.md",
+        "sha256": "1075dbee1a9004898e2b6a268582d748f21c7e512c1aaa773e5a01c2b00f3a58"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  },
+  {
+    "repository": "winutil",
+    "source_url": "https://github.com/ChrisTitusTech/winutil",
+    "commit": "07ccd8e2e755a706f31569808b31f5b77acad6a9",
+    "manifests": [],
+    "license_evidence": [
+      {
+        "path": "LICENSE",
+        "sha256": "61512a5ea110165ce800d00d2d85bbf1af0dc3ccc5d453ae8b5fe9ae20e6c5b5"
+      }
+    ],
+    "license": "Not legally assessed; presence is not permission to reuse",
+    "purpose": "Not audited",
+    "architecture": "Not audited",
+    "decision": "Defer pending source review"
+  }
+]

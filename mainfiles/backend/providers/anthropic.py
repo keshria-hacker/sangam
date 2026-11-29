@@ -1,16 +1,254 @@
 """
 Anthropic provider implementation.
 """
+import json
+import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 import litellm
 
-from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
+from backend.response_events import FinishReason, ModelCapabilities, normalize_finish_reason, normalize_usage
+from backend.tools.charts import CHART_MIMES
+
+from .base import BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
+
+
+_FIXED_SAMPLING_MODELS = frozenset({
+    "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5",
+    "claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+    "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+    "claude-mythos-preview", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2",
+})
+
+
+_ADAPTIVE_CHAT_MODELS = frozenset({"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"})
+_ADAPTIVE_CHAT_CONTEXT_WINDOW = 1_000_000
+_ADAPTIVE_CHAT_OUTPUT_LIMIT = 128_000
+_ADAPTIVE_CHAT_DEFAULT_OUTPUT = 4_096
+_ADAPTIVE_EFFORTS = {"low": "low", "medium": "medium", "high": "high", "extra_high": "xhigh", "max": "max"}
+
+
+def _claude_status_error(response: httpx.Response, status: int) -> httpx.HTTPStatusError:
+    # Keep error parsing independent of Anthropic's unread response body.
+    return httpx.HTTPStatusError(
+        f"Claude returned an error ({status})",
+        request=response.request, response=httpx.Response(status, request=response.request),
+    )
+
+
+def _claude_model_name(model_id: str) -> str:
+    return model_id.removeprefix("anthropic::").removeprefix("anthropic/")
+
+
+def _claude_family(model_id: str) -> str:
+    return re.sub(r"-[0-9]{8}$", "", _claude_model_name(model_id))
+
+
+def anthropic_prefers_default_sampling(model_id: str) -> bool:
+    """Identify Claude models that reject custom sampling at the API version in use."""
+    return _claude_family(model_id) in _FIXED_SAMPLING_MODELS
+
+
+def anthropic_chat_efforts(model_id: str) -> dict[str, str]:
+    return _ADAPTIVE_EFFORTS if _claude_family(model_id) in _ADAPTIVE_CHAT_MODELS else {}
+
+
+def anthropic_chat_context_window(model_id: str, catalog_limit: int | None = None) -> int | None:
+    if _claude_family(model_id) in _ADAPTIVE_CHAT_MODELS:
+        return min(catalog_limit or _ADAPTIVE_CHAT_CONTEXT_WINDOW, _ADAPTIVE_CHAT_CONTEXT_WINDOW)
+    return catalog_limit
+
+
+def anthropic_chat_output_limit(model_id: str, catalog_limit: int | None = None) -> int | None:
+    if _claude_family(model_id) in _ADAPTIVE_CHAT_MODELS:
+        return min(catalog_limit or _ADAPTIVE_CHAT_OUTPUT_LIMIT, _ADAPTIVE_CHAT_OUTPUT_LIMIT)
+    return catalog_limit
+
+
+def anthropic_chat_auto_reply_tokens(model_id: str) -> int | None:
+    return _ADAPTIVE_CHAT_DEFAULT_OUTPUT if _claude_family(model_id) in _ADAPTIVE_CHAT_MODELS else None
+
+
+def anthropic_chat_capabilities(
+    model_id: str, current: ModelCapabilities | None = None,
+) -> ModelCapabilities:
+    capabilities = current or ModelCapabilities()
+    if anthropic_prefers_default_sampling(model_id):
+        capabilities.temperature_adjustable = False
+    if efforts := anthropic_chat_efforts(model_id):
+        capabilities.reasoning = True
+        capabilities.reasoning_efforts = list(efforts)
+        capabilities.tools = False
+        capabilities.chart_tools = True
+    capabilities.max_output_tokens = anthropic_chat_output_limit(model_id, capabilities.max_output_tokens)
+    capabilities.auto_reply_tokens = anthropic_chat_auto_reply_tokens(model_id)
+    return capabilities
+
+
+def _native_messages(messages: list[dict]) -> list[dict] | None:
+    packed: list[dict] = []
+    previous_role = None
+    for message in messages:
+        role = message.get("role")
+        if role == "tool" and previous_role in {"assistant", "tool"}:
+            block = {
+                "type": "tool_result", "tool_use_id": message["tool_call_id"],
+                "content": message["content"], "is_error": bool(message.get("is_error")),
+            }
+            if previous_role == "tool":
+                packed[-1]["content"].append(block)
+            else:
+                packed.append({"role": "user", "content": [block]})
+        elif role == "assistant" and message.get("native_assistant_blocks"):
+            packed.append({"role": "assistant", "content": message["native_assistant_blocks"]})
+        elif role in {"user", "assistant", "system"} and isinstance(message.get("content"), str) and not (
+            message.get("content_parts") or message.get("tool_calls")
+        ):
+            if role != "system":
+                packed.append({"role": role, "content": message["content"]})
+        else:
+            return None
+        previous_role = role
+    return packed
+
+
+class _ChartContinuation:
+    """Reassemble content blocks for one server-owned Claude tool round."""
+
+    def __init__(self, tool_name: str):
+        self.tool_name = tool_name
+        self.pending: dict[int, dict] = {}
+        self.completed: dict[int, dict] = {}
+        self.partial_inputs: dict[int, list[str]] = {}
+
+    def accept(self, frame: dict) -> None:
+        event = frame["type"]
+        index = frame.get("index")
+        if type(index) is not int or index < 0:
+            raise ValueError("Claude returned an invalid content block index")
+        if event == "content_block_start":
+            if index in self.pending or index in self.completed:
+                raise ValueError("Claude repeated a content block")
+            self.pending[index] = dict(frame["content_block"])
+            return
+        if index not in self.pending:
+            raise ValueError("Claude returned a delta for a closed content block")
+        block = self.pending[index]
+        if event == "content_block_delta":
+            delta = frame["delta"]
+            delta_type = delta.get("type")
+            if delta_type == "input_json_delta" and block.get("type") == "tool_use":
+                self.partial_inputs.setdefault(index, []).append(delta["partial_json"])
+            elif delta_type == "signature_delta" and block.get("type") == "thinking":
+                block["signature"] = delta["signature"]
+            elif delta_type in {"thinking_delta", "text_delta"}:
+                field = delta_type.removesuffix("_delta")
+                if block.get("type") != field:
+                    raise ValueError("Claude returned a delta for the wrong content block type")
+                block[field] = block.get(field, "") + delta[field]
+            elif delta_type == "citations_delta" and block.get("type") == "text":
+                if block.get("citations") is None:
+                    block["citations"] = []
+                block["citations"].append(delta["citation"])
+            else:
+                raise ValueError("Claude returned an unsupported tool-round delta")
+            return
+        if parts := self.partial_inputs.pop(index, None):
+            block["input"] = json.loads("".join(parts))
+        self.completed[index] = self.pending.pop(index)
+
+    def finish(self) -> tuple[list[dict], list[dict]]:
+        if self.pending:
+            raise ValueError("Claude closed the tool round before all blocks ended")
+        blocks = [block for _, block in sorted(self.completed.items())]
+        tool_calls = []
+        ids = set()
+        for block in blocks:
+            match block.get("type"):
+                case "thinking":
+                    if not block.get("signature"):
+                        raise ValueError("Claude did not sign a thinking block")
+                case "redacted_thinking":
+                    if not block.get("data"):
+                        raise ValueError("Claude returned an incomplete redacted thinking block")
+                case "tool_use":
+                    name, call_id, arguments = block.get("name"), block.get("id"), block.get("input")
+                    if name != self.tool_name or not isinstance(call_id, str) or not call_id or call_id in ids:
+                        raise ValueError("Claude requested an unavailable chart tool")
+                    if not isinstance(arguments, dict):
+                        raise ValueError("Claude returned invalid chart input")
+                    ids.add(call_id)
+                    tool_calls.append({"index": len(tool_calls), "id": call_id,
+                                       "function": {"name": name, "arguments": arguments}})
+                case "text":
+                    pass
+                case _:
+                    raise ValueError("Claude returned an unsupported tool-round block")
+        if not tool_calls:
+            raise ValueError("Claude returned a tool stop without a chart request")
+        return blocks, tool_calls
+
+
+async def _claude_stream_chunks(
+    response: httpx.Response, *, chart_tool_name: str | None = None,
+) -> AsyncIterator[ProviderStreamChunk]:
+    usage: dict = {}
+    stop_reason = None
+    continuation = _ChartContinuation(chart_tool_name) if chart_tool_name else None
+    async for frame in iter_json_sse(response):
+        event = frame.get("type")
+        if event == "message_start":
+            usage.update(frame["message"].get("usage") or {})
+        elif event == "message_delta":
+            usage.update(frame.get("usage") or {})
+            stop_reason = frame["delta"].get("stop_reason") or stop_reason
+        elif event in {"content_block_start", "content_block_delta"}:
+            if continuation is not None:
+                continuation.accept(frame)
+            block = frame.get("content_block") or frame.get("delta") or {}
+            if block.get("type") in {"text", "text_delta"} and block.get("text"):
+                yield ProviderStreamChunk(text=block["text"])
+            elif block.get("type") in {"thinking", "thinking_delta"} and block.get("thinking"):
+                yield ProviderStreamChunk(reasoning=block["thinking"])
+        elif event == "content_block_stop" and continuation is not None:
+            continuation.accept(frame)
+        elif event == "error":
+            code = frame.get("error", {}).get("type")
+            status = {"overloaded_error": 529, "api_error": 500, "rate_limit_error": 429}.get(code, 400)
+            raise _claude_status_error(response, status)
+        elif event == "message_stop":
+            if not stop_reason:
+                break
+            if isinstance(usage.get("input_tokens"), int):
+                usage["input_tokens"] += (
+                    (usage.get("cache_creation_input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
+                )
+            if isinstance(usage.get("cache_read_input_tokens"), int):
+                usage["input_tokens_details"] = {"cached_tokens": usage["cache_read_input_tokens"]}
+            details = usage.get("output_tokens_details") or {}
+            if isinstance(details.get("thinking_tokens"), int):
+                usage["output_tokens_details"] = {"reasoning_tokens": details["thinking_tokens"]}
+            reason = (
+                FinishReason.CONTENT_FILTER if stop_reason == "refusal"
+                else FinishReason.STOP if stop_reason == "stop_sequence"
+                else normalize_finish_reason(stop_reason)
+            )
+            if reason == FinishReason.TOOL:
+                if continuation is None:
+                    raise ValueError("Claude requested a tool without a chart request")
+                blocks, tool_calls = continuation.finish()
+            else:
+                blocks, tool_calls = None, None
+            yield ProviderStreamChunk(finish_reason=reason, usage=normalize_usage(usage), terminal=True,
+                                      tool_calls=tool_calls, native_assistant_blocks=blocks)
+            return
+    raise httpx.RemoteProtocolError("Claude connection closed before the reply ended")
 
 
 class AnthropicProvider(BaseProvider):
-    """Anthropic provider using LiteLLM for unified streaming."""
+    """Stream Claude Messages for verified text models and use LiteLLM for other calls."""
 
     async def list_models(self, api_key: str | None = None) -> list[ModelInfo]:
         # Use validated API key from base class
@@ -50,6 +288,7 @@ class AnthropicProvider(BaseProvider):
                             provider_id="anthropic",
                             provider_label="Anthropic",
                             litellm_id=litellm_id,
+                            capabilities=anthropic_chat_capabilities(model_id),
                         ))
             except (httpx.HTTPError, ValueError, KeyError):
                 pass
@@ -60,7 +299,7 @@ class AnthropicProvider(BaseProvider):
         self,
         model_id: str,
         messages: list[dict],
-        temperature: float = 0.7,
+        temperature: float | None = 0.7,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         api_key: str | None = None,
@@ -73,25 +312,69 @@ class AnthropicProvider(BaseProvider):
 
         # Use validated API key from base class
         effective_key = api_key or self.api_key
+        include_metadata = bool(kwargs.get("include_metadata"))
+        efforts = anthropic_chat_efforts(litellm_id)
+        tools = kwargs.get("tools") or ()
+        chart_function = tools[0].get("function", {}) if len(tools) == 1 else {}
+        chart_name = chart_function.get("name")
+        if chart_name not in CHART_MIMES:
+            chart_name = None
+        native_messages = _native_messages(messages) if efforts and (not tools or chart_name) else None
+        if native_messages is not None:
+            if not effective_key:
+                raise ValueError("Claude API key required for this request")
+            payload = {
+                "model": _claude_model_name(litellm_id),
+                "messages": native_messages,
+                "stream": True,
+                "max_tokens": max_tokens or _ADAPTIVE_CHAT_DEFAULT_OUTPUT,
+                "thinking": {"type": "adaptive", "display": "summarized" if include_metadata else "omitted"},
+            }
+            system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
+            if system:
+                payload["system"] = system
+            if wire_effort := efforts.get(reasoning_effort):
+                payload["output_config"] = {"effort": wire_effort}
+            if chart_name:
+                payload["tools"] = [{
+                    "name": chart_name, "description": chart_function["description"],
+                    "input_schema": chart_function["parameters"],
+                }]
+            headers = {
+                **self.prepare_headers(effective_key), "x-api-key": effective_key,
+                "anthropic-version": "2026-10-21", "Accept": "text/event-stream",
+            }
+            base_url = (self.config.api_base or "https://api.anthropic.com/v1").rstrip("/")
+            async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client, client.stream(
+                "POST", f"{base_url}/messages", json=payload, headers=headers,
+            ) as response:
+                if not response.is_success:
+                    raise _claude_status_error(response, response.status_code)
+                async for chunk in _claude_stream_chunks(response, chart_tool_name=chart_name):
+                    if include_metadata:
+                        yield chunk
+                    elif chunk.text:
+                        yield chunk.text
+            return
 
         completion_kwargs = {
             "model": litellm_id,
             "messages": messages,
-            "temperature": temperature,
             "stream": True,
             "timeout": 60,
         }
+        if temperature is not None and not anthropic_prefers_default_sampling(litellm_id):
+            completion_kwargs["temperature"] = temperature
         if max_tokens:
             completion_kwargs["max_tokens"] = max_tokens
         if effective_key:
             completion_kwargs["api_key"] = effective_key
-        if reasoning_effort and reasoning_effort != "none":
+        if not efforts and reasoning_effort and reasoning_effort != "none":
             completion_kwargs["reasoning_effort"] = reasoning_effort
         if kwargs.get("tools"):
             completion_kwargs["tools"] = kwargs["tools"]
 
         response = await litellm.acompletion(**completion_kwargs)
-        include_metadata = bool(kwargs.get("include_metadata"))
         async for chunk in response:
             normalized = parse_litellm_stream_chunk(chunk)
             if normalized is None:

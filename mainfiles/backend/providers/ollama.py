@@ -6,29 +6,137 @@ import json
 import shutil
 import subprocess
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
 from ..config import settings
-from ..response_events import FinishReason, UsageInfo, normalize_finish_reason
-from .base import BaseProvider, ModelInfo, ProviderStreamChunk
+from ..response_events import FinishReason, ModelCapabilities, UsageInfo, normalize_finish_reason
+from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk
 from .inaccessible import is_inaccessible
 
 # Global process tracking
 _ollama_process: subprocess.Popen | None = None
 _ollama_start_attempted = False
+OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty")
 
 
-async def _try_start_ollama() -> None:
-    """Launch Ollama server in background if not already running."""
+async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:
+    """Read capability metadata for one installed model."""
+    try:
+        response = await client.post(f"{base_url}/api/show", json={"model": model})
+        response.raise_for_status()
+        document = response.json()
+    except (httpx.HTTPError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def thinking_options(document: dict) -> dict[str, str | bool]:
+    thinking = document.get("thinking")
+    values = thinking.get("values") if isinstance(thinking, dict) else None
+    if not isinstance(values, list):
+        return {}
+    options: dict[str, str | bool] = {
+        level: level for level in ("minimal", "low", "medium", "high", "extra_high", "max") if level in values
+    }
+    if any(value is True for value in values):
+        options["on"] = True
+    if options and any(value is False for value in values):
+        options["off"] = False
+    return options
+
+
+def model_details_support_vision(document: dict) -> bool:
+    capabilities = document.get("capabilities")
+    return isinstance(capabilities, list) and "vision" in capabilities
+
+
+def ollama_chat_capabilities(document: dict) -> ModelCapabilities:
+    values = document.get("capabilities")
+    advertised = values if isinstance(values, list) else []
+    levels = thinking_options(document)
+    vision = "vision" in advertised
+    return ModelCapabilities(
+        tools="tools" in advertised, vision=vision, chat_image_input=vision,
+        reasoning="thinking" in advertised or bool(levels), reasoning_efforts=list(levels),
+        temperature_adjustable=True, max_tokens_adjustable=True,
+        sampling_parameters=list(OLLAMA_SAMPLING_PARAMETERS),
+    )
+
+
+def ollama_models_from_tags(payload: object) -> list[ModelInfo]:
+    entries = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        return []
+    models = []
+    seen = set()
+    for entry in entries:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name or name in seen:
+            continue
+        if any(marker in name.lower() for marker in NON_CHAT_MARKERS):
+            continue
+        litellm_id = f"ollama/{name}"
+        if is_inaccessible(litellm_id):
+            continue
+        seen.add(name)
+        models.append(ModelInfo(
+            id=f"ollama::{litellm_id}", name=name, provider_id="ollama", provider_label="Ollama",
+            litellm_id=litellm_id, capabilities=ollama_chat_capabilities({}),
+        ))
+    return models
+
+
+async def read_ollama_chat_details(model_id: str) -> dict:
+    if model_id.startswith("ollama::"):
+        name = model_id.removeprefix("ollama::").removeprefix("ollama/")
+    elif model_id.startswith("ollama:"):
+        name = model_id.removeprefix("ollama:")
+    else:
+        return {}
+    if not name:
+        return {}
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        return await read_model_details(client, settings.OLLAMA_BASE_URL.rstrip("/"), name)
+
+
+async def ollama_accepts_chat_images(model_id: str) -> bool:
+    return model_details_support_vision(await read_ollama_chat_details(model_id))
+
+
+def _native_messages(messages: list[dict]) -> list[dict]:
+    result = []
+    for message in messages:
+        if not message.get("content_parts"):
+            result.append(message)
+            continue
+        native = {key: value for key, value in message.items() if key != "content_parts"}
+        images = []
+        for part in message["content_parts"]:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                url = part.get("image_url", {}).get("url", "")
+                header, separator, data = url.partition(",")
+                if separator and header.startswith("data:image/") and header.endswith(";base64") and data:
+                    images.append(data)
+        if images:
+            native["images"] = images
+        result.append(native)
+    return result
+
+
+async def _try_start_ollama() -> bool:
+    """Return whether this process started a local runtime that can be probed."""
     global _ollama_process, _ollama_start_attempted
+    if not settings.OLLAMA_AUTO_START:
+        return False
     if _ollama_start_attempted:
-        return
+        return _ollama_process is not None and _ollama_process.poll() is None
     _ollama_start_attempted = True
 
     exe = shutil.which("ollama") or shutil.which("ollama.exe")
     if not exe:
-        return
+        return False
     try:
         _ollama_process = subprocess.Popen(
             [exe, "serve"],
@@ -39,8 +147,10 @@ async def _try_start_ollama() -> None:
         )
         # Give it a moment to start
         await asyncio.sleep(2)
+        return _ollama_process.poll() is None
     except Exception:
         _ollama_process = None
+        return False
 
 
 def _cleanup_ollama() -> None:
@@ -74,31 +184,7 @@ class OllamaProvider(BaseProvider):
                     headers={"Accept": "application/json"},
                 )
                 response.raise_for_status()
-                payload = response.json()
-
-                for entry in payload.get("models", []) or []:
-                    if not isinstance(entry, dict):
-                        continue
-                    model_id = entry.get("name")
-                    if not model_id:
-                        continue
-
-                    # Skip known non-chat models
-                    lowered = model_id.lower()
-                    if any(marker in lowered for marker in ("embedding", "embed", "rerank")):
-                        continue
-
-                    litellm_id = f"ollama/{model_id}"
-                    if is_inaccessible(litellm_id):
-                        continue
-
-                    models.append(ModelInfo(
-                        id=f"ollama::{litellm_id}",
-                        name=model_id,
-                        provider_id="ollama",
-                        provider_label="Ollama",
-                        litellm_id=litellm_id,
-                    ))
+                models = ollama_models_from_tags(response.json())
         except (httpx.HTTPError, ValueError, KeyError):
             pass
 
@@ -108,7 +194,7 @@ class OllamaProvider(BaseProvider):
         self,
         model_id: str,
         messages: list[dict],
-        temperature: float = 0.7,
+        temperature: float | None = 0.7,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         api_key: str | None = None,
@@ -131,12 +217,18 @@ class OllamaProvider(BaseProvider):
 
         payload = {
             "model": model_name,
-            "messages": messages,
+            "messages": _native_messages(messages),
             "stream": True,
-            "options": {"temperature": temperature},
         }
-        if max_tokens:
-            payload["options"]["num_predict"] = max_tokens
+        options = {}
+        if temperature is not None:
+            options["temperature"] = temperature
+        if max_tokens is not None:
+            options["num_predict"] = max_tokens
+        sampling = kwargs.get("sampling") or {}
+        options.update({field: sampling[field] for field in OLLAMA_SAMPLING_PARAMETERS if field in sampling})
+        if options:
+            payload["options"] = options
         if kwargs.get("tools"):
             payload["tools"] = kwargs["tools"]
 
@@ -144,20 +236,31 @@ class OllamaProvider(BaseProvider):
         timeout = httpx.Timeout(90.0, connect=5.0)
         yielded_content = False
         saw_terminal = False
+        saw_tool_calls = False
+        call_prefix = uuid4().hex[:12]
+        next_tool_index = 0
 
         try:
-            async with (
-                httpx.AsyncClient(timeout=timeout) as client,
-                client.stream("POST", endpoint, json=payload) as response,
-            ):
-                response.raise_for_status()
-                async for line in response.aiter_lines():
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                if reasoning_effort and reasoning_effort != "none":
+                    details = kwargs.get("ollama_details")
+                    if details is None:
+                        async with httpx.AsyncClient(timeout=2.0) as discovery:
+                            details = await read_model_details(discovery, base_url, model_name)
+                    levels = thinking_options(details)
+                    if reasoning_effort in levels:
+                        payload["think"] = levels[reasoning_effort]
+                async with client.stream("POST", endpoint, json=payload) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
                         if not line:
                             continue
                         chunk = json.loads(line)
                         if chunk.get("error"):
                             raise RuntimeError(chunk["error"])
-                        content = chunk.get("message", {}).get("content", "")
+                        message = chunk.get("message", {})
+                        content = message.get("content", "")
+                        thinking = message.get("thinking")
                         if content:
                             yielded_content = True
                         if chunk.get("done"):
@@ -173,41 +276,45 @@ class OllamaProvider(BaseProvider):
                         tool_calls = None
                         if ollama_tool_calls:
                             yielded_content = True  # Tool calls count as content
+                            saw_tool_calls = True
                             # Normalize Ollama tool call format to OpenAI format
                             # Ollama: {"id": "...", "function": {"index": 0, "name": "...", "arguments": {...}}}
                             # OpenAI: {"id": "...", "type": "function", "function": {"name": "...", "arguments": "..."}}
                             tool_calls = []
                             for tc in ollama_tool_calls:
                                 func = tc.get("function", {})
+                                index = func.get("index")
+                                if type(index) is not int or index < 0:
+                                    index = next_tool_index
+                                next_tool_index = max(next_tool_index, index + 1)
                                 # Arguments might be a dict (Ollama) or string (OpenAI)
                                 args = func.get("arguments", {})
                                 if isinstance(args, dict):
                                     args = json.dumps(args)
                                 normalized = {
-                                    "id": tc.get("id"),
+                                    "id": tc.get("id") or f"ollama-{call_prefix}-{index}",
+                                    "index": index,
                                     "type": "function",
                                     "function": {
                                         "name": func.get("name"),
                                         "arguments": args,
                                     },
                                 }
-                                # Include index if present (for streaming)
-                                if "index" in func:
-                                    normalized["index"] = func["index"]
                                 tool_calls.append(normalized)
-                        if content or raw_finish or usage or tool_calls:
+                        if content or thinking or raw_finish or usage or tool_calls:
                             # Determine finish reason - Ollama uses "stop" even for tool calls
                             finish_reason_val = None
                             if raw_finish:
                                 finish_reason_val = normalize_finish_reason(raw_finish)
                             elif chunk.get("done"):
                                 finish_reason_val = FinishReason.STOP
-                            # Override to TOOL if tool calls present
-                            if tool_calls and not content:
+                            # Ollama reports stop even if it emitted tool calls in earlier frames.
+                            if chunk.get("done") and saw_tool_calls and finish_reason_val == FinishReason.STOP:
                                 finish_reason_val = FinishReason.TOOL
 
                             yield ProviderStreamChunk(
                                 text=content or None,
+                                reasoning=thinking if isinstance(thinking, str) else None,
                                 tool_calls=tool_calls,
                                 finish_reason=finish_reason_val,
                                 usage=UsageInfo(**usage) if usage else None,

@@ -152,7 +152,9 @@ def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
               _rec("m3", "episodic", "beta three")]
     deleted: list[str] = []
 
-    async def _list(kind=None, limit=50):
+    async def _list(kind=None, limit=50, **scope):
+        assert scope["user_id"]
+        assert scope["include_installation"] is True
         return [r for r in seeded if kind is None or r.kind.value == kind.value]
 
     async def _delete(mid):

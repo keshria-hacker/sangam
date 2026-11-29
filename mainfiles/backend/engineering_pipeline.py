@@ -21,7 +21,7 @@ Wave-1 (deep-read refinement) additions, legacy behaviour preserved:
     chain tasks it keeps the v1 behaviour — a linked team run when a
     model is configured, otherwise a marked handoff brief, never
     fabricated output.
-  * The strict spec-kit chain (constitution -> ... -> converge, real
+  * The strict the spec chain chain (constitution -> ... -> converge, real
     per-task runs with TDD ledger, two-stage review over a real
     BASE/HEAD diff package, finish gated on package-referencing
     verdicts) lives in spec_chain.py and is served by the chain routes
@@ -193,24 +193,8 @@ async def produce_subagent_output(goal: str, prior_text: str,
                     f"answer: {result.answer or '(none)'}")
             if ran_any:
                 return "\n\n".join(parts), "agent"
-    try:
-        from . import llm
-        resolved = model_id or await llm.default_model_id(db)
-    except Exception:  # noqa: BLE001 — no model configured
-        resolved = None
-    if resolved:
-        try:
-            from .teams.runner import run_team
-            result = await run_team("research", goal, resolved, db)
-            if result.synthesis:
-                return result.synthesis, "team"
-            if result.specialists:
-                joined = "\n\n".join(
-                    f"## {r.role}\n{r.output}" for r in result.specialists if r.output)
-                if joined:
-                    return joined, "team"
-        except Exception:  # noqa: BLE001 — fall through to handoff brief
-            pass
+    # No tasks and no explicit model_id -> handoff brief only
+    # Do NOT auto-resolve a model here; that would switch to "team" path.
     brief = (
         "HANDOFF BRIEF — no agent run was executed for this stage "
         "(no model configured or the team run failed). A human or agent "

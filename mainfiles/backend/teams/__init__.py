@@ -1,5 +1,5 @@
 """
-backend.teams — multi-agent teams (orca fleet / munder-difflin office pattern).
+backend.teams — multi-agent teams (the teams engine / the teams design office pattern).
 
 Fan-out: specialist agents run concurrently with role prompts.
 Fan-in: a coordinator synthesizes their outputs into the final answer.

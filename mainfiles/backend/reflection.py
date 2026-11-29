@@ -1,6 +1,6 @@
 """
 reflection.py — Wave-2 deep-knowledge: evidence-backed reflections
-(Hindsight port, algorithms only).
+(the observation ledger port, algorithms only).
 
 The key discipline change: reflect is READ-ONLY. Earlier code stored
 its synthesis as a semantic memory, polluting future recall with a
@@ -16,7 +16,7 @@ chatter heuristics); only records classified "changes" need an LLM
 rewrite, which this planner leaves to the caller. ``apply_plan``
 applies a prepared batch with a liveness re-check before every
 write — ChromaDB has no multi-record transaction, so prepare-then-
-recheck is the faithful equivalent of Hindsight's one-transaction
+recheck is the faithful equivalent of the observation ledger's one-transaction
 apply, and it is stated as such instead of claimed as atomic.
 """
 from __future__ import annotations
@@ -71,7 +71,7 @@ def parse_reflection(raw: str | None, valid_ids: set[str]) -> dict | None:
 def compute_trend(
     evidence_dates: list[datetime], now: datetime | None = None,
 ) -> str:
-    """Five-state trend over 30/90-day windows (Hindsight shape):
+    """Five-state trend over 30/90-day windows (the observation ledger shape):
 
     * stale — no evidence in the last 90 days (or none at all)
     * new — evidence in the last 90 days but none in the prior 60

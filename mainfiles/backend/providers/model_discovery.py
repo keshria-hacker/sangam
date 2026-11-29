@@ -2,17 +2,132 @@
 Live model discovery - fetches available models from provider APIs.
 """
 import asyncio
-import json
 import logging
+import math
+import re
 import time
 
 import httpx
 
+from ..config import settings
 from ..response_events import ModelCapabilities
+from .anthropic import anthropic_chat_capabilities
 from .base import NON_CHAT_MARKERS, ModelInfo, ProviderConfig
+from .deepseek_models import DEEPSEEK_CONTEXT_WINDOW, deepseek_chat_capabilities, deepseek_chat_slug
+from .gemini import gemini_chat_output_limit, gemini_has_separate_output_budget, gemini_prefers_default_sampling
+from .groq_models import GROQ_GPT_OSS_CONTEXT_WINDOW, groq_gpt_oss_capabilities, groq_gpt_oss_slug
 from .inaccessible import is_inaccessible
+from .mistral_models import mistral_chat_capabilities, mistral_chat_profile
+from .ollama import ollama_models_from_tags
+from .openai_models import openai_chat_profile
 
 logger = logging.getLogger(__name__)
+OPENROUTER_CHAT_IMAGE_BYTES = 10 * 1024 * 1024
+OPENROUTER_CHAT_IMAGE_MIMES = frozenset({"image/png", "image/jpeg", "image/webp"})
+
+
+def _positive_token_limit(value: object) -> int | None:
+    return value if type(value) is int and value > 0 else None
+
+
+def _catalog_token_price(entry: dict, field: str) -> float | None:
+    pricing = entry.get("pricing")
+    published = pricing.get(field) if isinstance(pricing, dict) else None
+    if isinstance(published, bool):
+        return None
+    try:
+        price = float(published)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return price if math.isfinite(price) and price >= 0 else None
+
+
+def _openrouter_catalog_metadata(
+    model_id: str, entry: dict, capabilities: ModelCapabilities,
+) -> tuple[int | None, float | None, float | None]:
+    context_window = _positive_token_limit(entry.get("context_length"))
+    input_price = output_price = None
+    is_fixed_model = model_id not in {"auto", "openrouter/auto"}
+    if is_fixed_model:
+        input_price = _catalog_token_price(entry, "prompt")
+        output_price = _catalog_token_price(entry, "completion")
+        top_provider = entry.get("top_provider")
+        if isinstance(top_provider, dict):
+            context_window = context_window or _positive_token_limit(top_provider.get("context_length"))
+            capabilities.max_output_tokens = _positive_token_limit(top_provider.get("max_completion_tokens"))
+        architecture = entry.get("architecture")
+        if isinstance(architecture, dict):
+            inputs = architecture.get("input_modalities")
+            outputs = architecture.get("output_modalities")
+            text_output = isinstance(outputs, list) and "text" in outputs
+            capabilities.chat_image_input = text_output and isinstance(inputs, list) and "image" in inputs
+            capabilities.chat_image_output = text_output and "image" in outputs
+            if isinstance(inputs, list):
+                capabilities.vision = capabilities.chat_image_input
+    capabilities.tools = False
+    capabilities.reasoning = False
+    capabilities.reasoning_efforts = []
+    supported = entry.get("supported_parameters")
+    if isinstance(supported, list) and all(isinstance(value, str) for value in supported):
+        capabilities.tools = "tools" in supported
+        capabilities.reasoning = any(field in supported for field in ("reasoning", "reasoning_effort", "include_reasoning"))
+        capabilities.temperature_adjustable = "temperature" in supported
+        capabilities.max_tokens_adjustable = any(
+            field in supported for field in ("max_tokens", "max_completion_tokens")
+        )
+        if is_fixed_model:
+            capabilities.sampling_parameters = [
+                field for field in ("top_p", "top_k", "frequency_penalty", "presence_penalty") if field in supported
+            ]
+    return context_window, input_price, output_price
+
+
+def openrouter_model_slug(model_id: str) -> str:
+    """Read the OpenRouter slug from a raw, app-side or LiteLLM model identifier."""
+    value = model_id.removeprefix("openrouter::")
+    if value.startswith("openrouter/") and value.count("/") == 2:
+        value = value.removeprefix("openrouter/")
+    return "openrouter/auto" if value == "auto" else value
+
+
+def openrouter_catalog_slug(model_id: str) -> str | None:
+    if not model_id.startswith("openrouter::") or len(model_id) > 200:
+        return None
+    raw_id = openrouter_model_slug(model_id)
+    if raw_id == "openrouter/auto" or not re.fullmatch(
+        r"~?[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9][A-Za-z0-9_.-]*)*",
+        raw_id,
+    ):
+        return None
+    return raw_id
+
+
+async def fetch_openrouter_catalog_model(model_id: str, api_key: str) -> ModelInfo | None:
+    """Fetch the fixed model's public catalog fields with the configured provider key."""
+    if not (slug := openrouter_catalog_slug(model_id)):
+        return None
+    try:
+        async with asyncio.timeout(2), httpx.AsyncClient(timeout=2, follow_redirects=False) as client:
+            response = await client.get(
+                f"https://openrouter.ai/api/v1/model/{slug}",
+                headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        return None
+    entry = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(entry, dict) or entry.get("id") != slug:
+        return None
+    capabilities = _infer_capabilities(slug, "openrouter", entry)
+    context_window, input_price, output_price = _openrouter_catalog_metadata(slug, entry, capabilities)
+    name = entry.get("name")
+    return ModelInfo(
+        id=model_id, name=name if isinstance(name, str) and name else slug,
+        provider_id="openrouter", provider_label="OpenRouter", litellm_id=model_id.split("::", 1)[1],
+        model_id=slug, context_window=context_window, capabilities=capabilities,
+        input_price_per_token_usd=input_price, output_price_per_token_usd=output_price,
+    )
 
 
 def _infer_capabilities(model_id: str, provider_id: str, entry: dict | None = None) -> ModelCapabilities:
@@ -51,15 +166,6 @@ def _infer_capabilities(model_id: str, provider_id: str, entry: dict | None = No
         if any(pattern in lower for pattern in ["gpt-4o", "gpt-4.1", "claude-3.5", "gemini-1.5", "mistral-large"]):
             capabilities.structured_output = True
 
-    elif provider_id == "ollama":
-        # Ollama models - infer from name
-        if any(pattern in lower for pattern in ["vision", "llava", "bakllava", "moondream", "pixtral"]):
-            capabilities.vision = True
-        if any(pattern in lower for pattern in ["hermes", "phi3", "nemotron", "qwen2.5", "llama3.1", "llama3.2", "command-r", "qwq"]):
-            capabilities.tools = True
-        if any(pattern in lower for pattern in ["r1", "qwq", "deepseek-r1"]):
-            capabilities.reasoning = True
-
     # Check entry metadata for explicit capabilities
     if entry:
         # Some providers include capability fields
@@ -81,16 +187,50 @@ def _infer_capabilities(model_id: str, provider_id: str, entry: dict | None = No
         if entry.get("structured_output") or entry.get("json_mode"):
             capabilities.structured_output = True
 
+    if provider_id == "gemini" and gemini_prefers_default_sampling(model_id):
+        capabilities.temperature_adjustable = False
+    if provider_id == "anthropic":
+        return anthropic_chat_capabilities(model_id, capabilities)
+
     return capabilities
+
+
+def _next_catalog_page(
+    endpoint: httpx.URL,
+    current: httpx.URL,
+    provider_id: str,
+    payload: dict,
+) -> httpx.URL | None:
+    if provider_id == "gemini":
+        token = payload.get("nextPageToken")
+        if isinstance(token, str) and token:
+            return endpoint.copy_set_param("pageToken", token)
+    if provider_id == "anthropic" and payload.get("has_more") is True:
+        last_id = payload.get("last_id")
+        if isinstance(last_id, str) and last_id:
+            return endpoint.copy_remove_param("before_id").copy_set_param("after_id", last_id)
+
+    link = payload.get("next")
+    if not isinstance(link, str) or not link:
+        return None
+    candidate = current.join(link).copy_with(fragment=None)
+    # Each page carries the same provider credentials.
+    if candidate.userinfo or (candidate.scheme, candidate.host, candidate.port) != (
+        endpoint.scheme, endpoint.host, endpoint.port
+    ):
+        raise ValueError("Model catalog continuation must use the configured origin")
+    return candidate
 
 
 async def fetch_models_from_provider(
     api_key: str,
     config: ProviderConfig,
     timeout_seconds: float = 20.0,
+    *,
+    incomplete: set[str] | None = None,
 ) -> list[ModelInfo]:
     """Fetch all available models from a provider's model listing endpoint."""
-    if not api_key:
+    if not api_key or not config.model_endpoint:
         return []
 
     headers = {"Accept": "application/json"}
@@ -101,37 +241,55 @@ async def fetch_models_from_provider(
     if config.extra_headers:
         headers.update(config.extra_headers)
 
-    is_query_auth = config.auth_type == "query"
-    query_key_name = config.query_key if is_query_auth else None
+    query_key_name = config.query_key if config.auth_type == "query" else None
 
     all_models: list[ModelInfo] = []
     seen_ids: set[str] = set()
-    url = config.model_endpoint
-
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds / 2))
-        ) as client:
-            visited: set[str] = set()
-            pages_fetched = 0
-            max_pages = 10
-
-            while url and url not in visited and pages_fetched < max_pages:
-                visited.add(url)
-
-                # Attach query auth (Gemini-style) per request
-                request_url = url
-                if is_query_auth and query_key_name:
-                    sep = "&" if "?" in url else "?"
-                    request_url = f"{url}{sep}{query_key_name}={api_key}"
-
-                response = await client.get(request_url, headers=headers)
+        endpoint = httpx.URL(config.model_endpoint).copy_with(fragment=None)
+        url = endpoint
+        async with (
+            asyncio.timeout(timeout_seconds),
+            httpx.AsyncClient(
+                timeout=httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds / 2)),
+                follow_redirects=False,
+            ) as client,
+        ):
+            visited: set[httpx.URL] = set()
+            while url is not None and len(visited) < 10:
+                request_url = url.copy_set_param(query_key_name, api_key) if query_key_name else url
+                if request_url in visited:
+                    raise ValueError("Model catalog repeated a continuation")
+                visited.add(request_url)
+                response = await client.get(str(request_url), headers=headers)
                 response.raise_for_status()
                 payload = response.json()
+                entries = payload.get(config.json_path) if isinstance(payload, dict) else None
+                if config.provider_id == "mistral" and isinstance(payload, list):
+                    entries = payload
+                if not isinstance(entries, list):
+                    raise ValueError("Invalid model catalog response")
 
-                for entry in payload.get(config.json_path, []) or []:
+                for entry in entries:
                     if not isinstance(entry, dict):
                         continue
+                    mistral_card = entry.get("capabilities") if config.provider_id == "mistral" else None
+
+                    if config.provider_id == "anthropic" and entry.get("lifecycle") == "retired":
+                        continue
+                    if config.provider_id == "groq" and entry.get("active") is False:
+                        continue
+                    if config.provider_id == "mistral":
+                        if entry.get("archived") is True or (
+                            isinstance(mistral_card, dict) and mistral_card.get("completion_chat") is False
+                        ):
+                            continue
+                    if config.provider_id == "gemini":
+                        methods = entry.get("supportedGenerationMethods")
+                        if isinstance(methods, list) and not (
+                            "generateContent" in methods or "streamGenerateContent" in methods
+                        ):
+                            continue
 
                     raw_id = entry.get(config.id_field)
                     if not raw_id or not isinstance(raw_id, str):
@@ -170,6 +328,46 @@ async def fetch_models_from_provider(
                         continue
 
                     capabilities = _infer_capabilities(model_id, config.provider_id, entry)
+                    profile = openai_chat_profile(model_id) if config.provider_id == "openai" else None
+                    context_window = profile.context_window if profile else None
+                    if profile:
+                        capabilities = profile.capabilities(capabilities)
+                    if config.provider_id == "groq" and groq_gpt_oss_slug(model_id):
+                        context_window = min(
+                            _positive_token_limit(entry.get("context_window")) or GROQ_GPT_OSS_CONTEXT_WINDOW,
+                            GROQ_GPT_OSS_CONTEXT_WINDOW,
+                        )
+                        capabilities.max_output_tokens = _positive_token_limit(entry.get("max_completion_tokens"))
+                        capabilities = groq_gpt_oss_capabilities(capabilities)
+                    if config.provider_id == "deepseek" and (slug := deepseek_chat_slug(model_id)):
+                        capabilities = deepseek_chat_capabilities(slug, entry)
+                        context_window = _positive_token_limit(entry.get("context_window")) or DEEPSEEK_CONTEXT_WINDOW
+                        if isinstance(entry.get("name"), str) and entry["name"].strip():
+                            name = entry["name"].strip()
+                    if config.provider_id == "anthropic":
+                        context_window = _positive_token_limit(entry.get("max_input_tokens"))
+                        capabilities.max_output_tokens = _positive_token_limit(entry.get("max_tokens"))
+                    if config.provider_id == "mistral":
+                        mistral_profile = mistral_chat_profile(model_id)
+                        context_window = _positive_token_limit(entry.get("max_context_length")) or (
+                            mistral_profile.context_window if mistral_profile else None
+                        )
+                        if isinstance(mistral_card, dict) and isinstance(mistral_card.get("vision"), bool):
+                            capabilities.vision = mistral_card["vision"]
+                        capabilities = mistral_chat_capabilities(
+                            model_id, capabilities,
+                            published_chat=isinstance(mistral_card, dict) and mistral_card.get("completion_chat") is True,
+                        )
+                    if config.provider_id == "gemini":
+                        context_window = _positive_token_limit(entry.get("inputTokenLimit"))
+                        capabilities.separate_output_budget = gemini_has_separate_output_budget(model_id)
+                        capabilities.max_output_tokens = gemini_chat_output_limit(
+                            model_id, _positive_token_limit(entry.get("outputTokenLimit")),
+                        )
+                    input_price = None
+                    output_price = None
+                    if config.provider_id == "openrouter":
+                        context_window, input_price, output_price = _openrouter_catalog_metadata(model_id, entry, capabilities)
 
                     all_models.append(ModelInfo(
                         id=f"{config.provider_id}::{litellm_id}",
@@ -179,25 +377,25 @@ async def fetch_models_from_provider(
                         litellm_id=litellm_id,
                         description=description,
                         model_id=model_id,
+                        context_window=context_window,
+                        input_price_per_token_usd=input_price,
+                        output_price_per_token_usd=output_price,
                         capabilities=capabilities,
                     ))
 
-                # Follow pagination
-                next_url = payload.get("next")
-                if next_url and isinstance(next_url, str) and next_url not in visited:
-                    url = next_url
-                else:
-                    url = None
+                url = _next_catalog_page(endpoint, url, config.provider_id, payload) if isinstance(payload, dict) else None
+            if url is not None:
+                raise ValueError("Model catalog reached the page limit before completing")
 
-    except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
-        # Return whatever we collected before the failure
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError) as exc:
+        rejected_key = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {401, 403}
+        if incomplete is not None and (all_models or not rejected_key):
+            incomplete.add(config.provider_id)
         logger.warning(
-            "fetch_models_from_provider(%s) failed at %s (collected %d models): %s",
+            "Model discovery for %s failed after collecting %d models (%s)",
             config.provider_id,
-            url,
             len(all_models),
-            exc,
-            exc_info=True,
+            type(exc).__name__,
         )
 
     return all_models
@@ -213,44 +411,39 @@ def _derive_name(model_id: str, entry: dict, config: ProviderConfig) -> str:
     return model_id.rsplit("/", maxsplit=1)[-1] if "/" in model_id else model_id
 
 
-async def _ollama_reachable(base_url: str = "http://localhost:11434") -> bool:
+async def _ollama_reachable(base_url: str | None = None) -> bool:
     """Check if Ollama server is reachable."""
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            response = await client.get(f"{base_url.rstrip('/')}/api/tags")
+            response = await client.get(f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags")
             return response.status_code == 200
     except httpx.HTTPError:
         return False
 
 
-async def fetch_ollama_models(base_url: str = "http://localhost:11434") -> list[ModelInfo]:
+async def fetch_ollama_models(
+    base_url: str | None = None, *, incomplete: set[str] | None = None,
+) -> list[ModelInfo]:
     """Fetch models from local Ollama server."""
-    # Fast path: a recent failure means Ollama is down — don't burn 11s of
-    # auto-start retries on every call.
-    if _ollama_in_cooldown():
+    def unavailable() -> list[ModelInfo]:
+        if incomplete is not None:
+            incomplete.add("ollama")
         return []
-    endpoint = f"{base_url.rstrip('/')}/api/tags"
-    models: list[ModelInfo] = []
+
+    endpoint = f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags"
 
     async def _fetch_and_process() -> list[ModelInfo]:
         async with httpx.AsyncClient(timeout=2.5) as client:
             response = await client.get(endpoint)
             response.raise_for_status()
-            result: list[ModelInfo] = []
-            for item in response.json().get("models", []):
-                if isinstance(item.get("name"), str) and item["name"]:
-                    name = item["name"]
-                    capabilities = _infer_capabilities(name, "ollama", item)
-                    litellm_id = f"ollama/{name}"
-                    result.append(ModelInfo(
-                        id=f"ollama::{litellm_id}",
-                        name=name,
-                        provider_id="ollama",
-                        provider_label="Ollama",
-                        litellm_id=litellm_id,
-                        capabilities=capabilities,
-                    ))
-            return result
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = None
+            if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+                logger.warning("Ollama returned an invalid model list")
+                return unavailable()
+            return ollama_models_from_tags(payload)
 
     # Try direct connection first
     try:
@@ -258,11 +451,17 @@ async def fetch_ollama_models(base_url: str = "http://localhost:11434") -> list[
         _note_ollama_success()
         return result
     except httpx.HTTPError as exc:
+        local = httpx.URL(endpoint).host in {"localhost", "127.0.0.1", "::1"}
+        if not settings.OLLAMA_AUTO_START or not local or _ollama_in_cooldown():
+            logger.debug("Ollama not reachable at %s: %s", endpoint, exc)
+            return unavailable()
         logger.debug("Ollama not reachable at %s (%s); attempting auto-start", endpoint, exc)
 
     # Auto-start Ollama and retry with backoff
     from .ollama import _try_start_ollama as _async_ollama_start
-    await _async_ollama_start()
+    if not await _async_ollama_start():
+        _note_ollama_failure()
+        return unavailable()
 
     backoff_delays = [1.0, 2.0, 3.0, 5.0]
     for delay in backoff_delays:
@@ -275,21 +474,17 @@ async def fetch_ollama_models(base_url: str = "http://localhost:11434") -> list[
             logger.debug("Ollama retry failed (delay=%ss): %s", delay, exc)
             continue
 
-    if not models:
-        _note_ollama_failure()
-        logger.warning(
-            "Ollama unreachable at %s after %d retries; returning empty model list",
-            endpoint,
-            len(backoff_delays),
-        )
-
-    return models
+    _note_ollama_failure()
+    logger.warning(
+        "Ollama unreachable at %s after %d retries; returning empty model list",
+        endpoint,
+        len(backoff_delays),
+    )
+    return unavailable()
 
 
-# Cooldown so a dead Ollama doesn't stall every /api/models call (and every
-# caller of fetch_ollama_models) with the full auto-start backoff. After a
-# failed probe, skip straight to the empty list for a while; the next call
-# after the cooldown retries for real.
+# Let direct probes detect a manually restarted runtime immediately. Avoid
+# repeating the auto-start backoff until the cooldown elapses.
 _OLLAMA_FAIL_COOLDOWN_S = 120.0
 _ollama_last_failure_ts: float = 0.0
 

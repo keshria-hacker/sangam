@@ -36,15 +36,12 @@ async def list_skills(
 ):
     """List all registered skills, optionally filtered by category / invocation / search."""
     rg = get_registry()
-    skills = list(rg.skills.values())
+    skills = rg.search(q.strip()) if q and q.strip() else list(rg.skills.values())
 
     if cat:
         skills = [s for s in skills if s.category.value == cat]
     if inv:
         skills = [s for s in skills if s.invocation.value in (inv, "both")]
-    if q:
-        skills = rg.search(q)
-
     return [
         {
             "id": s.id,
@@ -54,6 +51,7 @@ async def list_skills(
             "desc": s.description,
             "tags": s.tags,
             "src": s.source_repo,
+            "version": s.version,
         }
         for s in skills
     ]
@@ -248,6 +246,9 @@ async def get_skill(sid: str):
             for p in sk.parameters
         ],
         "deps": sk.dependencies,
+        "allowed_tools": sk.allowed_tools,
+        "compatibility": sk.compatibility,
+        "model_invocation": sk.model_invocation,
         "tags": sk.tags,
         "src": sk.source_repo,
         "prompt": (prompt[:500] + "...") if len(prompt) > 500 else prompt,

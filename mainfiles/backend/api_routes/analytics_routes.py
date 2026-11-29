@@ -6,12 +6,16 @@ are exposed; raw events never leave the backend.
 """
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..analytics import get_stats
+from ..analytics import events, get_stats, record_event
+from ..analytics.stats import get_chat_usage
 from ..auth import get_current_user
-from ..config import settings
 from ..feature_flags import is_enabled
 from ..database import get_db
 from .common import router
@@ -20,6 +24,40 @@ from .common import router
 def _require_analytics() -> None:
     if not is_enabled("analytics"):
         raise HTTPException(status_code=404, detail="Analytics are not enabled")
+
+
+RenderCount = Annotated[int, Field(ge=0, le=100_000)]
+
+
+class ChatStreamSample(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    missing_events: Annotated[int, Field(ge=0, le=1_000_000)] | None
+    render_updates: RenderCount
+    slow_render_updates: RenderCount
+    frame_samples: RenderCount = 0
+    delayed_frames: RenderCount = 0
+
+    @model_validator(mode="after")
+    def validate_sample(self):
+        if self.slow_render_updates > self.render_updates:
+            raise ValueError("Slow updates cannot exceed total updates.")
+        if not self.delayed_frames <= self.frame_samples <= self.render_updates:
+            raise ValueError("Delayed frames cannot exceed sampled frames or measured updates.")
+        if self.missing_events is None and self.render_updates == 0:
+            raise ValueError("A stream sample must contain a measurement.")
+        return self
+
+
+@router.post("/analytics/chat-stream", status_code=204, response_class=Response)
+async def record_chat_stream(
+    sample: ChatStreamSample,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Record bounded counts without reply text, identifiers or raw timings."""
+    _require_analytics()
+    await record_event(db, current_user.id, events.CHAT_STREAM_SAMPLE, sample.model_dump())
+    return Response(status_code=204)
 
 
 @router.get("/analytics/stats")
@@ -40,39 +78,9 @@ async def analytics_summary(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Quota-view summary: the shape Settings > Models & Routing polls.
-
-    Batch 8 fix: the routing quota view polled ``/analytics/summary``,
-    which never existed, so it always fell back to "Analytics not
-    enabled". Windows, stated honestly because they differ: ``messages``
-    is the count of message_sent events in the last ``days`` days from
-    the database; ``tokens``/``cost_usd`` are process-lifetime totals
-    from the in-memory provider telemetry ledger (reset on restart, and
-    cost stays 0.0 unless the caller supplied prices — the ledger never
-    invents a price). Single-user app, so the process-global ledger is
-    the requesting user's ledger.
-    """
-    from datetime import UTC, datetime, timedelta
-
-    from sqlalchemy import func, select
-
-    from ..analytics.events import MESSAGE_SENT
-    from ..contracts import telemetry_ledger
-    from ..models import AnalyticsEvent
-
+    """Report the current account's opted-in Chat usage within one date range."""
     _require_analytics()
     days = max(1, min(days, 90))
     since = datetime.now(UTC) - timedelta(days=days)
-    messages = await db.scalar(
-        select(func.count()).where(
-            AnalyticsEvent.user_id == current_user.id,
-            AnalyticsEvent.event_type == MESSAGE_SENT,
-            AnalyticsEvent.created_at >= since,
-        )
-    ) or 0
-    totals = telemetry_ledger.totals()
-    return {"summary": {
-        "messages": int(messages),
-        "tokens": int(totals["input_tokens"]) + int(totals["output_tokens"]),
-        "cost_usd": totals["cost_usd"],
-    }}
+    usage = await get_chat_usage(db, current_user.id, since)
+    return {"days": days, "summary": usage["summary"]}

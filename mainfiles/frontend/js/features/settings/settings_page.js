@@ -9,27 +9,122 @@
  * server-side by the store.
  *
  * Phase 8 B2: categories can also render custom sections (provider keys,
- * OmniRoute, feature toggles, memory browser, voice settings) migrated from
+ * Smart gateway, feature toggles, memory browser, voice settings) migrated from
  * the deleted legacy modal. See ./sections.js.
  */
-import { SETTING_CATEGORIES, SETTINGS_SCHEMA, searchSettings } from '../../shared/settings_schema.js';
+import { SETTING_CATEGORIES, SETTINGS_SCHEMA, matchesSettingsQuery, searchSettings } from '../../shared/settings_schema.js';
 import {
-  getSetting, setSetting, resetSetting, resetAllSettings, getAllSettings,
+  getSetting, setSetting, resetSetting, resetAllSettings,
+  getSettingsSaveState, retrySettingsSave,
 } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  renderProviderKeysSection, renderConnectorsSection, renderOmnirouteSection, renderFeatureTogglesSection,
+  renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection,
   renderPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
+  FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
 // Batch 7: Model Fit section (Settings > Models & Routing).
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
+import { renderPrivacySection } from './privacy.js';
+import { wireSettingsPortability } from './settings_portability.js';
+import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { apiFetch } from '../../shared/http.js';
 
 console.log('[Module] settings_page.js loaded');
+
+const CUSTOM_SECTIONS = [
+  { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
+    description: 'Connect a model provider, test its key or remove it.',
+    terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },
+  { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
+    description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization' },
+  { id: 'gateway', category: 'models', label: 'Model gateway', render: renderGatewaySection,
+    description: 'Set the address and key for a gateway that provides models.', terms: 'Smart gateway endpoint sync models' },
+  { id: 'routes', category: 'models', label: 'Routing rules and model combinations', render: renderRoutesSection,
+    description: 'Choose models automatically based on the message.', terms: 'combos fallback providers rules' },
+  { id: 'doctor', category: 'models', label: 'Connection diagnostics', render: renderDoctorSection,
+    description: 'Check which model providers can connect.', terms: 'doctor health troubleshoot' },
+  { id: 'model-fit', category: 'models', label: 'Model Fit', render: renderModelFitSection,
+    description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
+  { id: 'memory', category: 'knowledge', label: 'Saved memories', render: renderMemorySection,
+    description: 'Browse saved memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
+  { id: 'voice', category: 'voice_output', label: 'Voice settings', render: renderVoiceSection,
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'microphone transcribe speech playback TTS STT engine' },
+  { id: 'quality-preview', category: 'voice_output', label: 'Writing cleanup preview', render: renderQualityPreview,
+    description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
+  { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
+    description: 'Enable or disable optional capabilities.', terms: 'feature flags analytics voice gateway safety' },
+  { id: 'usage', category: 'agents', label: 'Usage', render: renderInsightsSection,
+    description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
+  { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
+    description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
+  { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
+    description: 'Apply a group of settings for a particular way of working.', terms: 'profile bundle defaults' },
+  { id: 'devices', category: 'devices', label: 'Device pairing', render: renderDevicesSection,
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
+  { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
+    description: 'Inspect saved memories, projects, connected services and draft retention.',
+    terms: 'privacy data overview storage browser draft recovery artifact retention' },
+];
+
+// Search routes target the existing controls. Results never open a connection or submit a form.
+const CUSTOM_CONTROLS = {
+  'provider-keys': Object.entries(PROVIDER_KEY_LABELS).map(([id, label]) => [
+    `${label} API key`, 'Link this provider so its models can appear in Chat.',
+    `input[data-provider="${id}"]`, 'credential token',
+  ]),
+  gateway: [
+    ['Smart gateway endpoint', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address'],
+    ['Gateway access key', 'Set the key Sangam sends to the configured gateway.', '[data-or-key]', 'smart gateway API key credential'],
+    ['Sync gateway models', 'Refresh the models listed by the gateway.', '[data-or-sync]'],
+  ],
+  routes: [
+    ['Add routing rule', 'Choose a model for messages containing specific words.', '#routeAdd', 'match keyword'],
+    ['Add model combo', 'Save an ordered list of models for later reference.', '#comboAdd', 'combination sequence'],
+  ],
+  doctor: [
+    ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
+  ],
+  'model-fit': [
+    ['Model Fit use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
+    ['Model Fit context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum tokens context window'],
+    ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
+    ['Allow remote benchmark', 'Allow the benchmark to use a cloud model, which may incur provider charges.', '[data-fit-allow-remote]'],
+    ['Manage an Ollama model', 'Enter a model name to download or remove it.', '[data-fit-ollama-model]', 'install pull delete'],
+  ],
+  memory: [
+    ['Open Memories in Knowledge', 'Review and manage what Sangam has saved about your conversations.', '[data-mem-open]'],
+  ],
+  voice: [
+    ['Voice for reading replies', 'Choose the voice Sangam uses to read messages aloud.', '[data-voice-select]', 'TTS speech playback'],
+    ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
+  ],
+  'quality-preview': [
+    ['Text for writing cleanup', 'Enter a draft to check for repeated phrases or preview edits.', '[data-qp-input]', 'paste sample lint'],
+    ['Writing cleanup preview mode', 'Choose how much editing the preview suggests.', '[data-qp-mode]'],
+  ],
+  features: FEATURE_TOGGLES.map(([id, label, description]) => [
+    `${label} feature`, description, `[data-feature="${id}"]`, 'enable disable toggle',
+  ]),
+  usage: [
+    ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
+  ],
+  presets: Object.entries(PRESETS).map(([id, { label, desc }]) => [
+    `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration',
+  ]),
+  'web-test': [
+    ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
+  ],
+  devices: [
+    ['Device name for pairing', 'Name another device before starting pairing. It appears after you allow devices on your Wi-Fi.', '[data-pair-name]', 'phone laptop'],
+    ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
+    ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
+  ],
+};
 
 function isChanged(def) {
   const v = getSetting(def.key);
@@ -158,6 +253,7 @@ function settingRow(def, opts = {}) {
   if (def.description) {
     const desc = document.createElement('div');
     desc.className = 'sp-setting-desc';
+    desc.id = `sp-desc-${def.key}`;
     desc.textContent = def.description;
     info.appendChild(desc);
   }
@@ -174,7 +270,7 @@ function settingRow(def, opts = {}) {
   const refreshDot = () => {
     dot.classList.toggle('hidden', !isChanged(def));
   };
-  right.appendChild(buildControl(def, refreshDot));
+  right.appendChild(describedControl(def, refreshDot));
   const resetBtn = document.createElement('button');
   resetBtn.className = 'icon-btn sp-reset-btn';
   resetBtn.type = 'button';
@@ -197,30 +293,58 @@ function refreshRowControl(row, def) {
   const right = row.querySelector('.sp-setting-right');
   const resetBtn = right.querySelector('.sp-reset-btn');
   const oldControl = right.firstChild;
-  const ctrl = buildControl(def, () => {
+  const ctrl = describedControl(def, () => {
     row.querySelector('.sp-changed-dot')?.classList.toggle('hidden', !isChanged(def));
   });
   right.insertBefore(ctrl, resetBtn);
   oldControl?.remove();
 }
 
-/**
- * Render the Settings page into bodyEl.
- */
+function describedControl(def, onChange) {
+  const control = buildControl(def, onChange);
+  if (def.description) {
+    const fields = control.matches('input, select, textarea') ? [control] : control.querySelectorAll('input, select, textarea');
+    for (const field of fields) field.setAttribute('aria-describedby', `sp-desc-${def.key}`);
+  }
+  return control;
+}
+
+const SAVE_STATUS = {
+  saving: 'Saving settings…',
+  saved: 'Settings saved.',
+  retrying: 'Connection interrupted. Retrying save…',
+  failed: 'The server could not save your changes. They are still applied in this tab.',
+};
+
+function renderSaveStatus() {
+  const status = document.getElementById('spSaveStatus');
+  if (!status) return;
+  const state = getSettingsSaveState();
+  status.textContent = SAVE_STATUS[state] || '';
+  document.getElementById('spRetrySave').hidden = state !== 'failed';
+}
+
+document.addEventListener('sangam:settings-save-state', renderSaveStatus);
+
+/** Render the Settings page into bodyEl. */
 export function renderSettingsPage(bodyEl) {
   let activeCategory = 'general';
   let query = '';
+  let versionRequest;
+  let connectorSearch;
+  const sectionReady = new WeakMap();
+  let listRevision = 0;
 
   bodyEl.innerHTML = `
     <div class="sp-page">
       <aside class="sp-sidebar">
         <div class="sp-search">
           <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="text" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings">
+          <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
         </div>
         <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
       </aside>
-      <main class="sp-main">
+      <section class="sp-main" aria-labelledby="spTitle">
         <div class="sp-header">
           <h2 id="spTitle">General</h2>
           <div class="sp-actions">
@@ -230,64 +354,155 @@ export function renderSettingsPage(bodyEl) {
             <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to defaults"><i class="fa-solid fa-rotate-left"></i> Reset all</button>
           </div>
         </div>
+        <div class="sp-save-row">
+          <p id="spSaveStatus" role="status" tabindex="-1"></p>
+          <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Retry save</button>
+        </div>
+        <p id="spSearchStatus" class="sr-only" role="status"></p>
         <div class="sp-list" id="spList"></div>
-      </main>
+      </section>
     </div>`;
 
   const catsEl = bodyEl.querySelector('#spCats');
   const listEl = bodyEl.querySelector('#spList');
   const titleEl = bodyEl.querySelector('#spTitle');
   const searchInput = bodyEl.querySelector('#spSearchInput');
+  bodyEl.querySelector('#spRetrySave').addEventListener('click', () => {
+    bodyEl.querySelector('#spSaveStatus').focus();
+    retrySettingsSave();
+  });
+  renderSaveStatus();
+  const searchStatus = bodyEl.querySelector('#spSearchStatus');
+  const rowsEl = document.createElement('div');
+  const customEl = document.createElement('div');
+  listEl.append(rowsEl, customEl);
 
   function countChanged(catId) {
     return SETTINGS_SCHEMA.filter((s) => s.category === catId && isChanged(s)).length;
   }
 
   function renderCats() {
+    const focusedCategory = catsEl.contains(document.activeElement) ? document.activeElement.dataset.cat : undefined;
     catsEl.innerHTML = '';
     for (const c of SETTING_CATEGORIES) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'sp-cat' + (c.id === activeCategory && !query ? ' active' : '');
       b.dataset.cat = c.id;
+      if (c.id === activeCategory && !query) b.setAttribute('aria-current', 'page');
       const n = countChanged(c.id);
       b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}"></i><span>${escapeHtml(c.label)}</span>`
         + (n ? `<span class="sp-cat-count" title="${n} changed">${n}</span>` : '');
-      b.addEventListener('click', () => {
-        activeCategory = c.id;
-        query = '';
-        searchInput.value = '';
-        renderCats();
-        renderList();
-      });
+      b.addEventListener('click', () => showCategory(c.id));
       catsEl.appendChild(b);
+      if (focusedCategory === c.id) b.focus({ preventScroll: true });
     }
   }
 
-  function renderList() {
-    listEl.innerHTML = '';
+  function showCategory(category, sectionId, selector) {
+    activeCategory = category;
+    query = '';
+    searchInput.value = '';
+    renderCats();
+    renderList(sectionId);
+    if (!sectionId) return;
+    const target = listEl.querySelector(`[data-settings-section="${CSS.escape(sectionId)}"]`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+    if (!selector || !target) return;
+    const revision = listRevision;
+    Promise.resolve(sectionReady.get(target)).then(() => {
+      // A slow section can finish after the user moves on. Leave their focus alone.
+      if (revision !== listRevision || !target.isConnected || target.hidden || document.activeElement !== target) return;
+      const field = target.querySelector(selector);
+      if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return;
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function sectionResult(section, control) {
+    const row = document.createElement('div');
+    row.className = 'sp-setting-row';
+    const info = document.createElement('div');
+    info.className = 'sp-setting-info';
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'btn-secondary btn-sm';
+    title.textContent = control?.[0] || section.label;
+    title.addEventListener('click', () => showCategory(section.category, section.id, control?.[2]));
+    const description = document.createElement('p');
+    description.className = 'sp-setting-desc';
+    description.textContent = control?.[1] || section.description;
+    const badge = document.createElement('span');
+    badge.className = 'sp-cat-badge';
+    badge.textContent = control ? section.label : catLabel(section.category);
+    info.append(title, description, badge);
+    row.append(info);
+    return row;
+  }
+
+  function renderList(targetSectionId) {
+    listRevision++;
+    rowsEl.replaceChildren();
+    for (const host of [...customEl.children]) {
+      if (host.querySelector('[data-workspace-draft="true"], [data-workspace-pending-action], [data-settings-retain]')) {
+        host.hidden = Boolean(query) || host.dataset.category !== activeCategory;
+      } else host.remove();
+    }
+    searchStatus.textContent = '';
     let defs;
     if (query) {
       defs = searchSettings(query);
-      titleEl.textContent = `Search: “${query}” (${defs.length})`;
+      const sections = CUSTOM_SECTIONS.filter((section) => matchesSettingsQuery(query, [
+        section.label, section.description, section.terms, catLabel(section.category),
+      ]));
+      const controls = CUSTOM_SECTIONS.flatMap((section) =>
+        (CUSTOM_CONTROLS[section.id] || []).filter(([label, description, , terms]) =>
+          matchesSettingsQuery(query, [label, description, terms]))
+          .map((control) => ({ section, control })));
+      const search = query;
+      const baseCount = defs.length + sections.length + controls.length;
+      titleEl.textContent = 'Search results';
+      const connectedResults = document.createElement('div');
+      const empty = document.createElement('p');
+      empty.className = 'no-results';
+      empty.textContent = `No settings match “${search}”.`;
+      const announce = (count) => {
+        searchStatus.textContent = `${count} ${count === 1 ? 'match' : 'matches'} for “${search}”.`;
+        empty.hidden = count > 0;
+      };
+      rowsEl.append(...controls.map(({ section, control }) => sectionResult(section, control)),
+        ...sections.map((section) => sectionResult(section)),
+        ...defs.map((def) => settingRow(def, { showCategory: true })), connectedResults, empty);
+      announce(baseCount);
+      connectorSearch ??= readConnectorStatuses().catch(() => []);
+      connectorSearch.then((items) => {
+        if (!connectedResults.isConnected) return;
+        const section = CUSTOM_SECTIONS.find(({ id }) => id === 'connectors');
+        const matches = items.filter(({ name, label }) =>
+          matchesSettingsQuery(search, [name, label, 'connect disconnect authorization service']));
+        connectedResults.replaceChildren(...matches.map(({ name, label }) => sectionResult(section, [
+          label, 'View the connection status or manage access to this service.',
+          `[data-connector="${CSS.escape(name)}"]`,
+        ])));
+        announce(baseCount + matches.length);
+      });
+      return;
     } else {
       defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory);
       titleEl.textContent = catLabel(activeCategory);
     }
-    if (!defs.length && query) {
-      listEl.innerHTML = `<div class="no-results">No settings match “${escapeHtml(query)}”.</div>`;
-      return;
-    }
     for (const def of defs) {
-      listEl.appendChild(settingRow(def, { showCategory: !!query }));
+      rowsEl.appendChild(settingRow(def));
     }
     // UI-simplify: the raw JSON rows for routing are an advanced escape
     // hatch, not the way to edit routes — the Routes UI below is the
     // human version. Collapse them behind a labelled toggle in rendering
     // only; the schema keys, values and search results are unchanged.
-    if (!query && activeCategory === 'models') {
+    if (activeCategory === 'models') {
       const jsonKeys = new Set(['routingRules', 'modelCombos']);
-      const jsonRows = [...listEl.querySelectorAll('.sp-setting-row')]
+      const jsonRows = [...rowsEl.querySelectorAll('.sp-setting-row')]
         .filter((row) => jsonKeys.has(row.dataset.key));
       if (jsonRows.length) {
         const details = document.createElement('details');
@@ -300,11 +515,28 @@ export function renderSettingsPage(bodyEl) {
         hint.textContent = 'Only edit these directly if you know the JSON format. Otherwise use the Routing rules and Combos sections below.';
         details.appendChild(hint);
         jsonRows.forEach((row) => details.appendChild(row));
-        listEl.appendChild(details);
+        rowsEl.appendChild(details);
       }
     }
     // Phase 8 B2: custom sections migrated from the legacy modal.
-    if (!query) renderCustomSections(listEl, activeCategory);
+    renderCustomSections(customEl, activeCategory, targetSectionId);
+    if (activeCategory === 'general') {
+      const version = document.createElement('p');
+      version.className = 'settings-hint';
+      version.hidden = true;
+      rowsEl.append(version);
+      versionRequest ??= apiFetch('/version').then((response) => response.json()).catch(() => {
+        versionRequest = undefined;
+        return null;
+      });
+      versionRequest.then((data) => {
+        if (!version.isConnected || typeof data?.version !== 'string') return;
+        version.textContent = data.update_available
+          ? `Sangam ${data.version}. Version ${data.latest_version} is available.`
+          : `Sangam ${data.version}`;
+        version.hidden = false;
+      });
+    }
   }
 
   /**
@@ -313,56 +545,58 @@ export function renderSettingsPage(bodyEl) {
    * section shows an inline error instead of hanging on "Loading…".
    */
   function safeRender(fn, list, label) {
-    try {
-      const r = fn(list);
-      if (r && typeof r.catch === 'function') {
-        r.catch((err) => {
-          console.warn(`[settings] section "${label}" failed`, err);
-          const hint = document.createElement('p');
-          hint.className = 'settings-hint settings-error-hint';
-          hint.textContent = `Couldn't load the ${label} section. ${err?.message || err}`;
-          list.appendChild(hint);
-        });
-      }
-    } catch (err) {
-      console.warn(`[settings] section "${label}" threw`, err);
+    const report = (error) => {
+      if (!list.isConnected) return;
+      console.warn(`[settings] section "${label}" failed`, error);
       const hint = document.createElement('p');
       hint.className = 'settings-hint settings-error-hint';
-      hint.textContent = `Couldn't load the ${label} section. ${err?.message || err}`;
-      list.appendChild(hint);
+      hint.textContent = `Couldn't load ${label}. ${error?.message || error}`;
+      list.append(hint);
+    };
+    try {
+      return Promise.resolve(fn(list)).catch(report);
+    } catch (error) {
+      report(error);
     }
   }
 
-  function renderCustomSections(list, category) {
-    if (category === 'models') {
-      safeRender(renderProviderKeysSection, list, 'provider keys');
-      safeRender(renderConnectorsSection, list, 'connectors');
-      safeRender(renderOmnirouteSection, list, 'OmniRoute');
-      safeRender(renderRoutesSection, list, 'routing');
-      safeRender(renderDoctorSection, list, 'doctor');
-      // Batch 7: Model Fit (hardware, recommend, benchmark, Ollama pull/delete).
-      safeRender(renderModelFitSection, list, 'model fit');
-    } else if (category === 'knowledge') {
-      safeRender(renderMemorySection, list, 'memory');
-    } else if (category === 'voice_output') {
-      safeRender(renderVoiceSection, list, 'voice');
-      // Batch 7: the quality preview was exported but never rendered;
-      // wire it here so Detect/Edit + Lint are reachable.
-      safeRender(renderQualityPreview, list, 'quality preview');
-    } else if (category === 'agents') {
-      safeRender(renderFeatureTogglesSection, list, 'features');
-      // Batch 1: Usage is its own visible section here (not buried under
-      // toggles), shown when the analytics flag is on.
-      apiFetch('/features').then((r) => r.json()).then((data) => {
-        if (data.features?.analytics) safeRender(renderInsightsSection, list, 'usage');
-      }).catch(() => {});
-    } else if (category === 'research') {
-      safeRender(renderWebSearchSection, list, 'web search');
-    } else if (category === 'general') {
-      safeRender(renderPresetsSection, list, 'presets');
-    } else if (category === 'devices') {
-      // Batch 6: LAN pairing + paired devices + certificate + threat model.
-      safeRender(renderDevicesSection, list, 'devices');
+  function renderCustomSections(list, category, targetSectionId) {
+    for (const entry of CUSTOM_SECTIONS.filter((section) => section.category === category)) {
+      const retained = list.querySelector(`[data-settings-section="${CSS.escape(entry.id)}"]`);
+      if (retained) {
+        retained.hidden = false;
+        list.append(retained);
+        continue;
+      }
+      const host = document.createElement('section');
+      host.dataset.settingsSection = entry.id;
+      host.dataset.category = category;
+      host.setAttribute('aria-label', entry.label);
+      host.tabIndex = -1;
+      list.append(host);
+      if (!entry.flag) {
+        sectionReady.set(host, safeRender(entry.render, host, entry.label));
+        continue;
+      }
+      host.hidden = entry.id !== targetSectionId;
+      const status = document.createElement('p');
+      status.className = 'settings-hint';
+      status.setAttribute('role', 'status');
+      status.textContent = 'Checking Analytics availability…';
+      host.append(status);
+      const ready = apiFetch('/features').then((response) => response.json()).then((data) => {
+        if (!host.isConnected) return;
+        if (!data.features?.[entry.flag]) {
+          status.textContent = 'Turn on Analytics in Features to see usage.';
+          return;
+        }
+        host.hidden = false;
+        status.remove();
+        return safeRender(entry.render, host, entry.label);
+      }).catch(() => {
+        status.textContent = 'Could not check Analytics availability.';
+      });
+      sectionReady.set(host, ready);
     }
   }
 
@@ -379,6 +613,12 @@ export function renderSettingsPage(bodyEl) {
     query = searchInput.value.trim();
     renderCats();
     renderList();
+  });
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !query) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showCategory(activeCategory);
   });
 
   // --- Reset all (with confirm) ---
@@ -415,80 +655,21 @@ export function renderSettingsPage(bodyEl) {
   }
   bodyEl.querySelector('#spResetAll').addEventListener('click', showResetAllConfirm);
 
-  // --- Export JSON ---
-  bodyEl.querySelector('#spExport').addEventListener('click', () => {
-    const data = JSON.stringify(getAllSettings(), null, 2);
-    const blob = new Blob([data], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'sangam-settings.json';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    showToast({ type: 'success', title: 'Exported', message: 'Settings downloaded as JSON.' });
-  });
-
-  // --- Import JSON (validate keys against schema) ---
-  const fileInput = bodyEl.querySelector('#spImportFile');
-  bodyEl.querySelector('#spImportBtn').addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      let applied = 0, rejected = 0;
-      try {
-        const data = JSON.parse(reader.result);
-        if (!data || typeof data !== 'object') throw new Error('not an object');
-        for (const [k, v] of Object.entries(data)) {
-          if (!SETTINGS_SCHEMA.some((s) => s.key === k)) { rejected++; continue; }
-          if (setSetting(k, v)) applied++; else rejected++;
-        }
-      } catch (err) {
-        showToast({ type: 'error', title: 'Import failed', message: 'Not a valid settings JSON file.' });
-        fileInput.value = '';
-        return;
-      }
-      renderCats();
-      renderList();
-      showToast({
-        type: rejected ? 'info' : 'success',
-        title: 'Import complete',
-        message: `${applied} applied${rejected ? `, ${rejected} rejected (unknown or invalid)` : ''}.`,
-      });
-      fileInput.value = '';
-    };
-    reader.readAsText(file);
+  wireSettingsPortability(bodyEl, () => {
+    renderCats();
+    renderList();
   });
 
   // Batch 1: section activator for palette/alias deep-links. 'usage' opens
   // the Agents & Safety category and scrolls to the Usage section (or the
   // Features toggles, with a hint, when analytics is off). 'models' opens
   // the Models & Routing category (provider keys) — the first-run target.
-  registerSectionActivator('settings', (section) => {
-    if (section === 'usage') {
-      activeCategory = 'agents';
-      query = '';
-      searchInput.value = '';
-      renderCats();
-      renderList();
-      setTimeout(() => {
-        const target = bodyEl.querySelector('[data-insights-body]') || bodyEl.querySelector('[data-ft-list]');
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        if (!bodyEl.querySelector('[data-insights-body]')) {
-          showToast({ type: 'info', title: 'Analytics is off', message: 'Turn on Analytics in Features to see usage.' });
-        }
-      }, 400);
-    } else if (section === 'models') {
-      activeCategory = 'models';
-      query = '';
-      searchInput.value = '';
-      renderCats();
-      renderList();
-      setTimeout(() => {
-        bodyEl.querySelector('.sp-custom-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 200);
+  registerSectionActivator('settings', bodyEl, (section) => {
+    if (section === 'usage') showCategory('agents', 'usage');
+    else if (section === 'models') showCategory('models', 'provider-keys');
+    else {
+      const target = CUSTOM_SECTIONS.find(({ id }) => id === section);
+      if (target) showCategory(target.category, target.id);
     }
   });
 

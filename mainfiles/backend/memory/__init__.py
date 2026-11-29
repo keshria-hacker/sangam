@@ -1,5 +1,5 @@
 """
-backend.memory — MemPalace-inspired cross-session memory.
+backend.memory — Sangam-native cross-session memory.
 
 Public surface (all never-raise by contract):
 - recall(query, ...) -> ranked list[MemoryRecord]

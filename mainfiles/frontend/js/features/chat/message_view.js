@@ -5,24 +5,151 @@ Pure rendering: builds assistant/user message nodes and the in-stream
 status widgets (thinking phase, reasoning, tool calls, citations,
 artifacts). No streaming or event logic lives here — that is chat.js.
 */
-import { escapeHtml, formatTime } from '../../shared/utils.js';
+import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiFetch } from '../../shared/http.js';
-import { renderMarkdown } from '../../shared/markdown.js';
+import { apiFetch, apiPost } from '../../shared/http.js';
+import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
+import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
-import {
-  getMessages, setMessages, getSelectedModel, setLastUserText, getIsGenerating,
-} from '../../core/state.js';
+import { openShareDialog } from '../sidebar/chat_sharing.js';
+import { isDataChartMime, renderDataChart } from './data_chart.js';
 
-// Set by chat.js to break the circular dependency (render -> generate).
-let _regenerate = null;
-let _rerender = null;
-let _runGeneration = null;
+const pendingChatActions = new WeakMap();
+const renderedCharts = new WeakMap();
+const validId = (id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id);
 
-export function bindChatActions({ regenerate, rerender, runGeneration }) {
-  _regenerate = regenerate;
-  _rerender = rerender;
-  _runGeneration = runGeneration;
+function startChatAction(origin) {
+  const workspace = origin.closest('.tool-tab-body, #chatView');
+  if (!workspace) return () => {};
+  pendingChatActions.set(workspace, (pendingChatActions.get(workspace) || 0) + 1);
+  workspace.setAttribute('data-workspace-pending-action', '');
+  return () => {
+    const remaining = pendingChatActions.get(workspace) - 1;
+    if (remaining) pendingChatActions.set(workspace, remaining);
+    else {
+      pendingChatActions.delete(workspace);
+      workspace.removeAttribute('data-workspace-pending-action');
+    }
+  };
+}
+
+function addCodeDocumentActions(response, chatId, messageId) {
+  const savedReply = /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(messageId || '');
+  for (const block of response.querySelectorAll('.code-block')) {
+    const code = block.querySelector('pre > code');
+    const controls = block.querySelector('.code-block-controls');
+    if (!controls || !code?.textContent.trim() || controls.querySelector('.open-code-document-btn')) continue;
+    const content = code.textContent;
+    const language = /(?:^|\s)language-([a-z0-9_+.-]{1,32})(?=\s|$)/i.exec(code.className)?.[1] || '';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy-code-btn open-code-document-btn';
+    button.textContent = 'Open code in Documents';
+    const status = document.createElement('span');
+    status.className = 'settings-hint code-document-status';
+    status.setAttribute('role', 'status');
+    controls.append(button, status);
+
+    let artifactId;
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      status.textContent = '';
+      let finish;
+      try {
+        const { getActiveTabId, openArtifactWorkspace } = await import('../tabs/tabs.js');
+        if (!button.getClientRects().length) return;
+        const originatingTab = getActiveTabId();
+        if (savedReply || !artifactId) {
+          finish = startChatAction(button);
+          status.textContent = 'Saving code…';
+          const path = savedReply ? `/chats/${chatId}/messages/${messageId}/code-document` : '/artifacts';
+          const payload = savedReply ? { language, content } : {
+            title: language ? `Chat code (${language})` : 'Chat code', type: 'code', language, content,
+          };
+          const result = await (await apiPost(path, payload)).json();
+          if (!validArtifactId(result.id)) throw new Error('The server did not return a document.');
+          artifactId = result.id;
+          status.textContent = '';
+        }
+        if (!button.getClientRects().length || getActiveTabId() !== originatingTab) return;
+        const tabId = openArtifactWorkspace(artifactId);
+        if (tabId) document.getElementById(`tab-${tabId}`)?.focus();
+      } catch (error) {
+        status.textContent = `Could not ${artifactId ? 'open' : 'save'} code. ${error?.message || String(error)}`;
+      } finally {
+        button.disabled = false;
+        finish?.();
+      }
+    });
+  }
+}
+
+function wireArtifactActions(element, artifact, { source, chart }) {
+  const type = chart ? 'chart' : 'artifact';
+  const canSaveSource = source && typeof artifact.content === 'string' && artifact.content.trim()
+    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design'].includes(artifact.type)
+      || ['text/plain', 'text/markdown', 'text/html', 'text/x-mermaid'].includes(artifact.mime));
+  const reference = source && artifact.saved_artifact;
+  let saved = validArtifactId(reference?.id) && validArtifactRevisionId(reference?.revision_id) ? reference : null;
+  if (!saved && !chart && !canSaveSource) return;
+  const controls = document.createElement('div');
+  controls.className = 'chart-save-actions';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn-secondary btn-sm';
+  const original = document.createElement('button');
+  original.type = 'button';
+  original.className = 'btn-secondary btn-sm';
+  original.textContent = 'Open original revision';
+  const status = document.createElement('span');
+  status.className = 'settings-hint';
+  status.setAttribute('role', 'status');
+  const refresh = () => {
+    button.textContent = saved ? `Open saved ${type}` : `Save ${type}`;
+    original.hidden = !saved?.revision_id;
+  };
+  refresh();
+  controls.append(button, original, status);
+  element.append(controls);
+  async function open(revisionId = null) {
+    const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+    if (!button.getClientRects().length || !saved) return;
+    const tab = openArtifactWorkspace(saved.id, { revisionId });
+    if (tab) document.getElementById(`tab-${tab}`)?.focus();
+  }
+  original.addEventListener('click', () => {
+    void open(saved?.revision_id).catch(() => { status.textContent = 'Could not open the original revision.'; });
+  });
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    const opening = Boolean(saved);
+    let finish;
+    try {
+      if (opening) {
+        await open();
+        return;
+      }
+      finish = startChatAction(button);
+      status.textContent = `Saving ${type}…`;
+      const path = source ? `/chats/${source.chatId}/messages/${source.messageId}/artifacts/${source.index}` : '/artifacts';
+      const payload = source ? {} : { title: chart.title, type: 'chart', content: artifact.content };
+      const result = await (await apiPost(path, payload)).json();
+      if (!validArtifactId(result.id) || (source && !validArtifactRevisionId(result.revision_id))) {
+        throw new Error('The server did not return the saved artifact.');
+      }
+      saved = result;
+      if (source) artifact.saved_artifact = result;
+      status.textContent = 'Saved to Artifacts.';
+      refresh();
+    } catch (error) {
+      status.textContent = `Could not ${opening ? 'open' : 'save'} ${type}. ${error?.message || String(error)}`;
+    } finally {
+      button.disabled = false;
+      finish?.();
+    }
+  });
 }
 
 export function getProviderInfo(model) {
@@ -122,6 +249,8 @@ export function showToolCallInNode(node, toolCall) {
   if (!container) {
     container = document.createElement("div");
     container.className = "msg-tool-calls";
+    container.setAttribute('role', 'group');
+    container.setAttribute('aria-label', 'Tool activity');
     const body = node.querySelector(".msg-body");
     // .typing-indicator is inside <article class="assistant-response">, so use that as reference
     const ref = body.querySelector(".msg-content") || body.querySelector("article.assistant-response");
@@ -132,47 +261,87 @@ export function showToolCallInNode(node, toolCall) {
     }
   }
 
-  let toolEl = container.querySelector('[data-tool-id="' + toolCall.id + '"]');
+  let toolEl = container.querySelector(`[data-tool-id="${CSS.escape(toolCall.id)}"]`);
   if (!toolEl) {
     toolEl = document.createElement("div");
     toolEl.className = "tool-call";
     toolEl.dataset.toolId = toolCall.id;
-    toolEl.innerHTML = '<details open><summary><i class="fa-solid fa-wrench"></i> ' + escapeHtml(toolCall.name) + ' <span class="tool-call-status"></span></summary><div class="tool-call-args"><pre><code>' + escapeHtml(toolCall.arguments || "") + '</code></pre></div><div class="tool-call-result" style="display:none;"></div></details>';
+    toolEl.innerHTML = `<details open>
+      <summary><i class="fa-solid fa-wrench" aria-hidden="true"></i>
+        <span class="tool-call-name">${escapeHtml(toolCall.name || 'Tool')}</span>
+        <span class="tool-call-status" role="status"></span>
+      </summary>
+      <div class="tool-call-args" hidden><pre tabindex="0" role="region" aria-label="Tool input"><code></code></pre></div>
+      <div class="tool-call-result" hidden><pre tabindex="0" role="region" aria-label="Tool result"><code></code></pre></div>
+    </details>`;
     container.appendChild(toolEl);
   }
 
-  if (toolCall.arguments !== undefined) {
-    const argsEl = toolEl.querySelector(".tool-call-args code");
-    if (argsEl) argsEl.textContent = toolCall.arguments;
+  for (const [key, selector] of [['arguments', '.tool-call-args'], ['result', '.tool-call-result']]) {
+    if (toolCall[key] == null) continue;
+    const block = toolEl.querySelector(selector);
+    block.hidden = !toolCall[key];
+    const code = block.querySelector('code');
+    const value = String(toolCall[key]);
+    if (code.textContent !== value) code.textContent = value;
   }
-
-  if (toolCall.status !== undefined) {
-    const statusEl = toolEl.querySelector(".tool-call-status");
-    if (statusEl) statusEl.textContent = toolCall.status;
-  }
-
-  if (toolCall.result !== undefined) {
-    const resultEl = toolEl.querySelector(".tool-call-result");
-    if (resultEl) {
-      resultEl.style.display = "block";
-      resultEl.innerHTML = "<pre><code>" + escapeHtml(toolCall.result) + "</code></pre>";
-    }
-    const statusEl = toolEl.querySelector(".tool-call-status");
-    if (statusEl) statusEl.textContent = " ✓";
-    toolEl.classList.add("completed");
-  }
+  const completed = toolCall.status === 'completed' || toolCall.result != null;
+  const status = toolEl.querySelector('.tool-call-status');
+  const label = toolCall.error ? 'Failed' : completed ? 'Completed'
+    : toolCall.status === 'starting' ? 'Running…' : 'Interrupted';
+  if (status.textContent !== label) status.textContent = label;
+  status.classList.toggle('running', label === 'Running…');
+  status.classList.toggle('complete', label === 'Completed');
+  status.classList.toggle('error', label === 'Failed');
 }
 
 
-/**
- * Show || update a citation inside an assistant message node.
- * Citations are rendered as inline numbered references with a references list.
- */
+export function isPromptSource(source) {
+  if (source.purpose === 'prompt_context') return true;
+  // Older replies persisted prompt context in the citation list without a purpose field.
+  const id = typeof source.source_id === 'string' ? source.source_id : '';
+  return (source.source_type === 'document' && id.startsWith('doc:'))
+    || (source.source_type === 'memory' && id.startsWith('memory:'))
+    || (source.source_type === 'observation' && source.reason === 'Observation recalled into context');
+}
+
+export function promptSourceLabel(source) {
+  switch (source.source_type) {
+    case 'document': return 'Attached file';
+    case 'project_file': return 'Project file';
+    case 'project_document': return 'Project document';
+    case 'project_note': return 'Project note';
+    case 'project_webpage': return 'Saved webpage';
+    case 'web_search': return 'Web search result';
+    case 'memory': return 'Saved memory';
+    case 'observation': return 'Saved observation';
+    default: return 'Context source';
+  }
+}
+
+function citationNumber(citation, fallback) {
+  return Number.isSafeInteger(citation.index) && citation.index > 0 ? citation.index : fallback;
+}
+
+function citationMarkup(citation, index) {
+  const title = escapeHtml(citation.title || citation.label || citation.filename
+    || (typeof citation.text === 'string' && citation.text.slice(0, 80)) || 'Source');
+  const url = webLink(citation.url);
+  const excerpt = [citation.content, citation.snippet, citation.text, citation.reason]
+    .find((value) => typeof value === 'string' && value.trim());
+  return `<span class="citation-badge">[${index}]</span>
+    <span class="citation-title">${title}</span>
+    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
+    ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
+}
+
 export function showCitationInNode(node, citation) {
   let container = node.querySelector(".msg-citations");
   if (!container) {
     container = document.createElement("div");
     container.className = "msg-citations";
+    container.setAttribute('role', 'group');
+    container.setAttribute('aria-label', 'Citations');
     const body = node.querySelector(".msg-body");
     // .msg-actions doesn't exist during streaming, use article.assistant-response as reference
     const ref = body.querySelector(".msg-actions") || body.querySelector("article.assistant-response");
@@ -183,19 +352,102 @@ export function showCitationInNode(node, citation) {
     }
   }
 
-  const idx = citation.index ?? container.querySelectorAll(".citation-item").length + 1;
-  let citeEl = container.querySelector('[data-citation-index="' + idx + '"]');
+  const find = (idx) => container.querySelector(`[data-citation-index="${idx}"]`);
+  let idx = citationNumber(citation, 0);
+  if (!idx) {
+    idx = container.childElementCount + 1;
+    while (find(idx)) idx += 1;
+  }
+  let citeEl = find(idx);
   if (!citeEl) {
     citeEl = document.createElement("div");
     citeEl.className = "citation-item";
     citeEl.dataset.citationIndex = idx;
-    citeEl.innerHTML = '<span class="citation-badge">[' + idx + ']</span><span class="citation-title">' + escapeHtml(citation.title || "Source") + '</span>' + (citation.url ? '<a href="' + escapeHtml(citation.url) + '" target="_blank" rel="noopener noreferrer" class="citation-link"><i class="fa-solid fa-external-link-alt"></i></a>' : "");
     container.appendChild(citeEl);
   }
+  const view = citationInteraction(citeEl);
+  citeEl.innerHTML = citationMarkup(citation, idx);
+  restoreCitationInteraction(citeEl, view);
+}
 
-  if (citation.content) {
-    citeEl.setAttribute("data-content", escapeHtml(citation.content));
+function citationInteraction(item) {
+  const active = document.activeElement;
+  const focused = item.contains(active)
+    ? (active.matches('summary') ? 'summary' : active.matches('a') ? 'a' : 'item') : null;
+  return { focused, open: Boolean(item.querySelector('details')?.open) };
+}
+
+function restoreCitationInteraction(item, view) {
+  const preview = item.querySelector('details');
+  if (preview) preview.open = view.open;
+  if (!view.focused) return;
+  const next = (view.focused !== 'item' && item.querySelector(view.focused)) || item;
+  if (next === item) item.tabIndex = -1;
+  next.focus({ preventScroll: true });
+}
+
+export function replaceLiveReply(live, final) {
+  const active = document.activeElement;
+  const citationViews = [];
+  for (const item of live.querySelectorAll('.msg-citations [data-citation-index]')) {
+    const view = citationInteraction(item);
+    if (!view.open && !view.focused) continue;
+    const next = final.querySelector(`.msg-citations [data-citation-index="${item.dataset.citationIndex}"]`);
+    if (next) citationViews.push({ next, view });
   }
+  const chartViews = [];
+  for (const content of live.querySelectorAll('.msg-artifacts .artifact-content')) {
+    const previous = renderedCharts.get(content);
+    if (!previous?.chart) continue;
+    const id = CSS.escape(content.parentElement.dataset.artifactId);
+    const next = final.querySelector(`.msg-artifacts [data-artifact-id="${id}"] .artifact-content`);
+    const saved = renderedCharts.get(next);
+    if (saved?.mime !== previous.mime || saved.content !== previous.content) continue;
+    const plot = content.querySelector('.chart-line-scroll');
+    chartViews.push({ next, content, plot, left: plot?.scrollLeft, focused: content.contains(active) ? active : null });
+  }
+  const toolViews = [];
+  for (const tool of live.querySelectorAll('.msg-tool-calls [data-tool-id]')) {
+    const id = CSS.escape(tool.dataset.toolId);
+    const next = final.querySelector(`.msg-tool-calls [data-tool-id="${id}"]`);
+    if (!next) continue;
+    const open = tool.querySelector('details').open;
+    const controls = ['summary', '.tool-call-args pre', '.tool-call-result pre'].map((selector) => {
+      const before = tool.querySelector(selector);
+      return { after: next.querySelector(selector), left: before.scrollLeft, top: before.scrollTop, focused: before === active };
+    });
+    toolViews.push({ next, open, controls });
+  }
+  live.replaceWith(final);
+  for (const { next, view } of citationViews) restoreCitationInteraction(next, view);
+  for (const { next, content, plot, left, focused } of chartViews) {
+    next.replaceWith(content);
+    if (plot) plot.scrollLeft = left;
+    focused?.focus({ preventScroll: true });
+  }
+  for (const { next, open, controls } of toolViews) {
+    next.querySelector('details').open = open;
+    for (const { after, left, top, focused } of controls) {
+      after.scrollLeft = left;
+      after.scrollTop = top;
+      if (focused) after.focus({ preventScroll: true });
+    }
+  }
+}
+
+function promptSourcesMarkup(sources) {
+  if (!sources.length) return '';
+  return `<details class="msg-prompt-sources">
+    <summary>Context supplied to the model (${sources.length})</summary>
+    <ul>${sources.map((source) => {
+      const title = escapeHtml(source.title);
+      const url = webLink(source.url);
+      const label = promptSourceLabel(source);
+      return `<li><span class="prompt-source-type">${label}</span>
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title}
+      </li>`;
+    }).join('')}</ul>
+  </details>`;
 }
 
 
@@ -203,7 +455,8 @@ export function showCitationInNode(node, citation) {
  * Show || update an artifact inside an assistant message node.
  * Artifacts are rendered as separate content blocks (e.g., files, images, code).
  */
-export function showArtifactInNode(node, artifact) {
+export function showArtifactInNode(node, artifact, { finalized = false, source = null, index = 0 } = {}) {
+  if (!artifact || typeof artifact !== 'object') return;
   let container = node.querySelector(".msg-artifacts");
   if (!container) {
     container = document.createElement("div");
@@ -218,85 +471,145 @@ export function showArtifactInNode(node, artifact) {
     }
   }
 
-  let artifactEl = container.querySelector('[data-artifact-id="' + artifact.id + '"]');
+  const id = String(artifact.id ?? `reply-artifact-${index}`);
+  const chart = isDataChartMime(artifact.mime);
+  let artifactEl = finalized ? null : container.querySelector(`[data-artifact-id="${CSS.escape(id)}"]`);
   if (!artifactEl) {
     artifactEl = document.createElement("div");
     artifactEl.className = "artifact";
-    artifactEl.dataset.artifactId = artifact.id;
-    artifactEl.innerHTML = '<div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code"></i> ' + escapeHtml(artifact.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(artifact.title || "Untitled") + '</span></div><div class="artifact-content"></div>';
+    artifactEl.dataset.artifactId = id;
+    if (!chart) {
+      artifactEl.innerHTML = '<div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code"></i> ' + escapeHtml(artifact.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(artifact.title || "Untitled") + '</span></div>';
+    }
+    const content = document.createElement('div');
+    content.className = 'artifact-content';
+    artifactEl.append(content);
     container.appendChild(artifactEl);
   }
 
   const contentEl = artifactEl.querySelector(".artifact-content");
+  let chartData;
+  const mime = typeof artifact.mime === 'string' ? artifact.mime : '';
   if (contentEl && artifact.content !== undefined) {
-    if (artifact.mime?.startsWith("text/") || artifact.type === "code") {
+    if (chart) {
+      const previous = renderedCharts.get(contentEl);
+      if (previous?.content === artifact.content && previous.mime === mime) chartData = previous.chart;
+      else {
+        chartData = renderDataChart(contentEl, artifact.content);
+        renderedCharts.set(contentEl, { content: artifact.content, mime, chart: chartData });
+      }
+    } else if (mime.startsWith("text/") || artifact.type === "code") {
       contentEl.innerHTML = "<pre><code>" + escapeHtml(artifact.content) + "</code></pre>";
       import("../../shared/markdown.js").then(mod => { mod.enhanceCodeBlocks(contentEl); }).catch(() => {});
-    } else if (artifact.mime?.startsWith("image/")) {
+    } else if (mime.startsWith("image/")) {
       contentEl.innerHTML = '<img src="' + escapeHtml(artifact.content) + '" alt="' + escapeHtml(artifact.title) + '" loading="lazy">';
     } else {
       contentEl.textContent = artifact.content;
     }
   }
-}
-
-/**
- * Media attachments (image/audio) — foundation for voice + image-gen.
- *
- * Streamed via MEDIA_START / MEDIA_DELTA / MEDIA_END: deltas carry base64 or
- * data-URI chunks, media_end carries the final served URL. Persisted messages
- * render from msg.media (see mediaHtml / buildMessageNode).
- */
-export function showMediaInNode(node, media) {
-  let container = node.querySelector(".msg-media");
-  if (!container) {
-    container = document.createElement("div");
-    container.className = "msg-media";
-    const body = node.querySelector(".msg-body");
-    const ref = body.querySelector(".msg-actions") || body.querySelector("article.assistant-response") || body.querySelector(".msg-content");
-    if (ref) {
-      body.insertBefore(container, ref);
-    } else {
-      body.appendChild(container);
-    }
-  }
-
-  const mediaId = media.id || "stream";
-  let mediaEl = container.querySelector('[data-media-id="' + mediaId + '"]');
-  if (!mediaEl) {
-    mediaEl = document.createElement("div");
-    mediaEl.className = "media-item";
-    mediaEl.dataset.mediaId = mediaId;
-    mediaEl.dataset.chunks = "";
-    if (media.kind === "audio") {
-      mediaEl.innerHTML = '<audio controls preload="metadata"></audio>';
-    } else {
-      mediaEl.innerHTML = '<img alt="' + escapeHtml(media.filename || "image") + '" loading="lazy">';
-    }
-    container.appendChild(mediaEl);
-  }
-
-  if (media.delta) {
-    mediaEl.dataset.chunks += media.delta;
-  }
-  if (media.url) {
-    const target = mediaEl.querySelector("img, audio");
-    if (target) target.src = media.url;
-    mediaEl.dataset.chunks = "";
-  } else if (media.finalize && mediaEl.dataset.chunks) {
-    const target = mediaEl.querySelector("img, audio");
-    if (target) target.src = mediaEl.dataset.chunks;
-  }
+  if (finalized) wireArtifactActions(artifactEl, artifact, { source, chart: chartData });
 }
 
 /**
  * Static HTML for persisted msg.media attachments (MediaAttachment list).
  */
+export async function loadChatImage(image, id) {
+  if (!/^[a-f0-9]{12}$/.test(id)) return;
+  try {
+    const blob = await (await apiFetch(`/media/${id}`)).blob();
+    if (!image.isConnected || !blob.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(blob);
+    const release = () => URL.revokeObjectURL(url);
+    image.addEventListener('load', release, { once: true });
+    image.addEventListener('error', release, { once: true });
+    image.src = url;
+  } catch {
+    // The filename remains available when the stored image cannot be loaded.
+  }
+}
+
+let inlineAudio;
+
+export function releaseInlineChatAudio(root) {
+  if (inlineAudio && (!inlineAudio.item.isConnected || root?.contains(inlineAudio.item))) inlineAudio.release();
+}
+
+function wireInlineChatAudio(item, media, chatId, messageId) {
+  const button = item.querySelector('[data-load-audio]');
+  const status = item.querySelector('[data-audio-status]');
+  if (!button || !status) return;
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    inlineAudio?.release();
+    const controller = new AbortController();
+    let audio;
+    let url;
+    const release = () => {
+      if (inlineAudio?.item === item) inlineAudio = undefined;
+      controller.abort();
+      audio?.pause();
+      audio?.remove();
+      if (url) URL.revokeObjectURL(url);
+      button.hidden = false;
+      button.disabled = false;
+      status.textContent = '';
+    };
+    inlineAudio = { item, release };
+    const fail = () => {
+      const hadFocus = document.activeElement === audio || document.activeElement === document.body;
+      release();
+      status.textContent = 'Could not load the audio player. Try again.';
+      if (hadFocus && button.getClientRects().length) button.focus();
+    };
+    document.addEventListener('sangam:workspace-visibility-changed', () => {
+      if (!item.getClientRects().length) release();
+    }, { signal: controller.signal });
+    document.addEventListener('sangam:before-send', release, { signal: controller.signal });
+    status.textContent = 'Loading audio…';
+    button.disabled = true;
+    try {
+      const path = `/chats/${chatId}/messages/${messageId}/attachments/${media.id}`;
+      const blob = await (await apiFetch(path, { signal: controller.signal })).blob();
+      if (controller.signal.aborted) return;
+      if (!item.getClientRects().length) {
+        release();
+        return;
+      }
+      if (!(blob.type.startsWith('audio/') || blob.type === 'video/webm')) throw new Error('Unsupported audio');
+      audio = document.createElement('audio');
+      audio.controls = true;
+      audio.preload = 'metadata';
+      audio.tabIndex = 0;
+      audio.setAttribute('aria-label', media.filename || 'Audio reply');
+      audio.addEventListener('error', fail, { once: true, signal: controller.signal });
+      url = URL.createObjectURL(blob);
+      audio.src = url;
+      button.after(audio);
+      button.hidden = true;
+      status.textContent = '';
+      if (document.activeElement === document.body || document.activeElement === button) audio.focus();
+    } catch {
+      if (!controller.signal.aborted) fail();
+    }
+  });
+}
+
 export function mediaHtml(msg) {
   if (!msg.media || msg.media.length === 0) return "";
   return '<div class="msg-media">' + msg.media.map((m) => {
     const url = escapeHtml(m.url || "");
     const label = escapeHtml(m.filename || m.kind);
+    if (m.generated === true) {
+      if (m.kind === 'audio') return `<div class="media-item generated-chat-audio">
+        <div class="media-label">${label}</div>
+        <button type="button" class="msg-action-btn" data-load-audio hidden>Load audio</button>
+        <span data-audio-status role="status"></span>
+      </div>`;
+      return `<div class="media-item"><div class="media-label">${label}</div></div>`;
+    }
+    if (m.kind === 'image' && m.requires_vision && /^[a-f0-9]{12}$/.test(m.id)) {
+      return `<div class="media-item"><img data-chat-image-id="${m.id}" alt="${label}"></div>`;
+    }
     if (m.kind === "audio") {
       return '<div class="media-item"><audio controls preload="metadata" src="' + url + '"></audio><div class="media-label">' + label + "</div></div>";
     }
@@ -304,13 +617,171 @@ export function mediaHtml(msg) {
   }).join("") + "</div>";
 }
 
+export function wireChatAttachments(node, message, chatId) {
+  if (!node || !validId(chatId) || !validId(message.id) || node.hasAttribute('data-attachments-wired')) return;
+  const body = node.querySelector('.msg-body');
+  if (!body) return;
+  node.setAttribute('data-attachments-wired', '');
+  const action = (attachmentId, kind, label) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'msg-action-btn';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      try {
+        const { openChatAttachmentWorkspace } = await import('../tabs/tabs.js');
+        if (!button.getClientRects().length) return;
+        const id = openChatAttachmentWorkspace({ chatId, messageId: message.id, attachmentId, kind });
+        if (id) document.getElementById(`tab-${id}`)?.focus();
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not open attachment', message: error?.message || String(error) });
+      }
+    });
+    return button;
+  };
+  const fileIds = [...new Set((message.file_ids || []).filter(validId))];
+  if (fileIds.length) {
+    const files = document.createElement('div');
+    files.className = 'chat-file-actions';
+    files.setAttribute('role', 'group');
+    files.setAttribute('aria-label', 'Attached files');
+    fileIds.forEach((fileId, index) => files.append(action(fileId, 'file',
+      fileIds.length === 1 ? 'Open attached file' : `Open attached file ${index + 1}`)));
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(files, before);
+  }
+  for (const [index, item] of body.querySelectorAll(':scope > .msg-media > .media-item').entries()) {
+    const media = message.media?.[index];
+    if (!validId(media?.id) || (media.kind !== 'image' && media.kind !== 'audio')) continue;
+    if (media.generated && media.kind === 'audio') wireInlineChatAudio(item, media, chatId, message.id);
+    item.append(action(media.id, media.kind,
+      media.kind === 'image' ? 'Open image in tab' : 'Open audio in tab'));
+  }
+}
+
 /**
  * Get provider display info for a model.
  */
-export function buildMessageNode(msg) {
+export function createMessageRenderer(workspace) {
+  return (message) => buildMessageNode(message, workspace);
+}
+
+function wireBranchButton(node, message, branchMessage) {
+  const button = node.querySelector('.branch-msg-btn');
+  if (!button || !branchMessage) return;
+  button.addEventListener('click', async () => {
+    if (button.disabled || !message.id) return;
+    button.disabled = true;
+    try {
+      await branchMessage(message);
+    } catch (error) {
+      showToast({ type: 'error', title: 'Could not branch conversation', message: error?.message || String(error) });
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function labelMarkup(labels) {
+  if (!labels) return '';
+  const list = [...(labels.pinned ? ['Pinned'] : []), ...(labels.favorite ? ['Favorite'] : []),
+    ...(Array.isArray(labels.tags) ? labels.tags : [])];
+  return list.length ? `<div class="message-labels" aria-label="Message labels">${list.map((tag) =>
+    `<span>${escapeHtml(String(tag))}</span>`).join('')}</div>` : '';
+}
+
+function wireCopyMessage(button, message) {
+  button?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(message.content || '');
+      showToast({ type: 'success', title: 'Message copied' });
+    } catch {
+      showToast({ type: 'error', title: 'Could not copy the message' });
+    }
+  });
+}
+
+let selectionAction = null;
+
+function getMessageSelection() {
+  const selection = document.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  const contentFor = (node) => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)
+    ?.closest('.msg-content, .assistant-response');
+  const content = contentFor(selection.anchorNode);
+  if (!content || content !== contentFor(selection.focusNode) || !content.getClientRects().length) return null;
+  const text = selection.toString();
+  return text.trim() ? { content, text } : null;
+}
+
+document.addEventListener('selectionchange', () => {
+  const next = getMessageSelection()?.content.closest('.msg')?.querySelector('.copy-selection-btn') || null;
+  if (selectionAction === next) return;
+  if (selectionAction) selectionAction.hidden = true;
+  if (next) next.hidden = false;
+  selectionAction = next;
+});
+
+function wireCopySelection(node) {
+  const button = node.querySelector('.copy-selection-btn');
+  button.addEventListener('pointerdown', (event) => {
+    if (event.button === 0 && event.pointerType === 'mouse') event.preventDefault();
+  });
+  button.addEventListener('click', async () => {
+    const selected = getMessageSelection();
+    if (selected?.content.closest('.msg') !== node) return;
+    try {
+      await navigator.clipboard.writeText(selected.text);
+      showToast({ type: 'success', title: 'Selection copied' });
+    } catch {
+      showToast({ type: 'error', title: 'Could not copy the selected text' });
+    }
+  });
+}
+
+function wireMessageActions(node) {
+  const trigger = node.querySelector('.msg-more-btn');
+  const menu = node.querySelector('.msg-more-menu');
+  if (!trigger || !menu) return null;
+  const setOpen = (open) => {
+    menu.classList.toggle('hidden', !open);
+    trigger.setAttribute('aria-expanded', String(open));
+  };
+  const dismiss = () => {
+    const restoreFocus = menu.contains(document.activeElement);
+    setOpen(false);
+    if (restoreFocus) trigger.focus();
+  };
+  trigger.addEventListener('click', () => setOpen(menu.classList.contains('hidden')));
+  menu.addEventListener('click', dismiss);
+  node.querySelector('.msg-actions').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || menu.classList.contains('hidden')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+  });
+  return trigger;
+}
+
+function buildMessageNode(msg, {
+  getMessages, subscribeMessages, getSelectedModel, getActiveChatId, getIsGenerating, regenerate, continueResponse,
+  editMessage, branchMessage, branchWithModel,
+  quoteMessage, openMessageLabels, copyMessageLink, exportMessage, resolveMessageModel, getProjectId, saveProjectReply,
+}) {
   const isUser = msg.role === 'user';
+  const shareAction = getProjectId?.()
+    ? `<button type="button" class="msg-action-btn share-msg-btn${msg.id ? '' : ' hidden'}">Share message</button>`
+    : '';
+  const shareMessage = (moreButton) => {
+    const chatId = getActiveChatId?.();
+    if (getProjectId?.() && validId(chatId) && validId(msg.id)) {
+      openShareDialog(chatId, moreButton, { messageId: msg.id });
+    }
+  };
+  const chatId = getActiveChatId?.();
 
   if (isUser) {
+    const hasMoreActions = branchMessage || quoteMessage || openMessageLabels || copyMessageLink || exportMessage || shareAction;
     const node = document.createElement('div');
     node.className = 'msg user';
     node.dataset.id = msg.id || '';
@@ -322,8 +793,36 @@ export function buildMessageNode(msg) {
         <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content" aria-live="polite">${escapeHtml(msg.content)}</div>
         ${mediaHtml(msg)}
-        <div class="msg-edit-btn" title="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</div>
+        <div class="msg-actions always-visible" role="group" aria-label="Message actions">
+          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
+          <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+          <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
+          ${hasMoreActions ? `
+          <button type="button" class="msg-action-btn msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+          <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+            ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
+            ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
+            ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
+            ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
+            ${shareAction}
+            ${exportMessage ? '<button type="button" class="msg-action-btn export-msg-btn">Download Markdown</button>' : ''}
+          </div>` : ''}
+        </div>
       </div>`;
+    const moreBtn = wireMessageActions(node);
+    wireBranchButton(node, msg, branchMessage);
+    wireCopyMessage(node.querySelector('.copy-msg-btn'), msg);
+    wireCopySelection(node);
+    node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
+    node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
+    node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
+    node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
+    node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
+    const labels = labelMarkup(msg.labels);
+    if (labels) node.querySelector('.msg-body')?.insertAdjacentHTML('beforeend', labels);
+    for (const image of node.querySelectorAll('img[data-chat-image-id]')) {
+      loadChatImage(image, image.dataset.chatImageId);
+    }
 
     var editBtn = node.querySelector(".msg-edit-btn");
     if (editBtn) {
@@ -333,6 +832,8 @@ export function buildMessageNode(msg) {
         var origText = msg.content;
         var ta = document.createElement("textarea");
         ta.className = "msg-edit-textarea";
+        ta.setAttribute('aria-label', 'Edit message');
+        ta.maxLength = 100_000;
         ta.value = origText;
         contentEl.replaceWith(ta);
         editBtn.style.display = "none";
@@ -342,34 +843,46 @@ export function buildMessageNode(msg) {
         adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>';
         ta.after(adiv);
         ta.focus();
+        let saving = false;
 
-        function doSave() {
-          // Never edit mid-stream: _rerender would kill the in-flight
-          // typing node and _runGeneration would start a second stream.
+        async function doSave() {
+          if (saving) return;
           if (getIsGenerating()) {
             showToast({ type: 'info', title: 'Still generating', message: 'Wait for the response to finish before editing.' });
             return;
           }
-          var nt = ta.value.trim();
-          if (nt && nt !== origText) {
-            msg.content = nt;
-            var allMsgs = getMessages();
-            var idx = allMsgs.indexOf(msg);
-            if (idx !== -1) {
-              setMessages(allMsgs.slice(0, idx + 1));
-              _rerender && _rerender();
-              setLastUserText(nt);
-              setTimeout(function() { _runGeneration && _runGeneration({ content: nt, fileIds: [], regenerate: true }); }, 100);
-            }
-          } else { doCancel(); }
+          const text = ta.value.trim();
+          if (!text || text === origText || !getMessages().includes(msg)) {
+            doCancel();
+            return;
+          }
+          saving = true;
+          adiv.setAttribute('aria-busy', 'true');
+          const controls = [ta, ...adiv.querySelectorAll('button')];
+          for (const control of controls) control.disabled = true;
+          let saved;
+          try {
+            saved = await editMessage(msg, text);
+          } catch (error) {
+            showToast({ type: 'error', title: 'Could not edit prompt', message: error?.message || String(error) });
+          } finally {
+            for (const control of controls) control.disabled = false;
+            adiv.removeAttribute('aria-busy');
+            saving = false;
+          }
+          if (!node.isConnected) return;
+          if (saved) doCancel();
+          else ta.focus();
         }
         function doCancel() {
+          if (saving) return;
           var rst = document.createElement("div");
           rst.className = "msg-content";
           rst.innerHTML = escapeHtml(origText);
           ta.replaceWith(rst);
           editBtn.style.display = "";
           adiv.remove();
+          editBtn.focus();
         }
         adiv.querySelector(".msg-edit-save").addEventListener("click", doSave);
         adiv.querySelector(".msg-edit-cancel").addEventListener("click", doCancel);
@@ -379,11 +892,14 @@ export function buildMessageNode(msg) {
         });
       });
     }
+    wireChatAttachments(node, msg, chatId);
     return node;
   }
 
   // Assistant message
-  const model = getSelectedModel();
+  const model = msg.model
+    ? resolveMessageModel?.(msg.model) || { name: msg.model, provider: msg.model.split('::')[0] }
+    : getSelectedModel();
   const info = getProviderInfo(model);
   const node = document.createElement('div');
   node.className = 'msg assistant';
@@ -402,51 +918,26 @@ export function buildMessageNode(msg) {
   // message instead of "[object Object]" or a blank "Source" row.
   // (In-session messages already use these shapes, so this is a
   // no-op for them.)
-  const reloadToolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls.map((tc) => ({
+  const reloadToolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls.filter((tool) => tool && typeof tool === 'object').map((tc, index) => ({
     ...tc,
+    id: typeof tc.id === 'string' && tc.id ? tc.id : `saved-tool-${index}`,
+    status: tc.status === 'starting' ? 'interrupted' : tc.status,
     arguments: typeof tc.arguments === 'string' ? tc.arguments
       : (tc.arguments == null ? '' : JSON.stringify(tc.arguments)),
   })) : [];
-  const reloadCitations = Array.isArray(msg.citations) ? msg.citations.map((c) => ({
+  const sources = Array.isArray(msg.citations) ? msg.citations.filter((c) => c && typeof c === 'object').map((c) => ({
     ...c,
     title: c.title || c.label || c.filename
       || (typeof c.text === 'string' && c.text ? c.text.slice(0, 80) : 'Source'),
   })) : [];
+  const reloadCitations = sources.filter((source) => !isPromptSource(source));
   const reloadArtifacts = Array.isArray(msg.artifacts) ? msg.artifacts : [];
 
   // Render tool calls if present
-  let toolCallsHtml = "";
-  if (reloadToolCalls.length > 0) {
-    toolCallsHtml = '<div class="msg-tool-calls">' +
-      reloadToolCalls.map(tc => '<details open><summary><i class="fa-solid fa-wrench"></i> ' + escapeHtml(tc.name) + ' <span class="tool-call-status"> ✓</span></summary><div class="tool-call-args"><pre><code>' + escapeHtml(tc.arguments || "") + '</code></pre></div><div class="tool-call-result" style="display:block;"><pre><code>' + escapeHtml(tc.result || "") + '</code></pre></div></details>').join("") +
-      '</div>';
-  }
+  const toolCallsHtml = reloadToolCalls.length ? '<div class="msg-tool-calls" role="group" aria-label="Tool activity"></div>' : '';
 
   // Render citations if present
-  let citationsHtml = "";
-  if (reloadCitations.length > 0) {
-    citationsHtml = '<div class="msg-citations">' +
-      reloadCitations.map((c, idx) => '<div class="citation-item" data-citation-index="' + (idx + 1) + '"><span class="citation-badge">[' + (idx + 1) + ']</span><span class="citation-title">' + escapeHtml(c.title || "Source") + '</span>' + (c.url ? '<a href="' + escapeHtml(c.url) + '" target="_blank" rel="noopener noreferrer" class="citation-link"><i class="fa-solid fa-external-link-alt"></i></a>' : '') + '</div>').join("") +
-      '</div>';
-  }
-
-  // Render artifacts if present
-  let artifactsHtml = "";
-  if (reloadArtifacts.length > 0) {
-    artifactsHtml = '<div class="msg-artifacts">' +
-      reloadArtifacts.map(a => {
-      let contentHtml = "";
-      if (a.mime?.startsWith("text/") || a.type === "code") {
-        contentHtml = '<pre><code>' + escapeHtml(a.content || "") + '</code></pre>';
-      } else if (a.mime?.startsWith("image/")) {
-        contentHtml = '<img src="' + escapeHtml(a.content || "") + '" alt="' + escapeHtml(a.title || "") + '" loading="lazy">';
-      } else {
-        contentHtml = escapeHtml(a.content || "");
-      }
-      return '<div class="artifact"><div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code"></i> ' + escapeHtml(a.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(a.title || "Untitled") + '</span></div><div class="artifact-content">' + contentHtml + '</div></div>';
-      }).join("") +
-      '</div>';
-  }
+  const citationsHtml = reloadCitations.length ? '<div class="msg-citations" role="group" aria-label="Citations"></div>' : '';
 
   node.innerHTML = `
     <div class="msg-body">
@@ -459,16 +950,30 @@ export function buildMessageNode(msg) {
       <article class="assistant-response" aria-live="polite">${msg.content ? renderMarkdown(msg.content) : ""}</article>
       ${toolCallsHtml}
       ${citationsHtml}
-      ${artifactsHtml}
+      ${promptSourcesMarkup(sources.filter(isPromptSource))}
+      ${reloadArtifacts.length ? '<div class="msg-artifacts"></div>' : ''}
       ${mediaHtml(msg)}
+      ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-        <button class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
+        ${msg.interrupted ? `<span class="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
+        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
         <button class="msg-action-btn save-msg-btn" aria-label="Save answer as a file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
-        <button class="msg-action-btn msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false" aria-haspopup="true"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+        <button class="msg-action-btn msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
         <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+        <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>
+        ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
+        ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
+        ${branchWithModel ? `<button type="button" class="msg-action-btn branch-model-btn${msg.id ? '' : ' hidden'}">Branch with another model</button>` : ''}
+        ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
+        ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
+        ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
+        ${shareAction}
+        ${exportMessage ? '<button type="button" class="msg-action-btn export-msg-btn">Download Markdown</button>' : ''}
         <button class="msg-action-btn workflow-msg-btn" aria-label="Turn this chat into a workflow"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Workflow</button>
-        <button class="msg-action-btn inspect-msg-btn" aria-label="Inspect this message's evidence"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Inspect</button>
+        <button type="button" class="msg-action-btn inspect-msg-btn" aria-label="Inspect this message's evidence" aria-controls="inspectorPanel"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Inspect</button>
         <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
         ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
@@ -477,51 +982,90 @@ export function buildMessageNode(msg) {
         </div>
       </div>
     </div>`; // Copy button
-  // "More" menu (UI-simplify): only Copy / Regenerate / Save show by
-  // default; the rest live in this menu. Buttons keep their original
-  // classes, so every handler below still finds them unchanged.
-  const moreBtn = node.querySelector('.msg-more-btn');
-  const moreMenu = node.querySelector('.msg-more-menu');
-  const closeMoreMenu = () => {
-    moreMenu?.classList.add('hidden');
-    moreBtn?.setAttribute('aria-expanded', 'false');
-  };
-  moreBtn?.addEventListener('click', () => {
-    const willOpen = moreMenu?.classList.contains('hidden');
-    closeMoreMenu();
-    if (willOpen) {
-      moreMenu.classList.remove('hidden');
-      moreBtn.setAttribute('aria-expanded', 'true');
+  reloadToolCalls.forEach((tool) => showToolCallInNode(node, tool));
+  reloadCitations.forEach((citation) => showCitationInNode(node, citation));
+  reloadArtifacts.forEach((artifact, index) => {
+    if (artifact && typeof artifact === 'object') {
+      const source = /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(msg.id || '')
+        ? { chatId, messageId: msg.id, index } : null;
+      showArtifactInNode(node, artifact, { finalized: true, source, index });
     }
   });
-  // Choosing an action closes the menu (this bubble-phase listener runs
-  // after the action button's own handler); Escape closes it too.
-  moreMenu?.addEventListener('click', closeMoreMenu);
-  moreMenu?.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMoreMenu(); });
-  const copyBtn = node.querySelector('.copy-msg-btn');
-  copyBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(msg.content || '').then(() => {
-      copyBtn.classList.add('copied');
-      copyBtn.innerHTML = `<i class="fa-solid fa-check"></i> Copied`;
-      setTimeout(() => {
-        copyBtn.classList.remove('copied');
-        copyBtn.innerHTML = `<i class="fa-regular fa-copy"></i> Copy`;
-      }, 1600);
-    });
-  });
+  wireChatAttachments(node, msg, chatId);
+  const moreBtn = wireMessageActions(node);
+  wireBranchButton(node, msg, branchMessage);
+  wireCopyMessage(node.querySelector('.copy-msg-btn'), msg);
+  wireCopySelection(node);
 
   // Regenerate button
   const regenBtn = node.querySelector('.regenerate-btn');
-  regenBtn.addEventListener('click', () => _regenerate && _regenerate());
+  regenBtn.addEventListener('click', () => regenerate(msg));
+  node.querySelector('.branch-model-btn')?.addEventListener('click', () => branchWithModel(msg));
+  node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
+  node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
+  node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
+  node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
+  node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
+  node.querySelector('.continue-reply-btn')?.addEventListener('click', () => continueResponse(msg));
+  const saveProject = node.querySelector('.save-project-reply-btn');
+  saveProject?.addEventListener('click', async () => {
+    if (saveProject.disabled) return;
+    saveProject.disabled = true;
+    const finish = startChatAction(saveProject);
+    try {
+      await saveProjectReply(msg);
+    } catch (error) {
+      showToast({ type: 'error', title: 'Could not save the reply to the project', message: error.message });
+    } finally {
+      saveProject.disabled = false;
+      finish();
+    }
+  });
 
   // Save button (UX-refine wave): one click saves the answer as a .md
   // file via the existing POST /files upload endpoint (md is an allowed
   // extension and uploads are indexed for retrieval). Saved files surface
   // under Create → Documents, so the toast says exactly that.
   const saveBtn = node.querySelector('.save-msg-btn');
+  const saveArtifact = node.querySelector('.save-artifact-btn');
+  let savedArtifactId;
+  saveArtifact.addEventListener('click', async () => {
+    if (saveArtifact.disabled || !msg.content?.trim()) return;
+    saveArtifact.disabled = true;
+    let finish;
+    try {
+      const { getActiveTabId, openArtifactWorkspace } = await import('../tabs/tabs.js');
+      if (!node.getClientRects().length) return;
+      const initiatingTab = getActiveTabId();
+      const canonical = /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(msg.id || '');
+      let reference = savedArtifactId;
+      if (canonical || !reference) finish = startChatAction(saveArtifact);
+      if (canonical) {
+        const saved = await (await apiPost(`/chats/${chatId}/messages/${msg.id}/document`, {})).json();
+        reference = saved.id;
+      } else if (!reference) {
+        const firstLine = msg.content.split('\n', 1)[0].replace(/^#+\s+/, '').trim();
+        const saved = await (await apiPost('/artifacts', {
+          title: firstLine.slice(0, 80) || 'Chat reply', type: 'doc', content: msg.content,
+        })).json();
+        savedArtifactId = reference = saved.id;
+      }
+      if (!validArtifactId(reference)) throw new Error('The server did not return a document.');
+      if (node.getClientRects().length && getActiveTabId() === initiatingTab) {
+        const tabId = openArtifactWorkspace(reference);
+        if (tabId) document.getElementById(`tab-${tabId}`)?.focus();
+      }
+    } catch (error) {
+      showToast({ type: 'error', title: 'Could not open the reply in Documents', message: error.message });
+    } finally {
+      saveArtifact.disabled = false;
+      finish?.();
+    }
+  });
   saveBtn?.addEventListener('click', async () => {
     if (saveBtn.disabled) return;
     saveBtn.disabled = true;
+    const finish = startChatAction(saveBtn);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
     const form = new FormData();
     form.append('file', new Blob([msg.content || ''], { type: 'text/markdown' }), `sangam-answer-${stamp}.md`);
@@ -533,6 +1077,8 @@ export function buildMessageNode(msg) {
     } catch (err) {
       saveBtn.disabled = false;
       showToast({ type: 'error', title: 'Save failed', message: err?.message || String(err) });
+    } finally {
+      finish();
     }
   });
 
@@ -545,11 +1091,16 @@ export function buildMessageNode(msg) {
   wfBtn?.addEventListener('click', async () => {
     if (wfBtn.disabled) return;
     wfBtn.disabled = true;
+    let finish;
     try {
+      const { getActiveTabId, showToolSection } = await import('../tabs/tabs.js');
+      if (!node.getClientRects().length) return;
+      const initiatingTab = getActiveTabId();
       const msgs = getMessages();
       const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
       const prompt = lastUser?.content?.trim() || '{{input.q}}';
       const name = `From chat: ${(lastUser?.content || 'answer').slice(0, 60)}`;
+      finish = startChatAction(wfBtn);
       const res = await apiFetch('/workflows', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -562,12 +1113,12 @@ export function buildMessageNode(msg) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Workflow creation failed (${res.status})`);
       showToast({ type: 'success', title: 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
-      const { showToolSection } = await import('../tabs/tabs.js');
-      showToolSection('work', 'workflows');
+      if (node.getClientRects().length && getActiveTabId() === initiatingTab) showToolSection('work', 'workflows');
     } catch (err) {
       showToast({ type: 'error', title: 'Workflow failed', message: err?.message || String(err) });
     } finally {
       wfBtn.disabled = false;
+      finish?.();
     }
   });
 
@@ -576,9 +1127,8 @@ export function buildMessageNode(msg) {
   // next to chat — no tab hop to review evidence.
   const inspectBtn = node.querySelector('.inspect-msg-btn');
   inspectBtn?.addEventListener('click', async () => {
-    const { setSelectedMessage, isInspectorVisible, toggleInspector } = await import('../inspector/inspector.js');
-    setSelectedMessage(msg);
-    if (!isInspectorVisible()) toggleInspector();
+    const { inspectMessage } = await import('../inspector/inspector.js');
+    inspectMessage(msg, { origin: moreBtn, subscribeMessages, chatId });
   });
 
   // Speak button (voice feature) — toggles to Stop while speaking
@@ -727,6 +1277,22 @@ export function buildMessageNode(msg) {
     });
   });
 
+  const response = node.querySelector('.assistant-response');
+  if (response) {
+    finalizeMarkdownRender(response);
+    addCodeDocumentActions(response, chatId, msg.id);
+    addResponseOutline(response);
+    for (const link of response.querySelectorAll('a[href]')) {
+      const index = /^#(?:cite|source)-(\d+)$/.exec(link.getAttribute('href'))?.[1];
+      const citation = index && node.querySelector(`[data-citation-index="${index}"]`);
+      if (!citation) continue;
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        citation.tabIndex = -1;
+        citation.focus();
+      });
+    }
+  }
   return node;
 }
 

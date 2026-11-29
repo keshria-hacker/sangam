@@ -3,9 +3,11 @@
  *
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, parseSSE } from '../../shared/http.js';
+import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 
 console.log('[Module] hub.js loaded');
@@ -93,17 +95,29 @@ export async function renderAgentHub(bodyEl) {
   });
 
   bodyEl.querySelector('#hubNew')?.addEventListener('click', () => openForm(bodyEl, null));
+  const runtime = bodyEl.querySelector('#hubRuntime');
+  const tasksInput = bodyEl.querySelector('#hubFlowTasks');
+  const result = bodyEl.querySelector('#hubFlowResult');
+  let previewRequest = 0;
+  const invalidatePreview = () => {
+    previewRequest += 1;
+    result.textContent = 'Preview the plan to see the current run order.';
+  };
+  tasksInput.addEventListener('input', () => {
+    setWorkspaceDraftStatus(runtime, Boolean(tasksInput.value.trim()));
+    invalidatePreview();
+  });
   // Keep the visible "Run shape" note in sync with the Advanced selection.
   bodyEl.querySelector('#hubRunMode')?.addEventListener('change', (e) => {
     const note = bodyEl.querySelector('#hubRunShapeNote');
     const label = e.target.selectedOptions?.[0]?.textContent || 'Single agent';
     if (note) note.textContent = `Run shape: ${label}. Open Advanced below to change how a run is shaped.`;
+    invalidatePreview();
   });
   bodyEl.querySelector('#hubFlowPreview')?.addEventListener('click', async () => {
-    const result = bodyEl.querySelector('#hubFlowResult');
+    const request = ++previewRequest;
     const mode = bodyEl.querySelector('#hubRunMode')?.value || 'single';
-    const lines = (bodyEl.querySelector('#hubFlowTasks')?.value || '')
-      .split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = tasksInput.value.split('\n').map((l) => l.trim()).filter(Boolean);
     if (!lines.length) {
       result.innerHTML = '<p class="settings-hint">Enter at least one task to preview a plan.</p>';
       return;
@@ -129,6 +143,7 @@ export async function renderAgentHub(bodyEl) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tasks }),
       })).json();
+      if (request !== previewRequest || !result.isConnected) return;
       const order = (data.execution_order || []).map((id) => {
         const t = tasks.find((x) => x.id === id);
         return t ? t.title : id;
@@ -140,6 +155,7 @@ export async function renderAgentHub(bodyEl) {
           return escapeHtml(t ? t.title : id);
         }).join(', ') || 'none'}</p>`;
     } catch (err) {
+      if (request !== previewRequest || !result.isConnected) return;
       result.innerHTML = `<p class="team-error">Could not preview plan: ${escapeHtml(err?.message || String(err))}</p>`;
     }
   });
@@ -173,8 +189,16 @@ async function loadMine(bodyEl) {
         openRunPanel(bodyEl, { name: agent.name, agentId: id });
       });
       card.querySelector('[data-act="edit"]')?.addEventListener('click', async () => {
-        const agent = await (await apiFetch(`/agents/${id}`)).json();
-        openForm(bodyEl, agent);
+        const request = Symbol();
+        agentFormReads.set(bodyEl, request);
+        try {
+          const agent = await (await apiFetch(`/agents/${encodeURIComponent(id)}`)).json();
+          if (agentFormReads.get(bodyEl) === request) openForm(bodyEl, agent);
+        } catch (err) {
+          if (bodyEl.isConnected && agentFormReads.get(bodyEl) === request) {
+            showToast({ type: 'error', title: 'Could not load agent', message: err?.message });
+          }
+        }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         if (!confirm(`Delete agent "${card.querySelector('strong').textContent}"?`)) return;
@@ -192,8 +216,17 @@ async function loadMine(bodyEl) {
   }
 }
 
+const agentFormReads = new WeakMap();
+
 async function openForm(bodyEl, agent) {
+  agentFormReads.delete(bodyEl);
   const wrap = bodyEl.querySelector('#hubFormWrap');
+  if (!wrap?.isConnected) return;
+  const previous = wrap.firstElementChild;
+  if (previous?.dataset.workspaceDraft === 'true') {
+    if (!confirm('Discard unsaved agent changes?')) return;
+    setWorkspaceDraftStatus(previous, false);
+  }
   const isEdit = !!agent;
   wrap.innerHTML = `
     <form class="hub-form" id="hubForm">
@@ -203,6 +236,7 @@ async function openForm(bodyEl, agent) {
       <label>System prompt<textarea name="system_prompt" rows="4" class="provider-key-input" placeholder="You are a helpful assistant…">${escapeHtml(agent?.system_prompt || '')}</textarea></label>
       <label>Model<select name="model_id" class="provider-key-input">
         <option value="">Default model</option>
+        ${agent?.model_id ? `<option value="${escapeHtml(agent.model_id)}" selected>${escapeHtml(agent.model_id)}</option>` : ''}
       </select></label>
       <fieldset class="hub-tools-field"><legend>Tools</legend>
         ${ALL_TOOLS.map((t) => `
@@ -222,18 +256,35 @@ async function openForm(bodyEl, agent) {
     </form>`;
   // Fill the model list after the form is visible — discovery can be slow or
   // blocked, and the form must never wait on it to appear.
-  const modelSelect = wrap.querySelector('select[name="model_id"]');
+  const form = wrap.querySelector('#hubForm');
+  const cancel = form.querySelector('#hubFormCancel');
+  const fingerprint = () => JSON.stringify([...new FormData(form)]);
+  const baseline = fingerprint();
+  let saving = false;
+  const syncDraft = () => { if (!saving) setWorkspaceDraftStatus(form, fingerprint() !== baseline); };
+  form.addEventListener('input', syncDraft);
+  form.addEventListener('change', syncDraft);
+  const modelSelect = form.elements.model_id;
   getModels().then((models) => {
     if (!modelSelect?.isConnected || !models.length) return;
-    const current = modelSelect.value || agent?.model_id || '';
-    modelSelect.innerHTML = '<option value="">Default model</option>' + models.map((m) =>
-      `<option value="${escapeHtml(m.id)}"${current === m.id ? ' selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('');
+    const current = modelSelect.value;
+    modelSelect.replaceChildren(new Option('Default model', ''), ...models.map((model) => new Option(model.name || model.id, model.id)));
+    if (current && !models.some((model) => model.id === current)) modelSelect.add(new Option(current, current));
+    modelSelect.value = current;
   }).catch(() => { /* keep Default model only */ });
 
-  wrap.querySelector('#hubFormCancel')?.addEventListener('click', () => { wrap.innerHTML = ''; });
-  wrap.querySelector('#hubForm')?.addEventListener('submit', async (e) => {
+  const removeForm = () => {
+    if (!form.isConnected) return;
+    setWorkspaceDraftStatus(form, false);
+    form.remove();
+  };
+  cancel.addEventListener('click', () => {
+    if (form.dataset.workspaceDraft !== 'true' || confirm('Discard unsaved agent changes?')) removeForm();
+  });
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    if (saving) return;
+    const fd = new FormData(form);
     const payload = {
       name: fd.get('name'),
       description: fd.get('description') || null,
@@ -244,25 +295,42 @@ async function openForm(bodyEl, agent) {
       approval_policy: fd.get('approval_policy') || 'default',
       cost_budget: parseFloat(fd.get('cost_budget')) || 0,
     };
+    saving = true;
+    form.setAttribute('aria-busy', 'true');
+    const controls = [...form.elements].filter((control) => !control.disabled && control !== cancel);
+    controls.forEach((control) => { control.disabled = true; });
     try {
       if (isEdit) {
-        await apiFetch(`/agents/${agent.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        await apiFetch(`/agents/${encodeURIComponent(agent.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         showToast({ type: 'success', title: 'Agent updated' });
       } else {
         await apiFetch('/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         showToast({ type: 'success', title: 'Agent created' });
       }
-      wrap.innerHTML = '';
-      await loadMine(bodyEl);
+      removeForm();
+      if (bodyEl.isConnected) await loadMine(bodyEl);
     } catch (err) {
       showToast({ type: 'error', title: 'Save failed', message: err?.message });
+    } finally {
+      saving = false;
+      form.removeAttribute('aria-busy');
+      controls.forEach((control) => { control.disabled = false; });
     }
   });
   wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+const activeRunPanels = new WeakMap();
+
 function openRunPanel(bodyEl, target) {
   const wrap = bodyEl.querySelector('#hubRunWrap');
+  const previousRun = activeRunPanels.get(wrap);
+  if (previousRun) {
+    if (!window.confirm('Stop the current Agent run and open a new one?')) return;
+    previousRun.abort();
+  } else if (wrap.hasAttribute('data-workspace-draft')
+      && !window.confirm('Discard the unsaved Agent task and open a new run?')) return;
+  setWorkspaceDraftStatus(wrap, false);
   wrap.innerHTML = `
     <div class="hub-run">
       <h4><i class="fa-solid fa-play"></i> Run: ${escapeHtml(target.name)}</h4>
@@ -278,14 +346,31 @@ function openRunPanel(bodyEl, target) {
   const runBtn = wrap.querySelector('#hubRunBtn');
   const stopBtn = wrap.querySelector('#hubStopBtn');
   let abort = null;
+  let completedTask = '';
+  const syncDraft = () => {
+    if (taskEl.isConnected) {
+      const task = taskEl.value.trim();
+      setWorkspaceDraftStatus(wrap, Boolean(task) && task !== completedTask);
+    }
+  };
+  taskEl.addEventListener('input', syncDraft);
 
   runBtn.addEventListener('click', async () => {
+    if (abort) return;
     const task = taskEl.value.trim();
     if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); return; }
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
-    abort = new AbortController();
+    const controller = new AbortController();
+    abort = controller;
+    activeRunPanels.set(wrap, controller);
+    const jobId = startJob({
+      kind: 'agent',
+      title: task.slice(0, 60),
+      workspaceId: bodyEl.closest('.tool-tab-body')?.id,
+      abort: () => controller.abort(),
+    });
     try {
       let url, body;
       if (target.agentId) {
@@ -300,32 +385,46 @@ function openRunPanel(bodyEl, target) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: abort.signal,
+        signal: controller.signal,
       });
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const parts = buf.split('\n\n');
-        buf = parts.pop();
-        for (const part of parts) {
-          const line = part.trim();
-          if (!line.startsWith('data:')) continue;
-          try {
-            const step = JSON.parse(line.slice(5).trim());
-            if (step.kind === 'end') continue;
-            appendStep(logEl, step);
-          } catch { /* partial chunk */ }
+      let completed = false;
+      let ended = false;
+      let failure = '';
+      for await (const { event, data } of parseSSE(res.body)) {
+        if (event === 'error') throw new Error(data);
+        if (!data) continue;
+        const step = JSON.parse(data);
+        if (step.kind === 'end') {
+          ended = true;
+          break;
         }
+        if (step.kind === 'answer' || step.kind === 'done') completed = true;
+        if (step.kind === 'error') failure = step.content || 'The Agent run failed.';
+        appendStep(logEl, step);
+      }
+      if (controller.signal.aborted) {
+        finishJob(jobId, 'stopped');
+      } else if (!ended) {
+        throw new Error('The Agent stream ended before completion.');
+      } else if (!completed) {
+        if (!failure) throw new Error('The Agent run ended without a result.');
+        finishJob(jobId, 'failed', failure);
+      } else {
+        finishJob(jobId, 'done');
+        completedTask = task;
+        syncDraft();
       }
     } catch (err) {
-      if (err?.name !== 'AbortError') {
-        appendStep(logEl, { kind: 'error', content: String(err?.message || err) });
+      if (controller.signal.aborted) {
+        finishJob(jobId, 'stopped');
+      } else {
+        controller.abort();
+        const message = String(err?.message || err);
+        appendStep(logEl, { kind: 'error', content: message });
+        finishJob(jobId, 'failed', message);
       }
     } finally {
+      if (activeRunPanels.get(wrap) === controller) activeRunPanels.delete(wrap);
       runBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
       abort = null;
@@ -370,41 +469,49 @@ export async function renderAgentsPage(bodyEl) {
       <div class="agents-subbody" id="agentsSubBody"></div>
     </div>`;
   const subBody = bodyEl.querySelector('#agentsSubBody');
+  const loads = new Map();
   const show = (id) => {
-    bodyEl.querySelectorAll('[data-agentsub]').forEach((b) => {
-      const on = b.dataset.agentsub === id;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', String(on));
-    });
-    renderAgentSubview(subBody, id);
+    tabs.select(id);
+    if (!loads.has(id)) loads.set(id, renderAgentSubview(tabs.panel(id), id));
+    return loads.get(id);
   };
-  bodyEl.querySelectorAll('[data-agentsub]').forEach((b) => {
-    b.addEventListener('click', () => show(b.dataset.agentsub));
-  });
-  await renderAgentSubview(subBody, 'agents');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'agentsub', show);
+  await show('agents');
 }
 
 async function renderAgentSubview(container, id) {
+  container.setAttribute('aria-busy', 'true');
   container.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     if (id === 'agents') {
       await renderAgentHub(container);
     } else if (id === 'teams') {
       const { renderTeamsTab } = await import('../teams/teams.js');
+      if (!container.isConnected) return;
       await renderTeamsTab(container);
     } else if (id === 'compare') {
       const { renderCompareTab } = await import('../compare/compare.js');
+      if (!container.isConnected) return;
       await renderCompareTab(container);
     } else if (id === 'runs') {
       await renderRunsHistory(container);
     } else if (id === 'automations') {
       const { renderAutomations } = await import('../automations/ui.js');
+      if (!container.isConnected) return;
       await renderAutomations(container);
     } else if (id === 'approvals') {
       renderApprovalsView(container);
     }
   } catch (err) {
-    container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
+    container.innerHTML = `<p class="team-error" role="alert">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-secondary btn-sm';
+    retry.textContent = `Retry ${AGENT_SUBVIEWS.find((view) => view.id === id).label}`;
+    retry.addEventListener('click', () => renderAgentSubview(container, id));
+    container.appendChild(retry);
+  } finally {
+    container.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -421,7 +528,7 @@ function renderRunsHistory(container) {
 
 /** Approvals: policy overview + the async "Needs you" tray (Batch 10).
 
-The tray is the coucou pattern on Sangam's approval backend: a risky
+The tray is the the approvals tray pattern on Sangam's approval backend: a risky
 call waits here while its run continues with independent work, and it
 can be approved from here or from a paired device — it no longer has
 to block inside the chat stream. */

@@ -1,20 +1,20 @@
-"""Graft's six query tools as Sangam code-graph tools (+ blast radius,
+"""symbol-search layer's six query tools as Sangam code-graph tools (+ blast radius,
 diff, and graph export). Pure functions over the dict graph built by
 :mod:`code_graph`; no NetworkX, no new dependency.
 
-Tools (Graft's surface, Sangam-native):
+Tools (symbol-search layer's surface, Sangam-native):
   find_code      plain-words query, lexical rank + personalised
                  PageRank re-rank ("lexical proposes, graph disposes")
   file_api       file outline: symbols, signatures, spans, imports
   find_all       regex over symbol names / signatures / files
   repo_map       directory map with per-file symbol counts
   trace_calls    callers/callees BFS, in/out/both, depth-limited;
-                 ``contains`` edges are excluded from walks (Graft's
+                 ``contains`` edges are excluded from walks (symbol-search layer's
                  relations rule — a file contains everything, so
                  walking it turns every file into a false hub)
   check_freshness fingerprint drift report (delegates to code_graph)
 
-Plus (Graphify-shaped): ``affected`` blast radius (callers + the
+Plus (graph-shaped): ``affected`` blast radius (callers + the
 file's ``defines``/``contains`` edge — without it a symbol query is
 blind in exactly the languages where only the file defines the
 symbol), ``graph_diff`` on id + body_hash, and JSON / standalone-HTML
@@ -62,7 +62,7 @@ def _read_excerpt(root: Path | None, sym: dict, max_lines: int = 8) -> str:
 
 
 # ------------------------------------------------------------------ find_code
-# Batch 13: Graft's lexical half — IDF + BM25 over the symbol text
+# Batch 13: symbol-search layer's lexical half — IDF + BM25 over the symbol text
 # (name + qualname + signature + file) plus a test-path de-rank.
 # Honest scope note: full definition bodies are NOT stored in the
 # graph (only body_hash), so the "body field" here is the symbol
@@ -341,7 +341,7 @@ def trace_calls(graph: dict, symbol: str, direction: str = "out",
 
 # ------------------------------------------------------------------ freshness
 def check_freshness_tool(root: Path | str | None, graph: dict | None) -> dict:
-    """Graft's ``check`` as a tool: added/removed/changed/stale."""
+    """symbol-search layer's ``check`` as a tool: added/removed/changed/stale."""
     return _check_freshness(root, graph)
 
 
@@ -372,7 +372,7 @@ def affected(graph: dict, symbol: str) -> dict:
 
 # ------------------------------------------------- Batch 13: impact/orphans
 def find_orphans(graph: dict) -> dict:
-    """Dead-code candidates (gstack deslop + code-graph depth): symbols
+    """Dead-code candidates (dead-code cleanup + code-graph depth): symbols
     with no incoming ``calls`` edge, not exported, not a ``main``
     entry point. Candidates only — a symbol can be a real entry
     point (CLI, handler, test) without a caller in the graph, so
@@ -507,7 +507,7 @@ def layering_check(graph: dict, layers: list[str]) -> dict:
 
 # ------------------------------------------------------------------ diff
 def graph_diff(old: dict, new: dict) -> dict:
-    """Diff on symbol id + body_hash (Graft's check shape):
+    """Diff on symbol id + body_hash (symbol-search layer's check shape):
     added / removed / changed / stale(summary outdated — here: any
     symbol whose body changed)."""
     old_syms, new_syms = old.get("symbols", {}), new.get("symbols", {})
@@ -523,7 +523,7 @@ def graph_diff(old: dict, new: dict) -> dict:
 # ------------------------------------------------------------------ exports
 def export_graph_json(graph: dict) -> dict:
     """JSON export: nodes + directed edges (direction is explicit in
-    from/to — Graphify's directed-but-undirected JSON trap is NOT
+    from/to — the graph's directed-but-undirected JSON trap is NOT
     copied: no arc-order guessing on load)."""
     nodes = []
     for n in graph.get("file_nodes") or []:
@@ -541,7 +541,7 @@ def export_graph_json(graph: dict) -> dict:
 
 
 def export_graph_html(graph: dict, title: str = "Sangam code graph") -> str:
-    """Standalone HTML viewer export (Graft viz --export pattern):
+    """Standalone HTML viewer export (symbol-search layer viz --export pattern):
     CSS + JS + graph data inlined, ``file://``-openable, no external
     fetches. Node cap is surfaced, never silent."""
     data = export_graph_json(graph)

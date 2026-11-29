@@ -2,7 +2,7 @@
 skills/packs.py — curated skill-pack system.
 
 A pack is a bundle of related SKILL.md skills shipped with Sangam, inspired
-by external skill libraries (spec-kit, archify, scientific-agent-skills,
+by external skill libraries (the spec chain, typed diagram IR, science pack,
 pi). Packs live under backend/skills/packs/<name>/:
 
     pack.yaml               manifest: name, version, description, source

@@ -433,7 +433,7 @@ def test_models_route_endpoint(client):
                                                "billable": ["ollama", "openai", "anthropic",
                                                             "gemini", "groq", "together",
                                                             "openrouter", "deepseek", "mistral",
-                                                            "nvidia", "omniroute"]}, headers=h)
+                                                            "nvidia", "gateway"]}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["provider"] is None  # fail-closed never bills
     r = client.post("/api/models/route", json={"strategy": "nope"}, headers=h)

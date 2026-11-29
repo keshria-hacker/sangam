@@ -46,6 +46,24 @@ def _mock_ocr_dependencies():
 _mock_ocr_dependencies()
 
 
+@pytest.fixture
+def real_pil():
+    """Use the installed Pillow for a media test and restore the OCR stubs afterward."""
+    saved = {name: module for name, module in sys.modules.items()
+             if name == "PIL" or name.startswith("PIL.")}
+    for name in saved:
+        del sys.modules[name]
+    try:
+        import PIL.Image
+
+        yield PIL.Image
+    finally:
+        for name in list(sys.modules):
+            if name == "PIL" or name.startswith("PIL."):
+                del sys.modules[name]
+        sys.modules.update(saved)
+
+
 @pytest.fixture(scope="session")
 def event_loop():
     """Create a single event loop for the session."""

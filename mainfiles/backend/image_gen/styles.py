@@ -1,7 +1,7 @@
 """
-image_gen/styles.py — Fooocus-inspired style presets and prompt enhancement.
+image_gen/styles.py — local diffusion-inspired style presets and prompt enhancement.
 
-Fooocus's signature idea is "focus on prompting": styles expand a short
+The engine's signature idea is "focus on prompting": styles expand a short
 user prompt with quality/framing suffixes so the diffusion model gets a
 well-formed prompt. These presets are Sangam's own take on that idea —
 pure string manipulation, no model download, fully testable.
@@ -85,7 +85,7 @@ STYLES: tuple[ImageStyle, ...] = (
         ),
         negative_suffix="blurry, low quality, modern, photograph",
     ),
-    # Batch 11: modest ORIGINAL expansion (8 -> 20). Fooocus ships 277
+    # Batch 11: modest ORIGINAL expansion (8 -> 20). local diffusion ships 277
     # styles across six sdxl_styles/*.json files, but that repo is
     # GPL-3.0 and its style JSON is part of it, so the files are NOT
     # imported as data here — these suffixes are Sangam's own wording,
@@ -128,15 +128,15 @@ STYLES: tuple[ImageStyle, ...] = (
                negative_suffix="snapshot, cluttered, blurry, watermark"),
 )
 
-# Fooocus Performance presets (modules/flags.py): step-count bundles.
+# local diffusion Performance presets (modules/flags.py): step-count bundles.
 # These are engine parameters, not quality claims — a preset only sets
-# steps (and, on the Fooocus engine, the matching performance LoRA).
+# steps (and, on the local diffusion engine, the matching performance LoRA).
 PERFORMANCE_PRESETS: dict[str, dict] = {
-    "quality": {"steps": 36, "note": "Fooocus Quality: 36 steps"},
-    "speed": {"steps": 18, "note": "Fooocus Speed: 18 steps"},
-    "extreme": {"steps": 8, "note": "Fooocus Extreme Speed: 8 steps"},
-    "lightning": {"steps": 4, "note": "Fooocus Lightning: 4 steps"},
-    "hyper": {"steps": 4, "note": "Fooocus Hyper-SD: 4 steps"},
+    "quality": {"steps": 36, "note": "local diffusion Quality: 36 steps"},
+    "speed": {"steps": 18, "note": "local diffusion Speed: 18 steps"},
+    "extreme": {"steps": 8, "note": "local diffusion Extreme Speed: 8 steps"},
+    "lightning": {"steps": 4, "note": "local diffusion Lightning: 4 steps"},
+    "hyper": {"steps": 4, "note": "local diffusion Hyper-SD: 4 steps"},
 }
 
 
@@ -146,10 +146,10 @@ def expand_prompt(prompt: str, style_id: str | None = None,
                   wordlists: dict[str, list[str]] | None = None) -> dict:
     """Prompt expansion as an EXPLICIT, shown step.
 
-    Runs the Fooocus-order pipeline (wildcards -> weights -> style
+    Runs the local diffusion-order pipeline (wildcards -> weights -> style
     suffix) and returns original vs expanded side by side, so the user
     sees exactly what was added. This is deterministic text expansion,
-    NOT Fooocus's LLM-based ``fooocus_expansion`` — no model is called
+    NOT an LLM-based expansion pass — no model is called
     and no expansion is ever hidden inside a log line.
     """
     original = (prompt or "").strip()
@@ -164,7 +164,7 @@ def expand_prompt(prompt: str, style_id: str | None = None,
 
 _STYLE_MAP = {s.id: s for s in STYLES}
 
-# Shared quality floor appended to every styled prompt (Fooocus does the
+# Shared quality floor appended to every styled prompt (local diffusion does the
 # same via its default positive/negative prompt templates).
 QUALITY_SUFFIX = "masterpiece, best quality, high detail"
 QUALITY_NEGATIVE = "low quality, worst quality, blurry, watermark, text"
@@ -193,16 +193,16 @@ def enhance_prompt(prompt: str, style_id: str | None = None) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Fooocus prompt controls (pure string preprocessing, no model work)
+# local diffusion prompt controls (pure string preprocessing, no model work)
 #
-# Prompt weights mirror Fooocus's token_weights() semantics from
+# Prompt weights mirror the diffusion service (]'s token_weights() semantics from
 # ldm_patched/modules/sd1_clip.py + patch_clip.py: (word) = x1.1, bare
 # (word:1.3) = x1.3, nesting multiplies, so ((x)) = x1.21. The parsed
 # weights are only honoured by an engine that does CLIP weighting
-# (the local Fooocus engine); other engines get the plain text, and
+# (the local diffusion engine); other engines get the plain text, and
 # the service layer refuses weights there rather than silently
 # dropping emphasis (see service.generate_images).
-# Wildcards mirror Fooocus's apply_wildcards(): __name__ expands from a
+# Wildcards mirror the diffusion service (]'s apply_wildcards(): __name__ expands from a
 # wordlist file, nesting is expanded breadth-first, and a missing file
 # leaves the placeholder verbatim (never a silent empty string).
 # ---------------------------------------------------------------------------
@@ -310,12 +310,12 @@ def expand_wildcards(prompt: str, wildcards_dir=None, seed: int | None = None,
     """Expand ``__name__`` placeholders.
 
     ``wildcards_dir`` is a directory of ``<name>.txt`` wordlists (one
-    word per line, ``#`` comments ignored) — the Fooocus ``wildcards/``
+    word per line, ``#`` comments ignored) — the local diffusion ``wildcards/``
     layout. ``wordlists`` is an in-memory equivalent (used by the API
     and by tests). With neither source, or a missing file, the
     placeholder is left verbatim. ``seed`` gives deterministic picks;
     ``in_order`` cycles through the list per placeholder name (batch
-    consistency, as in Fooocus). Nesting is expanded breadth-first up
+    consistency, as in local diffusion). Nesting is expanded breadth-first up
     to ``_WILDCARD_MAX_DEPTH`` passes.
     """
     from pathlib import Path
@@ -367,7 +367,7 @@ def prepare_prompt(prompt: str, wildcards_dir=None, seed: int | None = None,
                    in_order: bool = False,
                    wordlists: dict[str, list[str]] | None = None
                    ) -> tuple[str, str, list[tuple[str, float]]]:
-    """Fooocus order: wildcards first, then weight parsing.
+    """local diffusion order: wildcards first, then weight parsing.
 
     Returns (expanded_raw, plain_text, weight_segments)."""
     expanded = expand_wildcards(prompt, wildcards_dir=wildcards_dir, seed=seed,

@@ -65,7 +65,7 @@ def post_process_response(text: str, guidance: Any, no_slop: bool | None = None,
     if not text or not text.strip():
         return text
 
-    # Output quality (no-ai-slop / ADHD-friendly): runs on the collected
+    # Output quality (the slop lint / ADHD-friendly): runs on the collected
     # text at persistence time, never the live stream. Independent of the
     # hedge logic below.
     try:

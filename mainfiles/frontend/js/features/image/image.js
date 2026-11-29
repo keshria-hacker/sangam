@@ -6,15 +6,15 @@
  * as `media_ids` on the next chat message so they persist in history.
  */
 
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
-import { getAttachedFiles, setAttachedFiles } from '../../core/state.js';
-import { renderFileChips } from '../chat/chat.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { attachStudioImage } from '../chat/chat.js';
+import { loadChatImage } from '../chat/message_view.js';
 console.log('[Module] image.js loaded');
 
 let imageGenEnabled = false;
-let cachedStyles = [];
 
 export function isImageGenEnabled() {
   return imageGenEnabled;
@@ -33,21 +33,9 @@ export async function initImage() {
   } catch {
     imageGenEnabled = false;
   }
-  if (!imageGenEnabled) return false;
-  window.__sangamImageGen = true;
-  studioBtn?.classList.remove('hidden');
-  return true;
-}
-
-async function loadStyles() {
-  if (cachedStyles.length) return cachedStyles;
-  try {
-    const status = await (await apiFetch('/image/status')).json();
-    cachedStyles = status && Array.isArray(status.styles) ? status.styles : [];
-  } catch {
-    cachedStyles = [];
-  }
-  return cachedStyles;
+  window.__sangamImageGen = imageGenEnabled;
+  studioBtn?.classList.toggle('hidden', !imageGenEnabled);
+  return imageGenEnabled;
 }
 
 function openImageDialog() {
@@ -61,44 +49,68 @@ function openImageDialog() {
 
 /* ============ Image Studio tab ============ */
 
-function getGallery() {
-  try { return JSON.parse(localStorage.getItem('sangam-image-gallery') || '[]'); }
+const LEGACY_GALLERY_KEY = 'sangam-image-gallery';
+
+function getGallery(key = LEGACY_GALLERY_KEY) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(saved) ? saved.slice(0, 60).filter((image) => image && typeof image.id === 'string') : [];
+  }
   catch { return []; }
 }
 
-function addToGallery(item) {
-  const g = getGallery();
+function addToGallery(item, key = LEGACY_GALLERY_KEY) {
+  const g = getGallery(key);
   g.unshift({ ...item, ts: Date.now() });
-  try { localStorage.setItem('sangam-image-gallery', JSON.stringify(g.slice(0, 60))); } catch {}
+  try { localStorage.setItem(key, JSON.stringify(g.slice(0, 60))); } catch {}
 }
 
-function renderGallery(bodyEl) {
+function secureImageApiBase() {
+  const base = getApiBaseUrl();
+  try {
+    const endpoint = new URL(base, window.location.href);
+    if (endpoint.protocol === 'https:' || (endpoint.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname))) return base;
+  } catch { /* An invalid API address cannot carry a provider key. */ }
+  return null;
+}
+
+function renderGallery(bodyEl, hostedGallery) {
   const grid = bodyEl.querySelector('#imageGallery');
-  const g = getGallery();
+  const g = [...getGallery(), ...hostedGallery].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
   if (!g.length) {
     grid.innerHTML = '<div class="no-results">No images yet — generate one above.</div>';
     return;
   }
   grid.innerHTML = g.map((img, i) => `
     <div class="gallery-item" data-idx="${i}">
-      <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.prompt || 'Generated image')}" loading="lazy">
+      <img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}">
       <div class="gallery-item-actions">
-        <button class="icon-btn" data-act="attach" title="Attach to chat" aria-label="Attach to chat"><i class="fa-solid fa-paperclip"></i></button>
+        ${/^[a-f0-9]{12}$/.test(img.id) ? '<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach to main Chat"><i class="fa-solid fa-paperclip" aria-hidden="true"></i></button>' : ''}
         <button class="icon-btn" data-act="download" title="Download" aria-label="Download"><i class="fa-solid fa-download"></i></button>
       </div>
     </div>`).join('');
   grid.querySelectorAll('.gallery-item').forEach((el) => {
     const img = g[+el.dataset.idx];
-    el.querySelector('[data-act="attach"]')?.addEventListener('click', () => {
-      const files = getAttachedFiles();
-      files.push({ localId: `img-${img.id}-${Date.now()}`, name: img.filename || 'generated.png', size: 0, ext: 'png', mediaId: img.id, imageUrl: img.url });
-      setAttachedFiles([...files]);
-      renderFileChips();
-      showToast({ type: 'success', title: 'Attached to your next message' });
+    const stored = /^[a-f0-9]{12}$/.test(img.id);
+    if (stored) loadChatImage(el.querySelector('img'), img.id);
+    el.querySelector('[data-act="attach"]')?.addEventListener('click', async () => {
+      const { switchTab } = await import('../tabs/tabs.js');
+      if (!el.isConnected) return;
+      switchTab('main');
+      if (attachStudioImage(img)) showToast({ type: 'success', title: 'Image attached to main Chat' });
     });
-    el.querySelector('[data-act="download"]')?.addEventListener('click', () => {
-      const a = document.createElement('a');
-      a.href = img.url; a.download = img.filename || 'generated.png'; a.click();
+    el.querySelector('[data-act="download"]')?.addEventListener('click', async () => {
+      try {
+        const url = stored ? URL.createObjectURL(await (await apiFetch(`/media/${img.id}`)).blob()) : img.url;
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = img.filename || 'generated.png';
+        a.click();
+        if (stored) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not download the image', message: error.message });
+      }
     });
   });
 }
@@ -107,10 +119,35 @@ function renderGallery(bodyEl) {
  * Render the Image Studio into a tab body.
  */
 export async function renderImageTab(bodyEl) {
+  const account = getSettingsAccount();
+  const hostedGalleryKey = account ? `sangam-hosted-image-gallery:${account.cacheKey}` : null;
+  const sessionImages = [];
+  const refreshGallery = () => renderGallery(
+    bodyEl, account?.signal.aborted ? [] : hostedGalleryKey ? getGallery(hostedGalleryKey) : sessionImages,
+  );
   bodyEl.innerHTML = `
     <div class="image-studio">
       <div class="image-studio-form">
-        <textarea id="studioPrompt" rows="3" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
+        <textarea id="studioPrompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
+        <select id="studioEngine" class="provider-key-input" aria-label="Image generation engine" disabled>
+          <option value="configured">Configured engine</option>
+          <option value="openrouter">OpenRouter</option>
+        </select>
+        <div id="studioHosted" hidden>
+          <div class="image-gen-row">
+            <input id="studioOpenRouterKey" class="provider-key-input" type="password" autocomplete="off"
+                   maxlength="512" aria-describedby="studioHostedHint" aria-label="OpenRouter API key for this tab"
+                   placeholder="OpenRouter API key for this tab">
+            <button id="studioLoadModels" class="btn-secondary btn-sm" type="button" disabled>Load models</button>
+          </div>
+          <p id="studioHostedHint" class="settings-hint">Sangam keeps your key in this tab and sends it to OpenRouter when loading models or generating. Generation sends your prompt and may use credits.</p>
+          <div class="image-gen-row">
+            <select id="studioOpenRouterModel" class="provider-key-input" aria-label="OpenRouter image model" disabled>
+              <option value="">Choose an image model</option>
+            </select>
+          </div>
+          <p id="studioHostedStatus" class="settings-hint" role="status"></p>
+        </div>
         <div class="image-gen-row">
           <select id="studioStyle" class="provider-key-input" aria-label="Style"><option value="none">Loading styles…</option></select>
           <select id="studioSize" class="provider-key-input" aria-label="Size">
@@ -118,9 +155,13 @@ export async function renderImageTab(bodyEl) {
             <option value="1792x1024">Wide 1792×1024</option>
             <option value="1024x1792">Tall 1024×1792</option>
           </select>
-          <button class="btn-primary" id="studioGenerate" type="button">Generate</button>
+          <button class="btn-primary" id="studioGenerate" type="button" disabled>Generate</button>
         </div>
-        <div class="image-gen-status hidden" id="studioStatus">Generating… this can take a minute.</div>
+        <div class="image-gen-status hidden" id="studioStatus" role="status">Generating… this can take a minute.</div>
+        <div class="image-gen-row">
+          <p class="settings-hint" id="studioAvailability" role="status">Checking the image engine…</p>
+          <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
+        </div>
       </div>
       <details class="advanced-section"><summary>Advanced: edit an image</summary>
       <div class="image-ops">
@@ -151,7 +192,7 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsImagePrompt">Image prompt</button>
           <button class="btn-secondary btn-sm" type="button" id="opsDescribe">Describe</button>
         </div>
-        <div class="image-gen-status hidden" id="opsStatus"></div>
+        <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
         <div id="opsDescribeOut"></div>
       </div>
       </details>
@@ -162,34 +203,213 @@ export async function renderImageTab(bodyEl) {
   const promptEl = bodyEl.querySelector('#studioPrompt');
   const styleEl = bodyEl.querySelector('#studioStyle');
   const sizeEl = bodyEl.querySelector('#studioSize');
+  const engineEl = bodyEl.querySelector('#studioEngine');
+  const hostedPanel = bodyEl.querySelector('#studioHosted');
+  const keyEl = bodyEl.querySelector('#studioOpenRouterKey');
+  const modelEl = bodyEl.querySelector('#studioOpenRouterModel');
+  const loadModelsBtn = bodyEl.querySelector('#studioLoadModels');
+  const hostedStatus = bodyEl.querySelector('#studioHostedStatus');
   const goBtn = bodyEl.querySelector('#studioGenerate');
   const statusEl = bodyEl.querySelector('#studioStatus');
+  const availability = bodyEl.querySelector('#studioAvailability');
+  const retryStatus = bodyEl.querySelector('#studioStatusRetry');
+  const opButtons = bodyEl.querySelectorAll('.image-ops button');
+  const sourceInput = bodyEl.querySelector('#opsSource');
+  const maskInput = bodyEl.querySelector('#opsMask');
+  const opsPrompt = bodyEl.querySelector('#opsPrompt');
+  const opsStrength = bodyEl.querySelector('#opsVaryStrength');
+  const opsFactor = bodyEl.querySelector('#opsUpscaleFactor');
+  let available = false;
+  let studioEnabled = false;
+  let catalogRequest = null;
+  let catalogBase = null;
+  let catalogKey = null;
+  let opsEnabled = false;
+  let generating = false;
+  let operationPending = false;
+  let operationSubmitted = false;
+  const usesOpenRouter = () => engineEl.value === 'openrouter';
+  const generationDraft = () => [promptEl.value, styleEl.value || 'none', sizeEl.value, engineEl.value, modelEl.value];
+  const operationDraft = () => [sourceInput.files[0], maskInput.files[0], opsPrompt.value, opsStrength.value, opsFactor.value];
+  const differs = (current, submitted) => current.some((value, i) => value !== submitted[i]);
+  let savedGeneration = generationDraft();
+  let savedOperation = operationDraft();
+  const updateDraft = () => setWorkspaceDraftStatus(bodyEl,
+    differs(generationDraft(), savedGeneration) || differs(operationDraft(), savedOperation));
+  bodyEl.querySelector('.image-studio-form').addEventListener('input', updateDraft);
+  bodyEl.querySelector('.image-studio-form').addEventListener('change', updateDraft);
+  bodyEl.querySelector('.image-ops').addEventListener('input', updateDraft);
+  bodyEl.querySelector('.image-ops').addEventListener('change', updateDraft);
+  const updatePending = () => bodyEl.toggleAttribute('data-workspace-pending-action', generating || operationSubmitted);
+  const updateOpsButtons = () => opButtons.forEach((button) => { button.disabled = !opsEnabled || operationPending; });
+  const canGenerate = () => usesOpenRouter()
+    ? studioEnabled && !catalogRequest && catalogBase && catalogBase === secureImageApiBase()
+      && catalogKey === keyEl.value.trim() && Boolean(modelEl.value)
+    : available;
+  function updateGenerationControls() {
+    const hosted = usesOpenRouter();
+    const safeBase = secureImageApiBase();
+    hostedPanel.hidden = !hosted;
+    styleEl.hidden = sizeEl.hidden = availability.hidden = hosted;
+    retryStatus.hidden = hosted || available;
+    engineEl.disabled = !studioEnabled;
+    loadModelsBtn.disabled = !studioEnabled || !safeBase || !keyEl.value.trim() || Boolean(catalogRequest);
+    loadModelsBtn.textContent = catalogBase === safeBase && catalogKey ? 'Refresh models' : 'Load models';
+    keyEl.disabled = !safeBase;
+    modelEl.disabled = !catalogBase || catalogBase !== safeBase || Boolean(catalogRequest);
+    goBtn.disabled = !canGenerate() || generating;
+    goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate';
+    if (hosted && !safeBase) hostedStatus.textContent = 'Use HTTPS or a local Sangam server to enter an OpenRouter API key.';
+  }
 
-  loadStyles().then((styles) => {
-    styleEl.innerHTML = styles.length
-      ? styles.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')
-      : '<option value="none">No style</option>';
+  function clearCatalog() {
+    catalogBase = null;
+    catalogKey = null;
+    modelEl.replaceChildren(new Option('Choose an image model', ''));
+    hostedStatus.textContent = '';
+    updateDraft();
+  }
+
+  engineEl.addEventListener('change', updateGenerationControls);
+  modelEl.addEventListener('change', updateGenerationControls);
+  keyEl.addEventListener('input', () => {
+    catalogRequest?.abort();
+    catalogRequest = null;
+    clearCatalog();
+    updateGenerationControls();
   });
-  renderGallery(bodyEl);
+  account?.signal.addEventListener('abort', () => {
+    catalogRequest?.abort();
+    catalogRequest = null;
+    keyEl.value = '';
+    clearCatalog();
+    updateGenerationControls();
+    if (bodyEl.isConnected) refreshGallery();
+  }, { once: true });
+  loadModelsBtn.addEventListener('click', async () => {
+    const key = keyEl.value.trim();
+    const base = secureImageApiBase();
+    if (!studioEnabled || !key || !base || catalogRequest) return;
+    const retainCatalog = catalogBase === base && catalogKey === key;
+    const selectedModel = retainCatalog ? modelEl.value : '';
+    if (!retainCatalog) clearCatalog();
+    const controller = new AbortController();
+    catalogRequest = controller;
+    hostedStatus.textContent = 'Loading OpenRouter image models…';
+    updateGenerationControls();
+    try {
+      const data = await (await apiFetch('/image/status', {
+        headers: { 'X-OpenRouter-API-Key': key }, cache: 'no-store', redirect: 'error', signal: controller.signal,
+      })).json();
+      if (catalogRequest !== controller || !bodyEl.isConnected) return;
+      const entries = Array.isArray(data.openrouter_image_models) ? data.openrouter_image_models : [];
+      const options = entries.map(({ id, name }) => {
+        const label = id.endsWith(':free') ? `${name} (${id})` : name;
+        return new Option(label, id);
+      });
+      modelEl.replaceChildren(new Option('Choose an image model', ''), ...options);
+      if (entries.some(({ id }) => id === selectedModel)) modelEl.value = selectedModel;
+      catalogBase = entries.length ? base : null;
+      catalogKey = entries.length ? key : null;
+      hostedStatus.textContent = modelEl.value ? 'OpenRouter image models refreshed.'
+        : entries.length ? 'Choose an OpenRouter image model.' : 'No compatible text-to-image models are available.';
+      updateDraft();
+    } catch (error) {
+      if (catalogRequest === controller && bodyEl.isConnected) {
+        hostedStatus.textContent = retainCatalog ? `${error.message} The previous model list is still shown.` : error.message;
+      }
+    } finally {
+      if (catalogRequest === controller) {
+        catalogRequest = null;
+        updateGenerationControls();
+      }
+    }
+  });
+
+  async function refreshStatus() {
+    retryStatus.disabled = true;
+    studioEnabled = opsEnabled = false;
+    updateOpsButtons();
+    availability.textContent = 'Checking the image engine…';
+    available = false;
+    updateGenerationControls();
+    try {
+      const status = await (await apiFetch('/image/status')).json();
+      const enabled = status.enabled === true;
+      studioEnabled = opsEnabled = enabled;
+      available = enabled && Boolean(status.engine && status.engine !== 'none');
+      const styles = Array.isArray(status.styles) ? status.styles : [];
+      const previousStyle = styleEl.value;
+      styleEl.replaceChildren(...(styles.length ? styles.map((style) => new Option(style.name, style.id))
+        : [new Option('No style', 'none')]));
+      if (Array.from(styleEl.options).some((choice) => choice.value === previousStyle)) styleEl.value = previousStyle;
+      if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
+      updateDraft();
+      availability.textContent = available ? '' : 'Configure an image engine in Settings to generate images.';
+    } catch (error) {
+      const previousStyle = styleEl.value;
+      styleEl.replaceChildren(new Option('No style', 'none'));
+      if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
+      updateDraft();
+      availability.textContent = error instanceof ApiError && error.status === 404
+        ? 'Image generation is disabled. Enable it in Settings and check again.'
+        : 'Could not check the image engine. Check again to retry.';
+    } finally {
+      retryStatus.disabled = false;
+      updateGenerationControls();
+      updateOpsButtons();
+    }
+  }
+  retryStatus.addEventListener('click', refreshStatus);
+  refreshStatus();
+  refreshGallery();
 
   goBtn.addEventListener('click', async () => {
-    const prompt = promptEl.value.trim();
+    const submitted = generationDraft();
+    const [draft, style, size, engine, model] = submitted;
+    const hosted = engine === 'openrouter';
+    const prompt = draft.trim();
+    if (!canGenerate() || generating || account?.signal.aborted) return;
     if (!prompt) { showToast({ type: 'info', title: 'Describe the image first' }); return; }
+    generating = true;
+    updatePending();
     goBtn.disabled = true;
     statusEl.classList.remove('hidden');
     try {
-      const res = await (await apiPost('/image/generate', {
-        prompt, style: styleEl.value || 'none', size: sizeEl.value || '1024x1024', n: 1,
-      })).json();
+      const response = await (hosted ? apiFetch('/image/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-OpenRouter-API-Key': keyEl.value.trim() },
+        body: JSON.stringify({ prompt, openrouter_model: model }),
+        redirect: 'error',
+        signal: account?.signal,
+      }) : apiPost('/image/generate', { prompt, style, size, n: 1 }));
+      const res = await response.json();
       const images = (res && res.images) || [];
       if (!images.length) throw new Error('No images returned');
-      images.forEach((img) => addToGallery({ id: img.id, url: img.url, filename: img.filename, prompt }));
-      renderGallery(bodyEl);
-      showToast({ type: 'success', title: 'Image ready' });
+      if (account?.signal.aborted) return;
+      savedGeneration = submitted;
+      updateDraft();
+      images.forEach((img) => {
+        const item = { id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt };
+        if (!hosted) addToGallery(item);
+        else if (hostedGalleryKey) addToGallery(item, hostedGalleryKey);
+        else sessionImages.unshift({ ...item, ts: Date.now() });
+      });
+      if (!bodyEl.isConnected) return;
+      refreshGallery();
+      const cost = res.sidecar?.cost_usd;
+      const message = hosted && typeof cost === 'number'
+        ? `OpenRouter reported ${cost.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })}.`
+        : undefined;
+      showToast({ type: 'success', title: 'Image ready', message });
     } catch (err) {
-      showToast({ type: 'error', title: 'Generation failed', message: err?.message || String(err) });
+      if (bodyEl.isConnected && !account?.signal.aborted) {
+        showToast({ type: 'error', title: 'Generation failed', message: err?.message || String(err) });
+      }
     } finally {
-      goBtn.disabled = false;
+      generating = false;
+      updatePending();
+      updateGenerationControls();
       statusEl.classList.add('hidden');
     }
   });
@@ -204,69 +424,64 @@ export async function renderImageTab(bodyEl) {
       reader.readAsDataURL(file);
     });
   }
-  async function opsSourceB64() {
-    const file = bodyEl.querySelector('#opsSource').files?.[0];
-    if (!file) { showToast({ type: 'info', title: 'Pick a source image first' }); return null; }
-    return fileToB64(file);
-  }
-  async function runOp(path, body, isDescribe) {
-    opsStatus.textContent = 'Working…';
-    opsStatus.classList.remove('hidden');
-    try {
-      const res = await (await apiPost(path, body)).json();
-      if (isDescribe) {
-        opsDescribeOut.innerHTML = `<p>${escapeHtml(res.description || '')}</p><p class="settings-hint">Model: ${escapeHtml(res.model_id || '')}</p>`;
-        opsStatus.classList.add('hidden');
-        return;
+  function bindOperation(selector, action, { requiresPrompt = false, usesMask = false, fields } = {}) {
+    bodyEl.querySelector(selector).addEventListener('click', async () => {
+      if (!opsEnabled || operationPending) return;
+      const submitted = operationDraft();
+      const [source, mask, draft, strength, factor] = submitted;
+      if (!source) { showToast({ type: 'info', title: 'Pick a source image first' }); return; }
+      const prompt = draft.trim();
+      if (requiresPrompt && !prompt) { showToast({ type: 'info', title: 'Enter an operation prompt' }); return; }
+      operationPending = true;
+      updateOpsButtons();
+      opsStatus.textContent = 'Working…';
+      opsStatus.classList.remove('hidden');
+      try {
+        const image_b64 = await fileToB64(source);
+        const mask_b64 = usesMask && mask ? await fileToB64(mask) : null;
+        if (!bodyEl.isConnected) return;
+        operationSubmitted = true;
+        updatePending();
+        const body = { image_b64, ...fields?.({ prompt, strength, factor }), ...(usesMask && { mask_b64 }) };
+        const res = await (await apiPost(`/image/${action}`, body)).json();
+        if (action === 'describe') {
+          opsDescribeOut.innerHTML = `<p>${escapeHtml(res.description || '')}</p><p class="settings-hint">Model: ${escapeHtml(res.model_id || '')}</p>`;
+          opsStatus.classList.add('hidden');
+        } else {
+          const images = res.images || [];
+          if (!images.length) throw new Error('No images returned');
+          images.forEach((img) => addToGallery({ id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt: body.prompt || '' }));
+          if (bodyEl.isConnected) refreshGallery();
+          opsStatus.textContent = res.method ? `Done via ${res.method}.` : 'Done.';
+        }
+        const [, savedMask, savedPrompt, savedStrength, savedFactor] = savedOperation;
+        savedOperation = [
+          source,
+          usesMask ? mask : savedMask,
+          Object.hasOwn(body, 'prompt') ? draft : savedPrompt,
+          Object.hasOwn(body, 'strength') ? strength : savedStrength,
+          Object.hasOwn(body, 'factor') ? factor : savedFactor,
+        ];
+        updateDraft();
+      } catch (err) {
+        opsStatus.textContent = err?.message || String(err);
+        if (bodyEl.isConnected) showToast({ type: 'error', title: 'Image operation failed', message: err?.message || String(err) });
+      } finally {
+        operationPending = operationSubmitted = false;
+        updatePending();
+        updateOpsButtons();
       }
-      const images = (res && res.images) || [];
-      if (!images.length) throw new Error('No images returned');
-      images.forEach((img) => addToGallery({ id: img.id, url: img.url, filename: img.filename, prompt: body.prompt || '' }));
-      renderGallery(bodyEl);
-      opsStatus.textContent = res.method ? `Done via ${res.method}.` : 'Done.';
-      showToast({ type: 'success', title: 'Image operation done' });
-    } catch (err) {
-      // 422 = engine does not support this op: show the capability message, not a silent no-op.
-      opsStatus.textContent = err?.message || String(err);
-      showToast({ type: 'error', title: 'Image operation failed', message: err?.message || String(err) });
-    }
+    });
   }
-  bodyEl.querySelector('#opsVary').addEventListener('click', async () => {
-    const b64 = await opsSourceB64(); if (!b64) return;
-    runOp('/image/vary', { image_b64: b64, strength: bodyEl.querySelector('#opsVaryStrength').value });
-  });
-  bodyEl.querySelector('#opsUpscale').addEventListener('click', async () => {
-    const b64 = await opsSourceB64(); if (!b64) return;
-    runOp('/image/upscale', { image_b64: b64, factor: parseFloat(bodyEl.querySelector('#opsUpscaleFactor').value) });
-  });
-  bodyEl.querySelector('#opsInpaint').addEventListener('click', async () => {
-    const b64 = await opsSourceB64(); if (!b64) return;
-    const maskFile = bodyEl.querySelector('#opsMask').files?.[0];
-    const mask_b64 = maskFile ? await fileToB64(maskFile) : null;
-    const prompt = bodyEl.querySelector('#opsPrompt').value.trim();
-    if (!prompt) { showToast({ type: 'info', title: 'Enter a prompt for inpaint' }); return; }
-    runOp('/image/inpaint', { image_b64: b64, mask_b64, prompt });
-  });
-  bodyEl.querySelector('#opsOutpaint').addEventListener('click', async () => {
-    const b64 = await opsSourceB64(); if (!b64) return;
-    const maskFile = bodyEl.querySelector('#opsMask').files?.[0];
-    const mask_b64 = maskFile ? await fileToB64(maskFile) : null;
-    const prompt = bodyEl.querySelector('#opsPrompt').value.trim();
-    if (!prompt) { showToast({ type: 'info', title: 'Enter a prompt for outpaint' }); return; }
-    runOp('/image/outpaint', { image_b64: b64, mask_b64, prompt });
-  });
-  bodyEl.querySelector('#opsImagePrompt').addEventListener('click', async () => {
-    const b64 = await opsSourceB64(); if (!b64) return;
-    const prompt = bodyEl.querySelector('#opsPrompt').value.trim();
-    if (!prompt) { showToast({ type: 'info', title: 'Enter a prompt for image-prompt' }); return; }
-    runOp('/image/image-prompt', { image_b64: b64, prompt });
-  });
-  bodyEl.querySelector('#opsDescribe').addEventListener('click', async () => {
-    const b64 = await opsSourceB64(); if (!b64) return;
-    runOp('/image/describe', { image_b64: b64, prompt: bodyEl.querySelector('#opsPrompt').value.trim() || null }, true);
-  });
+  bindOperation('#opsVary', 'vary', { fields: ({ strength }) => ({ strength }) });
+  bindOperation('#opsUpscale', 'upscale', { fields: ({ factor }) => ({ factor: Number(factor) }) });
+  const maskedPrompt = { requiresPrompt: true, usesMask: true, fields: ({ prompt }) => ({ prompt }) };
+  bindOperation('#opsInpaint', 'inpaint', maskedPrompt);
+  bindOperation('#opsOutpaint', 'outpaint', maskedPrompt);
+  bindOperation('#opsImagePrompt', 'image-prompt', { requiresPrompt: true, fields: ({ prompt }) => ({ prompt }) });
+  bindOperation('#opsDescribe', 'describe', { fields: ({ prompt }) => ({ prompt: prompt || null }) });
 
-  setTimeout(() => promptEl.focus(), 0);
+  setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }
 
 // Back-compat: composer image button now opens the studio tab

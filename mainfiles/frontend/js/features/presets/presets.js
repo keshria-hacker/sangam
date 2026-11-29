@@ -1,80 +1,85 @@
 /**
- * Workspace presets — one-click configurations (Sangam-native, Phase 2).
- *
- * Minimal: chat only. Standard: balanced. Studio: everything on.
- * Focus: minimal distractions. Developer: code-first. Student: learning-first.
+ * Workspace presets change a group of settings and optionally enable features.
  */
-import { setSetting } from '../../shared/settings_store.js';
+import { getSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
+import { apiFetch } from '../../shared/http.js';
 
 console.log('[Module] presets.js loaded');
 
 export const PRESETS = {
   minimal: {
-    label: 'Minimal', icon: 'fa-minus', desc: 'Just chat. Nothing else.',
-    settings: { density: 'compact', showThinking: false, voiceAutoSpeak: false },
+    label: 'Minimal', icon: 'fa-minus', desc: 'Use compact spacing and keep replies silent.',
+    settings: { density: 'compact', voiceAutoSpeak: false },
     features: {},
   },
   standard: {
-    label: 'Standard', icon: 'fa-circle', desc: 'Balanced defaults.',
-    settings: { density: 'comfortable', showThinking: true },
+    label: 'Standard', icon: 'fa-circle', desc: 'Use comfortable spacing and the model’s usual writing style.',
+    settings: { density: 'comfortable', outputStyle: 'normal' },
     features: {},
   },
   studio: {
-    label: 'Studio', icon: 'fa-table-columns', desc: 'Everything on.',
-    settings: { density: 'comfortable', showThinking: true, notifyOnDone: true },
+    label: 'Studio', icon: 'fa-table-columns', desc: 'Enable voice, images, teams, learning and usage totals.',
+    settings: { density: 'comfortable', notifyOnDone: true },
     features: { voice: true, image_gen: true, multi_agent: true, learning: true, analytics: true },
   },
   focus: {
-    label: 'Focus', icon: 'fa-crosshairs', desc: 'Minimal distractions, writing-first.',
-    settings: { density: 'comfortable', showThinking: false, notifyOnDone: false, outputStyle: 'concise' },
+    label: 'Focus', icon: 'fa-crosshairs', desc: 'Request concise replies and turn off task notifications.',
+    settings: { density: 'comfortable', notifyOnDone: false, outputStyle: 'concise' },
     features: {},
   },
   developer: {
-    label: 'Developer', icon: 'fa-code', desc: 'Code-first with agent tools.',
-    settings: { defaultMode: 'code', showThinking: true, agentMaxSteps: 12 },
+    label: 'Developer', icon: 'fa-code', desc: 'Use a dark code theme and enable Teams.',
+    settings: { codeTheme: 'github-dark' },
     features: { multi_agent: true },
   },
   student: {
-    label: 'Student', icon: 'fa-graduation-cap', desc: 'Learning-first.',
-    settings: { defaultMode: 'chat', outputStyle: 'teacher', showThinking: true },
+    label: 'Student', icon: 'fa-graduation-cap', desc: 'Use teaching-style replies and enable interactive lessons.',
+    settings: { outputStyle: 'teacher' },
     features: { learning: true },
   },
 };
 
-export async function applyPreset(presetId) {
+export async function applyPreset(presetId, { reportError } = {}) {
+  const account = getSettingsAccount();
+  if (!account || !Object.hasOwn(PRESETS, presetId)) return false;
   const preset = PRESETS[presetId];
-  if (!preset) return false;
-  // Apply settings
-  for (const [k, v] of Object.entries(preset.settings || {})) {
-    setSetting(k, v);
-  }
-  // Apply feature flags
-  if (Object.keys(preset.features || {}).length) {
-    try {
-      const { apiFetch } = await import('../shared/http.js');
-      for (const [name, on] of Object.entries(preset.features)) {
-        await apiFetch(`/features/${name}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled: on }),
-        });
-      }
-      const data = await (await apiFetch('/features')).json();
-      // Phase 8 B2: refreshFeatureButtons lived in the deleted settings.js;
-      // the rail + feature buttons listen for this event directly now.
-      document.dispatchEvent(new CustomEvent('sangam:features-changed',
-        { detail: { features: data.features || {} } }));
-    } catch (e) {
-      console.warn('[presets] feature flags failed', e);
+  let features;
+  let confirmedFeatures = 0;
+  try {
+    for (const [name, enabled] of Object.entries(preset.features)) {
+      if (account.signal.aborted) return false;
+      const response = await apiFetch(`/features/${encodeURIComponent(name)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }), signal: account.signal,
+      });
+      const result = await response.json();
+      features = result.features || features;
+      if (result.enabled !== enabled) throw new Error(`The server did not update ${name}.`);
+      confirmedFeatures++;
+    }
+  } catch (error) {
+    if (!account.signal.aborted) {
+      const message = confirmedFeatures ? `${error.message} Earlier feature changes were saved.` : error.message;
+      if (reportError) reportError(message);
+      else showToast({ type: 'error', title: 'Could not apply preset', message });
+    }
+    return false;
+  } finally {
+    if (features && !account.signal.aborted) {
+      document.dispatchEvent(new CustomEvent('sangam:features-changed', { detail: { features } }));
     }
   }
-  try { localStorage.setItem('sangam:preset', presetId); } catch {}
-  showToast({ type: 'success', title: `Preset applied: ${preset.label}` });
+  if (account.signal.aborted) return false;
+  for (const [key, value] of Object.entries(preset.settings)) setSetting(key, value);
+  try { localStorage.setItem(`${account.cacheKey}:last-preset`, presetId); } catch {}
+  if (!reportError) showToast({ type: 'success', title: `Preset applied: ${preset.label}` });
   document.dispatchEvent(new CustomEvent('sangam:preset-applied', { detail: { preset: presetId } }));
   return true;
 }
 
-export function getActivePreset() {
-  try { return localStorage.getItem('sangam:preset') || 'standard'; } catch { return 'standard'; }
+export function getLastAppliedPreset() {
+  const account = getSettingsAccount();
+  if (!account) return null;
+  try { return localStorage.getItem(`${account.cacheKey}:last-preset`); } catch { return null; }
 }

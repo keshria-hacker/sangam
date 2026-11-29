@@ -56,3 +56,47 @@ async def test_stream_team_run_disabled():
         assert len(events) == 1
         assert events[0]["type"] == "error"
         assert "not enabled" in events[0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_only_run_owner_can_stop_specialist_and_closing_stream_cleans_up(monkeypatch):
+    import asyncio
+    from contextlib import aclosing
+    from types import SimpleNamespace
+
+    from backend.api_routes import teams_routes
+    from backend.teams import streaming
+
+    finished = set()
+
+    async def specialist(spec, task, model_id, db):
+        try:
+            yield {"type": "specialist_start", "agent_id": spec.id}
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            yield {"type": "specialist_stopped", "agent_id": spec.id}
+            raise
+        finally:
+            finished.add(spec.id)
+
+    monkeypatch.setattr(streaming, "is_enabled", lambda feature: True)
+    monkeypatch.setattr(teams_routes, "is_enabled", lambda feature: True)
+    monkeypatch.setattr(streaming, "_stream_specialist", specialist)
+    monkeypatch.setattr(streaming, "_LIVE_TASKS", {})
+    stream = streaming.stream_team_run("research", "Review two sources", "fixture", None,
+                                       run_id="fixture", user_id="owner")
+    async with aclosing(stream) as events:
+        assert (await anext(events))["type"] == "team_start"
+        started = [await asyncio.wait_for(anext(events), timeout=3) for _ in range(2)]
+        agent_ids = {event["agent_id"] for event in started}
+        assert agent_ids == {"researcher", "fact-checker"}
+        payload = teams_routes.TeamStopIn(run_id="fixture", agent_id="researcher")
+        assert not (await teams_routes.stop_agent_endpoint(payload, SimpleNamespace(id="other")))["stopped"]
+        assert finished == set()
+        assert (await teams_routes.stop_agent_endpoint(payload, SimpleNamespace(id="owner")))["stopped"]
+        assert await asyncio.wait_for(anext(events), timeout=3) == {
+            "type": "specialist_stopped", "agent_id": "researcher",
+        }
+        assert finished == {"researcher"}
+    assert finished == agent_ids
+    assert streaming._LIVE_TASKS == {}

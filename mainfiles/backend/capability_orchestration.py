@@ -9,6 +9,8 @@ Pure local heuristics - NO second LLM call.
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -281,6 +283,35 @@ def capability_decide(
 
     # Build tool lookup
     tools_by_name = {t.name: t for t in enabled_tools}
+    from .tools.charts import requested_chart_tool
+    if chart := tools_by_name.get(requested_chart_tool(user_message)):
+        return CapabilityDecision(
+            capability_required="tool",
+            tool_requirement="required",
+            action_mode="execute",
+            confidence="high",
+            filtered_tools=[chart],
+            reasoning="A data chart was requested",
+            phase6_tool_signals=True,
+        )
+    calculator = tools_by_name.get("calculate_arithmetic")
+    explicit_calculation = re.search(
+        r"\b(?:use (?:the )?calculator|verify (?:the |this )?calculation)\b", msg_lower
+    )
+    arithmetic_question = re.match(
+        r"^(?:what (?:is|are)|calculate|compute|evaluate|verify)\s+"
+        r"[-+(.\s]*\d+(?:\.\d+)?\s*[+*/-]\s*[-+(.\s]*\d", msg_lower
+    )
+    if calculator and (explicit_calculation or arithmetic_question):
+        return CapabilityDecision(
+            capability_required="tool",
+            tool_requirement="required",
+            action_mode="execute",
+            confidence="high",
+            filtered_tools=[calculator],
+            reasoning="Arithmetic verification requested",
+            phase6_tool_signals=True,
+        )
 
     # Default decision: conservative - all enabled tools available
     decision = CapabilityDecision(

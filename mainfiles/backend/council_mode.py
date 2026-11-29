@@ -1,5 +1,5 @@
 """
-council_mode.py — Council "Deliberate" Teams mode (council-of-high-
+council_mode.py — Council "Deliberate" Teams mode (the council design-
 intelligence protocol, ported as code, not prose).
 
 Flow: 3-lens panel (Skeptic / Builder / Pragmatist — see

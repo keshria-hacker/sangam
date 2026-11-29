@@ -143,7 +143,7 @@ def test_adhd_list_cap_7_to_5_plus_note():
 
 
 def test_adhd_schema_no_longer_claims_answer_first_or_numbered_steps():
-    schema = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text()
+    schema = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
     line = next(l for l in schema.splitlines() if "adhdFriendly" in l)
     assert "Answer-first" not in line
     assert "numbered steps" not in line
@@ -265,25 +265,6 @@ _PNG_B64 = (
 
 def _png_bytes():
     return _PNG_B64
-
-
-@pytest.fixture
-def real_pil():
-    """Temporarily restore the real PIL the root conftest mocked away.
-
-    Only for the Pillow-fallback test; the saved mock modules are put
-    back afterwards so later test files still see the conftest mock.
-    """
-    saved = {name: mod for name, mod in sys.modules.items()
-             if name == "PIL" or name.startswith("PIL.")}
-    for name in saved:
-        del sys.modules[name]
-    import PIL.Image  # noqa: F401 — real PIL, for the fallback under test
-    yield
-    for name in list(sys.modules):
-        if name == "PIL" or name.startswith("PIL."):
-            del sys.modules[name]
-    sys.modules.update(saved)
 
 
 def test_image_vary_with_fake_engine_returns_artifact(client, monkeypatch):

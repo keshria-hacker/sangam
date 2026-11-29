@@ -1,7 +1,7 @@
 """
 api_routes/media_routes.py — image/audio media upload + serving.
 
-Foundation for the voice (VoiceStudio) and image-generation (Fooocus)
+Foundation for the voice (the voice studio) and image-generation (local diffusion)
 integrations: messages can carry MediaAttachment parts, streamed via the
 MEDIA_START / MEDIA_DELTA / MEDIA_END response events and rendered by the
 frontend. Media files live under <UPLOAD_DIR>/media/<id>.<ext> with a
@@ -9,20 +9,23 @@ sidecar <id>.json holding the attachment metadata.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import HTTPException, Request, UploadFile
+from fastapi import Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from ..auth import get_current_user
 from ..config import settings
 from ..schemas import MediaAttachment
 from .common import _get_magic, router
 
 MEDIA_DIR_NAME = "media"
+_MEDIA_ID = re.compile(r"[a-f0-9]{12}")
 
 # extension -> (kind, [allowed mime types])
 ALLOWED_MEDIA: dict[str, tuple[str, list[str]]] = {
@@ -49,7 +52,9 @@ def _sidecar_path(media_id: str) -> Path:
     return _media_dir() / f"{media_id}.json"
 
 
-def save_media_file(data: bytes, filename: str, mime_type: str) -> MediaAttachment:
+def save_media_file(
+    data: bytes, filename: str, mime_type: str, *, owner_id: str | None = None,
+) -> MediaAttachment:
     """Persist raw bytes as a media attachment (used by voice/image-gen).
 
     Returns the MediaAttachment; raises ValueError on empty data.
@@ -71,51 +76,134 @@ def save_media_file(data: bytes, filename: str, mime_type: str) -> MediaAttachme
         url=f"{settings.API_PREFIX}/media/{media_id}",
         created_at=datetime.now(UTC),
     )
-    _sidecar_path(media_id).write_text(attachment.model_dump_json(), encoding="utf-8")
+    metadata = attachment.model_dump(mode="json")
+    if owner_id is not None:
+        metadata["owner_id"] = owner_id
+    _sidecar_path(media_id).write_text(json.dumps(metadata), encoding="utf-8")
     return attachment
 
 
-def load_media_attachment(media_id: str) -> MediaAttachment | None:
+def load_media_attachment(media_id: str, *, user_id: str | None = None) -> MediaAttachment | None:
     """Load a stored media attachment's metadata (used by chat pipeline)."""
-    sidecar = _sidecar_path(media_id)
-    if not sidecar.exists():
+    if not isinstance(media_id, str) or not _MEDIA_ID.fullmatch(media_id):
         return None
+    sidecar = _media_dir().resolve() / f"{media_id}.json"
     try:
+        if sidecar.resolve(strict=True) != sidecar:
+            return None
         data = json.loads(sidecar.read_text(encoding="utf-8"))
-        return MediaAttachment(**data)
-    except (json.JSONDecodeError, TypeError, ValueError):
+        if not isinstance(data, dict):
+            return None
+        if "owner_id" in data:
+            owner_id = data.pop("owner_id")
+            if not isinstance(owner_id, str) or not owner_id or owner_id != user_id:
+                return None
+        attachment = MediaAttachment(**data)
+        return attachment if attachment.id == media_id else None
+    except (OSError, RuntimeError, TypeError, ValueError):
         return None
 
 
-def resolve_media_json(media_ids: list[str] | None) -> str | None:
+def resolve_media_json(
+    media_ids: list[str] | None, *, require_images: bool = False,
+    vision_provider: str | None = None, user_id: str | None = None,
+) -> str | None:
     """Validate media ids and serialize attachments for Message.media_json.
 
     Unknown ids are skipped (never fail the chat on a bad media id).
     """
     attachments: list[dict] = []
-    for mid in media_ids or []:
-        attachment = load_media_attachment(mid)
+    for mid in dict.fromkeys(media_ids or []):
+        attachment = load_media_attachment(mid, user_id=user_id)
         if attachment is not None:
+            if require_images and attachment.kind == "image":
+                attachment.requires_vision = True
+                attachment.vision_provider = vision_provider
             attachments.append(attachment.model_dump(mode="json"))
     return json.dumps(attachments) if attachments else None
 
 
-def media_content_parts(media_json: str | None, text: str) -> list[dict] | None:
-    """Build OpenAI-style content parts (text + image_url) for vision models."""
-    if not media_json:
-        return None
+def read_media_items(media_json: str | None) -> list[dict]:
     try:
-        attachments = json.loads(media_json)
+        attachments = json.loads(media_json or "[]")
     except (ValueError, TypeError):
-        return None
-    images = [a for a in attachments if isinstance(a, dict) and a.get("kind") == "image"]
-    if not images:
+        return []
+    return [item for item in attachments if isinstance(item, dict)] if isinstance(attachments, list) else []
+
+
+def media_content_parts(
+    media_json: str | None, text: str, *, byte_limit: int | None = None, image_limit: int = 10,
+    vision_provider: str | None = None, allowed_mimes: frozenset[str] | None = None, max_image_edge: int | None = None,
+    user_id: str | None = None,
+) -> list[dict] | None:
+    """Read verified stored images within one request budget and build inline parts."""
+    images = [a for a in read_media_items(media_json) if a.get("kind") == "image" and (
+        vision_provider is None or (a.get("requires_vision") is True and (a.get("vision_provider") or "ollama") == vision_provider)
+    )]
+    if not images or len(images) > image_limit:
         return None
     parts: list[dict] = [{"type": "text", "text": text}]
-    for attachment in images:
-        # Served from the same backend; vision models fetch via URL.
-        parts.append({"type": "image_url", "image_url": {"url": attachment.get("url", "")}})
+    remaining = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024 if byte_limit is None else byte_limit
+    for item in images:
+        media_id = item.get("id")
+        attachment = load_media_attachment(media_id, user_id=user_id) if isinstance(media_id, str) else None
+        if attachment is None or attachment.kind != "image":
+            return None
+        extension = Path(attachment.filename).suffix.removeprefix(".").lower()
+        mime = attachment.mime_type
+        if mime not in ALLOWED_MEDIA.get(extension, (None, ()))[1]:
+            return None
+        if allowed_mimes is not None and mime not in allowed_mimes:
+            return None
+        stored = _stored_media_file(attachment)
+        if stored is None:
+            return None
+        try:
+            with stored.open("rb") as stream:
+                data = stream.read(remaining + 1)
+        except OSError:
+            return None
+        if not data or len(data) > remaining:
+            return None
+        if max_image_edge is not None:
+            from io import BytesIO
+
+            from PIL import Image
+
+            try:
+                with Image.open(BytesIO(data)) as image:
+                    if max(image.size) > max_image_edge:
+                        return None
+            except (OSError, Image.DecompressionBombError):
+                return None
+        remaining -= len(data)
+        encoded = base64.b64encode(data).decode("ascii")
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}})
     return parts
+
+
+def media_part_bytes(parts: list[dict]) -> int:
+    return sum(len(part["image_url"]["url"].split(",", 1)[1].rstrip("=")) * 6 // 8 for part in parts[1:])
+
+
+def _stored_media_file(attachment: MediaAttachment) -> Path | None:
+    media_dir = _media_dir().resolve()
+    extension = Path(attachment.filename).suffix.removeprefix(".").lower() or "bin"
+    stored = media_dir / f"{attachment.id}.{extension}"
+    try:
+        return stored if stored.resolve(strict=True) == stored and stored.is_file() else None
+    except (OSError, RuntimeError):
+        return None
+
+
+def _matches_image_header(contents: bytes, extension: str) -> bool:
+    if extension == "png":
+        return contents.startswith(b"\x89PNG\r\n\x1a\n")
+    if extension in {"jpg", "jpeg"}:
+        return contents.startswith(b"\xff\xd8\xff")
+    if extension == "gif":
+        return contents.startswith((b"GIF87a", b"GIF89a"))
+    return extension == "webp" and contents.startswith(b"RIFF") and contents[8:12] == b"WEBP"
 
 
 @router.post("/media/upload", response_model=MediaAttachment)
@@ -132,7 +220,7 @@ async def upload_media(request: Request, file: UploadFile):
     if extension not in ALLOWED_MEDIA:
         raise HTTPException(status_code=415, detail=f"Unsupported media type: .{extension}")
 
-    _, allowed_mimes = ALLOWED_MEDIA[extension]
+    kind, allowed_mimes = ALLOWED_MEDIA[extension]
 
     content_length = request.headers.get("content-length")
     if content_length:
@@ -142,11 +230,13 @@ async def upload_media(request: Request, file: UploadFile):
         except ValueError:
             pass
 
-    contents = await file.read()
+    contents = await file.read(settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1)
     if len(contents) / (1024 * 1024) > settings.MAX_UPLOAD_SIZE_MB:
         raise HTTPException(status_code=413, detail="File exceeds size limit")
     if not contents:
         raise HTTPException(status_code=400, detail="Empty file")
+    if kind == "image" and not _matches_image_header(contents, extension):
+        raise HTTPException(status_code=415, detail="Image content does not match its file extension")
 
     # Magic-byte validation when libmagic is available.
     magic = _get_magic()
@@ -163,16 +253,21 @@ async def upload_media(request: Request, file: UploadFile):
 
 
 @router.get("/media/{media_id}")
-async def get_media(media_id: str):
+async def get_media(media_id: str, current_user=Depends(get_current_user)):
+    return media_file_response(media_id, user_id=current_user.id)
+
+
+def media_file_response(media_id: str, *, user_id: str | None = None) -> FileResponse:
     """Serve a stored media file by id."""
-    if not re.fullmatch(r"[a-f0-9]{12}", media_id or ""):
+    if not _MEDIA_ID.fullmatch(media_id or ""):
         raise HTTPException(status_code=400, detail="Invalid media id")
-    attachment = load_media_attachment(media_id)
+    attachment = load_media_attachment(media_id, user_id=user_id)
     if attachment is None:
         raise HTTPException(status_code=404, detail="Media not found")
-    # Recover the stored file (extension recorded implicitly via sidecar glob).
-    matches = list(_media_dir().glob(f"{media_id}.*"))
-    stored = next((p for p in matches if p.suffix != ".json"), None)
-    if stored is None or not stored.exists():
+    stored = _stored_media_file(attachment)
+    if stored is None:
         raise HTTPException(status_code=404, detail="Media file missing")
-    return FileResponse(path=stored, media_type=attachment.mime_type, filename=attachment.filename)
+    return FileResponse(
+        path=stored, media_type=attachment.mime_type, filename=attachment.filename,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )

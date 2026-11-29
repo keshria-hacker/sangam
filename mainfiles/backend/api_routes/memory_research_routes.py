@@ -7,14 +7,14 @@ registers them AND the Observation / ResearchJob tables on
 Base.metadata, following the Batch 4 precedent). Same auth + error
 envelope as the rest of the API; single-user, no new destination.
 
-  Observations (hindsight-inspired ledger):
+  Observations (the observation ledger-inspired ledger):
     GET    /memory/observations            list (kind filter, closed opt-in)
     GET    /memory/observations/{id}
     POST   /memory/observations            mint (defense-scanned; block -> 422)
     POST   /memory/observations/{id}/refine  supports|contradicts|extends
     POST   /memory/observations/{id}/supersede
     GET    /memory/observations-context    chat-recall block (same text chat injects)
-  Memory ops (mem0-style ADD/UPDATE/DELETE/NONE):
+  Memory ops (memory-op ADD/UPDATE/DELETE/NONE):
     POST   /memory/ops/preview             never writes
     POST   /memory/ops/apply               writes only with confirm=true
   Memory-as-Markdown notes (iwe contract):
@@ -22,7 +22,7 @@ envelope as the rest of the API; single-user, no new destination.
     GET    /memory/notes/{filename}
     POST   /memory/notes                   write dated typed note
     POST   /memory/notes/normalize         merge duplicates, report what merged
-  Research jobs (gpt-researcher-inspired state machine):
+  Research jobs (deep-research-inspired state machine):
     POST   /research/jobs                  create (planned)
     GET    /research/jobs/{id}
     POST   /research/jobs/{id}/run         execute; mirrored to Runs on done
@@ -31,7 +31,7 @@ envelope as the rest of the API; single-user, no new destination.
     POST   /research/jobs/{id}/slides      guarded slide/lesson outline
     POST   /notebooks/{nb_id}/deep-research notebook-scoped job
     GET    /notebooks/{nb_id}/timeline     source timeline (added order)
-  Packs (repomix-style) + code memory + catalogue:
+  Packs (the workspace pack-style) + code memory + catalogue:
     POST   /knowledge/packs                workspace-gated pack
     POST   /knowledge/code-map/refresh     rebuild code graph only if stale
     POST   /knowledge/code-map/change-impact
@@ -53,13 +53,15 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import websearch
 from ..auth import get_current_user
 from ..database import get_db
 from ..memory import defense
@@ -93,7 +95,8 @@ from ..research.deep_research import (
     source_graph,
     write_report,
 )
-from .common import router
+from .common import account_allows_web_search, router
+from .memory_access import visible_memory_filters
 from .notebooks_routes import Notebook, NotebookSource
 
 __all__ = [
@@ -233,8 +236,9 @@ class OpsPreviewIn(BaseModel):
 
 @router.post("/memory/ops/preview")
 async def preview_memory_ops(payload: OpsPreviewIn,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    existing = await list_memories(user_id="", limit=50)
+    existing = await list_memories(limit=50, **await visible_memory_filters(db, user.id))
     return {"decisions": preview_ops(payload.content, existing),
             "note": "Preview only — nothing was written."}
 
@@ -246,11 +250,12 @@ class OpsApplyIn(BaseModel):
 
 @router.post("/memory/ops/apply")
 async def apply_memory_ops(payload: OpsApplyIn,
+                           db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    existing = await list_memories(user_id="", limit=50)
+    existing = await list_memories(limit=50, **await visible_memory_filters(db, user.id))
     known = {r.id for r in existing}
     try:
-        result = await apply_ops(payload.decisions, known, confirm=payload.confirm)
+        result = await apply_ops(payload.decisions, known, confirm=payload.confirm, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return result
@@ -301,11 +306,26 @@ async def normalize_note_rows(user=Depends(get_current_user)):
 # ------------------------------------------------------------ research jobs
 
 class ResearchJobIn(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=2000)
     breadth: int = 4
     depth: int = 2
     word_budget: int = 2000
     notebook_id: str | None = None
+
+
+class ResearchRunIn(BaseModel):
+    expected_search_provider: websearch.WebSearchProvider | None = None
+
+
+@router.get("/research/search-provider")
+async def research_search_provider(
+    response: Response, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "provider": websearch.configured_search_provider(),
+        "enabled": await account_allows_web_search(db, _uid(user)),
+    }
 
 
 @router.post("/research/jobs", status_code=201)
@@ -331,6 +351,14 @@ async def create_research_job(payload: ResearchJobIn,
     return research_job_out(job)
 
 
+@router.get("/research/jobs")
+async def list_research_jobs(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    rows = (await db.scalars(select(ResearchJob).where(
+        ResearchJob.user_id == _uid(user)
+    ).order_by(ResearchJob.updated_at.desc(), ResearchJob.id).limit(50))).all()
+    return {"jobs": [{"id": job.id, "question": job.question, "status": job.status} for job in rows]}
+
+
 @router.get("/research/jobs/{job_id}")
 async def get_research_job(job_id: str,
                            db: AsyncSession = Depends(get_db),
@@ -338,10 +366,8 @@ async def get_research_job(job_id: str,
     return research_job_out(await _get_job(db, _uid(user), job_id))
 
 
-async def _default_search(query: str) -> list[dict]:
-    from ..websearch import web_search
-
-    results = await web_search(query, max_results=5)
+async def _default_search(query: str, *, provider: websearch.WebSearchProvider) -> list[dict]:
+    results = await websearch.web_search(query, max_results=5, provider=provider)
     return [{"title": r.title, "url": r.url, "snippet": r.snippet or ""}
             for r in results]
 
@@ -355,14 +381,20 @@ async def _default_fetch(url: str) -> str:
 
 @router.post("/research/jobs/{job_id}/run")
 async def run_research_job(job_id: str,
+                           payload: ResearchRunIn | None = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     job = await _get_job(db, _uid(user), job_id)
     if job.status == "done":
         return research_job_out(job)
-    job = await run_job(db, job, search_fn=_default_search, fetch_fn=_default_fetch)
+    if not await account_allows_web_search(db, _uid(user)):
+        raise HTTPException(403, "Web search is off in Research settings.")
+    provider = websearch.configured_search_provider()
+    if payload and payload.expected_search_provider and payload.expected_search_provider != provider:
+        raise HTTPException(409, "The web search provider changed. Review the new provider and run research again.")
+    job = await run_job(db, job, search_fn=partial(_default_search, provider=provider), fetch_fn=_default_fetch)
     if job.status == "done":
-        # Paperclip governance: research jobs surface in the Runs centre.
+        # the runs mirror governance: research jobs surface in the Runs centre.
         db.add(AgentRun(
             id=f"run-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
             kind="research", title=f"Research: {job.question[:150]}",

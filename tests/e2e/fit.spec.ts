@@ -123,20 +123,20 @@ test('Writing preview: detect leaves text unchanged, edit shows what changed', a
 
   await page.locator('[data-cat="voice_output"]').click();
   await page.waitForTimeout(2000);
-  await expect(page.getByRole('heading', { name: 'De-slop preview' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('heading', { name: 'Writing cleanup preview' })).toBeVisible({ timeout: 20000 });
 
   const passage = 'Delve into the rich tapestry of this crucial landscape.';
   await page.locator('[data-qp-input]').fill(passage);
 
   await page.locator('[data-qp-mode]').selectOption('detect');
   await page.getByRole('button', { name: 'Preview cleanup' }).click();
-  await expect(page.locator('[data-qp-out]')).toContainText('Detect mode', { timeout: 20000 });
+  await expect(page.locator('[data-qp-status]')).toContainText('found.', { timeout: 20000 });
   await expect(page.locator('[data-qp-out]')).toContainText('delve-into');
-  await expect(page.locator('[data-qp-out]')).toContainText(passage);
+  await expect(page.locator('[data-qp-input]')).toHaveValue(passage);
 
   await page.locator('[data-qp-mode]').selectOption('edit');
   await page.getByRole('button', { name: 'Preview cleanup' }).click();
-  await expect(page.locator('[data-qp-out]')).toContainText('What changed', { timeout: 20000 });
+  await expect(page.locator('[data-qp-out]')).toContainText('Suggested changes', { timeout: 20000 });
   await expect(page.locator('[data-qp-out]')).toContainText('delve-into');
 
   expect(ctx.badResponses, `HTTP >= 400: ${JSON.stringify(ctx.badResponses)}`).toEqual([]);

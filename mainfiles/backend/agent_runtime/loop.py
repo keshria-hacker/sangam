@@ -1,4 +1,4 @@
-"""agent_runtime/loop.py — pi + odysseus loop primitives (Batch 10).
+"""agent_runtime/loop.py — pi + the turn contract loop primitives (Batch 10).
 
 Pure, dependency-light building blocks the existing ``run_agent`` loop
 can adopt incrementally. Nothing here calls a model.
@@ -14,14 +14,14 @@ pi imports
   when it declares it reads another call's output (``reads`` lists the
   ids it depends on). Returns ordered groups; each group runs in
   parallel, groups run in order. A dependency on an unknown id is an
-  error, never silently dropped (odysseus no-substitution discipline).
+  error, never silently dropped (the turn contract no-substitution discipline).
 * :func:`compact` / :class:`BranchStore` — compaction emits a structured
   summary plus the read/modified file lists, and a branch can be
   resumed later (session-tree navigation). Summaries are deterministic
   templates over the supplied transcript slice — no model call, so no
   invented content; the summary quotes only supplied text.
 
-odysseus imports
+the turn contract imports
 ----------------
 * :class:`TurnContract` — frozen at run start: ``required <= offered
   <= executable``. ``check(tool)`` returns ``("ok", ...)``,
@@ -199,7 +199,7 @@ def independent_calls(calls: list[dict | PlannedCall],
 # ------------------------------------------------------------ turn contract
 @dataclass
 class TurnContract:
-    """Frozen per-turn tool contract (odysseus AGENT_TURN_CONTRACT).
+    """Frozen per-turn tool contract (the turn contract AGENT_TURN_CONTRACT).
 
     Invariant enforced at construction: required <= offered <=
     executable. ``offered`` is what the turn may use; ``executable``
@@ -352,7 +352,7 @@ class BranchStore:
 
 # ------------------------------------------------------- slow-tool promotion
 def slow_tool_promotion(elapsed_s: float, threshold_s: float = 60.0) -> dict:
-    """Odysseus background-job promotion rule for a long tool call.
+    """the turn contract background-job promotion rule for a long tool call.
 
     Returns {promote: bool, reason}: calls over the budget should be
     promoted to a background job surfaced in the Runs feed instead of

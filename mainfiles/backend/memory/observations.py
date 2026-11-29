@@ -1,6 +1,6 @@
 """
-memory/observations.py — Batch 9: observation ledger (hindsight-inspired,
-Sangam-native; NOT a copy of hindsight's closed engine).
+memory/observations.py — Batch 9: observation ledger (the observation ledger-inspired,
+Sangam-native; NOT a copy of the observation ledger's closed engine).
 
 An Observation is a consolidated belief minted from evidence, not a
 chat line:

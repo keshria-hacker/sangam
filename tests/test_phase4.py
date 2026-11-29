@@ -15,9 +15,9 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def test_spec_chain_build_spec():
     # Wave-2 merge fix: backend.spec_wizard was deleted by design in
-    # Wave 1 (replaced by the spec-kit chain in backend.spec_chain).
+    # Wave 1 (replaced by the the spec chain chain in backend.spec_chain).
     # Do NOT restore it. build_spec keeps the old input contract but
-    # renders a spec-kit spec: goals become P1 stories + FRs, tasks
+    # renders a the spec chain spec: goals become P1 stories + FRs, tasks
     # become the task-list seed. Whole-spec dispatch is retired
     # (spec_to_agent_task raises NotImplementedError — covered by
     # tests/test_deep_pipeline.py::test_whole_spec_dispatch_is_retired),

@@ -1,6 +1,6 @@
 """agent_runtime/drivers.py — supervised external-agent drivers (Batch 10).
 
-PersonalJarvis dodaios, Sangam-native: a ``RuntimeDriver`` protocol
+the runtime driver the runtime driver, Sangam-native: a ``RuntimeDriver`` protocol
 that lets Sangam SUPERVISE an external coding agent (Claude / Codex /
 ACP-style CLIs) as a managed subprocess — detect, start, health-check,
 kill, log-tail — under the same approval policy as native runs.
@@ -12,7 +12,7 @@ What this is NOT:
   from an HTTP request would be unrestricted code execution. The API
   exposes detection only (is the binary present?); spawning stays a
   library call the host operator makes deliberately.
-* Voice / wake-word / pet UI from PersonalJarvis are explicitly out of
+* Voice / wake-word / pet UI from the runtime driver are explicitly out of
   scope (not agent runtime).
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ def detect_all() -> list[dict]:
 
 
 class RuntimeDriver(Protocol):
-    """Protocol for a supervised external agent (dodaios AgentRuntimeDriver)."""
+    """Protocol for a supervised external agent (the runtime driver AgentRuntimeDriver)."""
 
     def detect(self) -> dict: ...
     def start(self, command: list[str]) -> dict: ...

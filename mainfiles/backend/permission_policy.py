@@ -18,7 +18,7 @@ so a rule change in one place reaches both the policy check in
 ``code_agent.run_agent`` and the hook check in ``ToolExecutor``.
 
 Config-edit denylist (ECC's config-protection, ported):
-linter/formatter configs are denied because agents modify configs to
+linter/formatter configs are denied because agents moworkflow depth configs to
 make checks pass instead of fixing source. Deliberate exception, kept
 from ECC: ``pyproject.toml`` is NOT protected — it also carries project
 metadata, so protecting it would block legitimate project edits.

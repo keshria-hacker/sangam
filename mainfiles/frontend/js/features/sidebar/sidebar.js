@@ -5,15 +5,16 @@
 
 import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, bucketFor } from '../../shared/utils.js';
+import { debounce, escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';
 import {
-  getChats, setChats, getActiveChatId, setActiveChatId,
-  getMessages, setMessages, getSelectedModel, selectModel,
-  getAbortController, getModels, getSidebarCollapsed, setSidebarCollapsed
+  getChats, setChats, getActiveChatId, beginChatHistoryLoad,
+  getSidebarCollapsed, setSidebarCollapsed
 } from '../../core/state.js';
 import { closeProfilePopup } from '../auth/auth.js';
+import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
 import { trapFocus } from '../../shared/focus_trap.js';
+import { openShareDialog } from './chat_sharing.js';
 console.log('[Module] sidebar.js loaded');
 
 // Dynamic imports to break circular dependency with chat.js
@@ -27,6 +28,17 @@ async function getChatModule() {
 
 let elements = {};
 let _contextMenuEl = null;
+let contextMenuLifetime;
+let historySearch = { query: '', status: 'idle', chats: [] };
+let historySearchRequest;
+let archivedView = false;
+let historyFilters = {};
+const mobileSidebarLayout = window.matchMedia('(max-width: 900px)');
+const sidebarPreference = 'sangam-sidebar-layout';
+const sidebarMin = 220;
+const sidebarMax = 420;
+let sidebarWidth = 280;
+let releaseDrawerFocus;
 
 // Pinned chat IDs persisted in localStorage
 function getPinnedIds() {
@@ -39,6 +51,7 @@ function setPinnedIds(ids) {
 export function initElements() {
   elements = {
     sidebar: $('#sidebar'),
+    sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
     collapseSidebar: $('#collapseSidebar'),
     expandSidebar: $('#expandSidebar'),
@@ -47,30 +60,110 @@ export function initElements() {
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
     chatHistory: $('#chatHistory'),
+    archiveToggle: $('#showArchivedChats'),
+    filterButton: $('#chatHistoryFilters'),
   };
 }
 
 export function openMobileSidebar() {
-  elements.sidebar?.classList.add('mobile-open');
+  const sidebar = elements.sidebar;
+  if (!sidebar || !mobileSidebarLayout.matches || sidebar.classList.contains('mobile-open')) return;
+  sidebar.removeAttribute('inert');
+  sidebar.classList.add('mobile-open');
   elements.sidebarScrim?.classList.add('show');
+  elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'true');
+  releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
+  elements.collapseSidebar?.focus();
 }
 
 export function closeMobileSidebar() {
+  const mobile = mobileSidebarLayout.matches;
+  releaseDrawerFocus?.();
+  releaseDrawerFocus = null;
+  if (mobile && elements.sidebar?.contains(document.activeElement)) elements.mobileSidebarToggle?.focus();
   elements.sidebar?.classList.remove('mobile-open');
+  elements.sidebar?.toggleAttribute('inert', mobile);
   elements.sidebarScrim?.classList.remove('show');
+  elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
 }
 
 export function toggleSidebarCollapse() {
-  const next = !getSidebarCollapsed();
-  setSidebarCollapsed(next);
+  if (mobileSidebarLayout.matches) {
+    closeMobileSidebar();
+    elements.mobileSidebarToggle?.focus();
+    return;
+  }
+  setSidebarCollapsed(!getSidebarCollapsed());
+  renderSidebarCollapse();
+  saveSidebarLayout();
+}
+
+function renderSidebarCollapse() {
+  const next = getSidebarCollapsed() && !mobileSidebarLayout.matches;
+  const label = mobileSidebarLayout.matches ? 'Close menu' : next ? 'Expand navigation rail' : 'Collapse sidebar';
   elements.sidebar?.classList.toggle('collapsed', next);
   elements.expandSidebar?.classList.toggle('hidden', !next);
   elements.collapseSidebar?.setAttribute('aria-expanded', String(!next));
-  elements.collapseSidebar?.setAttribute('aria-label', next ? 'Expand navigation rail' : 'Collapse sidebar');
-  elements.collapseSidebar?.setAttribute('title', next ? 'Expand navigation rail' : 'Collapse sidebar');
+  elements.collapseSidebar?.setAttribute('aria-label', label);
+  elements.collapseSidebar?.setAttribute('title', label);
   elements.expandSidebar?.setAttribute('aria-expanded', String(next));
   elements.expandSidebar?.classList.toggle('rotated', next);
   elements.collapseSidebar?.classList.toggle('rotated', !next);
+}
+
+function saveSidebarLayout() {
+  try {
+    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth, collapsed: getSidebarCollapsed() }));
+  } catch { /* Layout still works when browser storage is unavailable. */ }
+}
+
+function updateSidebarWidth(width) {
+  sidebarWidth = Math.min(sidebarMax, Math.max(sidebarMin, Math.round(width)));
+  elements.sidebar?.style.setProperty('--sidebar-w', `${sidebarWidth}px`);
+  elements.sidebarResize?.setAttribute('aria-valuenow', String(sidebarWidth));
+}
+
+function initSidebarLayout() {
+  try {
+    const preference = JSON.parse(localStorage.getItem(sidebarPreference));
+    if (Number.isFinite(preference?.width)) updateSidebarWidth(preference.width);
+    if (typeof preference?.collapsed === 'boolean') setSidebarCollapsed(preference.collapsed);
+  } catch { /* Use the default layout when the stored value cannot be read. */ }
+  renderSidebarCollapse();
+  closeMobileSidebar();
+  mobileSidebarLayout.addEventListener('change', () => {
+    closeMobileSidebar();
+    renderSidebarCollapse();
+  });
+
+  const handle = elements.sidebarResize;
+  if (!handle || !elements.sidebar) return;
+  let resize;
+  handle.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    handle.focus();
+    handle.setPointerCapture(event.pointerId);
+    resize = { pointer: event.pointerId, x: event.clientX, width: sidebarWidth };
+    elements.sidebar.classList.add('is-resizing');
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (resize?.pointer === event.pointerId) updateSidebarWidth(resize.width + event.clientX - resize.x);
+  });
+  function finishResize(event) {
+    if (resize?.pointer !== event.pointerId) return;
+    resize = undefined;
+    elements.sidebar.classList.remove('is-resizing');
+    saveSidebarLayout();
+  }
+  handle.addEventListener('lostpointercapture', finishResize);
+  handle.addEventListener('keydown', (event) => {
+    const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax };
+    if (!Object.hasOwn(widths, event.key)) return;
+    event.preventDefault();
+    updateSidebarWidth(widths[event.key]);
+    saveSidebarLayout();
+  });
 }
 
 export async function loadChatList() {
@@ -79,6 +172,7 @@ export async function loadChatList() {
     const chats = await res.json();
     setChats(chats);
     renderChatHistory(elements.searchChats?.value || '');
+    if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
   } catch (err) {
     showToast({ type: 'error', title: 'Could not load chat history', message: err.message });
   }
@@ -97,56 +191,163 @@ async function renameChat(chatId, newTitle) {
   const t = newTitle.trim();
   if (!t || t.length > 200) return;
   try {
-    await apiFetch('/chats/' + chatId, {
+    const response = await apiFetch('/chats/' + chatId, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: t }),
     });
-    const chats = getChats().map(function(c) { return c.id === chatId ? { ...c, title: t } : c; });
-    setChats(chats);
-    renderChatHistory(elements.searchChats?.value || '');
+    const { title } = await response.json();
+    const withTitle = (chat) => chat.id === chatId ? { ...chat, title } : chat;
+    setChats(getChats().map(withTitle));
+    historySearch.chats = historySearch.chats.map(withTitle);
+    await loadChatList();
     showToast({ type: 'success', message: 'Chat renamed.' });
   } catch (err) {
     showToast({ type: 'error', title: 'Rename failed', message: err.message });
   }
 }
 
-function showContextMenu(chatId, x, y) {
+async function archiveChat(chatId, archived) {
+  try {
+    await apiFetch(`/chats/${encodeURIComponent(chatId)}/archive`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ archived }),
+    });
+    historySearchRequest?.abort();
+    if (archived) setChats(getChats().filter((chat) => chat.id !== chatId));
+    historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
+    renderChatHistory(elements.searchChats?.value || '');
+    showToast({ type: 'success', title: archived ? 'Conversation archived' : 'Conversation restored' });
+    await loadChatList();
+  } catch (error) {
+    showToast({ type: 'error', title: 'Could not update the archive', message: error.message });
+  }
+}
+
+function openGroupDialog(chatId, trigger) {
+  const chat = [...historySearch.chats, ...getChats()].find((entry) => entry.id === chatId);
+  if (!chat) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-preview-dialog';
+  dialog.setAttribute('aria-labelledby', 'chatGroupTitle');
+  dialog.innerHTML = `
+    <h2 id="chatGroupTitle">Conversation group</h2>
+    <form>
+      <label>Group name <input class="provider-key-input" maxlength="80" autofocus></label>
+      <p class="settings-hint">Leave blank to remove the conversation from its group.</p>
+      <p role="status"></p>
+      <button type="button" data-cancel class="btn-secondary">Cancel</button>
+      <button type="submit" class="btn-primary">Save group</button>
+    </form>`;
+  const input = dialog.querySelector('input');
+  const submit = dialog.querySelector('[type="submit"]');
+  const cancel = dialog.querySelector('[data-cancel]');
+  input.value = chat.group_name || '';
+  cancel.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', (event) => { if (submit.disabled) event.preventDefault(); });
+  dialog.addEventListener('close', () => { dialog.remove(); if (trigger?.isConnected) trigger.focus(); });
+  dialog.querySelector('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = cancel.disabled = input.disabled = true;
+    try {
+      const { group_name } = await (await apiFetch(`/chats/${encodeURIComponent(chatId)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group_name: input.value }),
+      })).json();
+      const withGroup = (entry) => entry.id === chatId ? { ...entry, group_name } : entry;
+      setChats(getChats().map(withGroup));
+      historySearch.chats = historySearch.chats.map(withGroup);
+      renderChatHistory(elements.searchChats?.value || '');
+      dialog.close();
+      elements.chatHistory.querySelector(`[data-chat-id="${CSS.escape(chatId)}"] .chat-item-menu-btn`)?.focus();
+      if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
+    } catch (error) {
+      dialog.querySelector('[role="status"]').textContent = error.message;
+    } finally {
+      submit.disabled = cancel.disabled = input.disabled = false;
+    }
+  });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
+function showContextMenu(chatId, x, y, trigger) {
   closeContextMenu();
   if (!_contextMenuEl) {
     _contextMenuEl = document.createElement('div');
     _contextMenuEl.className = 'chat-context-menu';
+    _contextMenuEl.setAttribute('role', 'group');
+    _contextMenuEl.setAttribute('aria-label', 'Conversation actions');
     document.body.appendChild(_contextMenuEl);
   }
-  var pinned = getPinnedIds();
-  var isPinned = pinned.indexOf(chatId) > -1;
+  const isPinned = getPinnedIds().includes(chatId);
+  const archive = !archivedView;
   _contextMenuEl.innerHTML = [
+    '<button data-action="open-tab"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Open in new Chat tab</button>',
     '<button data-action="rename"><i class="fa-solid fa-pen"></i> Rename</button>',
+    '<button data-action="group"><i class="fa-solid fa-folder" aria-hidden="true"></i> Move to group</button>',
+    '<button data-action="share"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i> Share or export</button>',
+    `<button data-action="archive"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> ${archive ? 'Archive' : 'Restore from archive'}</button>`,
     '<button data-action="pin"><i class="fa-solid fa-thumbtack"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
     '<div class="ctx-menu-divider"></div>',
     '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash"></i> Delete</button>'
   ].join('');
-  _contextMenuEl.style.left = Math.min(x, window.innerWidth - 180) + 'px';
-  _contextMenuEl.style.top = Math.min(y, window.innerHeight - 160) + 'px';
   _contextMenuEl.classList.add('show');
+  _contextMenuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
+  _contextMenuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - _contextMenuEl.offsetHeight - 8)) + 'px';
+  const buttons = [..._contextMenuEl.querySelectorAll('button')];
+  buttons[0]?.focus({ preventScroll: true });
+  _contextMenuEl.onkeydown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeContextMenu();
+      trigger?.focus({ preventScroll: true });
+      return;
+    }
+    const index = buttons.indexOf(document.activeElement);
+    if (index < 0) return;
+    let next;
+    if (event.key === 'ArrowDown') next = (index + 1) % buttons.length;
+    else if (event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = buttons.length - 1;
+    else return;
+    event.preventDefault();
+    buttons[next].focus();
+  };
 
   _contextMenuEl.querySelectorAll('button').forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.stopPropagation();
       var action = btn.dataset.action;
       closeContextMenu();
-      if (action === 'rename') startInlineRename(chatId);
+      if (action === 'open-tab') {
+        const tabId = openChatWorkspace(undefined, chatId);
+        if (tabId) document.getElementById(`tab-${tabId}`)?.focus();
+      } else if (action === 'rename') startInlineRename(chatId);
+      else if (action === 'group') openGroupDialog(chatId, trigger);
+      else if (action === 'share') openShareDialog(chatId, trigger);
+      else if (action === 'archive') archiveChat(chatId, archive);
       else if (action === 'pin') togglePin(chatId);
       else if (action === 'delete') deleteChat(chatId);
     });
   });
 
-  setTimeout(function() {
-    document.addEventListener('click', closeContextMenu, { once: true });
-  }, 0);
+  contextMenuLifetime = new AbortController();
+  const { signal } = contextMenuLifetime;
+  document.addEventListener('pointerdown', (event) => {
+    if (!_contextMenuEl.contains(event.target) && !trigger?.contains(event.target)) closeContextMenu();
+  }, { signal });
+  _contextMenuEl.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !_contextMenuEl.contains(event.relatedTarget)) closeContextMenu();
+  }, { signal });
 }
 
 function closeContextMenu() {
+  contextMenuLifetime?.abort();
+  contextMenuLifetime = undefined;
   if (_contextMenuEl) _contextMenuEl.classList.remove('show');
 }
 
@@ -183,17 +384,33 @@ function startInlineRename(chatId) {
 
 export function renderChatHistory(filter) {
   if (filter === undefined) filter = '';
-  var q = filter.trim().toLowerCase();
+  const q = filter.trim();
+  const useSearchResults = Boolean(q || archivedView || Object.keys(historyFilters).length);
   var container = elements.chatHistory;
   if (!container) return;
 
   container.innerHTML = '';
+  if (useSearchResults && (historySearch.query !== q || historySearch.archived !== archivedView || historySearch.status !== 'ready')) {
+    const status = document.createElement('p');
+    status.className = 'no-results';
+    status.setAttribute('role', 'status');
+    status.textContent = historySearch.query === q && historySearch.status === 'error'
+      ? 'Could not search history. Edit the query or press Enter to retry.' : 'Searching chat history…';
+    container.appendChild(status);
+    return;
+  }
   var pinnedIds = getPinnedIds();
-  var allChats = getChats();
+  var allChats = useSearchResults ? historySearch.chats : getChats();
   var pinnedChats = allChats.filter(function(c) { return pinnedIds.indexOf(c.id) > -1; });
   var unpinnedChats = allChats.filter(function(c) { return pinnedIds.indexOf(c.id) === -1; });
+  const groups = new Map();
+  for (const chat of unpinnedChats) {
+    if (!chat.group_name) continue;
+    if (!groups.has(chat.group_name)) groups.set(chat.group_name, []);
+    groups.get(chat.group_name).push(chat);
+  }
 
-  if (pinnedChats.length && !q) {
+  if (pinnedChats.length) {
     var pinLabel = document.createElement('div');
     pinLabel.className = 'chat-history-label';
     pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" style="font-size:9px;margin-right:4px"></i> Pinned';
@@ -201,11 +418,18 @@ export function renderChatHistory(filter) {
     pinnedChats.forEach(function(chat) { container.appendChild(buildChatItem(chat, true)); });
   }
 
-  var shownAny = false;
+  for (const [group, chats] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
+    const label = document.createElement('div');
+    label.className = 'chat-history-label';
+    label.textContent = group;
+    container.appendChild(label);
+    for (const chat of chats) container.appendChild(buildChatItem(chat, false));
+  }
+  var shownAny = groups.size > 0;
   var buckets = CHAT_BUCKETS;
   buckets.forEach(function(bucket) {
     var items = unpinnedChats.filter(function(c) {
-      return bucketFor(c.updated_at) === bucket && c.title.toLowerCase().indexOf(q) > -1;
+      return !c.group_name && bucketFor(c.updated_at) === bucket;
     });
     if (!items.length) return;
     shownAny = true;
@@ -219,9 +443,137 @@ export function renderChatHistory(filter) {
   if (!shownAny && !pinnedChats.length) {
     var empty = document.createElement('div');
     empty.className = 'no-results';
-    empty.textContent = allChats.length ? 'No chats match "' + filter + '"' : 'No conversations yet - start one below.';
+    empty.textContent = q ? 'No chats match "' + filter + '"'
+      : Object.keys(historyFilters).length ? 'No conversations match the filters.'
+      : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
     container.appendChild(empty);
   }
+}
+
+async function searchHistory() {
+  historySearchRequest?.abort();
+  const input = elements.searchChats;
+  const query = input?.value.trim() || '';
+  const archived = archivedView;
+  if (!query && !archived && !Object.keys(historyFilters).length) {
+    historySearch = { query: '', status: 'idle', chats: [] };
+    renderChatHistory('');
+    return;
+  }
+  const controller = new AbortController();
+  historySearchRequest = controller;
+  historySearch = { query, archived, status: 'loading', chats: [] };
+  renderChatHistory(query);
+  try {
+    const params = new URLSearchParams({ q: query, archived: String(archived), ...historyFilters });
+    const chats = await (await apiFetch(`/chats?${params}`, { signal: controller.signal })).json();
+    if (controller.signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
+    historySearch = { query, archived, status: 'ready', chats };
+  } catch {
+    if (controller.signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
+    historySearch = { query, archived, status: 'error', chats: [] };
+  }
+  renderChatHistory(query);
+}
+
+function openHistoryFilters(trigger) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-preview-dialog chat-history-filter-dialog';
+  dialog.setAttribute('aria-labelledby', 'chatHistoryFiltersTitle');
+  dialog.innerHTML = `
+    <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
+    <form>
+      <label>Model ID <input name="model" maxlength="200" autofocus></label>
+      <label>Conversation group <input name="group_name" maxlength="80"></label>
+      <label>Project <select name="project_id"><option value="">All projects</option></select></label>
+      <p class="settings-hint" aria-live="polite" data-project-list-status></p>
+      <button type="button" class="btn-secondary" data-project-list-retry hidden>Retry loading projects</button>
+      <label>Message tag <input name="tag" maxlength="40"></label>
+      <label>Source URL or ID <input name="source" maxlength="500"></label>
+      <label>Updated on or after (UTC) <input name="updated_since" type="date"></label>
+      <label>Updated on or before (UTC) <input name="updated_through" type="date"></label>
+      <p role="status"></p>
+      <div>
+        <button type="button" data-clear class="btn-secondary">Clear filters</button>
+        <button type="button" data-cancel class="btn-secondary">Cancel</button>
+        <button type="submit" class="btn-primary">Apply filters</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector('form');
+  const projectPicker = form.elements.namedItem('project_id');
+  if (historyFilters.project_id) projectPicker.add(new Option('Selected project', historyFilters.project_id));
+  for (const [key, value] of Object.entries(historyFilters)) form.elements.namedItem(key).value = value;
+  const projectStatus = dialog.querySelector('[data-project-list-status]');
+  const retryProjects = dialog.querySelector('[data-project-list-retry]');
+  const lifetime = new AbortController();
+  const projectLists = [
+    { path: '/projects', projects: null, suffix: '' },
+    { path: '/projects?archived=true', projects: null, suffix: ' (archived)' },
+  ];
+  let loadingProjects = false;
+
+  function renderProjectOptions() {
+    const current = projectPicker.value;
+    const selectedLabel = projectPicker.selectedOptions[0]?.textContent || 'Selected project';
+    const options = new Map();
+    for (const { projects, suffix } of projectLists) {
+      for (const project of projects || []) {
+        if (!options.has(project.id)) options.set(project.id, new Option(project.name + suffix, project.id));
+      }
+    }
+    if (current && !options.has(current)) options.set(current, new Option(selectedLabel, current));
+    projectPicker.replaceChildren(new Option('All projects', ''), ...options.values());
+    projectPicker.value = current;
+  }
+
+  async function loadProjects() {
+    if (loadingProjects) return;
+    loadingProjects = true;
+    retryProjects.setAttribute('aria-disabled', 'true');
+    projectStatus.textContent = 'Loading projects…';
+    await Promise.allSettled(projectLists.filter((source) => source.projects === null).map(async (source) => {
+      const { projects } = await (await apiFetch(source.path, { signal: lifetime.signal })).json();
+      if (!Array.isArray(projects)) throw new Error('Invalid project list.');
+      if (lifetime.signal.aborted) return;
+      source.projects = projects;
+      renderProjectOptions();
+    }));
+    if (lifetime.signal.aborted) return;
+    loadingProjects = false;
+    retryProjects.removeAttribute('aria-disabled');
+    const missing = projectLists.filter((source) => source.projects === null).length;
+    projectStatus.textContent = missing === projectLists.length ? 'Could not load projects.'
+      : missing ? 'Some project choices could not be loaded.' : '';
+    if (!missing && document.activeElement === retryProjects) projectPicker.focus();
+    retryProjects.hidden = !missing;
+  }
+  retryProjects.addEventListener('click', loadProjects);
+  const apply = (filters) => {
+    historyFilters = filters;
+    trigger.textContent = Object.keys(filters).length ? `Filters (${Object.keys(filters).length})` : 'Filters';
+    dialog.close();
+    searchHistory();
+  };
+  dialog.querySelector('[data-clear]').addEventListener('click', () => apply({}));
+  dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    lifetime.abort();
+    dialog.remove();
+    if (trigger.isConnected) trigger.focus();
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const filters = Object.fromEntries([...new FormData(form)]
+      .map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+    if (filters.updated_since && filters.updated_through && filters.updated_since > filters.updated_through) {
+      dialog.querySelector('[role="status"]').textContent = 'Choose a start date on or before the end date.';
+      return;
+    }
+    apply(filters);
+  });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  loadProjects();
 }
 
 function buildChatItem(chat, isPinned) {
@@ -243,7 +595,7 @@ function buildChatItem(chat, isPinned) {
     '<span>' + escapeHtml(chat.title) + '</span>',
     summaryHtml,
     '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack"></i></span>',
-    '<button class="chat-item-menu-btn" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis"></i></button>'
+    '<button type="button" class="chat-item-menu-btn" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 
   var openHandler = function(e) {
@@ -251,8 +603,9 @@ function buildChatItem(chat, isPinned) {
     if (e.target.closest('.chat-item-menu-btn')) {
       e.stopPropagation();
       e.preventDefault();
-      var rect = e.target.closest('.chat-item-menu-btn').getBoundingClientRect();
-      showContextMenu(chat.id, rect.right - 160, rect.bottom + 4);
+      const trigger = e.target.closest('.chat-item-menu-btn');
+      const rect = trigger.getBoundingClientRect();
+      showContextMenu(chat.id, rect.right - 160, rect.bottom + 4, trigger);
       return;
     }
     e.preventDefault();
@@ -271,44 +624,13 @@ function buildChatItem(chat, isPinned) {
 }
 
 export async function openChat(chatId) {
-  // Abort any in-flight generation BEFORE wiping the message DOM, so the
-  // orphaned stream can't render into (or persist state into) the new chat.
-  try { await callChatModule('stopGeneration'); } catch (_) { /* chat module not loaded yet */ }
   closeProfilePopup();
+  if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
+  const load = beginChatHistoryLoad();
+  switchTab('main');
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
-  setActiveChatId(chatId);
-  renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
-
-  var welcomeEl = document.getElementById('welcomeScreen');
-  var messagesEl = document.getElementById('messages');
-  var errorEl = document.getElementById('errorState');
-  var skeletonEl = document.getElementById('skeletonWrap');
-  if (welcomeEl) welcomeEl.classList.add('hidden');
-  if (messagesEl) messagesEl.classList.add('hidden');
-  if (errorEl) errorEl.classList.add('hidden');
-  if (skeletonEl) skeletonEl.classList.remove('hidden');
-
-  try {
-    var res = await apiFetch('/chats/' + chatId);
-    var chat = await res.json();
-    var allModels = getModels();
-    if (allModels) {
-      var model = allModels.find(function(m) { return m.id === chat.model; });
-      if (model) selectModel(model, { silent: true });
-    }
-    setMessages(chat.messages);
-    if (skeletonEl) skeletonEl.classList.add('hidden');
-    if (messagesEl) messagesEl.classList.remove('hidden');
-    await callChatModule('renderMessages');
-    await callChatModule('scrollToBottom', false);
-  } catch (err) {
-    if (skeletonEl) skeletonEl.classList.add('hidden');
-    if (errorEl) errorEl.classList.remove('hidden');
-    var strongEl = errorEl ? errorEl.querySelector('strong') : null;
-    var pEl = errorEl ? errorEl.querySelector('p') : null;
-    if (strongEl) strongEl.textContent = 'Could not load this conversation.';
-    if (pEl) pEl.textContent = err.message;
-  }
+  const chatModule = await getChatModule();
+  return chatModule.openConversation(chatId, load);
 }
 
 var pendingDeleteChatId = null;
@@ -353,22 +675,36 @@ export function initSidebar() {
   elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
   elements.collapseSidebar?.addEventListener('click', toggleSidebarCollapse);
   elements.expandSidebar?.addEventListener('click', toggleSidebarCollapse);
-  var collapsed = getSidebarCollapsed();
-  if (elements.sidebar) elements.sidebar.classList.toggle('collapsed', collapsed);
-  if (elements.expandSidebar) elements.expandSidebar.classList.toggle('hidden', !collapsed);
-  if (elements.collapseSidebar) {
-    elements.collapseSidebar.setAttribute('aria-expanded', String(!collapsed));
-    elements.collapseSidebar.setAttribute('aria-label', collapsed ? 'Expand navigation rail' : 'Collapse sidebar');
-  }
+  initSidebarLayout();
   elements.mobileSidebarToggle?.addEventListener('click', openMobileSidebar);
+  elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
+  document.addEventListener('sangam:tab-changed', closeMobileSidebar);
   elements.sidebarScrim?.addEventListener('click', closeMobileSidebar);
-  elements.searchChats?.addEventListener('input', function() { renderChatHistory(elements.searchChats.value); });
+  const searchLater = debounce(searchHistory, 180);
+  elements.searchChats?.addEventListener('input', () => {
+    historySearchRequest?.abort();
+    historySearch = { query: '', status: 'idle', chats: [] };
+    renderChatHistory(elements.searchChats.value);
+    searchLater();
+  });
+  elements.searchChats?.addEventListener('keydown', (event) => { if (event.key === 'Enter') searchHistory(); });
+  elements.archiveToggle?.addEventListener('click', () => {
+    archivedView = !archivedView;
+    elements.archiveToggle.setAttribute('aria-pressed', String(archivedView));
+    searchHistory();
+  });
+  elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
 
   document.getElementById('confirmCancel')?.addEventListener('click', hideConfirm);
   document.getElementById('confirmOverlay')?.addEventListener('click', function(e) {
     if (e.target === document.getElementById('confirmOverlay')) hideConfirm();
   });
   document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
+        && elements.sidebar.contains(document.activeElement)) {
+      closeMobileSidebar();
+      elements.mobileSidebarToggle?.focus();
+    }
     var overlay = document.getElementById('confirmOverlay');
     if (e.key === 'Escape' && overlay && !overlay.classList.contains('hidden')) hideConfirm();
     if (e.key === 'Escape') closeContextMenu();
@@ -383,6 +719,7 @@ export function initSidebar() {
       setPinnedIds(pinned);
       setChats(getChats().filter(function(c) { return c.id !== chatId; }));
       if (getActiveChatId() === chatId) await callChatModule('startNewChat');
+      await callChatModule('discardComposerDraft', chatId);
       renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
       showToast({ type: 'success', message: 'Chat deleted.' });
     } catch (err) {

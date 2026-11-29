@@ -11,50 +11,20 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] automations/ui.js loaded');
 
-// The list endpoint does not return config, and there is no single-GET
-// endpoint, so we keep a client-side cache of configs (populated on create)
-// to prefill the edit form. localStorage so it survives reloads.
-const CONFIG_CACHE_KEY = 'sangam:automation-configs';
-
-function readConfigCache() {
-  try {
-    return JSON.parse(localStorage.getItem(CONFIG_CACHE_KEY) || '{}');
-  } catch {
-    return {};
-  }
-}
-
-function writeConfigCache(id, config) {
-  try {
-    const cache = readConfigCache();
-    cache[id] = config;
-    localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(cache));
-  } catch { /* noop */ }
-}
-
-function dropConfigCache(id) {
-  try {
-    const cache = readConfigCache();
-    delete cache[id];
-    localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(cache));
-  } catch { /* noop */ }
-}
-
-let modelsCache = null;
+const automationMounts = new WeakMap();
 
 async function getModels() {
-  if (modelsCache) return modelsCache;
   try {
     const data = await (await apiFetch('/models')).json();
-    modelsCache = data.models || data || [];
+    const entries = data.models || data;
+    return Array.isArray(entries) ? entries : [];
   } catch {
-    modelsCache = [];
+    return [];
   }
-  return modelsCache;
 }
 
 function triggerLabel(trigger) {
@@ -106,6 +76,7 @@ function humanizeLast(iso) {
 }
 
 export async function renderAutomations(bodyEl) {
+  automationMounts.set(bodyEl, { listRevision: 0, running: new Set() });
   bodyEl.innerHTML = `
     <div class="agent-hub automations">
       <div class="hub-header">
@@ -122,8 +93,13 @@ export async function renderAutomations(bodyEl) {
 
 async function loadAutomations(bodyEl) {
   const wrap = bodyEl.querySelector('#autoList');
+  const mount = automationMounts.get(bodyEl);
+  const revision = ++mount.listRevision;
+  const ownsList = () => wrap.isConnected && automationMounts.get(bodyEl) === mount
+    && mount.listRevision === revision;
   try {
     const data = await (await apiFetch('/automations')).json();
+    if (!ownsList()) return;
     const autos = data.automations || [];
     if (!autos.length) {
       wrap.innerHTML = '<p class="settings-hint">No automations yet. Create one to run tasks on a schedule.</p>';
@@ -150,7 +126,7 @@ async function loadAutomations(bodyEl) {
           <span title="Next run"><i class="fa-solid fa-calendar-clock"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run now</button>
+          <button class="btn-primary btn-sm" data-act="run"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
         </div>
@@ -161,58 +137,59 @@ async function loadAutomations(bodyEl) {
       const id = card.dataset.id;
       const auto = autos.find((x) => x.id === id);
       card.querySelector('[data-act="run"]')?.addEventListener('click', async (e) => {
+        if (mount.running.has(id)) return;
+        mount.running.add(id);
+        bodyEl.setAttribute('data-workspace-pending-action', '');
         const btn = e.currentTarget;
         btn.disabled = true;
         try {
-          await apiFetch(`/automations/${id}/run`, { method: 'POST' });
-          showToast({ type: 'success', title: 'Automation started' });
-          await loadAutomations(bodyEl); // refresh last/next run
+          const result = await (await apiFetch(`/automations/${encodeURIComponent(id)}/run`, { method: 'POST' })).json();
+          if (!result.ok) throw new Error(result.error || 'The server could not run this automation.');
+          if (bodyEl.isConnected) {
+            showToast({ type: 'success', title: result.note ? 'Automation submitted' : 'Automation completed', message: result.note });
+            await loadAutomations(bodyEl);
+          }
         } catch (err) {
-          showToast({ type: 'error', title: 'Run failed', message: err?.message });
+          if (bodyEl.isConnected) showToast({ type: 'error', title: 'Run failed', message: err?.message });
         } finally {
-          btn.disabled = false;
+          mount.running.delete(id);
+          if (automationMounts.get(bodyEl) === mount) {
+            bodyEl.toggleAttribute('data-workspace-pending-action', mount.running.size > 0);
+            const current = bodyEl.querySelector(`[data-id="${CSS.escape(id)}"] [data-act="run"]`);
+            if (current) current.disabled = false;
+          }
         }
       });
-      card.querySelector('[data-act="toggle"]')?.addEventListener('change', async (e) => {
-        const cache = readConfigCache();
-        if (!(id in cache)) {
-          // No cached config and no backend endpoint to fetch it — a blind
-          // PUT would wipe the task/message. Open edit instead so the user
-          // can see and re-enter it.
-          e.target.checked = !e.target.checked; // revert the switch visually
-          showToast({ type: 'info', title: 'Task not cached', message: 'Re-enter the task/message below, then save.' });
-          openForm(bodyEl, { ...auto, config: {} });
-          return;
-        }
+      card.querySelector('[data-act="toggle"]')?.addEventListener('change', async (event) => {
+        const toggle = event.currentTarget;
+        const enabled = toggle.checked;
+        toggle.disabled = true;
         try {
-          const config = cache[id];
-          await apiFetch(`/automations/${id}`, {
+          const path = `/automations/${encodeURIComponent(id)}`;
+          const { name, trigger, action, config } = await (await apiFetch(path)).json();
+          if (!config || typeof config !== 'object' || Array.isArray(config)) {
+            throw new Error('The automation’s settings are unavailable.');
+          }
+          await apiFetch(path, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: auto.name,
-              trigger: auto.trigger,
-              action: auto.action,
-              config,
-              enabled: e.target.checked,
-            }),
+            body: JSON.stringify({ name, trigger, action, config, enabled }),
           });
-          showToast({ type: 'success', title: e.target.checked ? 'Automation enabled' : 'Automation paused' });
+          showToast({ type: 'success', title: enabled ? 'Automation enabled' : 'Automation paused' });
           await loadAutomations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
-          await loadAutomations(bodyEl); // revert on failure
+          toggle.checked = !enabled;
+          toggle.disabled = false;
         }
       });
       card.querySelector('[data-act="edit"]')?.addEventListener('click', () => {
-        const cache = readConfigCache();
-        openForm(bodyEl, { ...auto, config: cache[id] || {} });
+        openForm(bodyEl, auto);
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         if (!confirm(`Delete automation "${card.querySelector('strong').textContent}"?`)) return;
         try {
           await apiFetch(`/automations/${id}`, { method: 'DELETE' });
-          dropConfigCache(id);
           showToast({ type: 'success', title: 'Automation deleted' });
           await loadAutomations(bodyEl);
         } catch (err) {
@@ -221,13 +198,17 @@ async function loadAutomations(bodyEl) {
       });
     });
   } catch (e) {
+    if (!ownsList()) return;
     wrap.innerHTML = `<p class="settings-hint">Could not load automations: ${escapeHtml(e?.message || e)}</p>`;
   }
 }
 
-async function openForm(bodyEl, auto) {
+function openForm(bodyEl, auto) {
   const wrap = bodyEl.querySelector('#autoFormWrap');
-  const models = await getModels();
+  if (wrap.querySelector('[aria-busy="true"]')) return;
+  const previous = wrap.querySelector('form');
+  if (previous?.dataset.workspaceDraft === 'true' && !window.confirm('Discard unsaved automation changes?')) return;
+  if (previous) setWorkspaceDraftStatus(previous, false);
   const isEdit = !!auto;
   const cfg = auto?.config || {};
   const trigger = auto?.trigger || 'daily';
@@ -260,14 +241,13 @@ async function openForm(bodyEl, auto) {
         <label>Task<textarea name="task" rows="4" class="provider-key-input" placeholder="What should the agent do?">${escapeHtml(cfg.task || '')}</textarea></label>
         <label>Model<select name="model" class="provider-key-input">
           <option value="">Default model</option>
-          ${models.map((m) => `<option value="${escapeHtml(m.id)}"${cfg.model === m.id ? ' selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
+          ${cfg.model ? `<option value="${escapeHtml(cfg.model)}" selected>${escapeHtml(cfg.model)}</option>` : ''}
         </select></label>
       </div>
       <div id="autoChatFields" class="${action === 'chat' ? '' : 'hidden'}">
         <label>Message<textarea name="message" rows="4" class="provider-key-input" placeholder="The message to send…">${escapeHtml(cfg.message || '')}</textarea></label>
       </div>
       <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ?? true ? ' checked' : ''}> <span><strong>Enabled</strong><small>Run on schedule</small></span></label>
-      ${isEdit && !Object.keys(cfg).length ? '<p class="settings-hint"><i class="fa-solid fa-circle-info"></i> Task/message was not cached for this automation — re-enter it above or it will be saved empty.</p>' : ''}
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
         <button type="button" class="btn-secondary btn-sm" id="autoFormCancel">Cancel</button>
@@ -280,6 +260,35 @@ async function openForm(bodyEl, auto) {
   const actionSel = wrap.querySelector('#autoAction');
   const agentFields = wrap.querySelector('#autoAgentFields');
   const chatFields = wrap.querySelector('#autoChatFields');
+  const name = form.elements.namedItem('name');
+  const model = form.elements.namedItem('model');
+  const submit = form.querySelector('[type="submit"]');
+  let automationId = auto?.id;
+  let savedAction = auto?.action;
+  let savedConfig = cfg;
+
+  const fingerprint = () => JSON.stringify([...new FormData(form)]);
+  let baseline = fingerprint();
+  let saving = false;
+  const syncDraft = () => setWorkspaceDraftStatus(form, saving || fingerprint() !== baseline);
+  const closeForm = () => {
+    const ownedFocus = form.contains(document.activeElement)
+      || (document.activeElement === document.body && form.getClientRects().length > 0);
+    setWorkspaceDraftStatus(form, false);
+    wrap.replaceChildren();
+    if (ownedFocus) bodyEl.querySelector('#autoNew').focus();
+  };
+  form.addEventListener('input', syncDraft);
+  form.addEventListener('change', syncDraft);
+  syncDraft();
+  void getModels().then((models) => {
+    if (!form.isConnected) return;
+    const selected = model.value;
+    const choices = models.filter((item) => typeof item?.id === 'string' && item.id);
+    model.replaceChildren(new Option('Default model', ''), ...choices.map((item) => new Option(item.name || item.id, item.id)));
+    if (selected && !choices.some((item) => item.id === selected)) model.add(new Option(selected, selected));
+    model.value = selected;
+  });
 
   triggerSel?.addEventListener('change', () => {
     cronWrap.classList.toggle('hidden', triggerSel.value !== 'custom');
@@ -288,10 +297,14 @@ async function openForm(bodyEl, auto) {
     agentFields.classList.toggle('hidden', actionSel.value !== 'agent');
     chatFields.classList.toggle('hidden', actionSel.value !== 'chat');
   });
-  wrap.querySelector('#autoFormCancel')?.addEventListener('click', () => { wrap.innerHTML = ''; });
+  const cancel = wrap.querySelector('#autoFormCancel');
+  cancel.addEventListener('click', () => {
+    if (!saving && (fingerprint() === baseline || window.confirm('Discard unsaved automation changes?'))) closeForm();
+  });
 
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (saving) return;
     const fd = new FormData(form);
     const triggerChoice = fd.get('trigger');
     let triggerVal = triggerChoice;
@@ -303,21 +316,22 @@ async function openForm(bodyEl, auto) {
       }
     }
     const actionVal = fd.get('action');
-    let config = {};
+    const config = savedAction === actionVal ? { ...savedConfig } : {};
     if (actionVal === 'agent') {
       const task = (fd.get('task') || '').trim();
       if (!task) {
         showToast({ type: 'error', title: 'Task required for agent action' });
         return;
       }
-      config = { task, model: fd.get('model') || null };
+      config.task = task;
+      config.model = fd.get('model') || null;
     } else {
       const message = (fd.get('message') || '').trim();
       if (!message) {
         showToast({ type: 'error', title: 'Message required for chat action' });
         return;
       }
-      config = { message };
+      config.message = message;
     }
     const payload = {
       name: fd.get('name'),
@@ -326,30 +340,46 @@ async function openForm(bodyEl, auto) {
       config,
       enabled: !!fd.get('enabled'),
     };
+    const submitted = fingerprint();
+    const updating = Boolean(automationId);
+    saving = true;
+    form.setAttribute('aria-busy', 'true');
+    form.setAttribute('data-workspace-pending-action', '');
+    submit.disabled = cancel.disabled = true;
+    syncDraft();
     try {
-      let id = auto?.id;
-      if (isEdit) {
-        await apiFetch(`/automations/${id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        showToast({ type: 'success', title: 'Automation updated' });
-      } else {
-        const res = await (await apiFetch('/automations', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })).json();
-        id = res.id;
-        showToast({ type: 'success', title: 'Automation created' });
-      }
-      if (id) writeConfigCache(id, config);
-      wrap.innerHTML = '';
+      const path = updating ? `/automations/${encodeURIComponent(automationId)}` : '/automations';
+      const response = await apiFetch(path, {
+        method: updating ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!updating) automationId = (await response.json()).id;
+      if (!form.isConnected) return;
+      savedAction = actionVal;
+      savedConfig = config;
+      baseline = submitted;
+      showToast({ type: 'success', title: updating ? 'Automation updated' : 'Automation created' });
       await loadAutomations(bodyEl);
+      if (!form.isConnected) return;
+      if (fingerprint() === submitted) {
+        closeForm();
+      } else {
+        form.querySelector('h4').textContent = 'Edit automation';
+        submit.textContent = 'Save';
+      }
     } catch (err) {
-      showToast({ type: 'error', title: 'Save failed', message: err?.message });
+      if (form.isConnected) showToast({ type: 'error', title: 'Save failed', message: err?.message });
+    } finally {
+      if (form.isConnected) {
+        saving = false;
+        form.setAttribute('aria-busy', 'false');
+        form.removeAttribute('data-workspace-pending-action');
+        submit.disabled = cancel.disabled = false;
+        syncDraft();
+      }
     }
   });
   wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  name.focus({ preventScroll: true });
 }

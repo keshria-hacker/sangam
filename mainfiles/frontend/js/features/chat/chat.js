@@ -4,1013 +4,3127 @@
 
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
-import { escapeHtml, formatTime, nowTime, formatBytes, extOf } from '../../shared/utils.js';
-import { renderMarkdown, renderMarkdownStream, finalizeMarkdownRender, clearStreamCache } from '../../shared/markdown.js';
+import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
+import { getDraftRecoveryPreference, readWorkspaceDrafts, saveRecoverableDrafts } from './draft_recovery.js';
 import {
-  getMessages, setMessages, getActiveChatId, setActiveChatId,
-  getSelectedModel, selectModel, getModels, getAttachedFiles, setAttachedFiles,
-  getLastUserText, setLastUserText, getIsGenerating, setIsGenerating,
-  getAbortController, setAbortController, getWebSearchEnabled, setWebSearchEnabled,
-  getMaxTokens, getReasoningEffort, getTemperature,
-  getAgentModeEnabled, setAgentModeEnabled,
-  getThinkingDisplay,
+  createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, subscribeProviders,
+  subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
   getChats, setChats,
-  resetChatState
 } from '../../core/state.js';
+import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
 import { getSetting } from '../../shared/settings_store.js';
 import {
-  buildMessageNode,
+  CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getMode, getModelToolSelection, getModelToolsSkipped,
+  getPinnedSampling, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
+  samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
+} from '../composer/popovers.js';
+import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
+import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
+  modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
+import { getActiveTabId, switchTab } from '../tabs/tabs.js';
+import {
+  createMessageRenderer,
+  loadChatImage,
   getProviderInfo,
   setThinkingPhase,
   showReasoningInNode,
   showToolCallInNode,
   showCitationInNode,
   showArtifactInNode,
-  showMediaInNode,
-  bindChatActions,
+  replaceLiveReply,
+  releaseInlineChatAudio, wireChatAttachments,
 } from './message_view.js';
-import {
-  initAutoscroll,
-  nearBottomDist,
-  onChatScroll,
-  resumeFollow,
-  scrollToBottom as coreScrollToBottom,
-  scrollToBottomIfNearBottom,
-  updateJumpBtn,
-  isFollowingStream,
-  setFollowingStream,
-} from './autoscroll.js';
+import { createAutoscroll } from './autoscroll.js';
+import { orderedProjectSources, SOURCE_PRIORITY } from '../knowledge/project_sources.js';
+import { startChatStreamMetrics } from '../analytics/stream_metrics.js';
 
-// Re-exported for app.js, which treats chat.js as the chat feature facade.
-export { buildMessageNode };
-console.log('[Module] chat.js loaded');
+const PREVIEW_BYTES = 4096;
+const TEXT_PREVIEW_TYPES = new Set(['txt', 'md', 'csv', 'json', 'html', 'xml', 'py', 'java', 'js', 'c', 'cpp', 'cs', 'go', 'rs', 'php', 'sql', 'r']);
+const CHAT_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
+const CHAT_AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'webm', 'ogg', 'm4a']);
+const CHAT_AUDIO_CONTENT_TYPE = 'application/vnd.sangam.chat-audio+json';
+const CHAT_WAV_MIMES = new Set(['', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave']);
+const MAX_CHAT_WAV_BYTES = 2 * 1024 * 1024;
+const MAX_CHAT_FILES = 10;
+const MAX_CHAT_PROMPT_LENGTH = 100_000;
+const tokenEncoder = new TextEncoder();
+const historyTokenEstimates = new WeakMap();
+const CHAT_AUDIO_CLIPBOARD_NAMES = new Map([
+  ['audio/wav', 'pasted.wav'], ['audio/mpeg', 'pasted.mp3'], ['audio/webm', 'pasted.webm'],
+  ['audio/ogg', 'pasted.ogg'], ['audio/mp4', 'pasted.m4a'],
+]);
+const CHAT_IMAGE_CLIPBOARD_NAMES = new Map([
+  ['image/png', 'pasted.png'], ['image/jpeg', 'pasted.jpg'], ['image/webp', 'pasted.webp'], ['image/gif', 'pasted.gif'],
+]);
 
-
-let elements = {};
-
-// Monotonic generation counter — prevents a stale minimum-duration
-// pause in one runGeneration() from resetting the button while a
-// newer generation is already in progress.
-let _genCounter = 0;
-
-/**
- * Initialize DOM references.
- */
-export function initElements() {
-  elements = {
-    chatScroll: $('#chatScroll'),
-    chatColumn: $('#chatColumn'),
-    welcomeScreen: $('#welcomeScreen'),
-    messages: $('#messages'),
-    skeletonWrap: $('#skeletonWrap'),
-    errorState: $('#errorState'),
-    errorDetailToggle: $('#errorDetailToggle'),
-    retryBtn: $('#retryBtn'),
-    scrollBottomBtn: $('#scrollBottomBtn'),
-    backendDownState: $('#backendDownState'),
-    fileChips: $('#fileChips'),
-    attachBtn: $('#attachBtn'),
-    fileInput: $('#fileInput'),
-    messageInput: $('#messageInput'),
-    sendBtn: $('#sendBtn'),
-    stopBtn: $('#stopBtn'),
-    // Phase 8 B4: temp/token/reasoning pills removed — Tune popover owns them.
-  };
-}
-
-/**
- * Set unified send/stop button visual state.
- * - idle:       accent bg, ▲ send-arrow (sendBtn visible, stopBtn hidden)
- * - generating: red bg, ⏹ stop icon   (stopBtn visible, sendBtn hidden)
- *
- * Uses TWO separate buttons and toggles visibility — eliminates all
- * CSS-cascade issues, transition blending, and class-toggling bugs.
- */
-function setSendButtonState(generating) {
-  const sendBtn = document.getElementById('sendBtn');
-  const stopBtn = document.getElementById('stopBtn');
-  if (!sendBtn || !stopBtn) return;
-
-  if (generating) {
-    sendBtn.style.display = 'none';
-    stopBtn.style.display = '';
-    document.title = 'Generating… — Sangam';
-  } else {
-    sendBtn.style.display = '';
-    stopBtn.style.display = 'none';
-    document.title = 'Sangam — Universal AI Chat Platform';
+function readStreamCitation(event) {
+  const metadata = event.metadata?.citation ?? event.metadata;
+  if (metadata && typeof metadata === 'object' && !Array.isArray(metadata) && Object.keys(metadata).length) {
+    return { ...metadata, text: metadata.text ?? event.content };
+  }
+  try {
+    const legacy = JSON.parse(event.content);
+    return legacy && typeof legacy === 'object' && !Array.isArray(legacy) && Object.keys(legacy).length ? legacy : null;
+  } catch {
+    return null;
   }
 }
 
-/**
- * Phase-aware response status helper.
- * Updates the assistant message node with the current response phase.
- * (Implementation lives in message_view.js: setThinkingPhase et al.)
- */
-export function renderMessages() {
-  const messages = getMessages();
-  const container = elements.messages;
-  if (!container) return;
-
-  container.innerHTML = '';
-  messages.forEach((m) => container.appendChild(buildMessageNode(m)));
-
-  // Full re-render resets auto-scroll to "following latest".
-  setFollowingStream(true);
-  updateJumpBtn();
-}
-
-/**
- * Render attached-file chips above the composer.
- */
-export function renderFileChips() {
-  const container = elements.fileChips;
-  if (!container) return;
-
-  const files = getAttachedFiles();
-  container.innerHTML = '';
-
-  files.forEach((f) => {
-    const info = FILE_ICON_MAP[f.ext] || { icon: 'fa-file', color: '#9AA1AC' };
-    const chip = document.createElement('div');
-    chip.className = 'file-chip';
-    const thumb = f.imageUrl
-      ? `<img class="file-chip-thumb" src="${escapeHtml(f.imageUrl)}" alt="">`
-      : `<span class="file-chip-icon" style="background:${info.color}"><i class="fa-solid ${f.uploading ? 'fa-spinner fa-spin' : info.icon}"></i></span>`;
-    chip.innerHTML = `
-      ${thumb}
-      <span class="file-chip-info">
-        <span class="file-chip-name">${escapeHtml(f.name)}</span>
-        <span class="file-chip-size">${f.uploading ? 'Uploading…' : formatBytes(f.size)}</span>
-      </span>
-      <button class="file-chip-remove" aria-label="Remove file"><i class="fa-solid fa-xmark"></i></button>
-    `;
-
-    chip.querySelector('.file-chip-remove').addEventListener('click', () => {
-      const updated = getAttachedFiles().filter((x) => x.localId !== f.localId);
-      setAttachedFiles(updated);
-      renderFileChips();
-    });
-
-    container.appendChild(chip);
+function encodeChatWav(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result.split(',', 2)[1]));
+    reader.addEventListener('error', () => reject(reader.error));
+    reader.readAsDataURL(file);
   });
 }
 
-/**
- * Handle file selection and upload.
- */
-export async function handleFileSelection(fileList) {
-  const accepted = [];
-  let rejected = 0;
+function estimateTextTokens(text) {
+  const length = /[^\u0000-\u007f]/.test(text) ? tokenEncoder.encode(text).length : text.length;
+  return Math.ceil(length / 4);
+}
 
-  Array.from(fileList).forEach((file) => {
-    const ext = extOf(file.name);
-    if (!FILE_ICON_MAP[ext]) {
-      rejected++;
-      return;
+function estimateMessageTokens(message) {
+  const text = message.content || '';
+  const cached = historyTokenEstimates.get(message);
+  if (cached?.text === text) return cached.tokens;
+  const tokens = estimateTextTokens(text) + 4;
+  historyTokenEstimates.set(message, { text, tokens });
+  return tokens;
+}
+
+export function createChatWorkspace(state, findRoot, tabId = 'main', {
+  canRecover = () => false, initialModelId = '', onModelChange = () => {},
+  initialTune, onTuneChange, initialTaskMode, onTaskModeChange,
+} = {}) {
+  const isPinned = tabId === 'main';
+  const {
+    getMessages, setMessages, subscribeMessages, getActiveChatId, setActiveChatId, subscribeActiveChatId, getChatHistoryLoad,
+    beginChatHistoryLoad,
+    getAttachedFiles, setAttachedFiles, getLastUserText, setLastUserText, getIsGenerating, setIsGenerating,
+    getAbortController, setAbortController, getAgentModeEnabled, resetChatState,
+    getWebSearchEnabled, setWebSearchEnabled, subscribeWebSearchEnabled,
+  } = state;
+
+  let workspaceModelId = initialModelId;
+  let requestedTaskMode = isChatPreset(initialTaskMode) ? initialTaskMode : 'chat';
+  let effectiveTaskMode = 'chat';
+  function getWorkspaceModel() {
+    const selected = getSelectedModel();
+    if (isPinned) return selected;
+    const models = getModels();
+    if (workspaceModelId) return models.find(({ id }) => id === workspaceModelId);
+    return models.find(({ id }) => id === selected?.id) || models[0];
+  }
+  const buildMessageNode = createMessageRenderer({
+    getMessages, subscribeMessages, getSelectedModel: getWorkspaceModel, getActiveChatId,
+    getIsGenerating, regenerate, continueResponse, branchWithModel,
+    resolveMessageModel: (id) => getModels().find((model) => model.id === id),
+    quoteMessage, openMessageLabels, copyMessageLink, exportMessage,
+    editMessage, branchMessage,
+    getProjectId: () => activeProjectId,
+    saveProjectReply,
+  });
+
+
+  let elements = {};
+  let autoscroll;
+  let chatListeners;
+  let workspaceTune;
+  let workspaceToolSelection = null;
+  let syncWorkspaceToolSelection;
+  let syncModelPicker;
+  let knownHistoryRevision;
+  let knownProjectContext;
+  let instructionsDialog;
+  let findDialog;
+  let modelBranchDialog;
+  let messageLabelsDialog;
+  let projectSourceDialog;
+  let budgetDialog;
+  let sendAttempt = 0;
+  let budgetNotes = [];
+  let activeProjectId;
+  let projectAllowsModelTools = true;
+  let projectUsesMemory = false;
+  let chatUsesSavedMemory = true;
+  let projectSource;
+  let replyMediaChoice;
+  let attachmentPreviewDialog;
+  let displayedChatId;
+  let failedTurnRead;
+  let failedTurnView;
+  const conversationScrollPositions = new Map();
+  const composerDrafts = new Map();
+  const interruptedReplies = new WeakMap();
+
+  // Monotonic generation counter — prevents a stale minimum-duration
+  // pause in one runGeneration() from resetting the button while a
+  // newer generation is already in progress.
+  let _genCounter = 0;
+
+  /**
+   * Initialize DOM references.
+   */
+  function initElements() {
+    const root = findRoot();
+    const find = (id) => root.querySelector(`[data-chat-field="${id}"], #${id}`);
+    elements = {
+      chatScroll: find('chatScroll'),
+      chatColumn: find('chatColumn'),
+      welcomeScreen: find('welcomeScreen'),
+      messages: find('messages'),
+      skeletonWrap: find('skeletonWrap'),
+      errorState: find('errorState'),
+      retryBtn: find('retryBtn'),
+      failedTurnBtn: find('chatFailedTurnBtn'),
+      scrollBottomBtn: find('scrollBottomBtn'),
+      backendDownState: find('backendDownState'),
+      fileChips: find('fileChips'),
+      attachBtn: find('attachBtn'),
+      fileInput: find('fileInput'),
+      messageInput: find('messageInput'),
+      sendBtn: find('sendBtn'),
+      stopBtn: find('stopBtn'),
+      composer: find('composer'),
+      tokenCounter: find('tokenCounter'),
+      providerNotice: find('chatProviderNotice'),
+      replyMediaControl: find('chatReplyMediaControl'),
+      replyMedia: find('chatReplyMedia'),
+      projectSource: find('chatProjectSource'),
+      compareBar: find('chatCompareBar'),
+      compareBtn: find('chatCompareBtn'),
+      instructionsBtn: find('chatInstructionsBtn'),
+      findBtn: find('chatFindBtn'),
+      modelPicker: find('chatWorkspaceModel'),
+      webSearch: find('chatWorkspaceWebSearch'),
+      toolControl: find('chatWorkspaceToolControl'),
+      disableTools: find('chatWorkspaceDisableTools'),
+      toolSelection: find('chatWorkspaceToolSelection'),
+      taskMode: find('chatWorkspaceMode'),
+      taskModeStatus: find('chatWorkspaceModeStatus'),
+      tune: find('chatWorkspaceTune'),
+      suggestionCards: root.querySelectorAll('.suggestion-card'),
+    };
+  }
+
+  function showFailedTurn(attempt) {
+    failedTurnRead?.abort();
+    failedTurnView?.controller.abort();
+    failedTurnView = attempt && /^[a-f0-9]{12}$/.test(attempt.id)
+      ? { attempt, controller: new AbortController() } : undefined;
+    if (elements.failedTurnBtn) elements.failedTurnBtn.hidden = !failedTurnView;
+  }
+
+  async function loadFailedTurn(chatId) {
+    showFailedTurn(null);
+    if (!elements.failedTurnBtn) return;
+    const controller = new AbortController();
+    failedTurnRead = controller;
+    try {
+      const query = chatId ? `?${new URLSearchParams({ chat_id: chatId })}` : '';
+      const response = await apiFetch(`/chat/last-failed-turn${query}`, { signal: controller.signal }, false);
+      if (!response.ok) return;
+      const { attempt } = await response.json();
+      if (!controller.signal.aborted && getActiveChatId() === chatId) showFailedTurn(attempt);
+    } catch {
+      // Optional evidence does not block conversation startup or retry.
+    } finally {
+      if (failedTurnRead === controller) failedTurnRead = undefined;
     }
-    accepted.push(file);
-  });
+  }
 
-  if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} file(s) skipped.` });
-
-  for (const file of accepted) {
-    const localId = `local_${Math.random().toString(36).slice(2, 9)}`;
-    const placeholder = { localId, id: null, name: file.name, size: file.size, ext: extOf(file.name), uploading: true };
-    renderFileChips();
+  async function openConversation(chatId, load = beginChatHistoryLoad(), { preserveModel = false } = {}) {
+    if (getChatHistoryLoad() !== load) return;
+    releaseInlineChatAudio(findRoot());
+    showFailedTurn(null);
+    rememberConversationScroll();
+    displayedChatId = undefined;
+    instructionsDialog?.close();
+    findDialog?.close();
+    messageLabelsDialog?.close();
+    projectSourceDialog?.close();
+    budgetDialog?.close();
+    attachmentPreviewDialog?.close();
+    activeProjectId = undefined;
+    projectAllowsModelTools = true;
+    projectUsesMemory = false;
+    chatUsesSavedMemory = true;
+    replyMediaChoice = undefined;
+    updateProjectSourceButton();
+    const { welcomeScreen, messages, errorState, skeletonWrap } = elements;
+    knownHistoryRevision = undefined;
+    knownProjectContext = undefined;
+    clearHistoryConflictAction();
+    setSendButtonState(false);
+    if (elements.modelPicker) elements.modelPicker.disabled = true;
+    welcomeScreen?.classList.add('hidden');
+    messages?.classList.add('hidden');
+    errorState?.classList.add('hidden');
+    skeletonWrap?.classList.remove('hidden');
+    switchComposerDraft(chatId);
+    if (elements.findBtn) elements.findBtn.disabled = true;
+    setActiveChatId(chatId);
+    setMessages([]);
+    setLastUserText('');
+    if (isPinned) {
+      import('../sidebar/sidebar.js').then((sidebar) =>
+        sidebar.renderChatHistory(document.getElementById('searchChats')?.value || ''));
+    }
 
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await apiFetch('/files', { method: 'POST', body: form });
-      const data = await res.json();
-
-      const newFiles = getAttachedFiles().map((f) =>
-        f.localId === localId ? { ...f, id: data.file_id, size: data.size_bytes, uploading: false } : f
-      );
-      setAttachedFiles(newFiles);
-      renderFileChips();
-    } catch (err) {
-      const newFiles = getAttachedFiles().filter((f) => f.localId !== localId);
-      setAttachedFiles(newFiles);
-      renderFileChips();
-      showToast({ type: 'error', title: `Upload failed: ${file.name}`, message: err.message });
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}`, { signal: load.controller.signal });
+      const chat = await res.json();
+      if (getChatHistoryLoad() !== load) return;
+      activeProjectId = chat.project_id;
+      projectAllowsModelTools = chat.project_allows_model_tools !== false;
+      projectUsesMemory = chat.project_uses_memory === true;
+      chatUsesSavedMemory = chat.use_saved_memory !== false;
+      if (projectSource?.project_id !== activeProjectId) projectSource = undefined;
+      if (chat.history_revision !== undefined) knownHistoryRevision = { chatId, revision: chat.history_revision };
+      if (chat.project_context_revision !== undefined) {
+        knownProjectContext = { chatId, revision: chat.project_context_revision };
+      }
+      const model = getModels()?.find((item) => item.id === chat.model);
+      if (isPinned && model) selectModel(model, { silent: true });
+      if (!isPinned && !preserveModel && chat.model) setWorkspaceModelId(chat.model);
+      setMessages(chat.messages);
+      setLastUserText(chat.messages.findLast((message) => message.role === 'user')?.content || '');
+      renderMessages();
+      load.status = 'ready';
+      displayedChatId = chatId;
+      updateTokenCounter();
+      if (elements.findBtn) elements.findBtn.disabled = false;
+      renderWorkspaceModels();
+      updateSendAvailability();
+      skeletonWrap?.classList.add('hidden');
+      messages?.classList.remove('hidden');
+      autoscroll?.restore(conversationScrollPositions.get(chatId));
+      void loadFailedTurn(chatId);
+    } catch (error) {
+      if (getChatHistoryLoad() !== load) return;
+      load.status = 'failed';
+      renderWorkspaceModels();
+      skeletonWrap?.classList.add('hidden');
+      errorState?.classList.remove('hidden');
+      const title = errorState?.querySelector('strong');
+      const detail = errorState?.querySelector('p');
+      if (title) title.textContent = 'Could not load this conversation.';
+      if (detail) detail.textContent = error.message;
     }
   }
-}
 
-/**
- * Sending a message - main entry point.
- */
-export async function handleSend() {
-  const text = elements.messageInput?.value.trim() || '';
-  const files = getAttachedFiles();
-
-  if (!text && files.length === 0) return;
-  if (getIsGenerating()) return;
-  if (!getSelectedModel()) {
-    showToast({ type: 'info', title: 'Select a provider', message: 'Start Ollama or link a provider key before sending a message.' });
-    return;
-  }
-  if (files.some((f) => f.uploading)) {
-    showToast({ type: 'info', message: 'Still uploading a file — one moment.' });
-    return;
+  function updateProjectSourceButton() {
+    const button = elements.projectSource;
+    if (!button) return;
+    const selected = projectSource?.project_id === activeProjectId ? projectSource : undefined;
+    button.hidden = !activeProjectId || getChatHistoryLoad().status !== 'ready'
+      || getAgentModeEnabled() || (isPinned && getMode() === 'council');
+    button.textContent = selected ? `Source: ${selected.title}` : 'Project source';
+    button.title = button.textContent;
   }
 
-  // New send stops any voice I/O (speech or dictation)
-  document.dispatchEvent(new CustomEvent('sangam:before-send'));
+  async function openProjectSource(button) {
+    if (button.hidden || projectSourceDialog?.open) return;
+    const history = getChatHistoryLoad();
+    const projectId = activeProjectId;
+    const dialog = document.createElement('dialog');
+    projectSourceDialog = dialog;
+    dialog.className = 'file-preview-dialog chat-instructions-dialog';
+    dialog.setAttribute('aria-label', 'Project source');
+    dialog.innerHTML = `
+      <h2>Project source</h2>
+      <p class="settings-hint">The selected provider may receive up to 2,000 characters from one source with your next message.</p>
+      <form>
+        <label>Source<select class="provider-key-input" disabled><option value="">No project source</option></select></label>
+        <p role="status">Loading project sources…</p>
+        <div class="dialog-actions">
+          <button type="button" class="btn-secondary" autofocus>Cancel</button>
+          <button type="submit" class="btn-primary" disabled>Apply source</button>
+        </div>
+      </form>`;
+    const select = dialog.querySelector('select');
+    const status = dialog.querySelector('[role="status"]');
+    const apply = dialog.querySelector('[type="submit"]');
+    const controller = new AbortController();
+    const sources = [];
+    const isCurrent = () => dialog.open && getChatHistoryLoad() === history && activeProjectId === projectId;
+    dialog.querySelector('[type="button"]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      controller.abort();
+      if (projectSourceDialog === dialog) projectSourceDialog = undefined;
+      dialog.remove();
+      if (!button.hidden && button.isConnected && getChatHistoryLoad() === history) button.focus();
+    });
+    dialog.querySelector('form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!isCurrent() || apply.disabled) return;
+      projectSource = select.value === '' ? undefined : sources[Number(select.value)];
+      updateTokenCounter();
+      dialog.close();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
 
-  elements.welcomeScreen?.classList.add('hidden');
+    try {
+      const project = await (await apiFetch(`/projects/${encodeURIComponent(projectId)}`, { signal: controller.signal })).json();
+      if (!isCurrent()) return;
+      const types = [
+        ['documents', 'Document', 'title'],
+        ['notes', 'Notebook note', 'title'],
+        ['files', 'File', 'filename'],
+        ['webpages', 'Saved webpage', 'url'],
+      ];
+      const items = orderedProjectSources(types.flatMap(([kind, type, field]) =>
+        (project[kind] || []).map(({ id, [field]: title }) => ({
+          project_id: projectId, kind, id, title, type,
+          ...project.source_settings?.[kind]?.[id],
+        }))));
+      for (const [priority, label] of SOURCE_PRIORITY) {
+        const groupItems = items.filter((item) => (item.source_priority || 'normal') === priority);
+        if (!groupItems.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = `${label} priority`;
+        for (const item of groupItems) {
+          const value = String(sources.length);
+          sources.push(item);
+          const trust = item.source_trusted ? ' · Trusted' : '';
+          group.append(new Option(`${item.title} · ${item.type}${trust}`, value));
+        }
+        select.append(group);
+      }
+      const selected = sources.findIndex(({ id, kind }) => projectSource?.id === id && projectSource.kind === kind);
+      select.value = selected === -1 ? '' : String(selected);
+      select.disabled = !sources.length;
+      apply.disabled = !sources.length && !projectSource;
+      status.textContent = sources.length ? '' : 'Link a source from Projects to use it here.';
+    } catch (error) {
+      if (!isCurrent()) return;
+      status.textContent = error.message || 'Could not load project sources.';
+      apply.disabled = !projectSource;
+    }
+  }
 
-  // Routing: check if a rule matches this message (backend evaluation)
-  try {
-    const { evaluateRoutes } = await import('../routing/routes.js');
-    const routedModel = await evaluateRoutes(text);
-    if (routedModel) {
-      const { getModels } = await import('../models/models.js');
-      const match = getModels().find((m) => m.id === routedModel);
-      if (match) {
-        const { selectModel } = await import('../models/models.js');
-        selectModel(match);
-        showToast({ type: 'info', title: 'Routed', message: `Using ${match.name} (routing rule)` });
+  function openChatFind(button) {
+    if (getChatHistoryLoad().status !== 'ready' || findDialog?.open) return;
+    const dialog = document.createElement('dialog');
+    findDialog = dialog;
+    dialog.className = 'file-preview-dialog chat-find-dialog';
+    dialog.setAttribute('aria-labelledby', 'chatFindTitle');
+    dialog.innerHTML = `
+      <h2 id="chatFindTitle">Find in chat</h2>
+      <label>Search messages <input type="search" maxlength="200" autofocus></label>
+      <label>Show <select>
+        <option value="all">All messages</option>
+        <option value="pinned">Pinned messages</option>
+        <option value="favorite">Favorite messages</option>
+      </select></label>
+      <p role="status"></p>
+      <ol></ol>
+      <form method="dialog"><button class="btn-secondary">Close</button></form>`;
+    const input = dialog.querySelector('input');
+    const filter = dialog.querySelector('select');
+    const status = dialog.querySelector('[role="status"]');
+    const results = dialog.querySelector('ol');
+    let selected;
+    function renderMatches() {
+      const query = input.value.trim().toLowerCase();
+      const label = filter.value;
+      results.replaceChildren();
+      if (!query && label === 'all') {
+        status.textContent = 'Enter text or choose a message filter.';
+        return;
+      }
+      let count = 0;
+      for (const [index, message] of getMessages().entries()) {
+        if (label !== 'all' && !message.labels?.[label]) continue;
+        const text = message.content || '';
+        const position = text.toLowerCase().indexOf(query);
+        if (position < 0) continue;
+        count++;
+        if (count > 50) continue;
+        const item = document.createElement('li');
+        const jump = document.createElement('button');
+        jump.type = 'button';
+        jump.className = 'btn-secondary';
+        const snippet = text.slice(Math.max(0, position - 32), position + query.length + 64).replace(/\s+/g, ' ');
+        jump.textContent = `${message.role === 'user' ? 'You' : 'Assistant'} · ${snippet}`;
+        jump.addEventListener('click', () => { selected = { id: message.id, index }; dialog.close(); });
+        item.append(jump);
+        results.append(item);
+      }
+      status.textContent = count > 50 ? `Showing 50 of ${count} matching messages.`
+        : `${count} matching message${count === 1 ? '' : 's'}.`;
+    }
+    dialog.addEventListener('close', () => {
+      if (findDialog === dialog) findDialog = undefined;
+      dialog.remove();
+      const nodes = [...(elements.messages?.querySelectorAll(':scope > .msg') || [])];
+      const target = selected && (selected.id
+        ? nodes.find((node) => node.dataset.id === selected.id) : nodes[selected.index]);
+      if (target?.isConnected) {
+        target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'center' });
+      } else if (button.isConnected) button.focus();
+    });
+    input.addEventListener('input', renderMatches);
+    filter.addEventListener('change', renderMatches);
+    renderMatches();
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  async function openChatInstructions(button) {
+    const chatId = getActiveChatId();
+    const history = getChatHistoryLoad();
+    if (!chatId || history.status !== 'ready' || button.disabled) return;
+    const path = `/chats/${encodeURIComponent(chatId)}/instructions`;
+    button.disabled = true;
+    let saved;
+    try {
+      saved = await (await apiFetch(path)).json();
+    } catch (error) {
+      showToast({ type: 'error', title: 'Could not load Chat instructions', message: error.message });
+      return;
+    } finally {
+      button.disabled = false;
+    }
+    if (!button.isConnected || getChatHistoryLoad() !== history || getActiveChatId() !== chatId) return;
+
+    const dialog = document.createElement('dialog');
+    instructionsDialog = dialog;
+    dialog.className = 'file-preview-dialog chat-instructions-dialog';
+    dialog.setAttribute('aria-labelledby', 'chatInstructionsTitle');
+    dialog.innerHTML = `
+      <h2 id="chatInstructionsTitle">Chat instructions</h2>
+      <p class="settings-hint">Set preferences for future Chat replies in this conversation. Application rules and tool permissions still apply.</p>
+      <form>
+        <label>Instructions<textarea maxlength="2000" rows="5" autofocus></textarea></label>
+        <fieldset data-chat-memory>
+          <legend>Saved memory</legend>
+          <label><input type="checkbox" name="useSavedMemory" aria-describedby="chatSavedMemoryHelp"> Use saved memory in this conversation</label>
+          <p id="chatSavedMemoryHelp" class="settings-hint">Turn this off to keep future Chat replies out of shared memory and skip saved memory or summaries linked to this conversation elsewhere. Your history and saved memories stay stored.</p>
+        </fieldset>
+        <fieldset data-chat-retention>
+          <legend>Archive retention</legend>
+          <label>Days before archive review
+            <input class="provider-key-input" type="number" name="archiveRetention" min="0" max="3650" step="1"
+                   aria-describedby="chatArchiveRetentionHelp">
+          </label>
+          <p id="chatArchiveRetentionHelp" class="settings-hint">Blank uses the project setting if one exists. Enter 0 to keep this conversation off the review list.</p>
+        </fieldset>
+        <p role="status"></p>
+        <div class="dialog-actions">
+          <button type="button" data-reload class="btn-secondary" hidden>Load latest instructions</button>
+          <button type="button" data-close class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Save instructions</button>
+        </div>
+      </form>`;
+    const input = dialog.querySelector('textarea');
+    const memorySection = dialog.querySelector('[data-chat-memory]');
+    const memory = dialog.querySelector('[name="useSavedMemory"]');
+    const retentionSection = dialog.querySelector('[data-chat-retention]');
+    const retention = dialog.querySelector('[name="archiveRetention"]');
+    const readRetention = () => retention.value === '' ? null : Number(retention.value);
+    const status = dialog.querySelector('[role="status"]');
+    const save = dialog.querySelector('[type="submit"]');
+    const reload = dialog.querySelector('[data-reload]');
+    const close = dialog.querySelector('[data-close]');
+    input.value = saved.instructions ?? '';
+    memorySection.hidden = typeof saved.use_saved_memory !== 'boolean';
+    memory.checked = saved.use_saved_memory !== false;
+    retentionSection.hidden = !Object.hasOwn(saved, 'archive_retention_days');
+    retention.value = saved.archive_retention_days ?? '';
+    let pending = false;
+    const setPending = (value) => {
+      pending = value;
+      for (const control of [input, memory, retention, save, reload, close]) control.disabled = value;
+    };
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => { if (pending) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      if (instructionsDialog === dialog) instructionsDialog = undefined;
+      dialog.remove();
+      if (button.isConnected) button.focus();
+    });
+    reload.addEventListener('click', async () => {
+      const instructionsEdited = input.value !== (saved.instructions ?? '');
+      const memoryEdited = !memorySection.hidden && memory.checked !== saved.use_saved_memory;
+      const retentionEdited = !retentionSection.hidden && readRetention() !== saved.archive_retention_days;
+      setPending(true);
+      try {
+        saved = await (await apiFetch(path)).json();
+        if (!instructionsEdited) input.value = saved.instructions ?? '';
+        memorySection.hidden = typeof saved.use_saved_memory !== 'boolean';
+        if (!memoryEdited) memory.checked = saved.use_saved_memory !== false;
+        retentionSection.hidden = !Object.hasOwn(saved, 'archive_retention_days');
+        if (!retentionEdited) retention.value = saved.archive_retention_days ?? '';
+        reload.hidden = true;
+        status.textContent = 'Loaded the current revision. Your edits are still here.';
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        setPending(false);
+        input.focus();
+      }
+    });
+    dialog.querySelector('form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (pending || !reload.hidden) return;
+      const changeMemory = !memorySection.hidden && memory.checked !== saved.use_saved_memory;
+      const changeRetention = !retentionSection.hidden && readRetention() !== saved.archive_retention_days;
+      setPending(true);
+      try {
+        const response = await apiFetch(path, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instructions: input.value, expected_instructions: saved.instructions ?? null,
+            ...(changeMemory ? {
+              use_saved_memory: memory.checked, expected_use_saved_memory: saved.use_saved_memory,
+            } : {}),
+            ...(changeRetention ? {
+              archive_retention_days: readRetention(), expected_archive_retention_days: saved.archive_retention_days,
+            } : {}),
+          }),
+        });
+        const preferences = await response.json();
+        if (typeof preferences.use_saved_memory === 'boolean' && getActiveChatId() === chatId
+            && getChatHistoryLoad() === history) {
+          chatUsesSavedMemory = preferences.use_saved_memory;
+          updateTokenCounter();
+        }
+        dialog.close();
+        showToast({ type: 'success', title: 'Chat instructions saved' });
+      } catch (error) {
+        status.textContent = error.message;
+        reload.hidden = error.status !== 409;
+      } finally {
+        setPending(false);
+        save.disabled = !reload.hidden;
+      }
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  function historyGuardFor(chatId) {
+    return chatId && knownHistoryRevision?.chatId === chatId
+      ? { expected_history_revision: knownHistoryRevision.revision } : {};
+  }
+
+  function openMessageLabels(message, trigger) {
+    if (!message.id || !getMessages().includes(message) || messageLabelsDialog?.open) return;
+    const dialog = document.createElement('dialog');
+    messageLabelsDialog = dialog;
+    dialog.className = 'file-preview-dialog chat-history-filter-dialog';
+    dialog.setAttribute('aria-labelledby', 'messageLabelsTitle');
+    dialog.innerHTML = `
+      <h2 id="messageLabelsTitle">Message labels</h2>
+      <form>
+        <label><input type="checkbox" name="pinned"> Pin message</label>
+        <label><input type="checkbox" name="favorite"> Favorite message</label>
+        <label>Tags <input name="tags" maxlength="500" placeholder="Separate tags with commas" autofocus></label>
+        <p role="status"></p>
+        <div>
+          <button type="button" data-cancel class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Save labels</button>
+        </div>
+      </form>`;
+    const form = dialog.querySelector('form');
+    const pinned = form.elements.namedItem('pinned');
+    const favorite = form.elements.namedItem('favorite');
+    const tags = form.elements.namedItem('tags');
+    const status = dialog.querySelector('[role="status"]');
+    const submit = form.querySelector('[type="submit"]');
+    pinned.checked = Boolean(message.labels?.pinned);
+    favorite.checked = Boolean(message.labels?.favorite);
+    tags.value = (message.labels?.tags || []).join(', ');
+    dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      if (messageLabelsDialog === dialog) messageLabelsDialog = undefined;
+      dialog.remove();
+      if (trigger.isConnected) trigger.focus();
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const values = tags.value.split(',').map((tag) => tag.trim()).filter(Boolean);
+      if (values.length > 12 || values.some((tag) => tag.length > 40)) {
+        status.textContent = 'Use up to 12 tags, each no longer than 40 characters.';
+        return;
+      }
+      submit.disabled = true;
+      try {
+        const response = await apiFetch(`/messages/${encodeURIComponent(message.id)}/labels`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pinned: pinned.checked, favorite: favorite.checked, tags: values }),
+        });
+        message.labels = await response.json();
+        if (!dialog.open) return;
+        const node = trigger.closest('.msg');
+        if (node?.isConnected && getMessages().includes(message)) {
+          const replacement = buildMessageNode(message);
+          node.replaceWith(replacement);
+          dialog.close();
+          replacement.querySelector('.msg-more-btn, .labels-msg-btn')?.focus();
+        } else dialog.close();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  function quoteMessage(message) {
+    const input = elements.messageInput;
+    if (!input || !getMessages().includes(message)) return;
+    const text = message.content?.trim();
+    if (!text) return;
+    const quote = text.split('\n').map((line) => `> ${line}`).join('\n');
+    const separator = input.value ? '\n\n' : '';
+    if (input.value.length + separator.length + quote.length + 2 > 100_000) {
+      showToast({ type: 'info', title: 'The quote would exceed the message limit' });
+      return;
+    }
+    input.value += `${separator}${quote}\n\n`;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    autoResizeTextarea();
+  }
+
+  async function copyMessageLink(message) {
+    const chatId = getActiveChatId();
+    if (!/^[a-f0-9]{12}$/.test(chatId) || !/^[a-f0-9]{12}$/.test(message.id)) return;
+    const url = new URL(window.location.pathname, window.location.origin);
+    url.hash = `chat=${chatId}&message=${message.id}`;
+    try {
+      await navigator.clipboard.writeText(url.href);
+      showToast({ type: 'success', title: 'Message link copied', message: 'Opening the link requires access to this Sangam backend.' });
+    } catch {
+      showToast({ type: 'error', title: 'Could not copy the message link' });
+    }
+  }
+
+  function exportMessage(message) {
+    const url = URL.createObjectURL(new Blob([message.content || ''], { type: 'text/markdown;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `sangam-message-${/^[a-f0-9]{12}$/.test(message.id) ? message.id : 'draft'}.md`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function focusMessage(messageId) {
+    if (!/^[a-f0-9]{12}$/.test(messageId)) return false;
+    const node = elements.messages?.querySelector(`[data-id="${messageId}"]`);
+    if (!node) return false;
+    node.tabIndex = -1;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: 'center' });
+    return true;
+  }
+
+  function promptOptions(prompt) {
+    const mediaIds = prompt?.media_ids || prompt?.media?.map(({ id }) => id) || [];
+    return {
+      fileIds: prompt?.file_ids?.slice(0, 10) || [],
+      mediaIds: mediaIds.slice(0, 10),
+      requireImageInput: Boolean(prompt?.media?.some(({ requires_vision }) => requires_vision)),
+      webSearch: prompt?.webSearch,
+      allowTools: prompt?.allowTools,
+      toolNames: readModelToolSelection(prompt?.toolNames),
+    };
+  }
+
+  function clearHistoryConflictAction() {
+    const retry = elements.retryBtn;
+    if (!retry?.hasAttribute('data-load-latest')) return;
+    retry.removeAttribute('data-load-latest');
+    retry.textContent = 'Retry';
+  }
+
+  function needsLatestHistory() {
+    return Boolean(elements.retryBtn?.hasAttribute('data-load-latest'));
+  }
+
+  function showHistoryConflict(message, prompt, files, toolPolicy) {
+    const error = elements.errorState;
+    if (error) {
+      error.querySelector('strong').textContent = 'Conversation changed';
+      error.querySelector('p').textContent = message;
+      const detail = error.querySelector('.error-detail');
+      if (detail) detail.textContent = '';
+      error.classList.remove('hidden');
+    }
+    const retry = elements.retryBtn;
+    if (retry) {
+      retry.setAttribute('data-load-latest', '');
+      retry.textContent = 'Load latest conversation';
+    }
+    const input = elements.messageInput;
+    if ((prompt || files?.length) && input && !input.value && !getAttachedFiles().length) {
+      input.value = prompt || '';
+      if (toolPolicy) restoreDraftReplyOptions(toolPolicy);
+      setAttachedFiles(files || []);
+      renderFileChips();
+      autoResizeTextarea();
+    }
+    scrollToBottom(true);
+  }
+
+  function renderWorkspaceModels() {
+    const picker = elements.modelPicker;
+    if (!picker) return;
+    const model = getWorkspaceModel();
+    if (!workspaceModelId && model && getChatHistoryLoad().status === 'ready') setWorkspaceModelId(model.id);
+    picker.disabled = getChatHistoryLoad().status === 'loading';
+    syncModelPicker?.();
+    updateSendAvailability();
+    workspaceTune?.syncModel();
+    syncWorkspaceTaskMode();
+    updateTokenCounter();
+  }
+
+  function setWorkspaceModelId(modelId) {
+    if (workspaceModelId === modelId) return;
+    workspaceModelId = modelId;
+    onModelChange(modelId);
+    syncModelPicker?.();
+    updateSendAvailability();
+    workspaceTune?.syncModel();
+    syncWorkspaceTaskMode();
+    updateTokenCounter();
+  }
+
+  function updateWebSearchControl() {
+    if (!elements.webSearch) return;
+    elements.webSearch.disabled = getSetting('webSearchEnabled') === false;
+    elements.webSearch.checked = !elements.webSearch.disabled && getWebSearchEnabled();
+  }
+
+  function syncWorkspaceTaskMode() {
+    const select = elements.taskMode;
+    if (!select) return;
+    const model = getWorkspaceModel();
+    const previous = effectiveTaskMode;
+    for (const option of select.options) {
+      const reason = modeUnavailableReason(option.value, model ?? null);
+      option.disabled = Boolean(reason);
+      option.title = reason;
+    }
+    const requestedModeUnavailable = modeUnavailableReason(requestedTaskMode, model ?? null);
+    effectiveTaskMode = requestedModeUnavailable ? 'chat' : requestedTaskMode;
+    select.value = effectiveTaskMode;
+    if (elements.taskModeStatus) {
+      elements.taskModeStatus.hidden = !requestedModeUnavailable;
+      elements.taskModeStatus.textContent = requestedModeUnavailable ? `Using Chat. ${requestedModeUnavailable}` : '';
+    }
+    if (select.value === 'think') workspaceTune?.applyThinkPreset();
+    if (effectiveTaskMode !== previous) setWebSearchEnabled(effectiveTaskMode === 'research');
+  }
+
+  function setWorkspaceTaskMode(mode) {
+    if (!isChatPreset(mode) || !elements.taskMode) return;
+    requestedTaskMode = mode;
+    syncWorkspaceTaskMode();
+    onTaskModeChange?.(mode);
+  }
+
+  function updateWorkspaceToolControl() {
+    if (isPinned) return syncPinnedToolControl();
+    if (!elements.toolControl) return;
+    const available = workspaceToolsAvailable();
+    if (!available && document.activeElement === elements.disableTools) elements.modelPicker?.focus();
+    elements.toolControl.hidden = !available;
+    elements.disableTools.disabled = !available;
+    syncWorkspaceToolSelection?.();
+  }
+
+  function workspaceToolsAvailable() {
+    return projectAllowsModelTools && modelSupportsChatTools(getWorkspaceModel(), composerReasoningEffort());
+  }
+
+  function composerReasoningEffort() {
+    return workspaceTune?.read().effort ?? getReasoningEffort();
+  }
+
+  function skipModelToolsForDraft() {
+    return isPinned ? getModelToolsSkipped() : Boolean(elements.disableTools?.checked);
+  }
+
+  function toolNamesForDraft() {
+    return isPinned ? getModelToolSelection() : workspaceToolSelection;
+  }
+
+  function draftReplyOptions() {
+    return {
+      webSearch: isPinned ? isToolEnabled('web_search') : getWebSearchEnabled(),
+      skipModelTools: skipModelToolsForDraft(),
+      toolNames: toolNamesForDraft(),
+    };
+  }
+
+  function restoreDraftReplyOptions(draft) {
+    const selection = draft?.toolNames ?? null;
+    if (isPinned) {
+      if (typeof draft?.webSearch === 'boolean') setToolEnabled('web_search', draft.webSearch);
+      setToolEnabled('skip_model_tools', draft?.skipModelTools);
+      setModelToolSelection(selection);
+    } else {
+      setWebSearchEnabled(draft?.webSearch ?? elements.taskMode?.value === 'research');
+      if (elements.disableTools) elements.disableTools.checked = Boolean(draft?.skipModelTools);
+      workspaceToolSelection = selection;
+      syncWorkspaceToolSelection?.();
+    }
+  }
+
+  function toggleWebSearch() {
+    if (getSetting('webSearchEnabled') === false) return null;
+    const enabled = !getWebSearchEnabled();
+    setWebSearchEnabled(enabled);
+    return enabled;
+  }
+
+  /**
+   * Set unified send/stop button visual state.
+   * - idle:       accent bg, ▲ send-arrow (sendBtn visible, stopBtn hidden)
+   * - generating: red bg, ⏹ stop icon   (stopBtn visible, sendBtn hidden)
+   *
+   * Uses TWO separate buttons and toggles visibility — eliminates all
+   * CSS-cascade issues, transition blending, and class-toggling bugs.
+   */
+  function setSendButtonState(generating) {
+    const { sendBtn, stopBtn } = elements;
+    elements.messages?.toggleAttribute('data-generating', generating);
+    if (elements.retryBtn) elements.retryBtn.disabled = generating;
+    syncReplyMediaControl(getWorkspaceModel());
+    updateSendAvailability();
+    if (!sendBtn || !stopBtn) return;
+    stopBtn.disabled = false;
+
+    if (generating) {
+      sendBtn.style.display = 'none';
+      stopBtn.style.display = '';
+      if (isPinned) document.title = 'Generating… — Sangam';
+    } else {
+      sendBtn.style.display = '';
+      stopBtn.style.display = 'none';
+      if (isPinned) document.title = 'Sangam — Universal AI Chat Platform';
+    }
+  }
+
+  function updateSendAvailability() {
+    if (!elements.sendBtn) return;
+    elements.sendBtn.disabled = getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
+      || (!isPinned && !getWorkspaceModel());
+  }
+
+  /**
+   * Phase-aware response status helper.
+   * Updates the assistant message node with the current response phase.
+   * (Implementation lives in message_view.js: setThinkingPhase et al.)
+   */
+  function renderMessages() {
+    releaseInlineChatAudio(findRoot());
+    const messages = getMessages();
+    const container = elements.messages;
+    if (!container) return;
+
+    const history = document.createDocumentFragment();
+    for (const message of messages) history.append(buildMessageNode(message));
+    container.replaceChildren(history);
+
+    // Full re-render resets auto-scroll to "following latest".
+    autoscroll?.resetFollow();
+  }
+
+  async function showAttachmentPreview(file, trigger) {
+    if (document.getElementById('attachmentPreview')) return;
+    const dialog = document.createElement('dialog');
+    const editing = Boolean(file.transcript);
+    const history = getChatHistoryLoad();
+    dialog.id = 'attachmentPreview';
+    dialog.className = 'file-preview-dialog';
+    dialog.setAttribute('aria-labelledby', 'attachmentPreviewTitle');
+    dialog.innerHTML = `
+      <h2 id="attachmentPreviewTitle"></h2>
+      ${editing ? `
+        <p class="settings-hint" id="attachmentTranscriptHint">The edited transcript is included as message text when you send.</p>
+        <form data-transcript-form>
+          <label for="attachmentTranscript">Transcript</label>
+          <textarea id="attachmentTranscript" class="provider-key-input" aria-describedby="attachmentTranscriptHint" rows="8" required autofocus></textarea>
+          <div class="transcript-actions">
+            <button type="button" class="btn-secondary" data-cancel-transcript>Cancel</button>
+            <button type="submit" class="btn">Apply edits</button>
+          </div>
+        </form>` : `
+        <p class="settings-hint" data-preview-status role="status">Reading preview…</p>
+        <pre data-preview-content hidden></pre>
+        <form method="dialog"><button class="btn-secondary" autofocus>Close preview</button></form>`}`;
+    dialog.querySelector('h2').textContent = file.name;
+    attachmentPreviewDialog = dialog;
+    dialog.addEventListener('close', () => {
+      if (attachmentPreviewDialog === dialog) attachmentPreviewDialog = undefined;
+      dialog.remove();
+      if (getChatHistoryLoad() !== history) return;
+      const replacement = editing ? elements.fileChips?.querySelector(
+        `[data-file-draft-id="${CSS.escape(file.localId)}"] .file-chip-preview`,
+      ) : null;
+      (trigger.isConnected ? trigger : replacement || elements.messageInput)?.focus();
+    }, { once: true });
+    if (editing) {
+      const form = dialog.querySelector('form');
+      const input = form.querySelector('textarea');
+      input.maxLength = MAX_CHAT_PROMPT_LENGTH;
+      input.value = file.transcript;
+      form.querySelector('[data-cancel-transcript]').addEventListener('click', () => dialog.close());
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const files = getAttachedFiles();
+        if (getChatHistoryLoad() !== history || !files.includes(file)) {
+          dialog.close();
+          return;
+        }
+        const transcript = input.value.trim();
+        const updated = files.map((item) => item === file ? { ...file, transcript } : item);
+        const combined = composePrompt(elements.messageInput.value.trim(), updated);
+        const error = !transcript ? 'Enter transcript text or remove the attachment from Chat.'
+          : combined.length > MAX_CHAT_PROMPT_LENGTH ? 'Shorten the transcript to fit the message limit.' : '';
+        if (error) {
+          input.setCustomValidity(error);
+          input.reportValidity();
+          return;
+        }
+        setAttachedFiles(updated);
+        renderFileChips();
+        dialog.close();
+      });
+    }
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    if (editing) return;
+    const status = dialog.querySelector('[data-preview-status]');
+    try {
+      const text = file.previewBlob ? await file.previewBlob.text() : file.previewText;
+      if (!dialog.open) return;
+      const content = dialog.querySelector('[data-preview-content]');
+      content.textContent = text;
+      content.hidden = !text;
+      status.textContent = file.previewText ? 'Excerpt from extracted document text.'
+        : text ? (file.previewTruncated ? 'Showing the first 4 KiB.' : 'Text preview.') : 'This file is empty.';
+    } catch {
+      if (dialog.open) status.textContent = 'The local file preview could not be read.';
+    }
+  }
+
+  /**
+   * Render attached-file chips above the composer.
+   */
+  function renderFileChips() {
+    syncWorkspaceDraft();
+    updateTokenCounter();
+    const container = elements.fileChips;
+    if (!container) return;
+
+    const files = getAttachedFiles();
+    container.innerHTML = '';
+
+    files.forEach((f, index) => {
+      const info = FILE_ICON_MAP[f.ext] || { icon: f.isAudio ? 'fa-file-audio' : 'fa-file', color: '#9AA1AC' };
+      const chip = document.createElement('div');
+      chip.className = 'file-chip';
+      chip.dataset.fileDraftId = f.localId;
+      const storedImageId = f.uploadedImage?.id || (f.imageUrl && /^[a-f0-9]{12}$/.test(f.mediaId) ? f.mediaId : null);
+      const thumb = storedImageId
+        ? '<img class="file-chip-thumb" alt="">'
+        : f.imageUrl
+        ? `<img class="file-chip-thumb" src="${escapeHtml(f.imageUrl)}" alt="">`
+        : `<span class="file-chip-icon" style="background:${info.color}"><i class="fa-solid ${f.uploading ? 'fa-spinner fa-spin' : info.icon}"></i></span>`;
+      chip.innerHTML = `
+        ${thumb}
+        <span class="file-chip-info">
+          <span class="file-chip-name">${escapeHtml(f.name)}</span>
+          <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : 'Uploading…') : formatBytes(f.size)}</span>
+        </span>
+        <button type="button" class="file-chip-remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      `;
+
+      const removeButton = chip.querySelector('.file-chip-remove');
+      if (f.audioFile && !f.uploading) {
+        const transcribe = document.createElement('button');
+        transcribe.type = 'button';
+        transcribe.className = 'btn-secondary btn-sm';
+        transcribe.textContent = 'Transcribe';
+        transcribe.setAttribute('aria-label', `Transcribe ${f.name}`);
+        transcribe.title = 'Use the configured speech-to-text service';
+        transcribe.addEventListener('click', () => transcribeAttachment(f));
+        chip.insertBefore(transcribe, removeButton);
+      }
+      if (f.previewBlob || f.previewText || f.transcript) {
+        const previewButton = document.createElement('button');
+        previewButton.type = 'button';
+        previewButton.className = 'file-chip-name file-chip-preview';
+        previewButton.textContent = f.name;
+        previewButton.setAttribute('aria-label', f.transcript ? `Edit transcript for ${f.name}` : `Preview ${f.name}`);
+        previewButton.setAttribute('aria-haspopup', 'dialog');
+        previewButton.addEventListener('click', () => showAttachmentPreview(f, previewButton));
+        chip.querySelector('.file-chip-name').replaceWith(previewButton);
+      }
+      removeButton.setAttribute('aria-label', `Remove ${f.name}`);
+      removeButton.addEventListener('click', () => {
+        const updated = getAttachedFiles().filter((x) => x.localId !== f.localId);
+        setAttachedFiles(updated);
+        renderFileChips();
+        const buttons = container.querySelectorAll('.file-chip-remove');
+        (buttons[Math.min(index, buttons.length - 1)] || elements.messageInput)?.focus();
+      });
+
+      container.appendChild(chip);
+      if (storedImageId) loadChatImage(chip.querySelector('.file-chip-thumb'), storedImageId);
+    });
+  }
+
+  function rememberComposerDraft() {
+    const id = getActiveChatId();
+    const text = elements.messageInput?.value || '';
+    const files = getAttachedFiles();
+    if (text || files.length || projectSource) composerDrafts.set(id, { text, files, projectSource, ...draftReplyOptions() });
+    else composerDrafts.delete(id);
+  }
+
+  function restoreComposerDraft(id) {
+    const draft = composerDrafts.get(id);
+    composerDrafts.delete(id);
+    projectSource = draft?.projectSource;
+    if (elements.messageInput) elements.messageInput.value = draft?.text || '';
+    setAttachedFiles(draft?.files || []);
+    if (isPinned) resetMessageTools();
+    restoreDraftReplyOptions(draft);
+    renderFileChips();
+    autoResizeTextarea();
+  }
+
+  function switchComposerDraft(id) {
+    if (id === getActiveChatId()) return;
+    rememberComposerDraft();
+    restoreComposerDraft(id);
+  }
+
+  function discardComposerDraft(id) {
+    composerDrafts.delete(id);
+    conversationScrollPositions.delete(id);
+    scheduleDraftSnapshot();
+  }
+
+  function snapshotComposerDrafts() {
+    if ((!isPinned && !canRecover()) || !getDraftRecoveryPreference().enabled) return false;
+    const drafts = new Map(composerDrafts);
+    drafts.set(getActiveChatId(), { text: elements.messageInput?.value || '', ...draftReplyOptions() });
+    const entries = [...drafts].map(([id, { text, skipModelTools, toolNames, webSearch }]) => [
+      id, text, { skipModelTools, toolNames, webSearch },
+    ]);
+    return saveRecoverableDrafts(entries, isPinned ? null : { tabId, chatId: getActiveChatId() });
+  }
+
+  function recoverWorkspaceDrafts() {
+    const chatId = getActiveChatId();
+    for (const [id, text, toolPolicy] of readWorkspaceDrafts(tabId, chatId)) {
+      composerDrafts.set(id, { text, files: [], ...toolPolicy });
+    }
+    if (composerDrafts.has(chatId)) restoreComposerDraft(chatId);
+    else syncWorkspaceDraft();
+  }
+
+  const scheduleDraftSnapshot = debounce(snapshotComposerDrafts, 250);
+
+  function warnUnsavedComposer(event) {
+    const saved = snapshotComposerDrafts();
+    const hasFiles = getAttachedFiles().length || [...composerDrafts.values()].some(({ files }) => files.length);
+    const hasText = elements.messageInput?.value.trim() || [...composerDrafts.values()].some(({ text }) => text.trim());
+    if (!hasFiles && (saved || !hasText)) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+
+  /**
+   * Handle file selection and upload.
+   */
+  async function handleFileSelection(fileList) {
+    const accepted = [];
+    let rejected = 0;
+    let blockedImages = 0;
+    let extraImages = 0;
+    let extraFiles = 0;
+    let mediaCount = getAttachedFiles().filter((file) => file.isImage || file.mediaId).length;
+    let fileCount = getAttachedFiles().filter((file) => !file.isImage && !file.isAudio && !file.mediaId).length;
+    const model = getWorkspaceModel();
+
+    Array.from(fileList).forEach((file) => {
+      const name = extOf(file.name) ? file.name
+        : CHAT_IMAGE_CLIPBOARD_NAMES.get(file.type) || CHAT_AUDIO_CLIPBOARD_NAMES.get(file.type) || file.name;
+      const ext = extOf(name);
+      const isImage = CHAT_IMAGE_EXTENSIONS.has(ext);
+      const isAudio = CHAT_AUDIO_EXTENSIONS.has(ext);
+      if (isImage && !supportsComposerImages(model)) { blockedImages++; return; }
+      if (isImage && !acceptsChatImageExtension(ext, model)) { rejected++; return; }
+      if (isImage && mediaCount >= 10) { extraImages++; return; }
+      if (!isImage && !isAudio && !FILE_ICON_MAP[ext]) {
+        rejected++;
+        return;
+      }
+      if (isImage) mediaCount++;
+      else if (!isAudio && fileCount >= MAX_CHAT_FILES) { extraFiles++; return; }
+      else if (!isAudio) fileCount++;
+      accepted.push({ file, name, ext, isImage, isAudio });
+    });
+
+    if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} file(s) skipped.` });
+    if (blockedImages) showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+    if (extraImages) showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
+    if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
+
+    if (!accepted.length) return;
+    const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
+      const localId = `local_${Math.random().toString(36).slice(2, 9)}`;
+      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true };
+      if (isAudio) {
+        placeholder.audioFile = file;
+        placeholder.uploading = false;
+      }
+      if (TEXT_PREVIEW_TYPES.has(placeholder.ext)) {
+        placeholder.previewBlob = file.slice(0, PREVIEW_BYTES);
+        placeholder.previewTruncated = file.size > PREVIEW_BYTES;
+      }
+      return { file, placeholder };
+    });
+    setAttachedFiles([...getAttachedFiles(), ...pending.map(({ placeholder }) => placeholder)]);
+    renderFileChips();
+
+    for (const { file, placeholder } of pending) {
+      if (placeholder.isAudio) continue;
+      const retained = () => getAttachedFiles().includes(placeholder)
+        || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
+      if (!retained()) continue;
+      try {
+        const form = new FormData();
+        form.append('file', file, placeholder.name);
+        const endpoint = placeholder.isImage ? '/media/upload' : '/files';
+        const res = await apiFetch(endpoint, { method: 'POST', body: form });
+        const data = await res.json();
+
+        if (placeholder.isImage) {
+          if (data.kind !== 'image' || !/^[a-f0-9]{12}$/.test(data.id)) throw new Error('The uploaded image could not be identified.');
+          placeholder.mediaId = data.id;
+          placeholder.uploadedImage = { ...data, requires_vision: true };
+        } else placeholder.id = data.file_id;
+        Object.assign(placeholder, { size: data.size_bytes ?? file.size, uploading: false });
+        if (!placeholder.previewBlob && typeof data.preview === 'string' && data.preview.trim()) {
+          placeholder.previewText = data.preview.slice(0, 400);
+        }
+        if (getAttachedFiles().includes(placeholder)) renderFileChips();
+      } catch (err) {
+        if (!retained()) continue;
+        if (getAttachedFiles().includes(placeholder)) {
+          setAttachedFiles(getAttachedFiles().filter((f) => f !== placeholder));
+          renderFileChips();
+        }
+        for (const draft of composerDrafts.values()) {
+          draft.files = draft.files.filter((f) => f !== placeholder);
+        }
+        showToast({ type: 'error', title: `Upload failed: ${placeholder.name}`, message: err.message });
       }
     }
-  } catch {}
-
-  const agentMode = getAgentModeEnabled();
-  const userMsg = { role: 'user', content: text || '(Sent with attached files)', created_at: new Date().toISOString() };
-  setMessages([...getMessages(), userMsg]);
-  elements.messages?.appendChild(buildMessageNode(userMsg));
-  setLastUserText(userMsg.content);
-
-  elements.messageInput.value = '';
-  autoResizeTextarea();
-
-  const fileIds = files.map((f) => f.id).filter(Boolean);
-  // Capture media ids BEFORE clearing attachments — runGeneration reads them later.
-  const mediaIds = files.map((f) => f.mediaId).filter(Boolean);
-  setAttachedFiles([]);
-  renderFileChips();
-  setFollowingStream(true); // a new send re-engages auto-following
-  updateJumpBtn();
-  scrollToBottom(true);
-
-  if (agentMode) {
-    setIsGenerating(true);
-    setSendButtonState(true);
-    const { runAgentGeneration } = await import('./agent_mode.js');
-    await runAgentGeneration({
-      content: userMsg.content,
-      messagesEl: elements.messages,
-      scrollToBottom,
-      onDone: async (answer, stopped) => {
-        setIsGenerating(false);
-        setSendButtonState(false);
-        if (answer && !stopped) {
-          const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
-          setMessages([...getMessages(), asstMsg]);
-          // Persist both messages via the append endpoint (create chat first if new)
-          try {
-            let chatId = getActiveChatId();
-            if (!chatId) {
-              const created = await (await apiPost('/chats', {
-                title: userMsg.content.slice(0, 60) || 'New chat',
-                model: getSelectedModel()?.id || '',
-              })).json();
-              chatId = created.id;
-              setActiveChatId(chatId);
-              const sidebarModule = await import('../sidebar/sidebar.js');
-              sidebarModule.loadChatList?.();
-            }
-            await apiPost(`/chats/${chatId}/messages`, {
-              messages: [
-                { role: 'user', content: userMsg.content },
-                { role: 'assistant', content: answer },
-              ],
-            });
-          } catch (e) { console.warn('[Agent] persist failed', e); }
-        }
-      },
-    });
-    return;
   }
 
-  // Council mode (Batch 13): the question goes to the council panel,
-  // not to a normal single-model reply. The verdict — with its vote
-  // tally, minority report, and outcome-ledger entry id — is rendered
-  // as the assistant message and persisted like any other chat turn,
-  // so a split below the 2/3 bar is visible in Chat, never smoothed
-  // into a fake consensus.
-  try {
-    const { getMode } = await import('../composer/popovers.js');
-    if (getMode() === 'council') {
+  async function transcribeAttachment(file) {
+    if (!file.audioFile || file.uploading || !getAttachedFiles().includes(file)) return;
+    file.uploading = true;
+    renderFileChips();
+    const form = new FormData();
+    form.append('file', file.audioFile, file.name);
+    try {
+      const data = await (await apiFetch('/voice/stt', { method: 'POST', body: form })).json();
+      if (typeof data.text !== 'string' || !data.text.trim()) throw new Error('No speech was detected.');
+      file.transcript = data.text.trim();
+      delete file.audioFile;
+    } catch (error) {
+      if (getAttachedFiles().includes(file)) {
+        showToast({ type: 'error', title: `Could not transcribe ${file.name}`,
+          message: error.status === 404 ? 'Enable speech-to-text to use audio in Chat.' : error.message });
+      }
+    } finally {
+      file.uploading = false;
+      if (getAttachedFiles().includes(file)) renderFileChips();
+    }
+  }
+
+  function attachmentTranscripts(files) {
+    return files.filter((file) => file.transcript).map((file) => `Transcript of ${file.name}\n${file.transcript}`);
+  }
+
+  function composePrompt(text, files) {
+    return [text, ...attachmentTranscripts(files)].filter(Boolean).join('\n\n');
+  }
+
+  /**
+   * Sending a message - main entry point.
+   */
+  function supportsComposerImages(model = getWorkspaceModel()) {
+    return Boolean(model?.capabilities?.chat_image_input) && !getAgentModeEnabled()
+      && (!isPinned || getMode() !== 'council');
+  }
+
+  function acceptsChatImageExtension(extension, model) {
+    return CHAT_IMAGE_EXTENSIONS.has(extension)
+      && (extension !== 'gif' || !['gemini', 'openrouter'].includes(model?.provider));
+  }
+
+  function supportsReplyMedia(model, kind) {
+    if (kind === 'image') return model?.provider === 'openrouter' && model.capabilities?.chat_image_output === true;
+    return kind === 'audio' && model?.provider === 'openai' && model.capabilities?.chat_audio_output === true;
+  }
+
+  function syncReplyMediaControl(model) {
+    const select = elements.replyMedia;
+    if (!select) return;
+    const normalChat = !getAgentModeEnabled() && (!isPinned || getMode() !== 'council');
+    const available = normalChat && ['image', 'audio'].some((kind) => supportsReplyMedia(model, kind));
+    if (!available || replyMediaChoice?.modelId !== model?.id || !supportsReplyMedia(model, replyMediaChoice?.kind)) {
+      replyMediaChoice = undefined;
+    }
+    for (const option of select.options) {
+      option.hidden = option.disabled = Boolean(option.value) && !supportsReplyMedia(model, option.value);
+    }
+    select.value = replyMediaChoice?.kind || '';
+    select.disabled = !available || getIsGenerating() || getChatHistoryLoad().status !== 'ready';
+    elements.replyMediaControl.hidden = !available;
+  }
+
+  function attachStudioImage(image) {
+    if (!/^[a-f0-9]{12}$/.test(image?.id)) return false;
+    const model = getWorkspaceModel();
+    if (!supportsComposerImages(model)) {
+      showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+      return false;
+    }
+    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory()) {
+      showToast({ type: 'info', title: 'Finish loading the Chat before attaching the image' });
+      return false;
+    }
+    const files = getAttachedFiles();
+    if (files.some((file) => file.mediaId === image.id)) return true;
+    if (files.filter((file) => file.isImage || file.mediaId).length >= 10) {
+      showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
+      return false;
+    }
+    const name = image.filename || 'generated.png';
+    const ext = extOf(name);
+    if (!acceptsChatImageExtension(ext, model)) {
+      showToast({ type: 'info', title: 'Choose a PNG, JPEG or WebP image for this Chat' });
+      return false;
+    }
+    setAttachedFiles([...files, {
+      localId: `studio-${image.id}`, name, size: image.size_bytes || 0, ext, isImage: true, mediaId: image.id,
+      uploadedImage: { id: image.id, kind: 'image', filename: name, requires_vision: true },
+    }]);
+    renderFileChips();
+    return true;
+  }
+
+  function canReplayImages(message, model) {
+    if (message?.media?.some((item) => item.requires_vision && (item.vision_provider || 'ollama') !== model.provider)) {
+      showToast({ type: 'info', title: 'Attach the images to a new message to send them to a different provider' });
+      return false;
+    }
+    return true;
+  }
+
+  async function handleSend() {
+    const history = getChatHistoryLoad();
+    if (history.status !== 'ready' || needsLatestHistory()) return;
+    const draft = elements.messageInput?.value || '';
+    const text = draft.trim();
+    const files = getAttachedFiles();
+    const source = projectSource;
+
+    if (!text && files.length === 0) return;
+    if (getIsGenerating()) return;
+    const agentMode = getAgentModeEnabled();
+    const councilMode = isPinned && getMode() === 'council';
+    if ((agentMode || councilMode) && (files.length || source)) {
+      showToast({ type: 'info', title: source ? 'Switch to Chat to use the project source' : 'Switch to Chat to use attachments' });
+      return;
+    }
+    const initialModel = getWorkspaceModel();
+    if (!initialModel) {
+      showToast({ type: 'info', title: 'Model required', message: isPinned
+        ? 'Start Ollama or link a provider key before sending a message.'
+        : 'Choose an available model for this Chat tab.' });
+      return;
+    }
+    if (files.some((f) => f.uploading)) {
+      showToast({ type: 'info', message: 'Still uploading a file — one moment.' });
+      return;
+    }
+    const recording = files.find((file) => file.audioFile);
+    const audioFile = recording?.audioFile;
+    const prompt = composePrompt(text, files);
+    if (prompt.length > MAX_CHAT_PROMPT_LENGTH) {
+      showToast({ type: 'info', title: 'Message is too long', message: 'Shorten the draft or remove a transcript.' });
+      return;
+    }
+    const uploadedImages = files.flatMap((file) => file.uploadedImage ? [file.uploadedImage] : []);
+    const requireImageInput = uploadedImages.length > 0;
+    if (requireImageInput && !supportsComposerImages()) {
+      showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+      return;
+    }
+
+    const attempt = ++sendAttempt;
+    const initialMode = isPinned ? getMode() : effectiveTaskMode;
+    const readWebSearch = () => isPinned ? isToolEnabled('web_search') : getWebSearchEnabled();
+    const webSearch = readWebSearch();
+    const skipTools = skipModelToolsForDraft();
+    const toolNames = toolNamesForDraft();
+    const replyMedia = replyMediaChoice?.modelId === initialModel.id ? replyMediaChoice.kind : undefined;
+    if (audioFile) {
+      if (initialMode !== 'chat' || initialModel.provider !== 'openai'
+          || initialModel.capabilities?.chat_audio_input !== true || replyMedia !== 'audio') {
+        showToast({ type: 'info', title: 'Transcribe the recording or select GPT-Audio-1.5 and an Audio reply in Chat' });
+        return;
+      }
+      if (files.length !== 1 || source || (webSearch && getSetting('webSearchEnabled') !== false)) {
+        showToast({ type: 'info', title: 'Send one recording with your message', message: 'Remove other attachments and the project source, and turn off web search.' });
+        return;
+      }
+      if (recording.ext !== 'wav' || !CHAT_WAV_MIMES.has(audioFile.type) || !audioFile.size || audioFile.size > MAX_CHAT_WAV_BYTES) {
+        showToast({ type: 'info', title: 'Use a PCM WAV up to 2 MiB and 60 seconds, or transcribe the recording' });
+        return;
+      }
+    }
+    let expectedModel = initialModel;
+    const isCurrentSend = () => {
+      const model = getWorkspaceModel();
+      return attempt === sendAttempt && getChatHistoryLoad() === history && !getIsGenerating()
+        && elements.messageInput?.value === draft && getAttachedFiles() === files && projectSource === source
+        && getAgentModeEnabled() === agentMode && (isPinned ? getMode() : effectiveTaskMode) === initialMode
+        && model?.id === expectedModel.id && model?.provider === expectedModel.provider
+        && readWebSearch() === webSearch && skipModelToolsForDraft() === skipTools && toolNamesForDraft() === toolNames
+        && replyMediaChoice?.kind === replyMedia
+        && (!audioFile || (getActiveTabId() === tabId && recording.audioFile === audioFile && !recording.uploading));
+    };
+
+    // Routing: check if a rule matches this message (backend evaluation)
+    try {
+      const { evaluateRoutes } = await import('../routing/routes.js');
+      if (!isCurrentSend()) return;
+      const routedModel = requireImageInput || replyMedia ? null : await evaluateRoutes(text);
+      if (!isCurrentSend()) {
+        if (attempt === sendAttempt && getChatHistoryLoad() === history && getWorkspaceModel()?.id !== initialModel.id) {
+          showToast({ type: 'info', title: 'Model selection changed. Review your draft and send again.' });
+        }
+        return;
+      }
+      if (routedModel) {
+        const match = getModels().find((m) => m.id === routedModel);
+        if (match) {
+          if (match.provider !== initialModel.provider) {
+            const from = getProviderDisplayInfo(initialModel.provider).label;
+            const to = getProviderDisplayInfo(match.provider).label;
+            const contents = draftDeliveryNotes(match, files, source, agentMode || councilMode);
+            const approved = window.confirm(
+              `A routing rule selected ${match.name} (${to}). The draft was set to ${from}.\n\n`
+              + contents.join('\n') + '\n\nSend this reply request?'
+            );
+            if (!approved || !isCurrentSend()) return;
+          }
+          expectedModel = match;
+          if (isPinned) {
+            chooseChatModel(match);
+          } else {
+            setWorkspaceModelId(match.id);
+            renderWorkspaceModels();
+          }
+          showToast({ type: 'info', title: 'Routed', message: `Using ${match.name} (routing rule)` });
+        }
+      }
+    } catch {}
+
+    if (!isCurrentSend()) return;
+    if (requireImageInput && !supportsComposerImages()) return;
+    const originModel = getWorkspaceModel();
+    if (files.some((file) => file.isImage && !acceptsChatImageExtension(file.ext, originModel))) {
+      showToast({ type: 'info', title: 'Use PNG, JPEG or WebP images with this model' });
+      return;
+    }
+    let audioInput;
+    if (audioFile) {
+      if (!window.confirm('Send the original WAV recording to OpenAI for this Audio reply? Sangam uses the original for this request only and saves the prompt and generated reply in this conversation.')) return;
+      try {
+        audioInput = await encodeChatWav(audioFile);
+      } catch {
+        if (isCurrentSend()) showToast({ type: 'error', title: 'Could not read the WAV recording' });
+        return;
+      }
+      if (!isCurrentSend()) return;
+    }
+    // A submitted message stops voice playback or dictation.
+    document.dispatchEvent(new CustomEvent('sangam:before-send'));
+    elements.welcomeScreen?.classList.add('hidden');
+    const originChatId = getActiveChatId();
+    const originHistoryGuard = historyGuardFor(originChatId);
+    const originModelId = originModel?.id || '';
+    const allowTools = projectAllowsModelTools && !skipTools && toolNames?.length !== 0
+      && (!originModel?.capabilities?.chat_tools_requires_reasoning_off
+        || modelSupportsChatTools(originModel, composerReasoningEffort()));
+    const fileIds = files.map((file) => file.id).filter(Boolean);
+    const mediaIds = files.map((file) => file.mediaId).filter(Boolean);
+    const userMsg = {
+      role: 'user', content: prompt || (audioInput ? '(Sent with a WAV recording)' : '(Sent with attached files)'), created_at: new Date().toISOString(),
+      file_ids: fileIds, media_ids: mediaIds, webSearch, allowTools, toolNames,
+      media: uploadedImages.map((image) => ({ ...image, vision_provider: originModel.provider })),
+    };
+    setMessages([...getMessages(), userMsg]);
+    const userNode = buildMessageNode(userMsg);
+    elements.messages?.appendChild(userNode);
+    setLastUserText(userMsg.content);
+
+    elements.messageInput.value = '';
+    projectSource = undefined;
+    replyMediaChoice = undefined;
+    if (isPinned) resetMessageTools();
+    else restoreDraftReplyOptions();
+    autoResizeTextarea();
+
+    setAttachedFiles([]);
+    renderFileChips();
+    autoscroll?.resetFollow();
+    scrollToBottom(true);
+
+    const persistTurn = async (reply, replyNode) => {
+      let chatId = originChatId;
+      if (!chatId) {
+        const created = await (await apiPost('/chats', {
+          title: userMsg.content.slice(0, 60) || 'New chat', model: originModelId,
+          ...(getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
+        })).json();
+        chatId = created.id;
+        if (getChatHistoryLoad() === history) {
+          chatUsesSavedMemory = created.use_saved_memory !== false;
+          setActiveChatId(chatId);
+        }
+        import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
+      }
+      const saved = await (await apiPost(`/chats/${encodeURIComponent(chatId)}/messages`, {
+        ...(originChatId ? originHistoryGuard : { expected_history_revision: null }),
+        messages: [
+          { role: 'user', content: userMsg.content },
+          { role: 'assistant', content: reply.content },
+        ],
+      })).json();
+      if (saved.history_revision !== undefined && getChatHistoryLoad() === history) {
+        knownHistoryRevision = { chatId, revision: saved.history_revision };
+      }
+      if (saved.message_ids?.length === 2) {
+        const [userId, replyId] = saved.message_ids;
+        setSavedMessageId(userMsg, userNode, userId);
+        setSavedMessageId(reply, replyNode, replyId);
+      }
+    };
+    const handleTurnSaveFailure = (error) => {
+      if (getChatHistoryLoad() === history && error instanceof ApiError && error.status === 409) {
+        showHistoryConflict(error.message, text, files);
+      } else console.warn('[Chat] persist failed', error);
+    };
+
+    if (agentMode) {
+      const controller = new AbortController();
+      setAbortController(controller);
       setIsGenerating(true);
       setSendButtonState(true);
       try {
-        const res = await apiPost('/teams/council/deliberate', { question: userMsg.content });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `Council run failed (${res.status})`);
-        const tally = data.tally || {};
-        const totals = Object.entries(tally.totals || {}).map(([opt, w]) => `- ${opt}: ${Number(w).toFixed(2)} / ${tally.denominator ?? ''}`).join('\n');
-        const minority = (tally.dealbreakers || []).length
-          ? `\n\nMinority report: dealbreaker dissent from ${tally.dealbreakers.join(', ')} — preserved even though outvoted.`
-          : '';
-        const split = data.split ? '\n\nNo consensus reached (below the 2/3 bar) — the split above is handed back for a human decision.' : '';
-        const answer = `${data.verdict || ''}\n\nVote tally:\n${totals}${minority}${split}\n\nLedger entry: ${data.ledger_entry_id || 'n/a'} (review by ${data.review_date || 'n/a'}).`;
-        const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
-        setMessages([...getMessages(), asstMsg]);
-        elements.messages?.appendChild(buildMessageNode(asstMsg));
-        try {
-          let chatId = getActiveChatId();
-          if (!chatId) {
-            const created = await (await apiPost('/chats', {
-              title: userMsg.content.slice(0, 60) || 'New chat',
-              model: getSelectedModel()?.id || '',
-            })).json();
-            chatId = created.id;
-            setActiveChatId(chatId);
-            const sidebarModule = await import('../sidebar/sidebar.js');
-            sidebarModule.loadChatList?.();
-          }
-          await apiPost(`/chats/${chatId}/messages`, {
-            messages: [
-              { role: 'user', content: userMsg.content },
-              { role: 'assistant', content: answer },
-            ],
-          });
-        } catch (e) { console.warn('[Council] persist failed', e); }
+        const { runAgentGeneration } = await import('./agent_mode.js');
+        if (controller.signal.aborted || getChatHistoryLoad() !== history) return;
+        const answer = await runAgentGeneration({
+          content: userMsg.content,
+          model: originModel,
+          messagesEl: elements.messages,
+          scrollToBottom,
+          signal: controller.signal,
+        });
+        if (answer && !controller.signal.aborted && getChatHistoryLoad() === history) {
+          const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
+          setMessages([...getMessages(), asstMsg]);
+          try { await persistTurn(asstMsg); }
+        catch (e) { handleTurnSaveFailure(e); }
+        }
       } catch (err) {
-        showToast({ type: 'error', title: 'Council run failed', message: err?.message || String(err) });
+        if (!controller.signal.aborted && getChatHistoryLoad() === history) {
+          showToast({ type: 'error', title: 'Agent mode could not start', message: err?.message || String(err) });
+        }
       } finally {
+        if (getAbortController() === controller) {
+          setAbortController(null);
+          setIsGenerating(false);
+          setSendButtonState(false);
+        }
+      }
+      return;
+    }
+
+    // Council mode (Batch 13): the question goes to the council panel,
+    // not to a normal single-model reply. The verdict — with its vote
+    // tally, minority report, and outcome-ledger entry id — is rendered
+    // as the assistant message and persisted like any other chat turn,
+    // so a split below the 2/3 bar is visible in Chat, never smoothed
+    // into a fake consensus.
+    try {
+      if (getChatHistoryLoad() !== history) return;
+      if (councilMode) {
+        const controller = new AbortController();
+        setAbortController(controller);
+        setIsGenerating(true);
+        setSendButtonState(true);
+        try {
+          const res = await apiFetch('/teams/council/deliberate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question: userMsg.content, model: originModelId }),
+            signal: controller.signal,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (controller.signal.aborted || getChatHistoryLoad() !== history) return;
+          if (!res.ok) throw new Error(data.detail || `Council run failed (${res.status})`);
+          const tally = data.tally || {};
+          const totals = Object.entries(tally.totals || {}).map(([opt, w]) => `- ${opt}: ${Number(w).toFixed(2)} / ${tally.denominator ?? ''}`).join('\n');
+          const minority = (tally.dealbreakers || []).length
+            ? `\n\nMinority report: dealbreaker dissent from ${tally.dealbreakers.join(', ')} — preserved even though outvoted.`
+            : '';
+          const split = data.split ? '\n\nNo consensus reached (below the 2/3 bar) — the split above is handed back for a human decision.' : '';
+          const answer = `${data.verdict || ''}\n\nVote tally:\n${totals}${minority}${split}\n\nLedger entry: ${data.ledger_entry_id || 'n/a'} (review by ${data.review_date || 'n/a'}).`;
+          const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
+          setMessages([...getMessages(), asstMsg]);
+          const replyNode = buildMessageNode(asstMsg);
+          elements.messages?.appendChild(replyNode);
+          try { await persistTurn(asstMsg, replyNode); }
+          catch (e) { handleTurnSaveFailure(e); }
+        } catch (err) {
+          if (!controller.signal.aborted && getChatHistoryLoad() === history) {
+            showToast({ type: 'error', title: 'Council run failed', message: err?.message || String(err) });
+          }
+        } finally {
+          if (getAbortController() === controller) {
+            setIsGenerating(false);
+            setAbortController(null);
+            setSendButtonState(false);
+          }
+        }
+        return;
+      }
+    } catch {}
+
+    if (getChatHistoryLoad() === history) {
+      runGeneration({
+        content: userMsg.content, fileIds, mediaIds, requireImageInput, submittedFiles: files, regenerate: false,
+      webSearch, allowTools, toolNames, source, replyMedia, audioInput, audioDraft: audioInput ? draft : undefined,
+      });
+    }
+  }
+
+  function setSavedMessageId(message, node, id) {
+    message.id = id;
+    if (!node) return;
+    node.dataset.id = id;
+    node.querySelector('.branch-msg-btn')?.classList.remove('hidden');
+    node.querySelector('.branch-model-btn')?.classList.remove('hidden');
+    node.querySelector('.labels-msg-btn')?.classList.remove('hidden');
+    node.querySelector('.link-msg-btn')?.classList.remove('hidden');
+    node.querySelector('.share-msg-btn')?.classList.remove('hidden');
+    node.querySelector('.save-project-reply-btn')?.classList.remove('hidden');
+  }
+
+  async function saveProjectReply(message) {
+    const projectId = activeProjectId;
+    if (!projectId || !message.id) return;
+    const chatId = getActiveChatId();
+    const history = getChatHistoryLoad();
+    const path = `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}`;
+    const saved = await (await apiPost(`${path}/replies/${encodeURIComponent(message.id)}/document`, {})).json();
+    for (const panel of document.querySelectorAll('[data-tool="knowledge.projects"]')) {
+      panel.dispatchEvent(new CustomEvent('sangam:project-document-saved', { detail: { projectId } }));
+    }
+    if (getChatHistoryLoad() !== history || getActiveTabId() !== tabId) return;
+    const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+    if (getChatHistoryLoad() === history && getActiveTabId() === tabId) openArtifactWorkspace(saved.id);
+  }
+
+  function editMessage(message, content) {
+    const recovery = interruptedReplies.get(message);
+    const messages = getMessages();
+    if (!recovery || recovery.regenerate || message.id || messages.at(-1) !== message) {
+      return branchMessage(message, content);
+    }
+    if (recovery.audioDraft !== undefined) return restoreAudioDraft(message, recovery, content);
+    const model = getWorkspaceModel();
+    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || getIsGenerating()) return false;
+    if (!model) {
+      showToast({ type: 'info', title: 'Model required', message: 'Select a model before resending.' });
+      return false;
+    }
+    if (recovery.requireImageInput && (!supportsComposerImages(model) || !canReplayImages(message, model))) return false;
+    if (recovery.replyMedia && !supportsReplyMedia(model, recovery.replyMedia)) {
+      showToast({ type: 'info', title: 'Choose a model that can retry this reply format' });
+      return false;
+    }
+    if (recovery.source && recovery.model.provider !== model.provider) {
+      const provider = getProviderDisplayInfo(model.provider).label;
+      if (!window.confirm(`Send the edited message and selected project source excerpt to ${provider}?`)) return false;
+    }
+    setMessages([...messages.slice(0, -1), { ...message, content }]);
+    setLastUserText(content);
+    renderMessages();
+    runGeneration({ ...recovery, content, model });
+    return true;
+  }
+
+  async function branchMessage(message, content = null, model = getWorkspaceModel()) {
+    const history = getChatHistoryLoad();
+    const messages = getMessages();
+    const index = messages.indexOf(message);
+    if (history.status !== 'ready' || getIsGenerating() || index === -1) return false;
+    if (!model) {
+      showToast({ type: 'info', title: 'Model required', message: 'Select a model before branching.' });
+      return false;
+    }
+    if (content !== null && !canReplayImages(message, model)) return false;
+    const sourceId = getActiveChatId();
+    if (!sourceId && content !== null) {
+      setMessages([...messages.slice(0, index), { ...message, content }]);
+      setLastUserText(content);
+      renderMessages();
+      runGeneration({ content, ...promptOptions(message), regenerate: false });
+      return true;
+    }
+    if (!sourceId || !message.id) {
+      showToast({ type: 'info', title: 'Reopen the conversation to branch from this message' });
+      return false;
+    }
+
+    const branch = await (await apiPost(`/chats/${encodeURIComponent(sourceId)}/branches`, {
+      message_id: message.id, content, model: model.id,
+    })).json();
+    const sidebar = await import('../sidebar/sidebar.js');
+    sidebar.loadChatList();
+    if (getChatHistoryLoad() !== history || getMessages() !== messages || getActiveTabId() !== tabId) {
+      showToast({ type: 'info', title: 'Branch saved in Chat history' });
+      return true;
+    }
+
+    const opening = openConversation(branch.id);
+    const branchHistory = getChatHistoryLoad();
+    await opening;
+    if (content !== null && getChatHistoryLoad() === branchHistory && branchHistory.status === 'ready'
+        && getActiveChatId() === branch.id && getActiveTabId() === tabId) {
+      runGeneration({ content, ...promptOptions(getMessages().at(-1)), regenerate: true, webSearch: message.webSearch, model });
+    }
+    return true;
+  }
+
+  function branchWithModel(response) {
+    const messages = getMessages();
+    const index = messages.indexOf(response);
+    const prompt = index > 0 ? messages.slice(0, index).findLast((message) => message.role === 'user') : null;
+    if (!prompt?.id || !getActiveChatId() || getIsGenerating() || modelBranchDialog?.open) return;
+    const alternatives = getModels().filter((model) => model.id !== response.model);
+    if (!alternatives.length) {
+      showToast({ type: 'info', title: 'Connect another model to create a model branch' });
+      return;
+    }
+    const dialog = document.createElement('dialog');
+    modelBranchDialog = dialog;
+    dialog.className = 'file-preview-dialog';
+    dialog.setAttribute('aria-labelledby', 'chatBranchModelTitle');
+    dialog.innerHTML = `
+      <h2 id="chatBranchModelTitle">Branch with another model</h2>
+      <form>
+        <label>Branch model <select class="provider-key-input" required autofocus></select></label>
+        <p role="status"></p>
+        <button type="button" data-cancel class="btn-secondary">Cancel</button>
+        <button type="submit" class="btn-primary">Create branch and reply</button>
+      </form>`;
+    const picker = dialog.querySelector('select');
+    const submit = dialog.querySelector('[type="submit"]');
+    const cancel = dialog.querySelector('[data-cancel]');
+    const status = dialog.querySelector('[role="status"]');
+    picker.append(new Option('Choose a model', ''));
+    for (const model of alternatives) picker.add(new Option(model.name, model.id));
+    const reply = elements.messages?.querySelector(`[data-id="${CSS.escape(response.id)}"] .msg-more-btn`);
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => { if (submit.disabled) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      if (modelBranchDialog === dialog) modelBranchDialog = undefined;
+      dialog.remove();
+      if (reply?.isConnected) reply.focus();
+    });
+    dialog.querySelector('form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const model = getModels().find((item) => item.id === picker.value);
+      if (!model) { status.textContent = 'Choose an available model.'; return; }
+      if (prompt.media?.some((item) => item.requires_vision)
+          && (!supportsComposerImages(model) || !canReplayImages(prompt, model))) {
+        status.textContent = 'This model cannot reuse the saved image. Attach the image to a new message for that model.';
+        return;
+      }
+      submit.disabled = cancel.disabled = picker.disabled = true;
+      try {
+        if (await branchMessage(prompt, prompt.content, model)) dialog.close();
+        else status.textContent = 'The conversation changed. Reopen this action and try again.';
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        submit.disabled = cancel.disabled = picker.disabled = false;
+      }
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  /**
+   * Regenerate last assistant response.
+   */
+  function regenerate(response) {
+    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || getIsGenerating() || !getLastUserText()) return;
+    const messages = getMessages();
+    const latest = messages.at(-1);
+    if (response && response !== latest) return;
+    if (latest?.generation?.audio_input) {
+      showToast({ type: 'info', title: 'Attach the original WAV to a new message to use it again' });
+      return;
+    }
+    const interrupted = interruptedReplies.get(latest);
+    if (interrupted?.audioDraft !== undefined) return restoreAudioDraft(latest, interrupted);
+    const model = latest?.model ? getModels().find((item) => item.id === latest.model) : getWorkspaceModel();
+    if (!model) {
+      showToast({ type: 'info', title: 'Original model unavailable', message: 'Reconnect it or choose Branch with another model.' });
+      return;
+    }
+
+    const replaceResponse = latest?.role === 'assistant' && latest.id && getActiveChatId() ? latest : null;
+    const prompt = messages.findLast((message) => message.role === 'user');
+    const options = {
+      content: getLastUserText(), ...promptOptions(prompt), regenerate: true, model,
+      replyMedia: latest?.generation?.reply_media,
+      ...(typeof latest?.generation?.web_search === 'boolean' ? { webSearch: latest.generation.web_search } : {}),
+      ...(latest?.generation?.allow_tools === false ? { allowTools: false } : {}),
+      ...(Array.isArray(latest?.generation?.tool_names)
+        ? { toolNames: readModelToolSelection(latest.generation.tool_names) } : {}),
+    };
+    if (replaceResponse) {
+      return runGeneration({ ...options, replaceResponse });
+    }
+    if (latest?.role === 'assistant') {
+      setMessages(messages.slice(0, -1));
+      renderMessages();
+    }
+
+    runGeneration(interrupted || options);
+  }
+
+  function restoreAudioDraft(message, recovery, draft = recovery.audioDraft) {
+    const input = elements.messageInput;
+    const messages = getMessages();
+    if (!input || !message || message.role !== 'user' || message.id || messages.at(-1) !== message
+        || getIsGenerating() || needsLatestHistory()) return false;
+    if (input.value || getAttachedFiles().length) {
+      showToast({ type: 'info', title: 'Clear the current draft before restoring the recording' });
+      return false;
+    }
+    const remaining = messages.slice(0, -1);
+    setMessages(remaining);
+    setLastUserText(remaining.findLast((item) => item.role === 'user')?.content || '');
+    input.value = draft;
+    restoreDraftReplyOptions({ skipModelTools: !recovery.allowTools, toolNames: recovery.toolNames, webSearch: false });
+    setAttachedFiles(recovery.submittedFiles);
+    const model = getWorkspaceModel();
+    if (model?.id === recovery.model.id && supportsReplyMedia(model, 'audio')) {
+      replyMediaChoice = { modelId: model.id, kind: 'audio' };
+    }
+    elements.errorState?.classList.add('hidden');
+    renderMessages();
+    renderFileChips();
+    autoResizeTextarea();
+    input.focus();
+    return true;
+  }
+
+  function continueResponse(response) {
+    const interrupted = interruptedReplies.get(response);
+    if (!interrupted || interrupted.audioDraft !== undefined
+        || getMessages().at(-1) !== response || response.content.length > 100_000) return;
+    return runGeneration({ ...interrupted, resumeResponse: response });
+  }
+
+  /**
+   * Core generation logic with SSE streaming.
+   */
+  async function runGeneration({
+    content, fileIds, mediaIds, requireImageInput = false, submittedFiles, regenerate, resumeResponse, replaceResponse, webSearch = false,
+    taskMode = (isPinned ? getMode() : elements.taskMode?.value) === 'analyze' ? 'analyze' : 'chat',
+    allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft,
+    model = getWorkspaceModel(),
+  }) {
+    const history = getChatHistoryLoad();
+    if (history.status !== 'ready' || needsLatestHistory() || getIsGenerating()) return;
+    releaseInlineChatAudio(findRoot());
+    const previousReply = resumeResponse || replaceResponse;
+    if (previousReply && getMessages().at(-1) !== previousReply) return;
+    if (!model) {
+      showToast({ type: 'info', title: 'Model required', message: 'Select a model before sending a message.' });
+      return;
+    }
+    if (requireImageInput && !supportsComposerImages(model)) {
+      showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+      return;
+    }
+    if (replyMedia && !supportsReplyMedia(model, replyMedia)) {
+      showToast({ type: 'info', title: 'This model cannot generate the requested reply format' });
+      return;
+    }
+    const prompt = getMessages().findLast((message) => message.role === 'user');
+    if (requireImageInput && !canReplayImages(prompt, model)) return;
+
+    const controller = new AbortController();
+    setAbortController(controller);
+    const genId = ++_genCounter;
+    const genChatId = getActiveChatId();
+    const messagesEl = elements.messages;
+    const previousReplyNode = previousReply ? messagesEl?.lastElementChild : null;
+    const recoveryOptions = { content, fileIds, mediaIds, requireImageInput, submittedFiles, regenerate, webSearch,
+      taskMode, allowTools, toolNames, model, source, retryAttemptId, replyMedia, audioDraft };
+    const isStale = () => genId !== _genCounter || elements.messages !== messagesEl
+      || getChatHistoryLoad() !== history || getActiveChatId() !== genChatId;
+    setIsGenerating(true);
+    setSendButtonState(true);
+    const workspaceId = isPinned ? null : findRoot().closest('.tool-tab-body')?.id;
+    const jobId = workspaceId ? startJob({
+      kind: 'chat', title: content.slice(0, 60), model: model.id, workspaceId,
+      abort: () => controller.abort(),
+    }) : null;
+    // Clear streaming markdown cache for new generation
+    clearStreamCache();
+    // Yield so the stop-button generating state paints before stream I/O begins
+    await new Promise((r) => setTimeout(r, 0));
+    if (isStale() || controller.signal.aborted) {
+      if (jobId) finishJob(jobId, 'stopped');
+      const latest = getMessages().at(-1);
+      if (!isStale() && latest?.role === 'user') interruptedReplies.set(latest, recoveryOptions);
+      if (getAbortController() === controller) {
         setIsGenerating(false);
+        setAbortController(null);
         setSendButtonState(false);
       }
       return;
     }
-  } catch {}
 
-  runGeneration({ content: userMsg.content, fileIds, mediaIds, regenerate: false });
-}
+    const genStartedAt = Date.now();
 
-/**
- * Regenerate last assistant response.
- */
-export function regenerate() {
-  if (getIsGenerating() || !getLastUserText()) return;
-  if (!getSelectedModel()) {
-    showToast({ type: 'info', title: 'Model required', message: 'Select a model before regenerating.' });
-    return;
-  }
+    elements.errorState?.classList.add('hidden');
+    const info = getProviderInfo(model);
 
-  // Remove last assistant message
-  const msgs = getMessages();
-  const lastIdx = msgs.findLastIndex((m) => m.role === 'assistant');
-  if (lastIdx !== -1) {
-    const updated = msgs.slice(0, lastIdx);
-    setMessages(updated);
-    renderMessages();
-  }
+    // Initial assistant message node with CONNECTING phase
+    const typingNode = document.createElement('div');
+    typingNode.className = 'msg assistant';
+    typingNode.setAttribute('role', 'article');
+    typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
+    typingNode.style.setProperty('--provider-color', info.color);
+    typingNode.innerHTML = `
+      <div class="msg-avatar" style="color:${info.color}" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
+      <div class="msg-body">
+        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:${info.color}">${escapeHtml(info.label)}</span></div>
+        <article class="assistant-response" aria-live="polite" aria-busy="true"><div class="typing-indicator" aria-label="Generating response">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+      </div>`;
+    messagesEl?.appendChild(typingNode);
+    scrollToBottom(true);
 
-  runGeneration({ content: getLastUserText(), fileIds: [], regenerate: true });
-}
-
-/**
- * Core generation logic with SSE streaming.
- */
-export async function runGeneration({ content, fileIds, mediaIds, regenerate }) {
-  const model = getSelectedModel();
-  if (!model) {
-    showToast({ type: 'info', title: 'Model required', message: 'Select a model before sending a message.' });
-    return;
-  }
-
-  setIsGenerating(true);
-  setSendButtonState(true);
-  // Clear streaming markdown cache for new generation
-  clearStreamCache();
-  // Yield so the stop-button generating state paints before stream I/O begins
-  await new Promise((r) => setTimeout(r, 0));
-
-  const genStartedAt = Date.now();
-  const genId = ++_genCounter;
-  const genChatId = getActiveChatId();
-  // A generation is stale once a newer one starts or the user switches chats.
-  // Stale generations must not touch the DOM node or the current chat's state.
-  const isStale = () => genId !== _genCounter || getActiveChatId() !== genChatId;
-
-  elements.errorState?.classList.add('hidden');
-  const info = getProviderInfo(model);
-
-  // Initial assistant message node with CONNECTING phase
-  const typingNode = document.createElement('div');
-  typingNode.className = 'msg assistant';
-  typingNode.setAttribute('role', 'article');
-  typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
-  typingNode.style.setProperty('--provider-color', info.color);
-  typingNode.innerHTML = `
-    <div class="msg-avatar" style="color:${info.color}" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
-    <div class="msg-body">
-      <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:${info.color}">${escapeHtml(info.label)}</span></div>
-      <article class="assistant-response" aria-live="polite" aria-busy="true"><div class="typing-indicator" aria-label="Generating response">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
-    </div>`;
-  // Use live DOM lookup — elements.messages may be stale after view re-mounts.
-  const messagesEl = document.getElementById('messages') || elements.messages;
-  messagesEl?.appendChild(typingNode);
-  scrollToBottom(true);
-
-  var _thinkStartTime = Date.now();
-  var _thinkTimer = null;
-  function startElapsedTimer() {
-    if (_thinkTimer) clearInterval(_thinkTimer);
-    _thinkTimer = setInterval(function() {
-      var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
-      var phaseEl = typingNode.querySelector(".msg-phase-status");
-      if (phaseEl) {
-        var es = phaseEl.querySelector(".msg-thinking-elapsed");
-        if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; phaseEl.appendChild(es); }
-        es.textContent = elapsed + "s";
-      }
-    }, 1000);
-  }
-
-  // PHASE: Connecting
-  setThinkingPhase(typingNode, 'connecting');
-  startElapsedTimer();
-
-  const controller = new AbortController();
-  setAbortController(controller);
-
-  const body = {
-    chat_id: getActiveChatId(),
-    model: model.id,
-    messages: getMessages().map(({ role, content }) => ({ role, content })),
-    file_ids: fileIds,
-    media_ids: mediaIds || [],
-    temperature: getTemperature(),
-    max_tokens: getMaxTokens() === 'auto' ? null : parseInt(getMaxTokens(), 10),
-    reasoning_effort: getReasoningEffort() === 'none' ? null : getReasoningEffort(),
-    regenerate,
-    web_search: getWebSearchEnabled(),
-    web_search_max_results: getSetting('webSearchMaxResults'),
-  };
-
-  let collected = '';
- let reasoningContent = '';
- let sawFirstToken = false;
- let hasStartedWriting = false;
- let newChatId = null;
- let streamError = null;
- let responseMessageId = null;
- let responseRequestId = null; // Request correlation ID (Phase 2)
- let aborted = false;
- let streamStarted = false;
-  // Phase 4: Track tool calls, citations, artifacts for message persistence
-  let toolCalls = [];
-  let citations = [];
-  let artifacts = [];
-  // Foundation: streamed media (image/audio) tracked the same way.
-  let media = [];
-  let currentMedia = null;
- 
- try {
-    const stream = await streamChatCompletion(body, controller.signal);
-    streamStarted = true;
-
-    // PHASE: Thinking — stream connected, waiting for first token
-    setThinkingPhase(typingNode, 'thinking');
-
-    const responseController = createResponseController({
-      messageStart: (event) => {
-        responseMessageId = event.message_id || null;
-        // Capture request_id for correlation (Phase 2)
-        if (event.request_id) {
-          responseRequestId = event.request_id;
+    var _thinkStartTime = Date.now();
+    var _thinkTimer = null;
+    function startElapsedTimer() {
+      if (_thinkTimer) clearInterval(_thinkTimer);
+      _thinkTimer = setInterval(function() {
+        var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
+        var phaseEl = typingNode.querySelector(".msg-phase-status");
+        if (phaseEl) {
+          var es = phaseEl.querySelector(".msg-thinking-elapsed");
+          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; phaseEl.appendChild(es); }
+          es.textContent = elapsed + "s";
         }
-      },
-      textDelta: (text) => {
-        // Drop late tokens from a superseded generation or a previous chat.
-        if (isStale()) return;
-        if (!sawFirstToken) {
-          sawFirstToken = true;
-          const metaEl = typingNode.querySelector('.msg-meta');
-          if (metaEl) metaEl.insertAdjacentHTML('beforeend', `<span class="msg-time">${nowTime()}</span>`);
-          const indicator = typingNode.querySelector('.typing-indicator');
-          if (indicator) indicator.outerHTML = '';
-          // Remove aria-busy when first token arrives
+      }, 1000);
+    }
+
+    // PHASE: Connecting
+    setThinkingPhase(typingNode, 'connecting');
+    startElapsedTimer();
+
+    const promptMessages = previousReply ? getMessages().slice(0, -1) : getMessages();
+    const userMessage = promptMessages.at(-1);
+    const userNodes = messagesEl?.querySelectorAll(':scope > .msg.user');
+    const userNode = userNodes?.[userNodes.length - 1];
+    const tune = workspaceTune?.read() || {
+      tokens: isPinned ? getMaxTokens() : 'auto', temperature: getTemperature(),
+      effort: getReasoningEffort(), style: getSetting('outputStyle') || 'normal',
+    };
+    const sampling = samplingForModel(model, tune.sampling ?? getPinnedSampling(), tune.effort, tune.temperature);
+    const body = {
+      chat_id: getActiveChatId(),
+      ...(!getActiveChatId() && getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
+      ...historyGuardFor(genChatId),
+      ...(genChatId && knownProjectContext?.chatId === genChatId
+        ? { expected_project_context: knownProjectContext.revision } : {}),
+      model: model.id,
+      messages: promptMessages.slice(-200)
+        .map(({ role, content, id, media }) => ({ role, content,
+          ...(role === 'user' && /^[a-f0-9]{12}$/.test(id) && media?.some(({ requires_vision }) => requires_vision)
+            ? { saved_image_message_id: id } : {}),
+        })),
+      ...(resumeResponse ? { resume_prefix: resumeResponse.content } : {}),
+      ...(replaceResponse ? { replace_response_id: replaceResponse.id } : {}),
+      ...(retryAttemptId ? { retry_attempt_id: retryAttemptId } : {}),
+      file_ids: fileIds,
+      ...(source ? { project_source: { project_id: source.project_id, kind: source.kind, id: source.id } } : {}),
+      media_ids: mediaIds || [],
+      ...(requireImageInput ? { require_image_input: true } : {}),
+      temperature: canAdjustTemperature(model, tune.effort) ? tune.temperature : null,
+      max_tokens: replyLimitForModel(model, tune.tokens),
+      reasoning_effort: getModelReasoningEfforts(model).includes(tune.effort) ? tune.effort : null,
+      ...(Object.keys(sampling).length ? { sampling } : {}),
+      output_style: tune.style,
+      ...(replyMedia ? { reply_media: replyMedia } : {}),
+      ...(audioInput ? { audio_input: audioInput } : {}),
+      ...(taskMode === 'analyze' ? { task_mode: taskMode } : {}),
+      regenerate,
+      web_search: webSearch && getSetting('webSearchEnabled') !== false,
+      ...(toolNames !== null ? { tool_names: toolNames } : {}),
+      ...(replyMedia || !allowTools || !projectAllowsModelTools || (model.capabilities?.chat_tools_requires_reasoning_off
+        && !modelSupportsChatTools(model, tune.effort)) ? { allow_tools: false } : {}),
+      web_search_max_results: getSetting('webSearchMaxResults'),
+    };
+
+    let collected = '';
+    let generation = null;
+    let replySaved = false;
+    let historyConflict = false;
+    let askedForClarification = false;
+   let reasoningContent = '';
+   let sawFirstToken = false;
+   let hasStartedWriting = false;
+   let newChatId = null;
+   let newChatMemory;
+   let streamError = null;
+   let responseMessageId = null;
+   let responseRequestId = null; // Request correlation ID (Phase 2)
+   let aborted = false;
+   let responseController;
+    const streamMetrics = startChatStreamMetrics();
+    // Phase 4: Track tool calls, citations, artifacts for message persistence
+    let toolCalls = [];
+    let citations = [];
+    let artifacts = [];
+    let savedMedia = [];
+    const renderStreamArtifact = (artifact, index) => {
+      showArtifactInNode(typingNode, artifact, { index });
+    };
+    const updateStreamArtifact = (event, final) => {
+      const id = event.metadata?.artifact?.id ?? event.metadata?.id;
+      const index = id == null ? artifacts.length - 1 : artifacts.findLastIndex((artifact) => artifact.id === id);
+      const artifact = artifacts[index];
+      if (!artifact || typeof event.content !== 'string' || !event.content) return;
+      artifact.content = final ? event.content : (artifact.content || '') + event.content;
+      renderStreamArtifact(artifact, index);
+    };
+
+   try {
+      const stream = await streamChatCompletion(body, controller.signal, audioInput ? CHAT_AUDIO_CONTENT_TYPE : undefined);
+
+      // PHASE: Thinking — stream connected, waiting for first token
+      setThinkingPhase(typingNode, 'thinking');
+
+      responseController = createResponseController({
+        messageStart: (event) => {
+          responseMessageId = event.message_id || null;
+          // Capture request_id for correlation (Phase 2)
+          if (event.request_id) {
+            responseRequestId = event.request_id;
+          }
+        },
+        textDelta: (text) => {
+          // Drop late tokens from a superseded generation or a previous chat.
+          if (isStale()) return;
+          if (!sawFirstToken) {
+            sawFirstToken = true;
+            const metaEl = typingNode.querySelector('.msg-meta');
+            if (metaEl) metaEl.insertAdjacentHTML('beforeend', `<span class="msg-time">${nowTime()}</span>`);
+            const indicator = typingNode.querySelector('.typing-indicator');
+            if (indicator) indicator.outerHTML = '';
+            // Remove aria-busy when first token arrives
+            const responseEl = typingNode.querySelector('.assistant-response');
+            if (responseEl) responseEl.removeAttribute('aria-busy');
+          }
+
+          // PHASE: Writing — first visible content token arrived
+          if (!hasStartedWriting) {
+            hasStartedWriting = true;
+            setThinkingPhase(typingNode, 'writing');
+          }
+
+          collected += text;
+          if (!typingNode.parentElement) messagesEl?.appendChild(typingNode);
+          const responseEl = typingNode.querySelector('.assistant-response');
+          if (responseEl) {
+            // Use streaming markdown renderer for visually stable incremental updates
+            const startedAt = streamMetrics?.startRender(responseEl);
+            updateStreamMarkdown(responseEl, collected, true);
+            streamMetrics?.finishRender(startedAt, responseEl);
+          }
+          autoscroll?.scrollToBottomIfNearBottom();
+        },
+        reasoningDelta: (text) => {
+          reasoningContent += text;
+          showReasoningInNode(typingNode, reasoningContent, { thinkingState: { getThinkingDisplay } });
+        },
+        toolStart: (event) => {
+          const toolId = event.metadata?.tool_call_id || event.metadata?.tool_id || event.metadata?.id;
+          if (typeof toolId !== 'string' || !toolId || toolCalls.some(({ id }) => id === toolId)) return;
+          const args = event.metadata?.arguments;
+          const tool = {
+            id: toolId, name: event.metadata?.name || event.content || 'Tool',
+            arguments: typeof args === 'string' ? args : args == null ? '' : JSON.stringify(args, null, 2),
+            status: 'starting',
+          };
+          showToolCallInNode(typingNode, tool);
+          toolCalls.push(tool);
+        },
+        toolInputDelta: ({ toolId, content, replace }) => {
+          const tc = toolCalls.find(t => t.id === toolId);
+          if (!tc) return;
+          tc.arguments = replace ? content : tc.arguments + content;
+          showToolCallInNode(typingNode, tc);
+        },
+        toolResult: (event) => {
+          const toolId = event.metadata?.tool_call_id || event.metadata?.tool_id || event.metadata?.id;
+          if (typeof toolId !== 'string' || !toolId) return;
+          const saved = toolCalls.find(t => t.id === toolId);
+          const tc = saved || { id: toolId, name: event.metadata?.name || 'Tool' };
+          tc.result = event.content ?? '';
+          tc.error = Boolean(event.metadata?.is_error || event.metadata?.error);
+          tc.status = 'completed';
+          if (!saved) toolCalls.push(tc);
+          showToolCallInNode(typingNode, tc);
+        },
+        citation: (event) => {
+          const citation = readStreamCitation(event);
+          if (!citation) return;
+          showCitationInNode(typingNode, citation);
+          // Track for message persistence
+          citations.push(citation);
+        },
+        artifactStart: (event) => {
+          const meta = event.metadata?.artifact || event.metadata || {};
+          const artifact = { ...meta, content: event.content || meta.content || '' };
+          delete artifact.saved_artifact;
+          artifacts.push(artifact);
+          renderStreamArtifact(artifact, artifacts.length - 1);
+        },
+        artifactEnd: (event) => updateStreamArtifact(event, true),
+
+        artifactDelta: (event) => updateStreamArtifact(event, false),
+        clarification: (event) => {
+          askedForClarification = true;
+          // Phase 2: pre-response clarification card. Replaces the typing
+          // indicator — no provider generation happened for this turn.
+          const options = event.metadata?.options || [];
+          const promptText = event.content || 'Which did you mean?';
+          const indicatorEl = typingNode.querySelector('.typing-indicator');
+          if (indicatorEl) indicatorEl.outerHTML = '';
           const responseEl = typingNode.querySelector('.assistant-response');
           if (responseEl) responseEl.removeAttribute('aria-busy');
-        }
-
-        // PHASE: Writing — first visible content token arrived
-        if (!hasStartedWriting) {
-          hasStartedWriting = true;
-          setThinkingPhase(typingNode, 'writing');
-        }
-
-        collected += text;
-        // Phase 8: re-attach if detached (view re-mounts during streaming).
-        if (!document.contains(typingNode)) {
-          const liveMessages = document.getElementById('messages');
-          liveMessages?.appendChild(typingNode);
-        }
-        const responseEl = typingNode.querySelector('.assistant-response');
-        if (responseEl) {
-          // Use streaming markdown renderer for visually stable incremental updates
-          responseEl.innerHTML = renderMarkdownStream(collected) + '<span class="stream-cursor"></span>';
-        }
-        scrollToBottomIfNearBottom();
-      },
-      reasoningDelta: (text) => {
-        reasoningContent += text;
-        showReasoningInNode(typingNode, reasoningContent, { thinkingState: { getThinkingDisplay } });
-      },
-      toolStart: (event) => {
-        const toolId = event.metadata?.tool_call_id || event.metadata?.tool_id;
-        const toolName = event.content || 'tool';
-        showToolCallInNode(typingNode, {
-          id: toolId,
-          name: toolName,
-          arguments: '',
-          status: 'starting'
-        });
-        // Track for message persistence
-        toolCalls.push({ id: toolId, name: toolName, arguments: '', status: 'starting' });
-      },
-      toolInputDelta: ({ toolId, content }) => {
-        const toolEl = typingNode.querySelector(`[data-tool-id="${toolId}"]`);
-        if (toolEl) {
-          const argsEl = toolEl.querySelector('.tool-call-args code');
-          if (argsEl) argsEl.textContent += content;
-        }
-        // Update tracked tool call arguments
-        const tc = toolCalls.find(t => t.id === toolId);
-        if (tc) tc.arguments += content;
-      },
-      toolEnd: (event) => {
-        // Status will be updated when tool_result arrives
-      },
-      toolResult: (event) => {
-        const toolId = event.metadata?.tool_call_id || event.metadata?.tool_id;
-        showToolCallInNode(typingNode, {
-          id: toolId,
-          result: event.content,
-          status: 'completed'
-        });
-        // Update tracked tool call with result
-        const tc = toolCalls.find(t => t.id === toolId);
-        if (tc) {
-          tc.result = event.content;
-          tc.status = 'completed';
-        }
-      },
-      citation: (event) => {
-        const citation = event.metadata?.citation || JSON.parse(event.content);
-        showCitationInNode(typingNode, citation);
-        // Track for message persistence
-        citations.push(citation);
-      },
-      artifactStart: (event) => {
-        const artifact = event.metadata?.artifact || JSON.parse(event.content);
-        showArtifactInNode(typingNode, artifact);
-       // Track for message persistence
-       artifacts.push(artifact);
-     },
-     artifactEnd: (event) => {
-       // Finalize artifact if needed
-     },
-
-     // Foundation: streamed media attachments (image/audio) for voice + image-gen.
-     mediaStart: ({ kind, metadata }) => {
-       currentMedia = { id: 'stream-' + Date.now(), kind, filename: metadata?.filename || '', url: null, chunks: '' };
-       showMediaInNode(typingNode, currentMedia);
-       media.push(currentMedia);
-     },
-     mediaDelta: ({ content }) => {
-       if (currentMedia) {
-         currentMedia.chunks += content;
-         showMediaInNode(typingNode, { ...currentMedia, delta: content });
-       }
-     },
-     mediaEnd: ({ url, metadata }) => {
-       if (currentMedia) {
-         if (url) currentMedia.url = url;
-         showMediaInNode(typingNode, { ...currentMedia, url: currentMedia.url, finalize: true });
-         currentMedia = null;
-       }
-       void metadata;
-     },
-
-     artifactDelta: (event) => {
-       const artifact = event.metadata?.artifact || JSON.parse(event.content);
-       if (artifact.id && artifact.content !== undefined) {
-          const artifactEl = typingNode.querySelector(`[data-artifact-id="${artifact.id}"]`);
-          if (artifactEl) {
-            const contentEl = artifactEl.querySelector('.artifact-content');
-            if (contentEl) {
-              if (artifact.mime?.startsWith('text/') || artifact.type === 'code') {
-                contentEl.innerHTML = '<pre><code>' + escapeHtml(artifact.content) + '</code></pre>';
-                import('../../shared/markdown.js').then(mod => { mod.enhanceCodeBlocks(contentEl); }).catch(() => {});
-              } else if (artifact.mime?.startsWith('image/')) {
-                contentEl.innerHTML = '<img src="' + escapeHtml(artifact.content) + '" alt="' + escapeHtml(artifact.title) + '" loading="lazy">';
-              } else {
-                contentEl.textContent = artifact.content;
-              }
-            }
-          }
-        }
-        const idx = artifacts.findIndex(a => a.id === artifact.id);
-        if (idx >= 0) artifacts[idx] = artifact;
-      },
-      clarification: (event) => {
-        // Phase 2: pre-response clarification card. Replaces the typing
-        // indicator — no provider generation happened for this turn.
-        const options = event.metadata?.options || [];
-        const promptText = event.content || 'Which did you mean?';
-        const indicatorEl = typingNode.querySelector('.typing-indicator');
-        if (indicatorEl) indicatorEl.outerHTML = '';
-        const responseEl = typingNode.querySelector('.assistant-response');
-        if (responseEl) responseEl.removeAttribute('aria-busy');
-        setThinkingPhase(typingNode, 'done');
-        if (_thinkTimer) { clearInterval(_thinkTimer); _thinkTimer = null; }
-        const card = document.createElement('div');
-        card.className = 'clarification-card';
-        card.innerHTML = `
-          <p class="clarify-prompt">${escapeHtml(promptText)}</p>
-          <div class="clarify-options">
-            ${options.map(opt => `<button type="button" class="clarify-btn" data-text="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`).join('')}
-          </div>`;
-        responseEl?.replaceWith(card);
-        // Option click => re-send that interpretation as a brand-new user turn.
-        card.querySelectorAll('.clarify-btn').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const text = btn.dataset.text;
-            if (!text || getIsGenerating()) return;
-            card.querySelectorAll('.clarify-btn').forEach((b) => (b.disabled = true));
-            const userMsg = { role: 'user', content: text, created_at: new Date().toISOString() };
-            setMessages([...getMessages(), userMsg]);
-            elements.messages?.appendChild(buildMessageNode(userMsg));
-            setLastUserText(text);
-            scrollToBottom(true);
-            runGeneration({ content: text, fileIds: [], regenerate: false });
+          setThinkingPhase(typingNode, 'done');
+          if (_thinkTimer) { clearInterval(_thinkTimer); _thinkTimer = null; }
+          const card = document.createElement('div');
+          card.className = 'clarification-card';
+          card.innerHTML = `
+            <p class="clarify-prompt">${escapeHtml(promptText)}</p>
+            <div class="clarify-options">
+              ${options.map(opt => `<button type="button" class="clarify-btn" data-text="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`).join('')}
+            </div>`;
+          responseEl?.replaceWith(card);
+          // Option click => re-send that interpretation as a brand-new user turn.
+          card.querySelectorAll('.clarify-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const text = btn.dataset.text;
+              if (!text || getIsGenerating()) return;
+              card.querySelectorAll('.clarify-btn').forEach((b) => (b.disabled = true));
+              const userMsg = { role: 'user', content: text, created_at: new Date().toISOString(), webSearch, allowTools, toolNames };
+              setMessages([...getMessages(), userMsg]);
+              elements.messages?.appendChild(buildMessageNode(userMsg));
+              setLastUserText(text);
+              scrollToBottom(true);
+              runGeneration({ content: text, fileIds: [], regenerate: false, webSearch, allowTools, toolNames });
+            });
           });
-        });
-      },
-      error: (err) => {
-        streamError = err || { category: 'unknown', message: 'Provider request failed' };
-      },
-      unknown: (event) => {
-        if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-          console.debug('Ignoring unsupported response_event:', event.type, event);
-        }
-      },
-      warning: (message) => {
-        if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') console.warn(message);
-      },
-      messageEnd: (event) => {
-        // Phase 8: ensure the final text is in the DOM, even if the
-        // streaming node was detached during the stream.
-        try {
-          const liveMessages = document.getElementById('messages');
-          if (liveMessages && !document.contains(typingNode)) {
-            liveMessages.appendChild(typingNode);
+        },
+        error: (err) => {
+          if (streamError?.code === 'missing_response_event') return;
+          streamError = err || { category: 'unknown', message: 'Provider request failed' };
+        },
+        unknown: (event) => {
+          if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+            console.debug('Ignoring unsupported response_event:', event.type, event);
           }
+        },
+        warning: (message) => {
+          if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') console.warn(message);
+        },
+        messageEnd: () => {
+          if (isStale()) return;
+          if (elements.stopBtn) elements.stopBtn.disabled = true;
+          if (!typingNode.parentElement) messagesEl?.appendChild(typingNode);
           const responseEl = typingNode.querySelector('.assistant-response');
-          if (responseEl && collected) {
-            responseEl.innerHTML = renderMarkdownStream(collected);
+          if (responseEl && collected) updateStreamMarkdown(responseEl, collected);
+        },
+      });
+
+      for await (const { event, data } of parseSSE(stream)) {
+        if (isStale()) break;
+        if (event === 'failed_turn') {
+          try {
+            const attempt = JSON.parse(data);
+            if (attempt && /^[a-f0-9]{12}$/.test(attempt.id)) {
+              showFailedTurn(attempt);
+              recoveryOptions.retryAttemptId = attempt.id;
+            }
+          } catch { /* Ignore malformed optional evidence. */ }
+          continue;
+        }
+        if (event === 'error') {
+          // Older clients also receive a plain-text copy of the canonical error.
+          streamError ||= data;
+          continue;
+        }
+        if (event === 'chat_id') {
+          newChatId = data;
+          continue;
+        }
+        if (event === 'chat_saved_memory') {
+          if (data === 'true' || data === 'false') newChatMemory = data === 'true';
+          continue;
+        }
+        if (event === 'chat_history_conflict') {
+          historyConflict = true;
+          streamError = data;
+          continue;
+        }
+        if (event === 'chat_history_revision') {
+          const revision = JSON.parse(data);
+          knownHistoryRevision = { chatId: newChatId || genChatId, revision };
+          if (typeof revision === 'string' && revision) replySaved = true;
+          continue;
+        }
+        if (event === 'context_budget') {
+          const { removed_messages, estimated_input_tokens, input_budget } = JSON.parse(data);
+          const omitted = removed_messages > 0 ? `${removed_messages} conversation ${removed_messages === 1 ? 'message was' : 'messages were'} omitted. ` : '';
+          showToast({ type: 'info', title: 'Model context limit',
+            message: `${omitted}Estimated input ${estimated_input_tokens.toLocaleString()} of ${input_budget.toLocaleString()} tokens.` });
+          continue;
+        }
+        if (event === 'user_message_id') {
+          if (userMessage?.role === 'user') {
+            setSavedMessageId(userMessage, userNode, data);
+            wireChatAttachments(userNode, userMessage, newChatId || genChatId);
           }
-        } catch { /* ignore */ }
-      },
-    });
-
-    for await (const { event, data } of parseSSE(stream)) {
-      if (event === 'error') {
-        streamError = data;
-        continue;
+          continue;
+        }
+        if (event === 'generation_details') {
+          try { generation = JSON.parse(data); } catch { /* Older streams may omit reply details. */ }
+          continue;
+        }
+        if (event === 'saved_media') {
+          try {
+            const { media, summary } = JSON.parse(data);
+            savedMedia = Array.isArray(media) ? media.filter((item) => item?.generated === true
+              && /^[a-f0-9]{12}$/.test(item.id) && ['image', 'audio'].includes(item.kind)) : [];
+            if (!collected.trim() && savedMedia.length && typeof summary === 'string') collected = summary;
+          } catch { /* Ignore malformed optional evidence. */ }
+          continue;
+        }
+        if (event === 'message' && data === '[DONE]') replySaved = true;
+        if (event === 'provenance') {
+          try {
+            const evidence = JSON.parse(data);
+            const sources = Array.isArray(evidence.sources) ? evidence.sources : (evidence.used_nodes || []).map((node) => ({
+              title: node.label || node.id, source_id: node.id, source_type: node.type,
+              reason: node.reason, purpose: 'prompt_context',
+            }));
+            citations.push(...sources.filter((source) => source?.purpose === 'prompt_context'));
+          } catch { /* ignore malformed provenance */ }
+          continue;
+        }
+        responseController.handleSSE({ event, data });
       }
-      if (event === 'chat_id') {
-        newChatId = data;
-        continue;
+      if (controller.signal.aborted) {
+        streamError = null;
+        aborted = true;
+      } else if ((responseController.sawCanonical || collected) && !responseController.terminal) {
+        streamError = {
+          category: 'stream_error',
+          code: 'incomplete_response',
+          message: 'The provider response ended before a terminal event was received.',
+          retryable: true,
+        };
+      } else if (replaceResponse && !streamError && (!replySaved || !responseMessageId)) {
+        streamError = { message: 'The replacement reply was not confirmed. Reopen the conversation to check its latest reply.' };
       }
-      if (event === 'provenance') {
-        // Phase 7: "Used in this answer" — feed the Inspector panel.
-        try {
-          const prov = JSON.parse(data);
-          const { setProvenance } = await import('../inspector/inspector.js');
-          setProvenance(prov);
-        } catch { /* ignore malformed provenance */ }
-        continue;
+    } catch (err) {
+      if (controller.signal.aborted || err.name === 'AbortError') {
+        streamError = null;
+        aborted = true;
+      } else if (err instanceof ApiError) {
+        historyConflict = err.status === 409 || err.detail?.code === 'project_source_unavailable';
+        streamError = { category: 'network_error', message: err.message, retryable: true, status: err.status };
+      } else if (responseController && err instanceof TypeError) {
+        streamError = { category: 'stream_error', code: 'incomplete_response', message: err.message, retryable: true };
+      } else {
+        streamError = { category: 'unknown', message: err.message, retryable: false };
       }
-      responseController.handleSSE({ event, data });
     }
-    if (responseController.sawCanonical && !responseController.terminal) {
-      streamError = {
-        category: 'stream_error',
-        message: 'The provider response ended before a terminal event was received.',
-        retryable: true,
-      };
-    }
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      streamError = null;
-      aborted = true;
-    } else if (err instanceof ApiError) {
-      streamError = { category: 'network_error', message: err.message, retryable: true };
-    } else {
-      streamError = { category: 'unknown', message: err.message, retryable: false };
-    }
-  }
 
-  try {
-    // Superseded (newer generation started) or chat switched mid-stream:
-    // drop the orphaned node without mutating the current chat's state.
-    if (isStale()) {
-      typingNode.remove();
-    } else if (streamError) {
-      typingNode.remove();
-      elements.errorState?.classList.remove('hidden');
-      const providerLabel = info.label || model.provider || 'Provider';
-      const modelName = model.name || 'Unknown model';
-      elements.errorState.querySelector('strong').textContent = `${providerLabel} — ${modelName} returned an error`;
-
-      const streamErrorMessage = streamError.message || String(streamError);
-      let guidance = streamErrorMessage;
-      const errLow = streamErrorMessage.toLowerCase();
-      const errorCategory = streamError.category || 'unknown';
-      if (errorCategory === 'model_not_found' || errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist') || errLow.includes('subscription')) {
-        guidance = `The model "${modelName}" is not available on ${providerLabel}. It may require a different subscription or have been deprecated. Try selecting a different model.`;
-      } else if (errorCategory === 'authentication_error' || errLow.includes('invalid') || errLow.includes('expired') || errLow.includes('authentication') || errLow.includes('unauthorized') || errLow.includes('401') || errLow.includes('no api key')) {
-        guidance = `Your API key for ${providerLabel} appears to be invalid or missing. Open Settings → add or update your ${providerLabel} key.`;
-      } else if (['rate_limit', 'quota_exceeded'].includes(errorCategory) || errLow.includes('rate') || errLow.includes('429') || errLow.includes('quota')) {
-        guidance = `${providerLabel} rate limit or quota exceeded. Wait a moment and retry, or check your ${providerLabel} plan for usage limits.`;
-      } else if (errorCategory === 'timeout' || errLow.includes('timeout') || errLow.includes('timed out')) {
-        guidance = `${providerLabel} took too long to respond. Try a smaller model or reduce the max tokens setting.`;
-      } else if (errorCategory === 'context_length' || errLow.includes('context') || errLow.includes('length') || errLow.includes('token')) {
-        guidance = `The conversation is too long for ${modelName}. Start a new chat or reduce the message history.`;
-      }
-      elements.errorState.querySelector('p').textContent = guidance;
-      elements.errorState.querySelector('.error-detail').textContent = streamErrorMessage;
-
-      // Add settings link in error
-      const btnWrapper = elements.errorState.querySelector('.error-btns');
-      if (btnWrapper && !btnWrapper.querySelector('.error-settings-link')) {
-        const link = document.createElement('button');
-        link.className = 'btn-secondary error-settings-link';
-        link.textContent = 'Open Settings';
-        link.addEventListener('click', () => {
-          import('../../features/settings/open.js').then(m => m.openSettings());
-        });
-        btnWrapper.appendChild(link);
-      }
-      scrollToBottom(true);
-
-      if (errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist')) {
-        // handled by models module
-      }
-    } else if (aborted) {
-      // Aborted (Stop pressed or chat switched): preserve partial response if content was generated
-      if (collected && sawFirstToken) {
-        // Save chat ID on success
+    try {
+      if (aborted || streamError) responseController?.flush();
+      if (!isStale()) streamMetrics?.report(responseController, aborted);
+      if (!isStale() && replySaved && retryAttemptId && retryAttemptId === failedTurnView?.attempt.id) showFailedTurn(null);
+      const streamInterrupted = ['missing_response_event', 'incomplete_response'].includes(streamError?.code);
+      if (replyMedia && aborted && !replySaved) collected = '';
+      const canRecoverPrefix = !replyMedia && streamInterrupted && !replySaved && !replaceResponse && Boolean(collected.trim());
+      const interrupted = aborted || canRecoverPrefix;
+      const canLoadSaved = streamInterrupted && replySaved && (newChatId || genChatId);
+      // Superseded (newer generation started) or chat switched mid-stream:
+      // drop the orphaned node without mutating the current chat's state.
+      if (isStale()) {
+        typingNode.remove();
+      } else if (replaceResponse && aborted) {
+        typingNode.remove();
+        showToast({ type: 'info', title: 'Regeneration stopped' });
+      } else if (canLoadSaved) {
+        typingNode.remove();
         if (newChatId && !getActiveChatId()) {
+          chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
           setActiveChatId(newChatId);
         }
-        // Reload chat list
-        const sidebarModule = await import('../sidebar/sidebar.js');
-        sidebarModule.loadChatList();
+        showHistoryConflict('The conversation was saved and part of the stream was interrupted. Load the conversation to see what was saved.');
+      } else if (historyConflict && streamError) {
+        typingNode.remove();
+        showHistoryConflict(streamError.message || String(streamError), regenerate ? '' : (audioDraft ?? content),
+          submittedFiles, { skipModelTools: !allowTools, toolNames, webSearch });
+      } else if (streamError && !canRecoverPrefix) {
+        typingNode.remove();
+        if (userMessage?.role === 'user' && !previousReply && getMessages().at(-1) === userMessage) {
+          interruptedReplies.set(userMessage, recoveryOptions);
+        }
+        elements.errorState?.classList.remove('hidden');
+        const providerLabel = info.label || model.provider || 'Provider';
+        const modelName = model.name || 'Unknown model';
+        elements.errorState.querySelector('strong').textContent = `${providerLabel} — ${modelName} returned an error`;
+
+        const streamErrorMessage = streamError.message || String(streamError);
+        let guidance = streamErrorMessage;
+        const errLow = streamErrorMessage.toLowerCase();
+        const category = streamError.category || 'unknown';
+        const rateLimited = category === 'rate_limit';
+        const quotaExceeded = category === 'quota_exceeded';
+        if (rateLimited) {
+          const seconds = streamError.retry_after_seconds;
+          const delay = Number.isSafeInteger(seconds) && seconds > 0
+            ? new Intl.NumberFormat(undefined, { style: 'unit', unit: 'second', unitDisplay: 'long' }).format(seconds)
+            : '';
+          guidance = delay
+            ? `${providerLabel} is limiting requests. Wait at least ${delay} before retrying.`
+            : `${providerLabel} is limiting requests. Wait a moment before retrying.`;
+        } else if (quotaExceeded) {
+          guidance = `${providerLabel} reached a usage or billing limit. Check your API account limits and balance.`;
+        } else if (category === 'model_not_found' || errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist') || errLow.includes('subscription')) {
+          guidance = `The model "${modelName}" is not available on ${providerLabel}. It may require a different subscription or have been deprecated. Try selecting a different model.`;
+        } else if (category === 'authentication_error' || errLow.includes('invalid') || errLow.includes('expired') || errLow.includes('authentication') || errLow.includes('unauthorized') || errLow.includes('401') || errLow.includes('no api key')) {
+          guidance = `Your API key for ${providerLabel} appears to be invalid or missing. Open Settings → add or update your ${providerLabel} key.`;
+        } else if (errLow.includes('rate limit') || errLow.includes('429') || errLow.includes('quota')) {
+          guidance = `${providerLabel} rate limit or quota exceeded. Wait a moment and retry, or check your ${providerLabel} plan for usage limits.`;
+        } else if (category === 'timeout' || errLow.includes('timeout') || errLow.includes('timed out')) {
+          guidance = `${providerLabel} took too long to respond. Try a smaller model or reduce the max tokens setting.`;
+        } else if (streamError.status !== 422 && (category === 'context_length' || errLow.includes('context') || errLow.includes('length') || errLow.includes('token'))) {
+          guidance = `The conversation is too long for ${modelName}. Start a new chat or reduce the message history.`;
+        }
+        elements.errorState.querySelector('p').textContent = guidance;
+        const hasDetails = !rateLimited && !quotaExceeded;
+        elements.errorState.querySelector('.error-detail').textContent = hasDetails ? streamErrorMessage : '';
+        elements.errorState.querySelector('.error-detail-toggle')?.classList.toggle('hidden', !hasDetails);
+
+        // Add settings link in error
+        const btnWrapper = elements.errorState.querySelector('.error-btns');
+        if (btnWrapper && !btnWrapper.querySelector('.error-settings-link')) {
+          const link = document.createElement('button');
+          link.className = 'btn-secondary error-settings-link';
+          link.textContent = 'Open Settings';
+          link.addEventListener('click', () => {
+            import('../../features/settings/open.js').then(m => m.openSettings());
+          });
+          btnWrapper.appendChild(link);
+        }
+        scrollToBottom(true);
+
+        if (errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist')) {
+          // handled by models module
+        }
+      } else if (askedForClarification && !aborted) {
+        if (newChatId && !getActiveChatId()) {
+          chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
+          setActiveChatId(newChatId);
+        }
+        import('../sidebar/sidebar.js').then((sidebar) => sidebar.loadChatList()).catch(() => {});
+      } else if (collected.trim()) {
+        if (replyMedia && replySaved && !savedMedia?.some(({ kind }) => kind === replyMedia)) {
+          showToast({ type: 'info', title: `The provider returned no supported ${replyMedia}` });
+        }
+        if (!interrupted) {
+          if (newChatId && !getActiveChatId()) {
+            chatUsesSavedMemory = newChatMemory ?? generation?.use_saved_memory
+              ?? (getSetting('newChatUsesSavedMemory') !== false);
+            setActiveChatId(newChatId);
+          }
+          import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
+        }
+        if (resumeResponse) collected = `${resumeResponse.content}\n\n${collected}`;
         const elapsedMs = Date.now() - genStartedAt;
         const elapsedSec = (elapsedMs / 1000).toFixed(1);
-        const finalMsg = { id: responseMessageId, role: 'assistant', content: collected, model: model.id, created_at: new Date().toISOString(), response_time: parseFloat(elapsedSec), tool_calls: toolCalls, citations: citations, artifacts: artifacts, media: media.map(m => ({ id: m.id, kind: m.kind, filename: m.filename, url: m.url })) };
-        setMessages([...getMessages(), finalMsg]);
-        // PHASE: Done — show completion time briefly, then replace with final message
-        setThinkingPhase(typingNode, 'done', elapsedSec);
-        // Small delay so "Done — Xs" is visible before replace
-        await new Promise((r) => setTimeout(r, 600));
-        const finalNode = buildMessageNode(finalMsg);
-        typingNode.replaceWith(finalNode);
-        // Final render pass: ensure complete markdown with syntax highlighting
-        await finalizeMarkdownRender(finalNode, collected);
-        showToast({ type: 'info', title: 'Generation stopped — partial response saved' });
-      } else {
-        // No content generated, just remove the typing indicator
+        const replySeconds = Number.isFinite(generation?.duration_ms) && generation.duration_ms >= 0
+          ? generation.duration_ms / 1000 : elapsedMs / 1000;
+        const finalMsg = { id: interrupted ? null : responseMessageId, role: 'assistant', content: collected, model: model.id, created_at: new Date().toISOString(), response_time: replySeconds, tool_calls: toolCalls, citations: citations, artifacts: artifacts, media: savedMedia };
+        if (generation) finalMsg.generation = generation;
+        if (interrupted) interruptedReplies.set(finalMsg, recoveryOptions);
+        finalMsg.interrupted = interrupted;
+        finalMsg.incompleteStream = canRecoverPrefix;
+        setMessages([...(previousReply ? getMessages().slice(0, -1) : getMessages()), finalMsg]);
+        if (!interrupted) {
+          setThinkingPhase(typingNode, 'done', elapsedSec);
+          await new Promise((r) => setTimeout(r, 600));
+        }
+        if (getChatHistoryLoad() === history && getMessages().at(-1) === finalMsg) {
+          const finalNode = buildMessageNode(finalMsg);
+          const liveBlocks = Array.from(typingNode.querySelectorAll('.assistant-response pre[data-stream-code]'), (block) => ({
+            text: block.textContent, left: block.scrollLeft, top: block.scrollTop, focused: document.activeElement === block,
+          }));
+          const finalBlocks = finalNode.querySelectorAll('.assistant-response .code-block pre');
+          previousReplyNode?.remove();
+          replaceLiveReply(typingNode, finalNode);
+          for (const [index, liveBlock] of liveBlocks.entries()) {
+            const finalBlock = finalBlocks[index];
+            if (!finalBlock || finalBlock.textContent !== liveBlock.text) continue;
+            finalBlock.scrollLeft = liveBlock.left;
+            finalBlock.scrollTop = liveBlock.top;
+            if (liveBlock.focused) finalBlock.focus({ preventScroll: true });
+          }
+        } else typingNode.remove();
+        if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
+        else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
+        else if (!savedMedia.some(({ kind }) => kind === 'audio')) import('../voice/voice.js').then((m) => {
+          if (getChatHistoryLoad() === history && getActiveTabId() === tabId) m.maybeAutoSpeak(collected);
+        }).catch(() => {});
+      } else if (aborted || !sawFirstToken) {
+        // Aborted before any token
+        const latest = getMessages().at(-1);
+        if (aborted && latest?.role === 'user') interruptedReplies.set(latest, recoveryOptions);
         typingNode.remove();
         showToast({ type: 'info', title: 'Generation stopped' });
       }
-    } else if (collected) {
-      // Save chat ID on success
-      if (newChatId && !getActiveChatId()) {
-        setActiveChatId(newChatId);
+    } catch (_err) {
+      streamError = { message: _err?.message || String(_err) };
+      showToast({ type: 'error', title: 'Unexpected error', message: _err?.message || String(_err) });
+    }
+    if (_thinkTimer) { clearInterval(_thinkTimer); _thinkTimer = null; }
+    if (jobId) {
+      if (controller.signal.aborted || getChatHistoryLoad() !== history) finishJob(jobId, 'stopped');
+      else if (streamError || (!collected.trim() && !askedForClarification)) {
+        finishJob(jobId, 'failed', streamError?.message || 'No reply received');
+      } else finishJob(jobId, 'done');
+    }
+
+    // Swap Stop back to Send as soon as THIS generation ends. A visible Stop
+    // button that can no longer stop anything is worse than a quick swap, so
+    // there is no artificial minimum-visibility delay.
+    if (getAbortController() === controller) {
+      setIsGenerating(false);
+      setAbortController(null);
+      setSendButtonState(false);
+    }
+    await new Promise((r) => setTimeout(r, 16));
+    autoscroll?.scrollToBottomIfNearBottom();
+  }
+
+  /**
+   * Scroll chat to the bottom (delegates to the autoscroll controller).
+   */
+  function scrollToBottom(smooth = true) {
+    autoscroll?.scrollToBottom(smooth);
+  }
+
+  function rememberConversationScroll() {
+    const position = autoscroll?.capture();
+    if (!displayedChatId || !position) return;
+    conversationScrollPositions.delete(displayedChatId);
+    conversationScrollPositions.set(displayedChatId, position);
+    if (conversationScrollPositions.size > 80) {
+      conversationScrollPositions.delete(conversationScrollPositions.keys().next().value);
+    }
+  }
+
+  function estimateTokenCost(tokens, price) {
+    if (tokens <= 0 || !Number.isFinite(price) || price < 0) return '';
+    const usd = tokens * price;
+    if (!Number.isFinite(usd)) return '';
+    return usd > 0 && usd < 0.000001 ? '<$0.000001' : usd.toLocaleString('en-US', {
+      style: 'currency', currency: 'USD', maximumFractionDigits: 6,
+    });
+  }
+
+  function draftDeliveryNotes(model, files, source, specialMode) {
+    const provider = model?.provider_label || getProviderDisplayInfo(model?.provider).label;
+    if (specialMode) return [`${provider} receives the message for this mode.`];
+    const history = getMessages().length ? ' and recent conversation text' : '';
+    const notes = [`${provider} receives your message${history}.`];
+    const hasSavedFiles = getMessages().some((message) => message.role === 'user' && message.file_ids?.length);
+    if (files.some((file) => file.id && !file.isImage) || hasSavedFiles) {
+      notes.push('Excerpts from attached documents may be included.');
+    }
+    if (files.some((file) => file.mediaId && file.isImage)) notes.push('Attached images are included.');
+    if (model?.capabilities?.chat_image_input && getMessages().some((message) => message.media?.some(
+      (item) => item.requires_vision && (item.vision_provider || 'ollama') === model.provider,
+    ))) {
+      notes.push('Previously attached images for this provider may be included.');
+    }
+    if (attachmentTranscripts(files).length) notes.push('Audio transcripts are included as message text.');
+    if (model?.capabilities?.chat_audio_input && replyMediaChoice?.kind === 'audio' && files.some((file) => file.audioFile)) {
+      notes.push('You can confirm sending the original WAV to OpenAI for this reply.');
+    }
+    if (source) notes.push('The selected project source excerpt is included.');
+    const memoryOn = getActiveChatId() ? chatUsesSavedMemory : getSetting('newChatUsesSavedMemory') !== false;
+    if (memoryOn && (projectUsesMemory || !activeProjectId)) notes.push('Relevant saved memory may be included.');
+    if (replyMediaChoice) {
+      notes.push('Model tools are skipped for this media reply.');
+    } else if (projectAllowsModelTools && modelSupportsChatTools(model, composerReasoningEffort())
+        && !skipModelToolsForDraft() && toolNamesForDraft()?.length !== 0) {
+      notes.push('Tool results may be included if a tool runs for this reply.');
+    }
+    if ((isPinned ? isToolEnabled('web_search') : getWebSearchEnabled()) && getSetting('webSearchEnabled') !== false) {
+      notes.push('The configured search service receives your web search query.');
+    }
+    return notes;
+  }
+
+  function openBudgetDetails(button) {
+    if (budgetDialog?.open) return;
+    const history = getChatHistoryLoad();
+    const dialog = document.createElement('dialog');
+    budgetDialog = dialog;
+    dialog.className = 'file-preview-dialog chat-budget-dialog';
+    dialog.setAttribute('aria-label', 'Context and cost estimate');
+    dialog.innerHTML = '<h2>Context and cost estimate</h2><p></p><ul></ul><form method="dialog"><button class="btn-secondary" autofocus>Close estimate</button></form>';
+    dialog.querySelector('p').textContent = button.textContent;
+    const list = dialog.querySelector('ul');
+    for (const note of budgetNotes) {
+      const row = document.createElement('li');
+      row.textContent = note;
+      list.append(row);
+    }
+    const model = getWorkspaceModel();
+    if (model) {
+      const heading = document.createElement('h3');
+      heading.textContent = 'Where your request goes';
+      const delivery = document.createElement('ul');
+      const specialMode = getAgentModeEnabled() || (isPinned && getMode() === 'council');
+      for (const note of draftDeliveryNotes(model, getAttachedFiles(), projectSource, specialMode)) {
+        const row = document.createElement('li');
+        row.textContent = note;
+        delivery.append(row);
       }
-      // Reload chat list
-      const sidebarModule = await import('../sidebar/sidebar.js');
-      sidebarModule.loadChatList();
-      const elapsedMs = Date.now() - genStartedAt;
-      const elapsedSec = (elapsedMs / 1000).toFixed(1);
-      const finalMsg = { id: responseMessageId, role: 'assistant', content: collected, model: model.id, created_at: new Date().toISOString(), response_time: parseFloat(elapsedSec), tool_calls: toolCalls, citations: citations, artifacts: artifacts, media: media.map(m => ({ id: m.id, kind: m.kind, filename: m.filename, url: m.url })) };
-      setMessages([...getMessages(), finalMsg]);
-      // PHASE: Done — show completion time briefly, then replace with final message
-      setThinkingPhase(typingNode, 'done', elapsedSec);
-      // Small delay so "Done — Xs" is visible before replace
-      await new Promise((r) => setTimeout(r, 600));
-      const finalNode = buildMessageNode(finalMsg);
-      typingNode.replaceWith(finalNode);
-      // Final render pass: ensure complete markdown with syntax highlighting
-      await finalizeMarkdownRender(finalNode, collected);
-      // Voice: auto-speak the response when the user enabled it.
-      import('../voice/voice.js').then((m) => m.maybeAutoSpeak(collected)).catch(() => {});
-    } else if (!sawFirstToken) {
-      // Aborted before any token
-      typingNode.remove();
-      showToast({ type: 'info', title: 'Generation stopped' });
+      const actions = dialog.querySelector('form');
+      actions.before(heading, delivery);
     }
-  } catch (_err) {
-    showToast({ type: 'error', title: 'Unexpected error', message: _err?.message || String(_err) });
+    dialog.addEventListener('close', () => {
+      if (budgetDialog === dialog) budgetDialog = undefined;
+      dialog.remove();
+      if (button.isConnected && getChatHistoryLoad() === history) button.focus();
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
-  setIsGenerating(false);
-  setAbortController(null);
-  if (_thinkTimer) { clearInterval(_thinkTimer); _thinkTimer = null; }
+  function updateTokenCounter() {
+    updateProjectSourceButton();
+    const { tokenCounter, messageInput, providerNotice, composer } = elements;
+    if (composer) composer.toggleAttribute('data-project-tools-disabled', !projectAllowsModelTools);
+    updateWorkspaceToolControl();
+    if (!tokenCounter || !messageInput) return;
+    const draft = composePrompt(messageInput.value, getAttachedFiles());
+    const draftTokens = estimateTextTokens(draft);
+    const details = [`~${draftTokens.toLocaleString()} tokens`];
+    const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
+    tokenCounter.classList.remove('warning', 'danger');
+    const model = getWorkspaceModel();
+    syncReplyMediaControl(model);
+    if (providerNotice) {
+      const provider = model && getProviderDisplayInfo(model.provider).label;
+      const mode = getAgentModeEnabled() ? 'Agent' : isPinned && getMode() === 'council' ? 'Council' : '';
+      providerNotice.hidden = !provider;
+      const projectTools = !mode && !projectAllowsModelTools ? ' · Model tools disabled by project' : '';
+      const memoryOn = getActiveChatId() ? chatUsesSavedMemory : getSetting('newChatUsesSavedMemory') !== false;
+      const projectMemory = mode ? '' : !memoryOn ? ' · Saved memory off'
+        : projectUsesMemory ? ' · Includes project memory' : '';
+      const mediaCharges = replyMediaChoice ? ' · Media charges may apply' : '';
+      providerNotice.textContent = !provider ? '' : mode ? `${mode} sends to ${provider}`
+        : `Sends to ${provider}${projectTools}${projectMemory}${mediaCharges}`;
+    }
+    if (model && !getAgentModeEnabled() && (!isPinned || getMode() !== 'council')) {
+      const history = getMessages().slice(-199);
+      const inputTokens = draftTokens + history.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
+      const replyLimit = replyLimitForModel(model, workspaceTune?.read().tokens ?? (isPinned ? getMaxTokens() : 'auto'));
+      if (Number.isSafeInteger(model.context_window) && model.context_window > 0) {
+        const separateOutputBudget = model.capabilities?.separate_output_budget === true;
+        const automaticReply = model.capabilities?.auto_reply_tokens_by_effort?.[composerReasoningEffort()]
+          ?? model.capabilities?.auto_reply_tokens;
+        const autoReservation = Math.max(0, Math.min(
+          automaticReply || 1024,
+          model.capabilities?.max_output_tokens || Infinity,
+          model.context_window - CHAT_CONTEXT_SAFETY_MARGIN - 1,
+        ));
+        const reservedOutput = separateOutputBudget ? 0 : replyLimit ?? autoReservation;
+        const available = Math.max(0, model.context_window - reservedOutput - CHAT_CONTEXT_SAFETY_MARGIN);
+        details.push(`~${inputTokens.toLocaleString()} / ${available.toLocaleString()} context`);
+        notes.push(separateOutputBudget
+          ? 'This model has separate input and reply limits. System context and attachments can increase input use.'
+          : 'The input budget reserves room for the model’s reply. System context and attachments can increase use.');
+        if (!separateOutputBudget && replyLimit === null && automaticReply) {
+          notes.push(`Auto reserves ${autoReservation.toLocaleString()} tokens in the context estimate.`);
+        }
+        if (draftTokens > available || !available) {
+          tokenCounter.classList.add('danger');
+          details.push('Check draft length');
+          notes.push('This draft may exceed the input budget. Shorten it or select a model with more room.');
+        } else if (inputTokens >= available * 0.85) {
+          tokenCounter.classList.add('warning');
+          if (inputTokens > available) details.push('History may be trimmed');
+          notes.push('The conversation is near its input budget. Earlier messages may be omitted to fit the available context.');
+        }
+      }
+      const inputCost = estimateTokenCost(inputTokens, model.input_price_per_token_usd);
+      const replyCost = !replyMediaChoice && inputTokens > 0 ? estimateTokenCost(replyLimit, model.output_price_per_token_usd) : '';
+      if (inputCost) details.push(`${inputCost} est. input`);
+      if (replyCost) details.push(`${replyCost} at reply cap`);
+      if (inputCost || replyCost) {
+        notes.push('Token costs use the selected model’s listed USD rates. System additions, tools, attachments, and other charges can increase the total.');
+      }
+      if (replyMediaChoice) notes.push('The provider bills generated media separately. A total reply cost estimate is unavailable.');
+      else if (model.output_price_per_token_usd > 0 && !replyLimit) notes.push('Set a reply limit in Tune to estimate output cost at that limit.');
+    }
+    if (projectSource) notes.push('The selected project source can add up to 2,000 characters.');
+    budgetNotes = notes;
+    tokenCounter.textContent = details.join(' · ');
+    tokenCounter.title = notes.join(' ');
+    tokenCounter.setAttribute('aria-label', `Context and cost estimate. ${tokenCounter.textContent}`);
+  }
 
-  // Swap Stop back to Send as soon as THIS generation ends. A visible Stop
-  // button that can no longer stop anything is worse than a quick swap, so
-  // there is no artificial minimum-visibility delay.
-  if (genId === _genCounter) {
+  function resizeComposerInput() {
+    const ta = elements.messageInput;
+    if (!ta) return;
+    const previousScroll = ta.scrollTop;
+    ta.style.height = 'auto';
+    ta.style.height = `${ta.scrollHeight}px`;
+    ta.scrollTop = previousScroll;
+  }
+
+  /** Auto-resize the textarea and update draft state. */
+  function autoResizeTextarea() {
+    resizeComposerInput();
+    updateTokenCounter();
+    scheduleDraftSnapshot();
+    if (!isPinned) syncWorkspaceDraft();
+  }
+
+  function syncWorkspaceDraft() {
+    if (isPinned) return;
+    const dirty = Boolean(elements.messageInput?.value.trim() || getAttachedFiles().length || composerDrafts.size);
+    setWorkspaceDraftStatus(findRoot(), dirty, { warnOnUnload: false });
+  }
+
+  /**
+   * Stop generation by aborting the current request.
+   */
+  function stopGeneration() {
+    const ac = getAbortController();
+    if (ac && !elements.stopBtn?.disabled) ac.abort();
+  }
+
+  /**
+   * Start a new chat with the composer prefilled (UI-simplify: Library
+   * "Use in chat" reuses this instead of copy-paste). Does not send.
+   */
+  async function startNewChatWithText(text) {
+    const reset = startNewChat({ restoreDraft: false });
+    const history = getChatHistoryLoad();
+    await reset;
+    if (getChatHistoryLoad() !== history) return;
+    elements.messageInput.value = text || '';
+    autoResizeTextarea();
+    elements.messageInput?.focus();
+  }
+
+  /**
+   * Start a new chat.
+   */
+  async function startNewChat({ preserveDraft = false, restoreDraft = true } = {}) {
+    releaseInlineChatAudio(findRoot());
+    showFailedTurn(null);
+    rememberConversationScroll();
+    displayedChatId = undefined;
+    instructionsDialog?.close();
+    findDialog?.close();
+    modelBranchDialog?.close();
+    messageLabelsDialog?.close();
+    projectSourceDialog?.close();
+    budgetDialog?.close();
+    attachmentPreviewDialog?.close();
+    const leavingConversation = getActiveChatId() !== null;
+    if (leavingConversation) rememberComposerDraft();
+    activeProjectId = undefined;
+    projectAllowsModelTools = true;
+    projectUsesMemory = false;
+    chatUsesSavedMemory = true;
+    projectSource = undefined;
+    if (!preserveDraft) replyMediaChoice = undefined;
+    resetChatState();
+    knownHistoryRevision = undefined;
+    knownProjectContext = undefined;
+    clearHistoryConflictAction();
+    if (!preserveDraft) {
+      if (!leavingConversation || !restoreDraft) discardComposerDraft(null);
+      restoreComposerDraft(null);
+      if (getActiveTabId() !== tabId) switchTab(tabId);
+    }
+    if (!elements.messageInput?.value && !getAttachedFiles().length) {
+      const mode = getSetting('defaultMode');
+      if (isPinned) {
+        const next = isChatPreset(mode) && !modeUnavailableReason(mode) ? mode : 'chat';
+        if (next !== getMode()) setMode(next);
+      } else {
+        setWorkspaceTaskMode(mode);
+      }
+    }
     setSendButtonState(false);
-  }
-  await new Promise((r) => setTimeout(r, 16));
-  scrollToBottomIfNearBottom();
-}
-
-/**
- * Scroll chat to the bottom (delegates to the autoscroll controller).
- */
-export function scrollToBottom(smooth = true) {
-  coreScrollToBottom(smooth);
-}
-
-/**
- * Auto-resize textarea.
- */
-export function autoResizeTextarea() {
-  const ta = elements.messageInput;
-  if (!ta) return;
-  ta.style.height = 'auto';
-  ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
-}
-
-/**
- * Stop generation by aborting the current request.
- */
-export function stopGeneration() {
-  const ac = getAbortController();
-  if (ac) ac.abort();
-}
-
-/**
- * Start a new chat with the composer prefilled (UI-simplify: Library
- * "Use in chat" reuses this instead of copy-paste). Does not send.
- */
-export async function startNewChatWithText(text) {
-  await startNewChat();
-  elements.messageInput.value = text || '';
-  autoResizeTextarea();
-  elements.messageInput?.focus();
-}
-
-/**
- * Start a new chat.
- */
-export async function startNewChat() {
-  if (getIsGenerating() && getAbortController()) {
-    getAbortController().abort();
-  }
-  resetChatState();
-  setSendButtonState(false);
-  const sidebarModule = await import('../sidebar/sidebar.js');
-  sidebarModule.renderChatHistory(document.getElementById('searchChats')?.value || '');
-  elements.errorState?.classList.add('hidden');
-  elements.backendDownState?.classList.add('hidden');
-  elements.skeletonWrap?.classList.add('hidden');
-  elements.messages?.classList.remove('hidden');
-  elements.messages.innerHTML = '';
-  elements.welcomeScreen?.classList.remove('hidden');
-  elements.messageInput.value = '';
-  autoResizeTextarea();
-  elements.messageInput?.focus();
-  setFollowingStream(true);
-  updateJumpBtn();
-}
-
-/**
- * Initialize chat event listeners.
- */
-export function initChatEvents() {
-  initElements();
-  initAutoscroll(elements);
-  // Break the render -> generate cycle: message_view calls back into this
-  // module for regenerate / re-render / generation.
-  bindChatActions({ regenerate, rerender: renderMessages, runGeneration });
-
-  // Smart auto-scroll (§27): "↓ Jump to latest" resumes following the stream.
-  // Guard against re-init stacking duplicate passive listeners.
-  elements.scrollBottomBtn?.addEventListener('click', resumeFollow);
-  elements.chatScroll?.removeEventListener('scroll', onChatScroll);
-  elements.chatScroll?.addEventListener('scroll', onChatScroll, { passive: true });
-
-  // Send button — always sends a message.
-  elements.sendBtn?.addEventListener('click', () => {
-    handleSend();
-  });
-
-  // Stop button — always aborts the current generation.
-  elements.stopBtn?.addEventListener('click', stopGeneration);
-  elements.retryBtn?.addEventListener('click', () => {
     elements.errorState?.classList.add('hidden');
-    if (!getSelectedModel()) {
-      showToast({ type: 'info', title: 'Model required', message: 'Select a model before retrying.' });
-      return;
+    elements.backendDownState?.classList.add('hidden');
+    elements.skeletonWrap?.classList.add('hidden');
+    elements.messages?.classList.remove('hidden');
+    elements.messages.innerHTML = '';
+    elements.welcomeScreen?.classList.remove('hidden');
+    void loadFailedTurn(null);
+    autoResizeTextarea();
+    if (!preserveDraft || document.activeElement === document.body) {
+      elements.messageInput?.focus({ preventScroll: true });
     }
-    if (getLastUserText()) runGeneration({ content: getLastUserText(), fileIds: [], regenerate: true });
-  });
-  elements.attachBtn?.addEventListener('click', () => elements.fileInput?.click());
-  elements.fileInput?.addEventListener('change', (e) => { handleFileSelection(e.target.files); e.target.value = ''; });
-
-  elements.messageInput?.addEventListener('input', autoResizeTextarea);
-  elements.messageInput?.addEventListener('keydown', (e) => {
-    // Ctrl/Cmd+Enter always sends
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); handleSend(); }
-    // Enter without Shift sends on desktop (> 900px)
-    else if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 900) { e.preventDefault(); handleSend(); }
-    // On mobile/tablet, Shift+Enter sends, plain Enter creates newlines
-    else if (e.key === 'Enter' && e.shiftKey && window.innerWidth <= 900) { e.preventDefault(); handleSend(); }
-  });
-
-  // Mode/Tools popovers (Phase 2) drive these states now
-  document.addEventListener('sangam:mode-changed', (e) => {
-    const mode = e.detail?.mode;
-    if (mode === 'research' && !getWebSearchEnabled()) setWebSearchEnabled(true);
-    if (mode === 'agent' || mode === 'code') {
-      showToast({ type: 'info', title: 'Agent mode', message: 'Agent can now use tools (web, files, code).' });
+    autoscroll?.resetFollow();
+    if (isPinned) {
+      const history = getChatHistoryLoad();
+      const { renderChatHistory } = await import('../sidebar/sidebar.js');
+      if (getChatHistoryLoad() === history) {
+        renderChatHistory(document.getElementById('searchChats')?.value || '');
+      }
     }
-  });
-  document.addEventListener('sangam:tools-changed', (e) => {
-    const tools = e.detail?.tools || [];
-    setWebSearchEnabled(tools.includes('web_search'));
-  });
+  }
 
-  // Initialize agent mode toggle state
-  const agentModeOn = getAgentModeEnabled();
-  elements.agentModeToggle?.classList.toggle('active', agentModeOn);
-  elements.agentModeToggle?.setAttribute('aria-pressed', String(agentModeOn));
+  /**
+   * Initialize chat event listeners.
+   */
+  function initChatEvents({ openingConversation = false } = {}) {
+    initElements();
+    chatListeners?.abort();
+    chatListeners = new AbortController();
+    const { signal } = chatListeners;
+    if (elements.toolSelection) {
+      syncWorkspaceToolSelection = wireModelToolSelection(elements.toolSelection, {
+        read: toolNamesForDraft,
+        write(selection) {
+          workspaceToolSelection = selection;
+          scheduleDraftSnapshot();
+        },
+        model: getWorkspaceModel,
+        available: workspaceToolsAvailable,
+        skipped: skipModelToolsForDraft,
+        focusFallback: () => workspaceToolsAvailable() ? elements.disableTools : elements.modelPicker,
+      });
+      elements.disableTools.addEventListener('change', () => {
+        syncWorkspaceToolSelection();
+        scheduleDraftSnapshot();
+      }, { signal });
+    }
+    workspaceTune = wireWorkspaceTune(elements.tune, getWorkspaceModel, signal, {
+      initialValues: initialTune,
+      onChange(values) {
+        onTuneChange?.(values);
+        if (values.effort === 'off' && effectiveTaskMode === 'think') setWorkspaceTaskMode('chat');
+        updateTokenCounter();
+      },
+    });
+    signal.addEventListener('abort', subscribeMessages(updateTokenCounter), { once: true });
+    if (isPinned) {
+      signal.addEventListener('abort', subscribeSelectedModel(updateTokenCounter), { once: true });
+      signal.addEventListener('abort', subscribeMaxTokens(updateTokenCounter), { once: true });
+      signal.addEventListener('abort', subscribeReasoningEffort(updateTokenCounter), { once: true });
+      document.addEventListener('sangam:mode-changed', updateTokenCounter, { signal });
+    }
+    updateTokenCounter();
+    const updateCompareBar = () => { if (elements.compareBar) elements.compareBar.hidden = !getActiveChatId(); };
+    elements.instructionsBtn?.addEventListener('click', (event) => openChatInstructions(event.currentTarget), { signal });
+    elements.findBtn?.addEventListener('click', (event) => openChatFind(event.currentTarget), { signal });
+    const unsubscribeCompareBar = subscribeActiveChatId((chatId) => {
+      showFailedTurn(null);
+      if (getChatHistoryLoad().status === 'ready') {
+        displayedChatId = chatId;
+        knownProjectContext = chatId ? { chatId, revision: null } : undefined;
+      }
+      updateCompareBar();
+    });
+    signal.addEventListener('abort', unsubscribeCompareBar, { once: true });
+    signal.addEventListener('abort', () => showFailedTurn(null), { once: true });
+    updateCompareBar();
+    if (!isPinned && !openingConversation) void loadFailedTurn(null);
+    elements.failedTurnBtn?.addEventListener('click', async (event) => {
+      const view = failedTurnView;
+      if (!view) return;
+      const origin = event.currentTarget;
+      const firstTurn = !getActiveChatId();
+      const { inspectFailedTurn } = await import('../inspector/inspector.js');
+      inspectFailedTurn(view.attempt, { origin, signal: view.controller.signal, firstTurn });
+    }, { signal });
+    elements.compareBtn?.addEventListener('click', async (event) => {
+      const chatId = getActiveChatId();
+      const trigger = event.currentTarget;
+      if (!chatId) return;
+      try {
+        const { openChatComparison } = await import('./comparison.js');
+        if (!signal.aborted && getActiveChatId() === chatId) openChatComparison(chatId, trigger);
+      } catch (error) {
+        if (!signal.aborted && getActiveChatId() === chatId) {
+          showToast({ type: 'error', title: 'Could not open comparison', message: error?.message || String(error) });
+        }
+      }
+    }, { signal });
+    window.addEventListener('beforeunload', warnUnsavedComposer, { signal });
+    window.addEventListener('pagehide', snapshotComposerDrafts, { signal });
+    if (isPinned) {
+      document.addEventListener('sangam:chat-drafts-restored', ({ detail }) => {
+        for (const [id, text, toolPolicy] of detail) {
+          if (!composerDrafts.has(id)) composerDrafts.set(id, { text, files: [], ...toolPolicy });
+        }
+        if (getActiveChatId() === null && !elements.messageInput?.value && !getAttachedFiles().length) {
+          restoreComposerDraft(null);
+        }
+      }, { signal });
+    }
+    if (elements.modelPicker) {
+      syncModelPicker = wireWorkspaceModelPicker(elements.modelPicker, {
+        selectedId: () => workspaceModelId || getWorkspaceModel()?.id,
+        choose: setWorkspaceModelId,
+        signal,
+      });
+      const unsubscribeModels = subscribeModels(renderWorkspaceModels);
+      signal.addEventListener('abort', unsubscribeModels, { once: true });
+      const unsubscribeProviders = subscribeProviders(() => {
+        syncModelPicker();
+        updateTokenCounter();
+      });
+      signal.addEventListener('abort', unsubscribeProviders, { once: true });
+      if (!openingConversation) renderWorkspaceModels();
+    }
+    if (elements.webSearch) {
+      const unsubscribeWebSearch = subscribeWebSearchEnabled(updateWebSearchControl);
+      signal.addEventListener('abort', unsubscribeWebSearch, { once: true });
+      elements.webSearch.addEventListener('change', () => setWebSearchEnabled(elements.webSearch.checked), { signal });
+      document.addEventListener('sangam:settings-changed', () => {
+        syncWorkspaceTaskMode();
+        updateWebSearchControl();
+      }, { signal });
+      updateWebSearchControl();
+    }
+    autoscroll?.dispose();
+    autoscroll = elements.chatScroll ? createAutoscroll(elements) : null;
+    // Send button — always sends a message.
+    elements.sendBtn?.addEventListener('click', handleSend, { signal });
+    elements.replyMedia?.addEventListener('change', () => {
+      const model = getWorkspaceModel();
+      const kind = elements.replyMedia.value;
+      replyMediaChoice = kind && supportsReplyMedia(model, kind) ? { modelId: model.id, kind } : undefined;
+      updateTokenCounter();
+    }, { signal });
+    elements.projectSource?.addEventListener('click', () => openProjectSource(elements.projectSource), { signal });
+    elements.tokenCounter?.addEventListener('click', () => openBudgetDetails(elements.tokenCounter), { signal });
 
-  // Composer drag-drop
-  const composerEl = document.getElementById('composer');
-  ['dragover', 'dragenter'].forEach((evt) => composerEl?.addEventListener(evt, (e) => { e.preventDefault(); composerEl.style.borderColor = 'var(--accent)'; }));
-  ['dragleave', 'drop'].forEach((evt) => composerEl?.addEventListener(evt, (e) => {
-    e.preventDefault(); composerEl.style.borderColor = '';
-    if (evt === 'drop' && e.dataTransfer.files.length) handleFileSelection(e.dataTransfer.files);
-  }));
-
-  // Suggestion cards — every suggestion must trigger a real action
-  // (UX-refine wave). Cards that need a file (e.g. "summarize an
-  // uploaded document") do NOT send a prompt about a document that was
-  // never attached: they prefill the composer and open the file picker,
-  // so the user attaches first and then sends. All other cards send.
-  document.querySelectorAll('.suggestion-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
-        elements.messageInput.value = card.dataset.prompt || '';
-        autoResizeTextarea();
-        elements.fileInput?.click();
-        elements.messageInput?.focus();
+    // Stop button — always aborts the current generation.
+    elements.stopBtn?.addEventListener('click', stopGeneration, { signal });
+    elements.retryBtn?.addEventListener('click', async () => {
+      if (getIsGenerating()) return;
+      const history = getChatHistoryLoad();
+      if (history.status === 'failed' || needsLatestHistory()) {
+        await openConversation(getActiveChatId(), undefined, { preserveModel: !isPinned });
         return;
       }
-      elements.messageInput.value = card.dataset.prompt;
-      autoResizeTextarea();
-      handleSend();
+      if (history.status === 'loading') return;
+      const latest = getMessages().at(-1);
+      if (latest?.interrupted) {
+        await continueResponse(latest);
+        return;
+      }
+      elements.errorState?.classList.add('hidden');
+      if (!getWorkspaceModel()) {
+        showToast({ type: 'info', title: 'Model required', message: 'Select a model before retrying.' });
+        return;
+      }
+      if (latest?.role === 'assistant' && latest.id) {
+        regenerate(latest);
+        return;
+      }
+      const interrupted = interruptedReplies.get(latest);
+      if (interrupted) {
+        if (interrupted.audioDraft !== undefined) restoreAudioDraft(latest, interrupted);
+        else runGeneration(interrupted);
+        return;
+      }
+      if (getLastUserText()) {
+        const prompt = getMessages().findLast((message) => message.role === 'user');
+        runGeneration({ content: getLastUserText(), ...promptOptions(prompt), regenerate: true });
+      }
+    }, { signal });
+    elements.attachBtn?.addEventListener('click', () => {
+      if (!elements.fileInput) return;
+      const extensions = [...Object.keys(FILE_ICON_MAP), ...CHAT_AUDIO_EXTENSIONS];
+      const model = getWorkspaceModel();
+      if (supportsComposerImages(model)) {
+        extensions.push(...[...CHAT_IMAGE_EXTENSIONS].filter((ext) => acceptsChatImageExtension(ext, model)));
+      }
+      elements.fileInput.accept = extensions.map((extension) => `.${extension}`).join(',');
+      elements.fileInput.click();
+    }, { signal });
+    elements.fileInput?.addEventListener('change', (e) => { handleFileSelection(e.target.files); e.target.value = ''; }, { signal });
+
+    elements.messageInput?.addEventListener('input', autoResizeTextarea, { signal });
+    if (elements.messageInput && typeof ResizeObserver === 'function') {
+      let previousWidth;
+      const observer = new ResizeObserver(([entry]) => {
+        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+        if (width === previousWidth) return;
+        previousWidth = width;
+        if (width > 0) resizeComposerInput();
+      });
+      observer.observe(elements.messageInput, { box: 'border-box' });
+      signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    }
+    syncWorkspaceTaskMode();
+    elements.taskMode?.addEventListener('change', (event) => setWorkspaceTaskMode(event.target.value), { signal });
+    elements.messageInput?.addEventListener('paste', (event) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      const files = clipboard.files.length ? [...clipboard.files]
+        : [...clipboard.items].filter((item) => item.kind === 'file').map((item) => item.getAsFile()).filter(Boolean);
+      if (!files.length) return;
+      if (!clipboard.getData('text/plain')) event.preventDefault();
+      handleFileSelection(files);
+    }, { signal });
+    elements.messageInput?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      const preference = getSetting('composerSendKey');
+      const sends = e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)
+        || (preference === 'auto' && e.shiftKey === (window.innerWidth <= 900));
+      if (sends) {
+        e.preventDefault();
+        if (!e.repeat) handleSend();
+      }
+    }, { signal });
+
+    // Mode/Tools popovers (Phase 2) drive these states now
+    if (isPinned) document.addEventListener('sangam:mode-changed', (e) => {
+      const mode = e.detail?.mode;
+      if (mode === 'agent') {
+        showToast({ type: 'info', title: 'Agent mode', message: 'Agent can now use tools (web, files, code).' });
+      }
+    }, { signal });
+
+    const composerEl = elements.composer;
+    let fileDrags = 0;
+    const containsFiles = (transfer) => transfer?.types.includes('Files') || transfer?.files.length > 0;
+    const clearFileDrag = () => {
+      fileDrags = 0;
+      composerEl?.removeAttribute('data-file-drag');
+    };
+    composerEl?.addEventListener('dragenter', (event) => {
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      fileDrags++;
+      composerEl.setAttribute('data-file-drag', '');
+    }, { signal });
+    composerEl?.addEventListener('dragover', (event) => {
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }, { signal });
+    composerEl?.addEventListener('dragleave', () => {
+      if (fileDrags > 0 && --fileDrags === 0) clearFileDrag();
+    }, { signal });
+    composerEl?.addEventListener('drop', (event) => {
+      clearFileDrag();
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      handleFileSelection(event.dataTransfer.files);
+    }, { signal });
+    signal.addEventListener('abort', clearFileDrag, { once: true });
+
+    // Suggestion cards — every suggestion must trigger a real action
+    // (UX-refine wave). Cards that need a file (e.g. "summarize an
+    // uploaded document") do NOT send a prompt about a document that was
+    // never attached: they prefill the composer and open the file picker,
+    // so the user attaches first and then sends. All other cards send.
+    elements.suggestionCards.forEach((card) => {
+      card.addEventListener('click', () => {
+        if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
+          elements.messageInput.value = card.dataset.prompt || '';
+          autoResizeTextarea();
+          elements.fileInput?.click();
+          elements.messageInput?.focus();
+          return;
+        }
+        elements.messageInput.value = card.dataset.prompt;
+        autoResizeTextarea();
+        handleSend();
+      }, { signal });
     });
-  });
 
-  // Composer slash-command menu (UX-refine wave): "/" lists real
-  // commands — modes, tools, destinations, Settings. See composer/slash.js.
-  import('../composer/slash.js').then((m) => m.initSlashMenu(elements.messageInput)).catch(() => {});
-
-
-  // Token counter - live estimate
-  var tokenCountEl = document.getElementById('tokenCounter');
-  var msgInput = document.getElementById('messageInput');
-  function updateTokenEstimate() {
-    if (!tokenCountEl || !msgInput) return;
-    var text = msgInput.value || '';
-    var tokens = Math.ceil(text.length / 4);
-    var maxTokens = 8192;
-    var pct = tokens / maxTokens;
-    tokenCountEl.textContent = tokens.toLocaleString() + ' / ' + maxTokens.toLocaleString() + ' tokens';
-    tokenCountEl.className = 'token-counter';
-    if (pct > 0.9) tokenCountEl.classList.add('danger');
-    else if (pct > 0.7) tokenCountEl.classList.add('warning');
+    const workspaceCommands = isPinned ? undefined : [
+      {
+        cmd: 'think', label: 'Think', desc: 'Enable adjustable reasoning in this Chat',
+        available: () => Boolean(elements.taskMode) && !modeUnavailableReason('think', getWorkspaceModel() ?? null),
+        run: () => setWorkspaceTaskMode('think'),
+      },
+      {
+        cmd: 'research', label: 'Research', desc: 'Use web research with citations in this Chat',
+        available: () => Boolean(elements.taskMode) && !modeUnavailableReason('research'),
+        run: () => setWorkspaceTaskMode('research'),
+      },
+      {
+        cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence and assumptions in this Chat',
+        available: () => Boolean(elements.taskMode),
+        run: () => setWorkspaceTaskMode('analyze'),
+      },
+      {
+        cmd: 'chat', label: 'Chat', desc: 'Use standard conversation mode in this Chat',
+        available: () => Boolean(elements.taskMode),
+        run: () => setWorkspaceTaskMode('chat'),
+      },
+      {
+        cmd: 'search', label: 'Search the web', desc: 'Search the web for the next reply in this Chat',
+        available: () => Boolean(elements.webSearch && !elements.webSearch.disabled),
+        run: () => { if (!elements.webSearch.disabled) setWebSearchEnabled(true); },
+      },
+      {
+        cmd: 'tune', label: 'Tune', desc: 'Open generation settings for this Chat',
+        available: () => Boolean(workspaceTune), run: () => workspaceTune.open(),
+      },
+    ];
+    import('../composer/slash.js').then((m) => {
+      m.initSlashMenu(elements.messageInput, signal, { workspaceCommands });
+    }).catch(() => {});
+    autoResizeTextarea();
   }
-  msgInput?.addEventListener('input', updateTokenEstimate);
-  updateTokenEstimate();
 
+  function dispose() {
+    releaseInlineChatAudio(findRoot());
+    instructionsDialog?.close();
+    findDialog?.close();
+    modelBranchDialog?.close();
+    messageLabelsDialog?.close();
+    projectSourceDialog?.close();
+    budgetDialog?.close();
+    attachmentPreviewDialog?.close();
+    chatListeners?.abort();
+    autoscroll?.dispose();
+    composerDrafts.clear();
+    conversationScrollPositions.clear();
+    resetChatState();
+    elements = {};
+  }
+
+  return {
+    buildMessageNode, initElements, setSendButtonState, renderMessages,
+    renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
+    handleSend, regenerate, runGeneration, scrollToBottom,
+    autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
+    initChatEvents, openConversation, dispose, toggleWebSearch, recoverWorkspaceDrafts,
+    attachStudioImage,
+    focusMessage,
+  };
+}
+
+export const {
+  buildMessageNode, initElements, setSendButtonState, renderMessages,
+  renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
+  handleSend, regenerate, runGeneration, scrollToBottom,
+  autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
+  initChatEvents, openConversation,
+  attachStudioImage,
+  focusMessage,
+} = createChatWorkspace(pinnedChatWorkspaceState, () => document.getElementById('chatView') || document);
+
+export function mountChatWorkspace(container, {
+  tabId, chatId, modelId, tune, taskMode, onConversationChange, onModelChange, onTuneChange, onTaskModeChange,
+  restoreDrafts, canRecover,
+}) {
+  const template = document.getElementById('chatWorkspaceTemplate');
+  container.append(template.content.cloneNode(true));
+  const root = container.querySelector('.chat-view');
+  const state = createChatWorkspaceState();
+  const workspace = createChatWorkspace(state, () => root, tabId, {
+    canRecover, initialModelId: modelId, onModelChange, initialTune: tune, onTuneChange,
+    initialTaskMode: taskMode, onTaskModeChange,
+  });
+  const unsubscribe = state.subscribeActiveChatId(onConversationChange);
+  workspace.initChatEvents({ openingConversation: Boolean(chatId) });
+  if (chatId) workspace.openConversation(chatId, undefined, { preserveModel: Boolean(modelId) });
+  if (restoreDrafts) workspace.recoverWorkspaceDrafts();
+  return {
+    regenerate: workspace.regenerate,
+    getMessages: state.getMessages,
+    getIsGenerating: state.getIsGenerating,
+    getLastUserText: state.getLastUserText,
+    toggleWebSearch: workspace.toggleWebSearch,
+    focusComposer: () => root.querySelector('[data-chat-field="messageInput"]').focus(),
+    focusModel: () => root.querySelector('[data-chat-field="chatWorkspaceModel"]').focus(),
+    openModelPicker: () => root.querySelector('[data-chat-field="chatWorkspaceModel"]').click(),
+    dispose() {
+      unsubscribe();
+      workspace.dispose();
+    },
+  };
 }

@@ -92,7 +92,8 @@ async function handleResponse(response) {
     if (response.status === 401) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
-    throw new ApiError(detail, response.status, detail);
+    const message = typeof detail?.message === 'string' ? detail.message : detail;
+    throw new ApiError(message, response.status, detail);
   }
   return response;
 }
@@ -174,13 +175,14 @@ export async function apiPostForm(path, formData, throwOnError = true) {
  * Stream chat completion via SSE.
  * @param {Object} body - Request body for /chat/stream
  * @param {AbortSignal} signal - Abort signal for cancellation
+ * @param {string} contentType - JSON request media type
  * @returns {Promise<ReadableStream>} SSE stream
  */
-export async function streamChatCompletion(body, signal) {
+export async function streamChatCompletion(body, signal, contentType = 'application/json') {
   const response = await apiFetch('/chat/stream', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': contentType,
       ...buildAuthHeaders(),
     },
     body: JSON.stringify(body),
@@ -195,7 +197,8 @@ export async function streamChatCompletion(body, signal) {
     } catch {
       // ignore
     }
-    throw new ApiError(detail, response.status, detail);
+    const message = typeof detail === 'string' ? detail : detail?.message || String(detail);
+    throw new ApiError(message, response.status, detail);
   }
 
   return response.body;
@@ -230,9 +233,11 @@ export async function* parseSSE(stream) {
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      buffer = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // A CR at the end of a chunk may be the first half of CRLF.
+      const trailingCR = !done && buffer.endsWith('\r');
+      const complete = trailingCR ? buffer.slice(0, -1) : buffer;
+      buffer = complete.replace(/\r\n/g, '\n').replace(/\r/g, '\n') + (trailingCR ? '\r' : '');
 
       let frameEnd;
       while ((frameEnd = buffer.indexOf('\n\n')) !== -1) {
@@ -241,10 +246,9 @@ export async function* parseSSE(stream) {
         const parsed = parseFrame(frame);
         if (parsed.data || parsed.event !== 'message') yield parsed;
       }
+      if (done) break;
     }
 
-    const tail = decoder.decode();
-    if (tail) buffer += tail;
     if (buffer.trim()) {
       // Surface an interrupted final frame as a normalized stream error.
       yield { event: 'error', data: 'The response stream ended unexpectedly.' };

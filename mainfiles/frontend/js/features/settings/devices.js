@@ -24,7 +24,7 @@
  */
 import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting } from '../../shared/settings_store.js';
 
 console.log('[Module] settings/devices.js loaded');
@@ -83,13 +83,6 @@ function ensureQrLibrary() {
   return qrLoadPromise;
 }
 
-function clearDevicesTimers() {
-  if (window.__sangamDevicesTimers) {
-    for (const id of Object.values(window.__sangamDevicesTimers)) clearInterval(id);
-  }
-  window.__sangamDevicesTimers = {};
-}
-
 async function fetchJson(path) {
   // Returns { ok, status, data } without throwing on HTTP errors.
   // Network failures still throw (caller maps them to the unreachable panel).
@@ -100,7 +93,6 @@ async function fetchJson(path) {
 }
 
 export async function renderDevicesSection(container) {
-  clearDevicesTimers();
   showHttpBanner();
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section devices-section';
@@ -131,9 +123,10 @@ export async function renderDevicesSection(container) {
     ]);
     [lan, devices, pairings, cert] = results;
   } catch {
-    renderUnreachable();
+    if (wrap.isConnected) renderUnreachable();
     return;
   }
+  if (!wrap.isConnected) return;
 
   // Token expired/revoked on this device: the API says so in plain terms.
   const unauth = [lan, devices, pairings, cert].find((r) => r.status === 401);
@@ -164,7 +157,6 @@ export async function renderDevicesSection(container) {
   const port = lanData.port || 8001;
   const lanEnabled = !!getSetting('LAN_ENABLED');
   const httpFallback = !!getSetting('LAN_ALLOW_HTTP');
-  const fingerprint = cert.data && cert.data.fingerprint_sha256;
 
   const urlList = ips.length
     ? ips.map((ip) => `<li><code>http://${escapeHtml(ip)}:${port}</code></li>`).join('')
@@ -192,14 +184,16 @@ export async function renderDevicesSection(container) {
          Turn it off above (Allow unencrypted LAN) unless a phone browser rejects the certificate.</div>`
       : `<p class="settings-hint devices-note">HTTP fallback is off. Phones connect over TLS once the server is restarted with the certificate below.</p>`}
     <h4>Pair a new device</h4>
-    ${lanEnabled
-      ? `<div class="devices-pair-form">
-          <input type="text" class="provider-key-input" data-pair-name placeholder="Device name (e.g. My phone)" aria-label="Device name">
-          <button type="button" class="btn-secondary" data-devices-pair>Pair a new device</button>
-        </div>
-        <div data-pair-card></div>`
-      : `<p class="settings-hint devices-note">Turn on “Allow devices on my Wi-Fi (LAN mode)” above to pair a device.
-         Pairing still needs your approval here on the laptop — the code alone is never enough.</p>`}
+    <form class="devices-pair-form" ${lanEnabled ? '' : 'hidden'}>
+      <input type="text" class="provider-key-input" data-pair-name placeholder="Device name (e.g. My phone)" aria-label="Device name">
+      <button type="submit" class="btn-secondary" data-device-write>Pair a new device</button>
+    </form>
+    <p class="settings-hint devices-note" data-pair-disabled ${lanEnabled ? 'hidden' : ''}>
+      Turn on “Allow devices on my Wi-Fi (LAN mode)” above to pair a device.
+      Pairing still needs your approval here on the laptop — the code alone is never enough.
+    </p>
+    <p class="settings-hint" data-device-status role="status"></p>
+    <div data-pair-card></div>
     <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh>Refresh</button></h4>
     <div data-pairings-list></div>
     <h4>Paired devices</h4>
@@ -217,6 +211,55 @@ export async function renderDevicesSection(container) {
   const pairingsList = body.querySelector('[data-pairings-list]');
   const pairedList = body.querySelector('[data-paired-list]');
   const certBlock = body.querySelector('[data-cert-block]');
+  const pairForm = body.querySelector('.devices-pair-form');
+  const nameInput = body.querySelector('[data-pair-name]');
+  const disabledHint = body.querySelector('[data-pair-disabled]');
+  const status = body.querySelector('[data-device-status]');
+  const lifetime = new AbortController();
+  let submittedName = '';
+  let writing = false;
+  let pairingsRequest = 0;
+  let countdown;
+
+  function syncPairAvailability() {
+    const enabled = Boolean(getSetting('LAN_ENABLED'));
+    pairForm.hidden = !enabled;
+    pairCard.hidden = !enabled;
+    disabledHint.hidden = enabled;
+  }
+  const syncDraft = () => setWorkspaceDraftStatus(wrap, nameInput.value.trim() !== submittedName);
+  nameInput.addEventListener('input', syncDraft);
+  document.addEventListener('sangam:settings-changed', syncPairAvailability, { signal: lifetime.signal });
+  syncPairAvailability();
+  syncDraft();
+
+  function syncWriteControls() {
+    for (const button of body.querySelectorAll('[data-device-write]')) button.disabled = writing;
+  }
+
+  async function trackWrite(action, request) {
+    if (writing || !wrap.isConnected) return;
+    writing = true;
+    body.setAttribute('data-workspace-pending-action', '');
+    status.textContent = action;
+    syncWriteControls();
+    try {
+      await request();
+    } finally {
+      writing = false;
+      status.textContent = '';
+      body.removeAttribute('data-workspace-pending-action');
+      syncWriteControls();
+    }
+  }
+
+  function bindWrite(button, action, request, confirmation) {
+    button.dataset.deviceWrite = '';
+    button.disabled = writing;
+    button.addEventListener('click', () => {
+      if (!confirmation || window.confirm(confirmation)) void trackWrite(action, request);
+    });
+  }
 
   function renderPairings(list) {
     const rows = (list || []).filter((p) => p.status === 'pending' || p.status === 'approved');
@@ -242,37 +285,40 @@ export async function renderDevicesSection(container) {
         </span>
       </div>`).join('');
     pairingsList.querySelectorAll('[data-approve-pairing]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      bindWrite(btn, 'Approving pairing…', async () => {
         try {
           const resp = await apiPost(`/devices/pairing/${btn.dataset.approvePairing}/approve`, {}, false);
           const data = await resp.json();
           if (!resp.ok) throw new Error(data.detail || `Approve failed (${resp.status})`);
+          if (!wrap.isConnected) return;
           showToast({ type: 'success', message: 'Pairing approved. The phone can now claim it.' });
           await refreshPairings();
         } catch (e) {
-          showToast({ type: 'error', message: `Couldn't approve pairing: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't approve pairing: ${e.message || e}` });
         }
       });
     });
     pairingsList.querySelectorAll('[data-deny-pairing]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      bindWrite(btn, 'Denying pairing…', async () => {
         try {
           const resp = await apiPost(`/devices/pairing/${btn.dataset.denyPairing}/deny`, {}, false);
           const data = await resp.json();
           if (!resp.ok) throw new Error(data.detail || `Deny failed (${resp.status})`);
+          if (!wrap.isConnected) return;
           showToast({ type: 'info', message: 'Pairing denied.' });
           await refreshPairings();
         } catch (e) {
-          showToast({ type: 'error', message: `Couldn't deny pairing: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't deny pairing: ${e.message || e}` });
         }
       });
     });
   }
 
   async function refreshPairings() {
+    const request = ++pairingsRequest;
     try {
       const r = await fetchJson('/devices/pairing');
-      if (r.ok) renderPairings(r.data.pairings || []);
+      if (r.ok && wrap.isConnected && request === pairingsRequest) renderPairings(r.data?.pairings || []);
     } catch { /* keep the last list; the next poll retries */ }
   }
 
@@ -291,33 +337,34 @@ export async function renderDevicesSection(container) {
       </div>`).join('')
       + `<p><button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-all>Revoke all devices</button></p>`;
     pairedList.querySelectorAll('[data-revoke-device]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      bindWrite(btn, 'Revoking device…', async () => {
         try {
           const resp = await apiDelete(`/devices/${btn.dataset.revokeDevice}`, false);
           if (!resp.ok) throw new Error(`Revoke failed (${resp.status})`);
+          if (!wrap.isConnected) return;
           showToast({ type: 'success', message: 'Device revoked. Its token stops working immediately.' });
           const r = await fetchJson('/devices');
-          if (r.ok) renderPaired(r.data.devices || []);
+          if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
-          showToast({ type: 'error', message: `Couldn't revoke device: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't revoke device: ${e.message || e}` });
         }
       });
     });
     const revokeAll = pairedList.querySelector('[data-revoke-all]');
     if (revokeAll) {
-      revokeAll.addEventListener('click', async () => {
-        if (!window.confirm('Revoke ALL paired devices? Every phone must pair again.')) return;
+      bindWrite(revokeAll, 'Revoking devices…', async () => {
         try {
           const resp = await apiPost('/devices/revoke-all', {}, false);
           const data = await resp.json();
           if (!resp.ok) throw new Error(data.detail || `Revoke all failed (${resp.status})`);
+          if (!wrap.isConnected) return;
           showToast({ type: 'success', message: `Revoked ${data.revoked || 0} device(s).` });
           const r = await fetchJson('/devices');
-          if (r.ok) renderPaired(r.data.devices || []);
+          if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
-          showToast({ type: 'error', message: `Couldn't revoke devices: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't revoke devices: ${e.message || e}` });
         }
-      });
+      }, 'Revoke ALL paired devices? Every phone must pair again.');
     }
   }
 
@@ -337,21 +384,24 @@ export async function renderDevicesSection(container) {
     btn.type = 'button';
     btn.className = 'btn-secondary btn-sm';
     btn.textContent = info && info.exists ? 'Regenerate certificate' : 'Generate certificate';
-    btn.addEventListener('click', async () => {
-      if (!window.confirm('Regenerating the certificate invalidates ALL pairings: every device must pair again. Continue?')) return;
+    bindWrite(btn, 'Saving certificate…', async () => {
       try {
         const resp = await apiPost('/devices/cert/regenerate', {}, false);
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || `Regenerate failed (${resp.status})`);
+        if (!wrap.isConnected) return;
+        clearInterval(countdown);
+        wrap.removeAttribute('data-settings-retain');
+        pairCard.replaceChildren();
         showToast({ type: 'success', message: data.warning || 'Certificate regenerated.' });
         renderCert(data);
         const r = await fetchJson('/devices');
-        if (r.ok) renderPaired(r.data.devices || []);
+        if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         await refreshPairings();
       } catch (e) {
-        showToast({ type: 'error', message: `Couldn't regenerate certificate: ${e.message || e}` });
+        if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't regenerate certificate: ${e.message || e}` });
       }
-    });
+    }, 'Regenerating the certificate invalidates ALL pairings: every device must pair again. Continue?');
     certBlock.appendChild(btn);
   }
 
@@ -361,17 +411,20 @@ export async function renderDevicesSection(container) {
 
   body.querySelector('[data-pairings-refresh]').addEventListener('click', refreshPairings);
 
-  const pairBtn = body.querySelector('[data-devices-pair]');
-  if (pairBtn) {
-    pairBtn.addEventListener('click', async () => {
-      const nameInput = body.querySelector('[data-pair-name]');
-      const deviceName = (nameInput && nameInput.value.trim()) || 'Phone';
-      pairBtn.disabled = true;
+  pairForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (pairForm.hidden) return;
+    const draft = nameInput.value.trim();
+    void trackWrite('Starting pairing…', async () => {
       try {
-        const resp = await apiPost('/devices/pairing/start', { device_name: deviceName }, false);
+        const resp = await apiPost('/devices/pairing/start', { device_name: draft || 'Phone' }, false);
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || `Pairing failed (${resp.status})`);
+        if (!wrap.isConnected) return;
+        submittedName = draft;
+        syncDraft();
         const expiresAt = new Date(data.expires_at);
+        const { fingerprint } = data.payload ? JSON.parse(data.payload) : {};
         pairCard.innerHTML = `
           <div class="pair-card">
             <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" aria-label="Pairing QR code"></canvas></div>
@@ -379,49 +432,50 @@ export async function renderDevicesSection(container) {
             <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
             <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
             <p class="settings-hint">LAN address: <code>${escapeHtml(data.lan_url)}</code></p>
-            <p class="settings-hint">Certificate fingerprint: <code>${data.payload && JSON.parse(data.payload).fingerprint
-              ? escapeHtml(JSON.parse(data.payload).fingerprint) : 'none yet — generate a certificate below'}</code></p>
+            <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
+              ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>
             <p class="settings-hint">After the phone claims, approve it in “Pairings waiting for you” above — the code alone is never enough.
               The code is single-use and expires in 5 minutes.</p>
           </div>`;
         const canvas = pairCard.querySelector('[data-qr-canvas]');
         const countdownEl = pairCard.querySelector('[data-pair-countdown]');
-        const ok = await ensureQrLibrary();
-        if (ok && window.SangamQR) {
-          const qr = window.SangamQR.drawToCanvas(canvas, data.payload, 4);
-          if (!qr) {
-            pairCard.querySelector('.qr-wrap').innerHTML = `<p class="settings-hint">QR couldn't render — type the code above instead.</p>
-              <p><code>${escapeHtml(data.payload)}</code></p>`;
+        clearInterval(countdown);
+        wrap.setAttribute('data-settings-retain', '');
+        countdown = setInterval(() => {
+          if (!countdownEl.isConnected) {
+            clearInterval(countdown);
+            return;
           }
-        } else {
-          pairCard.querySelector('.qr-wrap').innerHTML = `<p class="settings-hint">QR library couldn't load — type the code above instead.</p>
-            <p><code>${escapeHtml(data.payload)}</code></p>`;
-        }
-        if (window.__sangamDevicesTimers.countdown) clearInterval(window.__sangamDevicesTimers.countdown);
-        window.__sangamDevicesTimers.countdown = setInterval(() => {
-          if (!countdownEl.isConnected) return;
           const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
           if (left <= 0) {
             countdownEl.textContent = 'Code expired — start a new pairing.';
+            wrap.removeAttribute('data-settings-retain');
+            clearInterval(countdown);
           } else {
             countdownEl.textContent = `Code expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
           }
         }, 1000);
+        void ensureQrLibrary().then((ok) => {
+          if (!canvas.isConnected) return;
+          if (ok && window.SangamQR?.drawToCanvas(canvas, data.payload, 4)) return;
+          canvas.parentElement.innerHTML = `<p class="settings-hint">QR unavailable. Enter the pairing code.</p>
+            <p><code>${escapeHtml(data.payload)}</code></p>`;
+        });
         await refreshPairings();
       } catch (e) {
-        showToast({ type: 'error', message: `Couldn't start pairing: ${e.message || e}` });
-      } finally {
-        pairBtn.disabled = false;
+        if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't start pairing: ${e.message || e}` });
       }
     });
-  }
+  });
 
   // Poll pending pairings while this section is on screen.
-  window.__sangamDevicesTimers.poll = setInterval(() => {
+  const poll = setInterval(() => {
     if (!wrap.isConnected) {
-      clearInterval(window.__sangamDevicesTimers.poll);
+      clearInterval(poll);
+      clearInterval(countdown);
+      lifetime.abort();
       return;
     }
-    refreshPairings();
+    if (!writing && !wrap.closest('[hidden], .hidden')) void refreshPairings();
   }, 15000);
 }

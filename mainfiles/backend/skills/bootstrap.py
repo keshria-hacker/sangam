@@ -1,6 +1,6 @@
 """skills/bootstrap.py — bootstrap-command skills + scripts manifest (Batch 10).
 
-ego-lite / orca portable pattern: a skill's body may be SERVED by its
+the bootstrap command / teams portable pattern: a skill's body may be SERVED by its
 tool at run time instead of pasted from a possibly-stale SKILL.md, so
 docs can never drift from the tool. In Sangam form:
 
@@ -16,7 +16,7 @@ docs can never drift from the tool. In Sangam form:
   a skill ships ``scripts.json`` it is the manifest (entries must
   resolve inside the skill dir); otherwise the manifest is the
   ``scripts/`` directory listing. Convention-only script discovery is
-  replaced by this explicit list — taste-skill's script-dealt pattern
+  replaced by this explicit list — the blind-A/B gate's script-dealt pattern
   needs a manifest, not a guess.
 
 Commands run with argv only (no shell), a 30s timeout, and a scrubbed

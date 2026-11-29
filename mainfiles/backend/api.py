@@ -139,6 +139,7 @@ from .api_routes.workflows_routes import (  # noqa: F401
 )
 # Batch 12: importing the module registers all /devqa/* endpoints.
 from .api_routes import devqa_routes  # noqa: F401
+from .api_routes import chat_share_routes  # noqa: F401
 from .api_routes.compare_routes import (  # noqa: F401
     arena_leaderboard,
     arena_vote,
@@ -167,6 +168,8 @@ from .api_routes.common import (  # noqa: F401
     sse_response_event,
 )
 from .api_routes.files_routes import upload_file  # noqa: F401
+from .api_routes import projects_routes  # noqa: F401
+from .api_routes import project_plan_routes  # noqa: F401
 from .api_routes.features_routes import get_features  # noqa: F401
 from .api_routes.extensions_routes import (  # noqa: F401
     disable_extension,
@@ -227,10 +230,10 @@ from .api_routes.providers_routes import (  # noqa: F401
     refresh_provider_models,
     set_provider_key,
 )
-from .api_routes.omniroute_routes import (  # noqa: F401
-    omniroute_config,
-    omniroute_status,
-    omniroute_sync,
+from .api_routes.gateway_routes import (  # noqa: F401
+    gateway_config,
+    gateway_status,
+    gateway_sync,
 )
 from .api_routes.agents_routes import (  # noqa: F401
     create_agent,

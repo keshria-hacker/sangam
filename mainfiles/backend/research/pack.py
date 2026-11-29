@@ -1,10 +1,10 @@
 """
-research/pack.py — Batch 9: repomix-style workspace packer
+research/pack.py — Batch 9: the workspace pack-style workspace packer
 (Sangam-native, pure function over a directory).
 
 Packs a directory into one LLM-ready text bundle: tree + file
 contents + per-file token estimates + chunk splits. Safety first,
-in repomix's spirit:
+in the workspace pack's spirit:
 
 - Files outside the given root are never read (callers enforce the
   workspace-root gate; this module also refuses ``..`` escapes).

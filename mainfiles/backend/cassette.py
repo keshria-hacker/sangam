@@ -1,10 +1,10 @@
 """
-cassette.py — HTTP cassette layer (Keploy pattern, WITHOUT eBPF).
+cassette.py — HTTP cassette layer (cassette tests pattern, WITHOUT eBPF).
 
-Keploy records real dependency traffic at the kernel boundary and replays
+cassette tests records real dependency traffic at the kernel boundary and replays
 it from a YAML registry, with a noise model for fields that legitimately
 vary and a closest-match diff when replay misses. Sangam cannot use
-Keploy's capture plane (privileged, Linux-only eBPF), so this module
+cassette tests's capture plane (privileged, Linux-only eBPF), so this module
 ports only the portable half: a recording/replaying httpx transport
 over YAML cassettes committed under ``tests/cassettes/``.
 
@@ -24,7 +24,7 @@ Scope and honesty:
   remaining work, not silently claimed.
 - Recording never truncates: a body over ``MAX_BODY_BYTES`` aborts the
   recording with an error instead of writing a partial cassette
-  (Keploy's over-budget rule).
+  (cassette tests's over-budget rule).
 
 Modes (``SANGAM_CASSETTE_MODE`` env, or explicit constructor arg):
 - ``replay``: serve recorded exchanges; a miss raises
@@ -76,7 +76,7 @@ import yaml
 logger = logging.getLogger(__name__)
 
 CASSETTE_VERSION = 1
-MAX_BODY_BYTES = 1_000_000  # Keploy-style byte budget: over budget aborts, never truncates.
+MAX_BODY_BYTES = 1_000_000  # cassette tests-style byte budget: over budget aborts, never truncates.
 
 DEFAULT_NOISE_HEADERS = frozenset({
     "date", "x-request-id", "request-id", "cf-ray", "x-cloud-trace-context",
@@ -247,7 +247,7 @@ def save_cassette(directory: Path, cassette: Cassette) -> Path:
     tmp = path.with_suffix(".yaml.tmp")
     tmp.write_text(yaml.safe_dump(cassette.to_dict(), sort_keys=False, allow_unicode=True),
                    encoding="utf-8")
-    tmp.replace(path)  # atomic rename, same as Keploy's FileStore
+    tmp.replace(path)  # atomic rename, same as cassette tests's FileStore
     return path
 
 

@@ -1,4 +1,4 @@
-"""Wave-1 deep-pipeline tests: spec-kit chain, real per-task agent runs
+"""Wave-1 deep-pipeline tests: the spec chain chain, real per-task agent runs
 (mocked agent runner + test runner at the pipeline_agents seam — the
 run itself is exercised through the real route/ledger code, never a
 synthesis), TDD halting, two-stage review over a real diff package,

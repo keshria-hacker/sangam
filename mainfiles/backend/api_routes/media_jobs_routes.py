@@ -45,7 +45,7 @@ class MediaJobIn(BaseModel):
     style: str | None = None
     size: str | None = None
     n: int = Field(default=1, ge=1, le=4)
-    # Batch 11 staged pipeline (OpenMontage pattern, non-video):
+    # Batch 11 staged pipeline (the media stage pipeline pattern, non-video):
     # {"stages": [{name, action, checkpoint_required, max_revisions,
     #              budget_cap_usd, produces, input: {...}}]}.
     pipeline: dict | None = None
@@ -326,7 +326,7 @@ async def get_media_job(job_id: str, db: AsyncSession = Depends(get_db),
 async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    """Resume a checkpoint-paused pipeline job (OpenMontage pattern).
+    """Resume a checkpoint-paused pipeline job (the media stage pipeline pattern).
 
     Each approve counts as a revision of the paused stage; exceeding
     that stage's max_revisions fails the job instead of resuming.

@@ -1,6 +1,6 @@
 """
 hook_monitor.py — External-agent hook monitor + persistent approval
-queue (coucou pattern, no brand assets, no notch clone).
+queue (the approvals tray pattern, no brand assets, no notch clone).
 
 An external agent (Claude Code, Codex, Gemini, ...) runs a small relay
 as a hook command. The relay is THIS module's ``relay_event``: it
@@ -246,7 +246,7 @@ def relay_event(event: dict[str, Any], queue: ApprovalQueue | None) -> dict[str,
         payload = cap_fields((event or {}).get("payload") or (event or {}).get("input") or {})
         tool = str(payload.get("tool") or payload.get("tool_name") or "")
         command = str(payload.get("command") or payload.get("input") or payload.get("command_preview") or "")
-        agent = str((event or {}).get("coucou_agent") or (event or {}).get("agent") or "")
+        agent = str((event or {}).get("monitor_agent") or (event or {}).get("agent") or "")
         # Agent tags are validated like the reference contract: lowercase
         # alnum-dash, 1..24 chars; anything else is dropped to "".
         import re as _re

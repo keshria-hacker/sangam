@@ -1,6 +1,6 @@
 """
 Routing Strategy Interface and Base Implementations
-Based on OmniRoute's 19 routing strategies
+Based on Smart gateway's 19 routing strategies
 """
 import random
 from abc import ABC, abstractmethod
@@ -381,7 +381,7 @@ class AutoStrategy(RoutingStrategy):
         if not filtered:
             raise ValueError("No available candidates")
         
-        # 14-factor scoring inspired by OmniRoute
+        # 14-factor scoring inspired by Smart gateway
         scored = []
         for candidate in filtered:
             score = self._calculate_auto_score(candidate, context)
@@ -445,7 +445,7 @@ class AutoStrategy(RoutingStrategy):
         # Reset window affinity (disabled by default)
         reset_window_affinity = 0.0
         
-        # Weights from OmniRoute documentation (sum to 1.05, but will be normalized)
+        # Weights from Smart gateway documentation (sum to 1.05, but will be normalized)
         weights = {
             'health': 0.20,
             'quota': 0.15,

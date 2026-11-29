@@ -7,6 +7,7 @@
  * redacted diagnostics export.
  */
 import { apiFetch } from '../../shared/http.js';
+import { downloadText } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
@@ -50,7 +51,7 @@ export async function renderHome(bodyEl) {
   bodyEl.innerHTML = `
     <div class="home-view">
       <div class="home-hero">
-        <h2>Home</h2>
+        <h2>Overview</h2>
         <p class="home-sub">Pick up where you left off, or start something new.</p>
       </div>
       <div id="homeSetup" class="home-setup"></div>
@@ -176,16 +177,17 @@ export async function renderDoctor(bodyEl) {
           <h2>Doctor</h2>
           <p class="home-sub">Health checks for your Sangam setup. Each failure has a fix.</p>
         </div>
-        <button type="button" class="btn-secondary" id="docCopyDiag">
-          <i class="fa-solid fa-clipboard"></i> Copy diagnostics
+        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" disabled>
+          <i class="fa-solid fa-clipboard" aria-hidden="true"></i> Review diagnostics
         </button>
       </div>
-      <div id="docChecks" class="doc-checks"><div class="loading">Running checks…</div></div>
+      <div id="docChecks" class="doc-checks" aria-busy="true"><div class="loading" role="status">Running checks…</div></div>
     </div>`;
 
   const checksEl = bodyEl.querySelector('#docChecks');
+  const review = bodyEl.querySelector('#docReviewDiag');
   const checks = [];
-  const errors = [];
+  let providerCounts = null;
 
   // 1. Backend reachable
   let health = null;
@@ -193,8 +195,7 @@ export async function renderDoctor(bodyEl) {
     health = await (await apiFetch('/health')).json();
     checks.push({ name: 'Backend reachable', status: 'ok',
       detail: `${health.app || 'Sangam'} v${health.version || '?'} · API ${health.api_version || 'v1'}` });
-  } catch (err) {
-    errors.push(`backend: ${err?.message || err}`);
+  } catch {
     checks.push({ name: 'Backend reachable', status: 'fail',
       detail: 'Could not reach the API. Is the backend running?',
       fix: { label: 'Copy start command', cmd: 'cd ~/workspace/projects/sangam && ./start.sh' } });
@@ -211,9 +212,10 @@ export async function renderDoctor(bodyEl) {
   // 3. Providers + keys
   try {
     const providers = await (await apiFetch('/providers')).json();
-    const list = Array.isArray(providers) ? providers : [];
-    const online = list.filter((p) => p.state === 'online');
-    const local = list.filter((p) => p.state === 'local');
+    if (!Array.isArray(providers)) throw new Error('Invalid provider catalog');
+    const online = providers.filter((p) => p?.state === 'online');
+    const local = providers.filter((p) => p?.state === 'local');
+    providerCounts = { online: online.length, local: local.length };
     if (online.length || local.length) {
       checks.push({ name: 'Providers', status: 'ok',
         detail: `${online.length} online${local.length ? `, ${local.length} local` : ''}: ${[...online, ...local].map((p) => p.label || p.id).join(', ')}` });
@@ -222,8 +224,7 @@ export async function renderDoctor(bodyEl) {
         detail: 'No providers linked. Chat will not work until you add one.',
         fix: { label: 'Open Settings', settings: true } });
     }
-  } catch (err) {
-    errors.push(`providers: ${err?.message || err}`);
+  } catch {
     checks.push({ name: 'Providers', status: 'fail', detail: 'Could not list providers.' });
   }
 
@@ -252,6 +253,8 @@ export async function renderDoctor(bodyEl) {
     fix: health?.database === 'connected' ? null
       : { label: 'Copy check command', cmd: 'cd ~/workspace/projects/sangam/mainfiles && alembic current 2>&1 | tail -2' } });
 
+  if (!review.isConnected) return;
+  checksEl.setAttribute('aria-busy', 'false');
   checksEl.innerHTML = checks.map((c) => `
     <div class="doc-check">
       <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'warn' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}"></i>
@@ -275,29 +278,57 @@ export async function renderDoctor(bodyEl) {
     });
   });
 
-  // --- Copy diagnostics (redacted) ---
-  bodyEl.querySelector('#docCopyDiag')?.addEventListener('click', async () => {
-    let features = {};
-    try { features = ((await (await apiFetch('/features')).json()).features) || {}; } catch {}
-    const diag = {
-      app: 'sangam',
-      version: health?.version || 'unknown',
-      api_version: health?.api_version || 'unknown',
-      timestamp: new Date().toISOString(),
-      user_agent: navigator.userAgent,
-      checks: checks.map((c) => ({ name: c.name, status: c.status, detail: c.detail })),
-      features,
-      recent_errors: errors,
-      note: 'API keys and secrets are never included in diagnostics.',
-    };
-    const text = JSON.stringify(diag, null, 2);
-    // Offer download as well as clipboard
-    const blob = new Blob([text], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `sangam-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    copyText(text, 'Diagnostics');
+  // Export only fixed fields. Diagnostic details may contain private paths or response text.
+  const version = typeof health?.version === 'string' && /^\d{1,6}(\.\d{1,6}){1,3}$/.test(health.version)
+    ? health.version : 'unknown';
+  const apiVersion = typeof health?.api_version === 'string' && /^v\d{1,6}$/.test(health.api_version)
+    ? health.api_version : 'unknown';
+  const report = {
+    app: 'Sangam',
+    version,
+    api_version: apiVersion,
+    checks: checks.map(({ name, status }) => ({ name, status })),
+    providers: providerCounts,
+  };
+  review.disabled = false;
+  review.addEventListener('click', () => showDiagnostics(review, report));
+}
+
+function showDiagnostics(trigger, report) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-preview-dialog diagnostics-dialog';
+  dialog.setAttribute('aria-label', 'Diagnostics preview');
+  dialog.innerHTML = `
+    <h2>Diagnostics preview</h2>
+    <p class="settings-hint">This report contains version numbers, check results and provider counts.</p>
+    <pre tabindex="0" aria-label="Diagnostics JSON"></pre>
+    <p role="status" class="settings-hint"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn-secondary" data-close autofocus>Close</button>
+      <button type="button" class="btn-secondary" data-copy>Copy diagnostics</button>
+      <button type="button" class="btn-primary" data-download>Download JSON</button>
+    </div>`;
+  const text = JSON.stringify(report, null, 2);
+  dialog.querySelector('pre').textContent = text;
+  const status = dialog.querySelector('[role="status"]');
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-copy]').addEventListener('click', async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      if (dialog.open) status.textContent = 'Diagnostics copied.';
+    } catch {
+      if (dialog.open) status.textContent = 'Could not copy. Select the report text or download the JSON.';
+    }
   });
+  dialog.querySelector('[data-download]').addEventListener('click', () => {
+    downloadText(text, 'sangam-diagnostics.json', 'application/json');
+    status.textContent = 'Download started.';
+  });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger.isConnected) trigger.focus();
+  }, { once: true });
+  trigger.closest('.doctor-view').append(dialog);
+  dialog.showModal();
 }

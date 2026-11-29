@@ -9,7 +9,7 @@ Engines:
 - kokoro          local neural TTS (pip `kokoro`, ~30MB, 2x realtime on CPU)
 - faster-whisper  local STT (pip `faster-whisper`, offline)
 - openai          any OpenAI-compatible audio server:
-                  OpenAI, a local VoiceStudio backend (/v1/audio/*),
+                  OpenAI, a local the voice studio backend (/v1/audio/*),
                   speaches, etc.
 """
 from __future__ import annotations
@@ -178,7 +178,7 @@ class FasterWhisperSTTEngine:
 class OpenAIAudioEngine:
     """TTS + STT via any OpenAI-compatible /v1/audio/* server.
 
-    Covers OpenAI itself, a locally-running VoiceStudio backend
+    Covers OpenAI itself, a locally-running the voice studio backend
     (POST /v1/audio/speech, POST /v1/audio/transcriptions,
     GET /v1/audio/voices), speaches, and similar servers.
     """

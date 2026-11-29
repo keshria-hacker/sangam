@@ -9,7 +9,7 @@ exactly where it stopped: every transition is derived from the
 persisted entries, and nothing auto-resumes after a process restart
 (the caller re-enters explicitly via ``resume_thread``).
 
-Bounds (Dodaios-style, Sangam-shaped): members, rounds, wall-clock
+Bounds (the runtime driver-style, Sangam-shaped): members, rounds, wall-clock
 time, and estimated cost. Hitting a bound stops the thread with a
 typed reason + open points and waits for the person — it never
 silently truncates or auto-continues.

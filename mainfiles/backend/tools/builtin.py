@@ -10,6 +10,8 @@ from typing import Any
 
 from ..config import settings
 from ..feature_flags import is_enabled
+from .calculator import arithmetic_tool
+from .charts import bar_chart_tool, line_chart_tool
 from .registry import registry
 from .schemas import ToolDefinition
 
@@ -322,6 +324,9 @@ generate_image_tool = ToolDefinition(
 def register_builtin_tools() -> None:
     """Register all built-in tools with the global registry."""
     registry.register(web_search_tool)
+    registry.register(arithmetic_tool)
+    registry.register(bar_chart_tool)
+    registry.register(line_chart_tool)
     registry.register(read_file_tool)
     registry.register(list_files_tool)
     registry.register(execute_code_tool)

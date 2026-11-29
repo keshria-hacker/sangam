@@ -13,7 +13,7 @@ console.log('[Module] runlog.js loaded');
  * Append a step to a log container. Returns the created element.
  * step: { kind, content, tool }
  */
-export function appendStep(logEl, step) {
+export function appendStep(logEl, step, { signal } = {}) {
   const div = document.createElement('div');
   div.className = `rl-step rl-${step.kind}`;
   const text = step.content || '';
@@ -38,24 +38,43 @@ export function appendStep(logEl, step) {
       <span><strong>Approval needed:</strong> <code>${escapeHtml(step.tool || '')}</code>
       <span class="rl-args">${escapeHtml(text.slice(0, 160))}</span></span>
       <span class="rl-approval-btns">
-        <button class="btn-primary btn-sm" data-approve="1" data-id="${escapeHtml(step.approval_id || '')}">Approve</button>
-        <button class="btn-secondary btn-sm" data-approve="0" data-id="${escapeHtml(step.approval_id || '')}">Deny</button>
-      </span></div>`;
-    div.querySelectorAll('[data-approve]').forEach((btn) => {
+        <button type="button" class="btn-primary btn-sm" data-approve="1">Approve</button>
+        <button type="button" class="btn-secondary btn-sm" data-approve="0">Deny</button>
+      </span><span role="status"></span></div>`;
+    const buttons = div.querySelectorAll('[data-approve]');
+    const status = div.querySelector('[role="status"]');
+    let submitted = false;
+    const setDisabled = (disabled) => buttons.forEach((button) => { button.disabled = disabled; });
+    const stopped = () => { setDisabled(true); status.textContent = 'Request stopped.'; };
+    if (signal?.aborted) stopped();
+    else signal?.addEventListener('abort', stopped, { once: true });
+    if (!step.approval_id) {
+      setDisabled(true);
+      status.textContent = 'This approval request has no identifier.';
+    }
+    buttons.forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (submitted || signal?.aborted || !step.approval_id) return;
+        submitted = true;
         const approved = btn.dataset.approve === '1';
-        btn.disabled = true;
+        setDisabled(true);
+        status.textContent = 'Submitting decision…';
         try {
           const { apiFetch } = await import('./http.js');
-          await apiFetch(`/agent/approve/${btn.dataset.id}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ approved }),
+          if (!div.isConnected || signal?.aborted) return;
+          await apiFetch(`/agent/approve/${encodeURIComponent(step.approval_id)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approved }), signal,
           });
-          div.querySelector('.rl-approval').innerHTML =
-            `<i class="fa-solid ${approved ? 'fa-check' : 'fa-xmark'}"></i> ${approved ? 'Approved' : 'Denied'}`;
-        } catch (e) {
-          btn.disabled = false;
+          if (signal?.aborted) return;
+          signal?.removeEventListener('abort', stopped);
+          div.querySelector('.rl-approval-btns').remove();
+          status.textContent = approved ? 'Approved' : 'Denied';
+        } catch (error) {
+          if (signal?.aborted) return;
+          submitted = false;
+          setDisabled(false);
+          status.textContent = `Could not send decision. ${error.message}`;
         }
       });
     });

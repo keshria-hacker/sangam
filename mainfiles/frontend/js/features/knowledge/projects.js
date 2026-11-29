@@ -1,0 +1,1006 @@
+import { apiFetch, apiGet, apiPost, apiPut } from '../../shared/http.js';
+import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { getSetting } from '../../shared/settings_store.js';
+import { getModels, getSelectedModel } from '../../core/state.js';
+import { createProjectPlan } from './project_plan.js';
+import { orderedProjectSources, SOURCE_PRIORITY } from './project_sources.js';
+
+export async function renderProjectsWorkspace(body) {
+  body.innerHTML = `
+    <section class="library">
+      <h2>Projects</h2>
+      <label>Project <select class="provider-key-input"></select></label>
+      <label><input type="checkbox" data-show-archived> Show archived projects</label>
+      <form data-project-editor>
+        <label>Name <input class="provider-key-input" maxlength="80" required></label>
+        <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
+        <label>Default Chat model <select class="provider-key-input" data-project-model></select></label>
+        <label><input type="checkbox" data-project-tools checked> Allow model tools in project Chat</label>
+        <label>Project memory <textarea class="provider-key-input" rows="3" maxlength="2000" data-project-memory aria-describedby="projectMemoryHint"></textarea></label>
+        <label><input type="checkbox" data-project-summary-memory aria-describedby="projectMemoryHint"> Use summaries from other conversations in this project</label>
+        <p class="settings-hint" id="projectMemoryHint">Chat can send this memory and enabled summaries to the model provider you select for this project.</p>
+        <label>Days before archive review
+          <input class="provider-key-input" type="number" min="1" max="3650" step="1"
+                 data-project-retention aria-describedby="projectRetentionHint">
+        </label>
+        <p class="settings-hint" id="projectRetentionHint">Blank keeps archives off the review list. Conversations can override this setting. Review never deletes data by itself.</p>
+        <button type="submit" class="btn-primary">Create project</button>
+      </form>
+      <details>
+        <summary>Import project snapshot</summary>
+        <p>Import into a new project. Version 2 snapshots also restore project plans, saved documents, notes and available source text. Original uploaded files can be reattached separately.</p>
+        <form data-project-import>
+          <label>Project snapshot <input type="file" accept=".json,application/json" required></label>
+          <button type="submit" class="btn-secondary">Import as new project</button>
+        </form>
+      </details>
+      <p role="status"></p>
+      <button type="button" class="btn-secondary" data-retry-project hidden>Retry loading Projects</button>
+      <button type="button" class="btn-secondary" data-reload-settings hidden>Load latest settings and keep edits</button>
+      <section data-project-members hidden>
+        <button type="button" class="btn-secondary" data-export>Export project snapshot</button>
+        <label><input type="checkbox" data-export-source-text> Include saved source text</label>
+        <button type="button" class="btn-secondary" data-archive>Archive project</button>
+        <button type="button" class="btn-secondary" data-delete-project aria-haspopup="dialog">Delete project…</button>
+        <section data-project-plan aria-label="Project plan"></section>
+        <form data-search>
+          <label>Search project sources <input type="search" class="provider-key-input" maxlength="200" required></label>
+          <button type="submit" class="btn-secondary">Search project</button>
+        </form>
+        <section data-search-results aria-label="Project search results" hidden>
+          <p role="status"></p>
+          <ul></ul>
+        </section>
+        <h3>Conversations</h3>
+        <form data-new-chat>
+          <label>Conversation title <input class="provider-key-input" maxlength="60" placeholder="New project chat"></label>
+          <button type="submit" class="btn-secondary">Start project chat</button>
+          <p role="status"></p>
+        </form>
+        <ul data-chats></ul>
+        <label>Add conversation <select class="provider-key-input" data-chat-options></select></label>
+        <button type="button" class="btn-secondary" data-add-chat>Add conversation</button>
+        <button type="button" class="btn-secondary" data-retry-chats hidden>Retry loading conversations</button>
+        <p data-chat-options-status role="status"></p>
+        <h3>Files</h3>
+        <ul data-files></ul>
+        <form data-project-upload>
+          <label>Upload a file to this project <input type="file" required></label>
+          <button type="submit" class="btn-secondary">Upload to project</button>
+          <p role="status"></p>
+        </form>
+        <form data-file-filter>
+          <label>Find an uploaded file to add <input type="search" class="provider-key-input" maxlength="150"></label>
+          <button type="submit" class="btn-secondary">Find uploaded files</button>
+          <p role="status"></p>
+        </form>
+        <label>Add uploaded file <select class="provider-key-input" data-file-options></select></label>
+        <button type="button" class="btn-secondary" data-add-file>Add file</button>
+        <h3>Saved documents</h3>
+        <ul data-documents></ul>
+        <form data-document-filter>
+          <label>Find a saved document to add <input type="search" class="provider-key-input" maxlength="150"></label>
+          <button type="submit" class="btn-secondary">Find documents</button>
+          <p role="status"></p>
+        </form>
+        <label>Add saved document <select class="provider-key-input" data-document-options></select></label>
+        <button type="button" class="btn-secondary" data-add-document>Add document</button>
+        <h3>Notebook notes</h3>
+        <ul data-notes></ul>
+        <form data-note-filter>
+          <label>Find a notebook note to add <input type="search" class="provider-key-input" maxlength="150"></label>
+          <button type="submit" class="btn-secondary">Find notes</button>
+          <p role="status"></p>
+        </form>
+        <label>Add notebook note <select class="provider-key-input" data-note-options></select></label>
+        <button type="button" class="btn-secondary" data-add-note>Add note</button>
+        <h3>Saved webpages</h3>
+        <ul data-webpages></ul>
+        <form data-webpage-filter>
+          <label>Find a saved webpage to add <input type="search" class="provider-key-input" maxlength="150"></label>
+          <button type="submit" class="btn-secondary">Find webpages</button>
+          <p role="status"></p>
+        </form>
+        <label>Add saved webpage <select class="provider-key-input" data-webpage-options></select></label>
+        <button type="button" class="btn-secondary" data-add-webpage>Add webpage</button>
+      </section>
+    </section>`;
+  const projects = body.querySelector('select');
+  const showArchived = body.querySelector('[data-show-archived]');
+  const editor = body.querySelector('[data-project-editor]');
+  const importForm = body.querySelector('[data-project-import]');
+  const importFile = importForm.querySelector('input');
+  const name = editor.querySelector('input[maxlength="80"]');
+  const instructions = editor.querySelector('textarea');
+  const defaultModel = editor.querySelector('[data-project-model]');
+  const allowTools = editor.querySelector('[data-project-tools]');
+  const memory = editor.querySelector('[data-project-memory]');
+  const summaryMemory = editor.querySelector('[data-project-summary-memory]');
+  const archiveRetention = editor.querySelector('[data-project-retention]');
+  const save = editor.querySelector('button');
+  const status = body.querySelector('[role="status"]');
+  const retryProject = body.querySelector('[data-retry-project]');
+  const reloadSettings = body.querySelector('[data-reload-settings]');
+  const members = body.querySelector('[data-project-members]');
+  const archive = members.querySelector('[data-archive]');
+  const deleteProject = members.querySelector('[data-delete-project]');
+  const plan = createProjectPlan(members.querySelector('[data-project-plan]'), markDraft);
+  const search = members.querySelector('[data-search]');
+  const searchInput = search.querySelector('input');
+  const results = members.querySelector('[data-search-results]');
+  const searchStatus = results.querySelector('[role="status"]');
+  const searchList = results.querySelector('ul');
+  const chatOptions = members.querySelector('[data-chat-options]');
+  const chatOptionsStatus = members.querySelector('[data-chat-options-status]');
+  const retryChats = members.querySelector('[data-retry-chats]');
+  const newChat = members.querySelector('[data-new-chat]');
+  const chatTitle = newChat.querySelector('input');
+  const newChatStatus = newChat.querySelector('[role="status"]');
+  const fileOptions = members.querySelector('[data-file-options]');
+  const fileFilter = members.querySelector('[data-file-filter]');
+  const fileFilterStatus = fileFilter.querySelector('[role="status"]');
+  const uploadForm = members.querySelector('[data-project-upload]');
+  const uploadFile = uploadForm.querySelector('input');
+  const uploadStatus = uploadForm.querySelector('[role="status"]');
+  const documentOptions = members.querySelector('[data-document-options]');
+  const documentFilter = members.querySelector('[data-document-filter]');
+  const documentFilterStatus = documentFilter.querySelector('[role="status"]');
+  const noteOptions = members.querySelector('[data-note-options]');
+  const noteFilter = members.querySelector('[data-note-filter]');
+  const noteFilterStatus = noteFilter.querySelector('[role="status"]');
+  const webpageOptions = members.querySelector('[data-webpage-options]');
+  const webpageFilter = members.querySelector('[data-webpage-filter]');
+  const webpageFilterStatus = webpageFilter.querySelector('[role="status"]');
+  let request = 0;
+  let searchRequest = 0;
+  let linkedChatIds = new Set();
+  let linkedFileIds = new Set();
+  let linkedDocumentIds = new Set();
+  let pending = false;
+  let baseline = '';
+  let selected = '';
+  let memberDraftProject = '';
+  let importing = false;
+  let activeWrites = 0;
+  let savedModelId = '';
+  let settingsRevision = null;
+  let sourceSettings = {};
+  let reloadProject;
+
+  const optionRequests = {
+    chats: {
+      select: chatOptions, label: 'conversation', status: chatOptionsStatus,
+      url: () => '/chats',
+      render: (chats) => {
+        const available = chats.filter((chat) => !linkedChatIds.has(chat.id));
+        fillOptions(chatOptions, 'Choose a conversation', available
+          .map((chat) => [chat.id, chat.project_id ? `${chat.title} (move from another project)` : chat.title]));
+        chatOptionsStatus.textContent = available.length ? '' : 'No unlinked conversations found.';
+      },
+    },
+    files: {
+      form: fileFilter, select: fileOptions, label: 'file', status: fileFilterStatus,
+      url: (_id, query) => query.size ? `/files?${query}` : '/files',
+      render: ({ files, has_more }) => fillFiles(files, has_more),
+    },
+    documents: {
+      form: documentFilter, select: documentOptions, label: 'document', status: documentFilterStatus,
+      url: (_id, query) => query.size ? `/artifacts?type=doc&${query}` : '/artifacts?type=doc',
+      render: ({ artifacts, pagination }) => fillDocuments(artifacts, pagination?.has_more),
+    },
+    notes: {
+      form: noteFilter, select: noteOptions, label: 'note', status: noteFilterStatus,
+      url: (id, query) => `/projects/${id}/note-options${query.size ? `?${query}` : ''}`,
+      render: ({ notes, has_more }) => fillNotes(notes, has_more),
+    },
+    webpages: {
+      form: webpageFilter, select: webpageOptions, label: 'webpage', status: webpageFilterStatus,
+      url: (id, query) => `/projects/${id}/webpage-options${query.size ? `?${query}` : ''}`,
+      render: ({ webpages, has_more }) => fillWebpages(webpages, has_more),
+    },
+  };
+
+  function projectLoadFailed(error, reload) {
+    status.textContent = error.message;
+    reloadProject = reload;
+    retryProject.hidden = false;
+  }
+
+  async function loadSourceOptions(kind, id, term = '') {
+    const group = optionRequests[kind];
+    const projectRequest = request;
+    const lookup = group.lookup = Symbol();
+    const isCurrent = () => projectRequest === request && group.lookup === lookup && body.isConnected;
+    const query = new URLSearchParams(term ? { q: term } : {});
+    fillOptions(group.select, `Choose a ${group.label}`, []);
+    group.status.textContent = `Loading ${group.label} options…`;
+    if (kind === 'chats') retryChats.hidden = true;
+    try {
+      const response = await apiGet(group.url(encodeURIComponent(id), query));
+      const values = await response.json();
+      if (isCurrent()) group.render(values);
+    } catch (error) {
+      if (!isCurrent()) return;
+      group.status.textContent = `Could not load ${group.label} options. ${error.message}`;
+      if (kind === 'chats') retryChats.hidden = false;
+    }
+  }
+
+  function beginWrite() {
+    activeWrites += 1;
+    body.setAttribute('data-workspace-pending-action', '');
+    deleteProject.disabled = true;
+    return () => {
+      activeWrites -= 1;
+      body.toggleAttribute('data-workspace-pending-action', activeWrites > 0);
+      deleteProject.disabled = activeWrites > 0;
+    };
+  }
+
+  function editorValues() {
+    return { name: name.value, instructions: instructions.value, default_model: defaultModel.value,
+      allow_model_tools: allowTools.checked, memory: memory.value, use_conversation_memory: summaryMemory.checked,
+      archive_retention_days: archiveRetention.value === '' ? null : Number(archiveRetention.value) };
+  }
+
+  function markDraft() {
+    const dirty = JSON.stringify(editorValues()) !== baseline || plan.hasDraft();
+    setWorkspaceDraftStatus(editor, dirty);
+  }
+
+  function markMemberDrafts() {
+    setWorkspaceDraftStatus(uploadForm, Boolean(uploadFile.files.length));
+    setWorkspaceDraftStatus(newChat, Boolean(chatTitle.value.trim()));
+  }
+
+  function hasProjectDraft() {
+    return [editor, uploadForm, newChat].some((form) => form.dataset.workspaceDraft === 'true');
+  }
+
+  function fillModelOptions(value) {
+    const models = getModels();
+    fillOptions(defaultModel, 'Use the current Chat model', models.map((model) => [model.id, model.name || model.id]));
+    if (value && !models.some(({ id }) => id === value)) defaultModel.append(new Option(`Unavailable: ${value}`, value));
+    defaultModel.value = value;
+  }
+
+  function writeEditorValues(project) {
+    name.value = project?.name || '';
+    instructions.value = project?.instructions || '';
+    fillModelOptions(project?.default_model || '');
+    allowTools.checked = project?.allow_model_tools !== false;
+    memory.value = project?.memory || '';
+    summaryMemory.checked = project?.use_conversation_memory === true;
+    archiveRetention.value = project?.archive_retention_days ?? '';
+  }
+
+  function setEditor(project) {
+    writeEditorValues(project);
+    savedModelId = project?.default_model || '';
+    settingsRevision = project?.settings_revision || null;
+    reloadSettings.hidden = true;
+    baseline = JSON.stringify(editorValues());
+    save.textContent = project ? 'Save project' : 'Create project';
+    markDraft();
+  }
+
+  function fillOptions(select, empty, entries) {
+    select.replaceChildren(new Option(empty, ''), ...entries.map(([id, label]) => new Option(label, id)));
+  }
+
+  function fillFiles(files, hasMore) {
+    const candidates = files.filter((file) => !linkedFileIds.has(file.id));
+    fillOptions(fileOptions, 'Choose a file', candidates.map((file) => [file.id, file.filename]));
+    fileFilterStatus.textContent = hasMore ? 'Refine the filename to find more files.'
+      : candidates.length ? '' : 'No unlinked files found.';
+  }
+
+  function fillDocuments(artifacts, hasMore) {
+    const candidates = artifacts.filter((artifact) => !linkedDocumentIds.has(artifact.id));
+    fillOptions(documentOptions, 'Choose a document', candidates.map((artifact) => [artifact.id, artifact.title]));
+    documentFilterStatus.textContent = hasMore ? 'Refine the search to find more documents.'
+      : candidates.length ? '' : 'No unlinked documents found.';
+  }
+
+  function fillNotes(notes, hasMore) {
+    fillOptions(noteOptions, 'Choose a note', notes.map((note) => [note.id, `${note.title} · ${note.notebook}`]));
+    noteFilterStatus.textContent = hasMore ? 'Refine the search to find more notes.'
+      : notes.length ? '' : 'No unlinked notes found.';
+  }
+
+  function fillWebpages(webpages, hasMore) {
+    fillOptions(webpageOptions, 'Choose a webpage', webpages.map((page) => [page.id, `${page.url} · ${page.notebook}`]));
+    webpageFilterStatus.textContent = hasMore ? 'Refine the search to find more webpages.'
+      : webpages.length ? '' : 'No unlinked webpages found. Add webpages to a notebook first.';
+  }
+
+  async function loadProjects(id = '', archived = showArchived.checked) {
+    const { projects: rows } = await (await apiGet(`/projects?archived=${archived}`)).json();
+    if (!body.isConnected) return;
+    fillOptions(projects, archived ? 'Choose an archived project' : 'New project',
+      rows.map((project) => [project.id, project.name]));
+    projects.value = id;
+  }
+
+  function action(label, handler) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-secondary';
+    button.textContent = label;
+    button.addEventListener('click', handler);
+    return button;
+  }
+
+  async function openConversation(chatId) {
+    const { openChat } = await import('../sidebar/sidebar.js');
+    await openChat(chatId);
+  }
+
+  async function openDocument(artifactId) {
+    const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+    if (body.isConnected) openArtifactWorkspace(artifactId);
+  }
+
+  async function previewFile(fileId) {
+    const current = request;
+    try {
+      const file = await (await apiGet(`/files/${encodeURIComponent(fileId)}/preview`)).json();
+      if (request === current) status.textContent = file.preview || 'No extracted text is available.';
+    } catch (error) { if (request === current) status.textContent = error.message; }
+  }
+
+  async function previewNote(note, trigger) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog';
+    dialog.setAttribute('aria-label', note.title);
+    dialog.innerHTML = '<h2></h2><p role="status"></p><pre hidden></pre>'
+      + '<form method="dialog"><button class="btn-secondary" autofocus>Close preview</button></form>';
+    dialog.querySelector('h2').textContent = note.title;
+    const message = dialog.querySelector('[role="status"]');
+    message.textContent = 'Loading note…';
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (trigger?.isConnected) trigger.focus();
+    }, { once: true });
+    body.append(dialog);
+    dialog.showModal();
+    try {
+      const path = `/notebooks/${encodeURIComponent(note.notebook_id)}/notes/${encodeURIComponent(note.id)}`;
+      const { content } = await (await apiGet(path)).json();
+      if (!dialog.open) return;
+      const preview = dialog.querySelector('pre');
+      preview.textContent = content;
+      preview.hidden = !content;
+      message.textContent = content ? '' : 'This note is empty.';
+    } catch (error) {
+      if (dialog.open) message.textContent = error.message;
+    }
+  }
+
+  function editSourceSettings(kind, row, title, trigger) {
+    const projectId = projects.value;
+    const current = request;
+    const initial = sourceSettings[kind]?.[row.id];
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog project-source-settings-dialog';
+    dialog.setAttribute('aria-label', 'Project source settings');
+    dialog.innerHTML = `
+      <h2>Source settings</h2>
+      <p data-source-name></p>
+      <p class="settings-hint">Priority and trust affect the order in Projects and the source picker. Chat treats the text as reference material.</p>
+      <form>
+        <label>Priority <select class="provider-key-input" autofocus></select></label>
+        <label><input type="checkbox"> Trusted source</label>
+        <p role="status"></p>
+        <div class="project-plan-actions">
+          <button type="button" class="btn-secondary">Cancel</button>
+          <button type="submit" class="btn-primary">Save source settings</button>
+        </div>
+      </form>`;
+    dialog.querySelector('[data-source-name]').textContent = title;
+    const form = dialog.querySelector('form');
+    const priority = form.querySelector('select');
+    priority.replaceChildren(...SOURCE_PRIORITY.map(([value, label]) => new Option(label, value)));
+    priority.value = initial?.source_priority || 'normal';
+    const trusted = form.querySelector('input');
+    trusted.checked = Boolean(initial?.source_trusted);
+    const feedback = form.querySelector('[role=status]');
+    let saving = false;
+    form.querySelector('[type=button]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => { if (saving) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (trigger.isConnected) trigger.focus();
+    }, { once: true });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (saving || current !== request || !trigger.isConnected) return;
+      saving = true;
+      const finishWrite = beginWrite();
+      for (const control of form.elements) control.disabled = true;
+      try {
+        const path = `/projects/${encodeURIComponent(projectId)}/source-settings/${kind}/${encodeURIComponent(row.id)}`;
+        await apiPut(path, { source_priority: priority.value, source_trusted: trusted.checked });
+        dialog.close();
+        if (current !== request || !trigger.isConnected) return;
+        await showProject(projectId, true);
+        if (projects.value === projectId) {
+          members.querySelector(`[data-source-settings="${kind}/${CSS.escape(row.id)}"]`)?.focus();
+        }
+      } catch (error) {
+        feedback.textContent = error.message;
+      } finally {
+        finishWrite();
+        saving = false;
+        for (const control of form.elements) control.disabled = false;
+      }
+    });
+    body.append(dialog);
+    dialog.showModal();
+  }
+
+  function memberList(selector, rows, kind, labelKey, open) {
+    const list = members.querySelector(selector);
+    const configured = sourceSettings[kind] || {};
+    list.replaceChildren();
+    for (const row of orderedProjectSources(rows, ({ id }) => configured[id])) {
+      const item = document.createElement('li');
+      item.append(action(row[labelKey], (event) => open(row.id, row, event.currentTarget)), ' ',
+        action(`Remove ${row[labelKey]}`, () => changeMembership(kind, row.id, false)));
+      if (kind !== 'chats') {
+        const settings = action(`Source settings for ${row[labelKey]}`, (event) =>
+          editSourceSettings(kind, row, row[labelKey], event.currentTarget));
+        settings.dataset.sourceSettings = `${kind}/${row.id}`;
+        settings.setAttribute('aria-haspopup', 'dialog');
+        settings.setAttribute('aria-label', settings.textContent);
+        settings.textContent = 'Source settings';
+        item.append(' ', settings);
+        const flags = configured[row.id];
+        const priority = SOURCE_PRIORITY.find(([key]) => key === flags?.source_priority)?.[1];
+        if (priority && flags.source_priority !== 'normal') item.append(` ${priority} priority`);
+        if (flags?.source_trusted) item.append(' · Trusted');
+      }
+      list.append(item);
+    }
+  }
+
+  async function showProject(id, preserveEditor = false) {
+    if (!body.isConnected) return;
+    const current = ++request;
+    retryProject.hidden = true;
+    if (!preserveEditor) {
+      setEditor(null);
+      save.disabled = name.disabled = instructions.disabled = defaultModel.disabled = allowTools.disabled
+        = memory.disabled = summaryMemory.disabled = archiveRetention.disabled
+        = Boolean(id) || showArchived.checked;
+    }
+    if (!preserveEditor || id !== memberDraftProject) members.hidden = true;
+    plan.selectProject(id);
+    search.reset();
+    fileFilter.reset();
+    if (id !== memberDraftProject) {
+      memberDraftProject = id;
+      newChat.reset();
+      uploadForm.reset();
+      newChatStatus.textContent = '';
+      uploadStatus.textContent = '';
+      markMemberDrafts();
+    }
+    documentFilter.reset();
+    noteFilter.reset();
+    webpageFilter.reset();
+    results.hidden = true;
+    searchList.replaceChildren();
+    if (!id) {
+      status.textContent = '';
+      return;
+    }
+    status.textContent = 'Loading project…';
+    try {
+      const project = await (await apiGet(`/projects/${encodeURIComponent(id)}`)).json();
+      if (request !== current || !members.isConnected) return;
+      if (!preserveEditor) setEditor(project);
+      sourceSettings = project.source_settings || {};
+      archive.textContent = project.archived_at ? 'Restore project' : 'Archive project';
+      newChat.hidden = Boolean(project.archived_at);
+      memberList('[data-chats]', project.chats, 'chats', 'title', openConversation);
+      memberList('[data-files]', project.files, 'files', 'filename', previewFile);
+      memberList('[data-documents]', project.documents, 'documents', 'title', openDocument);
+      memberList('[data-notes]', project.notes, 'notes', 'title', (_id, note, trigger) => previewNote(note, trigger));
+      memberList('[data-webpages]', project.webpages, 'webpages', 'url', (_id, page) => previewFile(page.file_id));
+      linkedChatIds = new Set(project.chats.map(({ id: item }) => item));
+      linkedFileIds = new Set(project.files.map(({ id: item }) => item));
+      linkedDocumentIds = new Set(project.documents.map(({ id: item }) => item));
+      for (const kind of Object.keys(optionRequests)) loadSourceOptions(kind, id);
+      members.hidden = false;
+      status.textContent = '';
+    } catch (error) {
+      if (request === current && body.isConnected) {
+        if (error.status === 404) members.hidden = true;
+        projectLoadFailed(error, () => showProject(id, preserveEditor));
+      }
+    } finally {
+      if (!preserveEditor && request === current && !members.hidden) {
+        save.disabled = name.disabled = instructions.disabled = defaultModel.disabled = allowTools.disabled
+          = memory.disabled = summaryMemory.disabled = archiveRetention.disabled = false;
+      }
+    }
+  }
+
+  async function changeMembership(kind, item, include) {
+    if (!item || pending || importing || projects.disabled || !projects.value) return;
+    pending = true;
+    const finishWrite = beginWrite();
+    const id = projects.value;
+    try {
+      await apiPut(`/projects/${encodeURIComponent(id)}/${kind}/${encodeURIComponent(item)}`, { include });
+      if (projects.value === id) await showProject(id, true);
+    } catch (error) {
+      if (projects.value === id) status.textContent = error.message;
+    } finally {
+      finishWrite();
+      pending = false;
+    }
+  }
+
+  projects.addEventListener('change', () => {
+    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
+      projects.value = selected;
+      return;
+    }
+    selected = projects.value;
+    showProject(selected);
+  });
+  retryProject.addEventListener('click', async () => {
+    await reloadProject?.();
+    if (!body.isConnected || ![document.body, retryProject].includes(document.activeElement)) return;
+    (retryProject.hidden ? (selected ? name : projects) : retryProject).focus();
+  });
+  retryChats.addEventListener('click', () => {
+    chatOptions.focus();
+    loadSourceOptions('chats', projects.value);
+  });
+  for (const [kind, { form }] of Object.entries(optionRequests)) {
+    form?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (projects.value) loadSourceOptions(kind, projects.value, form.querySelector('input').value.trim());
+    });
+  }
+  body.addEventListener('sangam:project-document-saved', async ({ detail: { projectId } }) => {
+    if (projectId !== projects.value || members.hidden) return;
+    const current = request;
+    try {
+      const project = await (await apiGet(`/projects/${encodeURIComponent(projectId)}`)).json();
+      if (current !== request || !members.isConnected) return;
+      sourceSettings.documents = project.source_settings?.documents || {};
+      memberList('[data-documents]', project.documents, 'documents', 'title', openDocument);
+      linkedDocumentIds = new Set(project.documents.map(({ id }) => id));
+      for (const option of [...documentOptions.options]) {
+        if (linkedDocumentIds.has(option.value)) option.remove();
+      }
+    } catch (error) {
+      if (current === request) status.textContent = error.message;
+    }
+  });
+  showArchived.addEventListener('change', async () => {
+    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
+      showArchived.checked = !showArchived.checked;
+      return;
+    }
+    showArchived.disabled = projects.disabled = true;
+    const previous = selected;
+    selected = '';
+    await showProject('');
+    try { await loadProjects(); }
+    catch (error) {
+      showArchived.checked = !showArchived.checked;
+      selected = previous;
+      await showProject(selected);
+      status.textContent = error.message;
+    } finally {
+      showArchived.disabled = projects.disabled = false;
+    }
+  });
+  editor.addEventListener('input', markDraft);
+  uploadFile.addEventListener('change', markMemberDrafts);
+  chatTitle.addEventListener('input', markMemberDrafts);
+  const markImportDraft = () => setWorkspaceDraftStatus(importForm, Boolean(importFile.files.length));
+  importFile.addEventListener('change', markImportDraft);
+  defaultModel.addEventListener('focus', () => fillModelOptions(defaultModel.value));
+  importForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (importing || projects.disabled || pending) return;
+    const file = importFile.files[0];
+    if (!file) return;
+    if (file.size > 32 * 1024 * 1024) {
+      status.textContent = 'Project snapshot exceeds 32 MiB.';
+      return;
+    }
+    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits and import?')) return;
+    const button = importForm.querySelector('button');
+    importing = button.disabled = importFile.disabled = projects.disabled = showArchived.disabled = true;
+    const finishWrite = beginWrite();
+    editor.inert = members.inert = true;
+    status.textContent = 'Importing project…';
+    let imported;
+    try {
+      const response = await apiFetch('/projects/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: file,
+      });
+      imported = await response.json();
+      if (!body.isConnected) return;
+      importForm.reset();
+      markImportDraft();
+      await loadProjects(imported.project.id, false);
+      showArchived.checked = false;
+      selected = imported.project.id;
+      await showProject(selected);
+      if (!members.hidden) {
+        const sources = imported.sources === undefined ? '' : ` Restored ${imported.sources} saved sources.`;
+        const planning = imported.plan_items ? ` Restored ${imported.plan_items} plan items.` : '';
+        status.textContent = `Imported ${imported.conversations} conversations and ${imported.messages} messages.${sources}${planning}`;
+      }
+    } catch (error) {
+      status.textContent = imported ? 'Project imported. Reopen Projects to refresh the list.' : error.message;
+    } finally {
+      finishWrite();
+      editor.inert = members.inert = false;
+      importing = button.disabled = importFile.disabled = projects.disabled = showArchived.disabled = false;
+    }
+  });
+  editor.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (save.disabled || importing || pending || projects.disabled || reloadSettings.disabled) return;
+    const payload = { ...editorValues(), name: name.value.trim(), instructions: instructions.value.trim() || null,
+      default_model: defaultModel.value || null, memory: memory.value.trim() || null };
+    const id = projects.value;
+    if (id && settingsRevision) payload.expected_settings_revision = settingsRevision;
+    save.disabled = projects.disabled = showArchived.disabled = name.disabled = instructions.disabled
+      = defaultModel.disabled = allowTools.disabled = memory.disabled = summaryMemory.disabled = archiveRetention.disabled = true;
+    const finishWrite = beginWrite();
+    try {
+      const response = id ? await apiPut(`/projects/${encodeURIComponent(id)}`, payload)
+        : await apiPost('/projects', payload);
+      const project = await response.json();
+      if (!body.isConnected) return;
+      selected = project.id;
+      setEditor(project);
+      await loadProjects(selected);
+      await showProject(selected, true);
+    } catch (error) {
+      status.textContent = error.message;
+      if (id && error.status === 409) reloadSettings.hidden = false;
+    } finally {
+      finishWrite();
+      save.disabled = projects.disabled = showArchived.disabled = name.disabled = instructions.disabled
+        = defaultModel.disabled = allowTools.disabled = memory.disabled = summaryMemory.disabled = archiveRetention.disabled = false;
+    }
+  });
+  reloadSettings.addEventListener('click', async () => {
+    const id = projects.value;
+    const current = request;
+    reloadSettings.disabled = true;
+    status.textContent = 'Loading latest project settings…';
+    try {
+      const latest = await (await apiGet(`/projects/${encodeURIComponent(id)}`)).json();
+      if (request !== current || !body.isConnected) return;
+      const earlier = JSON.parse(baseline);
+      const edits = Object.entries(editorValues()).filter(([key, value]) => value !== earlier[key]);
+      setEditor(latest);
+      const currentValues = editorValues();
+      const changedTwice = edits.some(([key, value]) => currentValues[key] !== earlier[key] && currentValues[key] !== value);
+      writeEditorValues({ ...currentValues, ...Object.fromEntries(edits) });
+      markDraft();
+      const selectedOption = projects.selectedOptions[0];
+      if (selectedOption) selectedOption.textContent = latest.name;
+      status.textContent = changedTwice
+        ? 'Some of your edited settings also changed in the saved project. Review your edits before saving.'
+        : 'Loaded the latest settings and kept your edits.';
+      if (document.activeElement === document.body || document.activeElement === reloadSettings) name.focus();
+    } catch (error) {
+      if (request === current && body.isConnected) status.textContent = error.message;
+    } finally {
+      reloadSettings.disabled = false;
+    }
+  });
+  newChat.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    if (!id || pending || importing || save.disabled || projects.disabled) return;
+    const model = savedModelId || getSelectedModel()?.id;
+    if (!model) {
+      newChatStatus.textContent = 'Choose a model in Chat or set a default model here.';
+      return;
+    }
+    const current = request;
+    const submittedTitle = chatTitle.value;
+    const title = submittedTitle.trim() || 'New project chat';
+    pending = true;
+    const finishWrite = beginWrite();
+    const button = newChat.querySelector('button');
+    button.disabled = true;
+    try {
+      const chat = await (await apiPost('/chats', {
+        title, model, project_id: id,
+        ...(getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
+      })).json();
+      if (current !== request || !newChat.isConnected) return;
+      const edited = chatTitle.value !== submittedTitle;
+      if (!edited) newChat.reset();
+      markMemberDrafts();
+      await showProject(id, true);
+      if (projects.value === id && newChat.isConnected) {
+        if (edited) newChatStatus.textContent = 'Project chat created. Your edited title is still ready to use.';
+        else await openConversation(chat.id);
+      }
+    } catch (error) {
+      if (projects.value === id) newChatStatus.textContent = error.message;
+    } finally {
+      finishWrite();
+      pending = button.disabled = false;
+    }
+  });
+  members.querySelector('[data-add-chat]').addEventListener('click', () => changeMembership('chats', chatOptions.value, true));
+  members.querySelector('[data-add-file]').addEventListener('click', () => changeMembership('files', fileOptions.value, true));
+  uploadForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    const file = uploadFile.files[0];
+    if (!id || pending || importing || projects.disabled || !file) return;
+    const button = uploadForm.querySelector('button');
+    const wasFocused = document.activeElement === button;
+    const current = request;
+    const form = new FormData();
+    form.append('file', file);
+    pending = uploadFile.disabled = button.disabled = true;
+    const finishWrite = beginWrite();
+    uploadStatus.textContent = 'Uploading…';
+    try {
+      await apiFetch(`/files?project_id=${encodeURIComponent(id)}`, { method: 'POST', body: form });
+      if (projects.value === id && uploadFile.files[0] === file && uploadForm.isConnected) {
+        uploadForm.reset();
+        markMemberDrafts();
+      }
+      if (current === request && projects.value === id) {
+        await showProject(id, true);
+        if (projects.value === id && !members.hidden) uploadStatus.textContent = 'File uploaded and linked.';
+      }
+    } catch (error) {
+      if (current === request) uploadStatus.textContent = error.message;
+    } finally {
+      finishWrite();
+      pending = uploadFile.disabled = button.disabled = false;
+      if (wasFocused && projects.value === id && [button, document.body].includes(document.activeElement)
+          && uploadForm.getClientRects().length) {
+        (uploadFile.files.length ? button : uploadFile).focus();
+      }
+    }
+  });
+  members.querySelector('[data-add-document]').addEventListener('click', () =>
+    changeMembership('documents', documentOptions.value, true));
+  members.querySelector('[data-add-note]').addEventListener('click', () =>
+    changeMembership('notes', noteOptions.value, true));
+  members.querySelector('[data-add-webpage]').addEventListener('click', () =>
+    changeMembership('webpages', webpageOptions.value, true));
+  archive.addEventListener('click', async () => {
+    const id = projects.value;
+    const archived = !showArchived.checked;
+    if (!id || pending || save.disabled || projects.disabled) return;
+    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) return;
+    pending = archive.disabled = projects.disabled = showArchived.disabled = true;
+    editor.inert = members.inert = true;
+    const finishWrite = beginWrite();
+    try {
+      await apiPut(`/projects/${encodeURIComponent(id)}/archive`, { archived });
+      selected = '';
+      await showProject('');
+      projects.querySelector(`option[value="${CSS.escape(id)}"]`)?.remove();
+      projects.value = '';
+      status.textContent = archived ? 'Project archived.' : 'Project restored.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      finishWrite();
+      editor.inert = members.inert = false;
+      pending = archive.disabled = projects.disabled = showArchived.disabled = false;
+    }
+  });
+  deleteProject.addEventListener('click', () => {
+    const id = projects.value;
+    if (!id || pending || importing || activeWrites || projects.disabled || save.disabled) return;
+    const path = `/projects/${encodeURIComponent(id)}`;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog';
+    dialog.setAttribute('aria-labelledby', 'project-deletion-title');
+    dialog.innerHTML = `
+      <h2 id="project-deletion-title">Delete project</h2>
+      <p role="status"></p>
+      <button type="button" class="btn-secondary" data-review-retry hidden>Retry deletion review</button>
+      <form hidden>
+        <p><strong data-review-name></strong></p>
+        <p data-review-summary></p>
+        <p>Project settings, plans and source links are removed. Conversations stay private to your account in Chat. Original files, saved documents, notes and webpages stay available.</p>
+        <p data-unsaved-warning hidden>Unsaved project edits will be discarded.</p>
+        <label>Type the project name
+          <input class="provider-key-input" maxlength="80" required autocomplete="off">
+        </label>
+        <button type="submit" class="btn-danger" disabled>Permanently delete project</button>
+      </form>
+      <button type="button" class="btn-secondary" data-cancel autofocus>Cancel</button>`;
+    const form = dialog.querySelector('form');
+    const field = form.querySelector('input');
+    const submit = form.querySelector('[type="submit"]');
+    const feedback = dialog.querySelector('[role="status"]');
+    const retry = dialog.querySelector('[data-review-retry]');
+    const cancel = dialog.querySelector('[data-cancel]');
+    const controller = new AbortController();
+    let review;
+    let submitting = false;
+    let deleted = false;
+    dialog.querySelector('[data-unsaved-warning]').hidden = !hasProjectDraft();
+
+    async function loadReview(message = '') {
+      const restoreFocus = Boolean(message) || document.activeElement === retry;
+      review = null;
+      form.hidden = retry.hidden = submit.disabled = true;
+      field.value = '';
+      feedback.textContent = 'Loading deletion review…';
+      try {
+        const data = await (await apiFetch(`${path}/deletion-review`, { signal: controller.signal })).json();
+        if (!dialog.open || !dialog.isConnected) return;
+        review = data;
+        dialog.querySelector('[data-review-name]').textContent = data.name;
+        const count = (amount, noun) => `${amount.toLocaleString()} ${noun}${amount === 1 ? '' : 's'}`;
+        dialog.querySelector('[data-review-summary]').textContent =
+          `${count(data.conversations, 'conversation')} to keep, ${count(data.plan_items, 'plan item')} to remove, `
+          + `${count(data.source_links, 'source link')} to remove and ${count(data.published_links, 'published link')} to revoke.`;
+        form.hidden = false;
+        feedback.textContent = message;
+        if (restoreFocus && document.activeElement !== cancel) field.focus();
+      } catch (error) {
+        if (!dialog.open || !dialog.isConnected) return;
+        feedback.textContent = `Could not load the review. ${error.message}`;
+        retry.hidden = false;
+        if (restoreFocus && document.activeElement !== cancel) retry.focus();
+      }
+    }
+    retry.addEventListener('click', () => loadReview());
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => {
+      if (submitting) event.preventDefault();
+    });
+    dialog.addEventListener('close', () => {
+      controller.abort();
+      dialog.remove();
+      if (body.isConnected) (deleted ? projects : deleteProject).focus();
+    }, { once: true });
+    field.addEventListener('input', () => {
+      submit.disabled = submitting || !review || field.value !== review.name;
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!review || submitting || projects.value !== id || activeWrites || field.value !== review.name) return;
+      submitting = submit.disabled = field.disabled = cancel.disabled = true;
+      const finishWrite = beginWrite();
+      feedback.textContent = 'Deleting project…';
+      let stale = false;
+      try {
+        await apiFetch(path, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmation_name: field.value, review_revision: review.review_revision }),
+        });
+        deleted = true;
+      } catch (error) {
+        stale = error.status === 409;
+        if (!stale && dialog.open) feedback.textContent = error.message;
+      } finally {
+        finishWrite();
+        submitting = field.disabled = cancel.disabled = false;
+        submit.disabled = !review || field.value !== review.name;
+      }
+      if (stale && dialog.open && dialog.isConnected) {
+        void loadReview('The project changed. Review the latest details and confirm again.');
+      }
+      if (!deleted) return;
+      import('../sidebar/sidebar.js').then(({ loadChatList }) => loadChatList()).catch(() => {});
+      if (projects.isConnected && projects.value === id) {
+        selected = projects.value = '';
+        projects.querySelector(`option[value="${CSS.escape(id)}"]`)?.remove();
+        await showProject('');
+        status.textContent = 'Project deleted. Its conversations are in Chat.';
+      }
+      if (dialog.open) dialog.close();
+    });
+    body.append(dialog);
+    dialog.showModal();
+    void loadReview();
+  });
+  search.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const term = searchInput.value.trim();
+    const projectId = projects.value;
+    if (!term || !projectId) return;
+    const current = request;
+    const lookup = ++searchRequest;
+    const isCurrent = () => current === request && lookup === searchRequest && results.isConnected;
+    results.hidden = false;
+    searchList.replaceChildren();
+    searchStatus.textContent = 'Searching project…';
+    try {
+      const params = new URLSearchParams({ q: term });
+      const response = await apiGet(`/projects/${encodeURIComponent(projectId)}/search?${params}`);
+      const { chats, files, documents, notes, webpages, truncated } = await response.json();
+      if (!isCurrent()) return;
+      for (const chat of chats) {
+        const item = document.createElement('li');
+        item.append('Conversation · ', action(chat.title, () => openConversation(chat.id)));
+        searchList.append(item);
+      }
+      for (const file of files) {
+        const item = document.createElement('li');
+        item.append('File · ', action(file.filename, () => previewFile(file.id)));
+        searchList.append(item);
+      }
+      for (const artifact of documents) {
+        const item = document.createElement('li');
+        item.append('Document · ', action(artifact.title, () => openDocument(artifact.id)));
+        searchList.append(item);
+      }
+      for (const note of notes) {
+        const item = document.createElement('li');
+        item.append('Note · ', action(note.title, (event) => previewNote(note, event.currentTarget)));
+        searchList.append(item);
+      }
+      for (const page of webpages) {
+        const item = document.createElement('li');
+        item.append('Webpage · ', action(page.url, () => previewFile(page.file_id)));
+        searchList.append(item);
+      }
+      const count = chats.length + files.length + documents.length + notes.length + webpages.length;
+      searchStatus.textContent = count
+        ? `${count} ${count === 1 ? 'match' : 'matches'}${truncated ? ' shown. Refine your search for more.' : '.'}`
+        : 'No matching project sources.';
+    } catch (error) {
+      if (isCurrent()) searchStatus.textContent = error.message;
+    }
+  });
+  members.querySelector('[data-export]').addEventListener('click', async (event) => {
+    const id = projects.value;
+    const button = event.currentTarget;
+    const includeText = members.querySelector('[data-export-source-text]').checked;
+    const contents = includeText ? 'project instructions, conversation text, project memory, plan checkpoints and saved source text'
+      : 'project instructions, conversation text and linked source names';
+    if (!id || !window.confirm(`Export ${contents}? Review the downloaded file before sharing it.`)) return;
+    button.disabled = true;
+    try {
+      const response = await apiGet(`/projects/${encodeURIComponent(id)}/export${includeText ? '?include_source_text=true' : ''}`);
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `sangam-project-${id}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  async function loadInitialProjects() {
+    retryProject.hidden = true;
+    save.disabled = projects.disabled = showArchived.disabled = true;
+    status.textContent = 'Loading Projects…';
+    try {
+      await loadProjects();
+      status.textContent = '';
+    } catch (error) {
+      projectLoadFailed(error, loadInitialProjects);
+    } finally {
+      save.disabled = projects.disabled = showArchived.disabled = false;
+    }
+  }
+
+  setEditor(null);
+  await loadInitialProjects();
+}

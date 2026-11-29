@@ -97,7 +97,7 @@ def test_catalog_is_data_only_and_high_risk_disabled():
 # -------------------------------------------------------------- isolation
 
 def test_workspace_fallback_records_warning(tmp_path):
-    result = run_isolated_command(["echo", "hello"], tmp_path, docker_present=False)
+    result = run_isolated_command([sys.executable, "-c", "print('hello')"], tmp_path, docker_present=False)
     assert result.isolation == "workspace-fallback"
     assert result.warning == WORKSPACE_FALLBACK_WARNING
     assert "hello" in result.stdout

@@ -54,15 +54,15 @@ function markDone() {
 }
 
 function showBanner() {
-  const chatView = document.getElementById('chatView');
-  if (!chatView || document.getElementById('setupBanner')) return;
+  const chatColumn = document.getElementById('chatColumn');
+  if (!chatColumn || document.getElementById('setupBanner')) return;
   const banner = document.createElement('div');
   banner.id = 'setupBanner';
   banner.className = 'setup-banner';
   banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked.</span>
     <button type="button" class="btn-primary btn-sm" id="setupBannerBtn">Connect a provider</button>
     <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark"></i></button>`;
-  chatView.prepend(banner);
+  chatColumn.prepend(banner);
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
     showToolSection('settings', 'models');
   });
@@ -73,6 +73,12 @@ function skipSetup() {
   try { localStorage.setItem(DISMISSED_KEY, '1'); } catch {}
   removeSetup();
   showBanner();
+  const welcome = document.querySelector('#welcomeScreen:not(.hidden) h1');
+  if (welcome) {
+    document.getElementById('chatScroll')?.scrollTo({ top: 0, behavior: 'instant' });
+    welcome.tabIndex = -1;
+    welcome.focus({ preventScroll: true });
+  }
 }
 
 export async function maybeShowFirstRunSetup() {
@@ -83,8 +89,8 @@ export async function maybeShowFirstRunSetup() {
     }
   } catch { return; }
   if (await providerReady()) { markDone(); return; }
-  const chatView = document.getElementById('chatView');
-  if (!chatView || document.getElementById('firstRunSetup')) return;
+  const chatColumn = document.getElementById('chatColumn');
+  if (!chatColumn || document.getElementById('firstRunSetup')) return;
 
   let providerOptions = [];
   try {
@@ -107,7 +113,7 @@ export async function maybeShowFirstRunSetup() {
     <p class="settings-hint">Sangam is your private AI workspace. This takes under two minutes.</p>
     <div id="setupStepBody"></div>
     <button type="button" class="btn-secondary setup-skip" id="setupSkipLink">I'll configure later</button>`;
-  chatView.prepend(panel);
+  chatColumn.prepend(panel);
 
   const body = panel.querySelector('#setupStepBody');
   const label = panel.querySelector('#setupStepLabel');

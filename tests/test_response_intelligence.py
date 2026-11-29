@@ -79,7 +79,7 @@ def followup_history() -> list[dict]:
     """History for follow-up testing."""
     return [
         {"role": "user", "content": "Tell me about Python decorators"},
-        {"role": "assistant", "content": "Decorators are functions that modify other functions..."},
+        {"role": "assistant", "content": "Decorators are functions that moworkflow depth other functions..."},
         {"role": "user", "content": "How do I use that in practice?"},
     ]
 
@@ -254,7 +254,7 @@ def test_profile_extracts_topics():
     """Profile extracts recurring topics."""
     history = [
         {"role": "user", "content": "Tell me about Python decorators and functions"},
-        {"role": "assistant", "content": "Decorators modify functions..."},
+        {"role": "assistant", "content": "Decorators moworkflow depth functions..."},
         {"role": "user", "content": "How do decorators work with async functions?"},
     ]
     profile = build_conversation_profile(history, "New")

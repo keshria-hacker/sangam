@@ -1,5 +1,5 @@
 """
-learn/classroom.py — multi-agent interactive classroom (OpenMAIC pattern).
+learn/classroom.py — multi-agent interactive classroom (the classroom pattern).
 
 A lesson is a Teacher agent producing a structured explanation plus a check
 question; the Tutor agent then evaluates the learner's answer Socratically.
@@ -8,6 +8,7 @@ concrete specifics (examples, numbers, mechanisms) — no hand-waving.
 """
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -73,20 +74,25 @@ async def _complete(model_id: str, messages: list[dict], db: Any, temperature: f
     return "".join(parts).strip()
 
 
-async def start_lesson(topic: str, model_id: str, db: Any) -> Lesson:
+async def start_lesson(topic: str, model_id: str, db: Any, *, outline: list[dict] | None = None) -> Lesson:
     """Teacher agent produces a structured lesson on the topic."""
-    from ..config import settings
-
     if not is_enabled("learning"):
         raise LearnError("Learning mode is not enabled (FEATURE_LEARNING=false).")
     topic = (topic or "").strip()
     if not topic:
         raise LearnError("Empty topic.")
+    request = f"Teach me: {topic}"
+    if outline:
+        request += (
+            "\n\nUse these learner-selected section titles and key points as the lesson's coverage plan. "
+            "Keep the required lesson format. The estimates describe relative emphasis.\n"
+            + json.dumps(outline, ensure_ascii=False)
+        )
     content = await _complete(
         model_id,
         [
             {"role": "system", "content": TEACHER_PROMPT},
-            {"role": "user", "content": f"Teach me: {topic}"},
+            {"role": "user", "content": request},
         ],
         db,
         temperature=0.6,

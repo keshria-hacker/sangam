@@ -7,14 +7,14 @@ degrade to "unavailable" — image-gen never breaks the app.
 Engines:
 - openai    any OpenAI-compatible /v1/images/generations server
             (OpenAI DALL-E/gpt-image, local OpenAI-compat servers)
-- fooocus   EXPERIMENTAL: drives a locally-running Fooocus Gradio UI
-            (FOOOCUS_URL, default http://127.0.0.1:7865) via gradio_client.
-            Fooocus has no REST API; its generate flow is a chained Gradio
+- local diffusion   EXPERIMENTAL: drives a locally-running local diffusion Gradio UI
+            (DIFFUSION_URL, default http://127.0.0.1:7865) via gradio_client.
+            local diffusion has no REST API; its generate flow is a chained Gradio
             UI interaction, so this driver is version-sensitive and best
             effort. The openai engine is the reliable path.
 
 Capability matrix (Batch 7, image_ops.py mirrors this):
-  op            openai                          fooocus
+  op            openai                          local diffusion
   generate      /v1/images/generations          experimental Gradio flow
   vary          /v1/images/variations           NOT supported (422)
   upscale       NOT supported by the API        NOT supported (422)
@@ -54,10 +54,10 @@ class UnsupportedImageControl(RuntimeError):
     """
 
 
-# --- Fooocus controls ---------------------------------------------------------
-# Sampler/scheduler tables mirror Fooocus modules/flags.py as read in the
-# deep-read research (sampler names as Fooocus spells them; the scheduler
-# list is the 11-entry table). Defaults are Fooocus's: sampler
+# --- local diffusion controls ---------------------------------------------------------
+# Sampler/scheduler tables mirror the diffusion service (] modules/flags.py as read in the
+# deep-read research (sampler names as the engine spells them; the scheduler
+# list is the 11-entry table). Defaults are defaults: sampler
 # dpmpp_2m_sde_gpu, scheduler karras, CFG 7.0, refiner switch 0.8,
 # LoRA weight clamp [-2, 2], CLIP skip 1-12.
 
@@ -84,7 +84,7 @@ class LoRARef:
 
 
 @dataclass
-class FooocusControls:
+class PromptControls:
     """Diffusion controls, engine-gated (see supported_controls per engine).
 
     All fields default to None/empty = "not requested". A control that is
@@ -128,12 +128,12 @@ class FooocusControls:
         if self.sharpness is not None and not (0.0 <= self.sharpness <= 30.0):
             raise ValueError(f"sharpness {self.sharpness} out of range 0-30")
         if self.clip_skip is not None and not (1 <= self.clip_skip <= 12):
-            raise ValueError(f"clip_skip {self.clip_skip} out of range 1-12 (Fooocus clip_skip_max)")
+            raise ValueError(f"clip_skip {self.clip_skip} out of range 1-12 (local diffusion clip_skip_max)")
         for lora in self.loras:
             if not lora.name:
                 raise ValueError("LoRA name must not be empty")
             if not (-2.0 <= lora.weight <= 2.0):
-                raise ValueError(f"LoRA {lora.name!r} weight {lora.weight} out of Fooocus clamp [-2, 2]")
+                raise ValueError(f"LoRA {lora.name!r} weight {lora.weight} out of local diffusion clamp [-2, 2]")
 
     def to_dict(self) -> dict:
         return {
@@ -161,7 +161,7 @@ class ImageEngine(Protocol):
         negative_prompt: str = "",
         size: str = "1024x1024",
         n: int = 1,
-        controls: FooocusControls | None = None,
+        controls: PromptControls | None = None,
     ) -> list[GeneratedImage]:
         """Generate images. May raise on failure. Engines that do not
         support a requested control raise UnsupportedImageControl."""
@@ -201,12 +201,12 @@ class OpenAIImagesEngine:
         negative_prompt: str = "",
         size: str = "1024x1024",
         n: int = 1,
-        controls: FooocusControls | None = None,
+        controls: PromptControls | None = None,
     ) -> list[GeneratedImage]:
         if controls is not None and controls.has_any():
             raise UnsupportedImageControl(
-                "The openai engine does not support Fooocus diffusion controls "
-                f"({', '.join(controls.requested_fields())}); use the fooocus "
+                "The openai engine does not support local diffusion diffusion controls "
+                f"({', '.join(controls.requested_fields())}); use the local diffusion "
                 "engine for sampler/scheduler/steps/CFG/seed/sharpness/CLIP-skip/LoRA/embeddings, "
                 "or omit them.")
         import httpx
@@ -292,23 +292,23 @@ class OpenAIImagesEngine:
         )
 
 
-# --- Fooocus (experimental Gradio driver) ---------------------------------------
+# --- local diffusion (experimental Gradio driver) ---------------------------------------
 
-class FooocusEngine:
-    """EXPERIMENTAL — drive a local Fooocus Gradio UI via gradio_client.
+class LocalDiffusionEngine:
+    """EXPERIMENTAL — drive a local Gradio diffusion web UI via gradio_client.
 
-    Fooocus exposes no REST API; generation is a chained Gradio UI flow, so
+    The web app exposes no REST API; generation is a chained Gradio UI flow, so
     this driver introspects the running app's endpoints at call time and
     maps prompt/size onto them. Version-sensitive by nature: any failure
     raises a diagnostic error telling the user what to check.
-    Requires: pip install gradio_client, and Fooocus running with --listen.
+    Requires: pip install gradio_client, and a diffusion web app running with --listen.
     """
 
-    name = "fooocus"
+    name = "local-diffusion"
     supported_controls: frozenset = FOOCUSS_CONTROL_FIELDS
     _client: object = None
     _load_error: str = ""
-    last_controls: FooocusControls | None = None  # last validated controls (test/debug)
+    last_controls: PromptControls | None = None  # last validated controls (test/debug)
 
     def _connect(self) -> object:
         if self._client is not None:
@@ -320,12 +320,12 @@ class FooocusEngine:
         from ..config import settings
 
         try:
-            self._client = Client(settings.FOOOCUS_URL)
+            self._client = Client(settings.DIFFUSION_URL)
             return self._client
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(
-                f"Cannot reach Fooocus at {settings.FOOOCUS_URL}: {exc}. "
-                "Start Fooocus with --listen first."
+                f"Cannot reach the diffusion service at {settings.DIFFUSION_URL}: {exc}. "
+                "Start the diffusion web app with --listen first."
             ) from exc
 
     def is_available(self) -> bool:
@@ -336,7 +336,7 @@ class FooocusEngine:
             return True
         except Exception as exc:  # noqa: BLE001
             self._load_error = str(exc)
-            logger.debug("fooocus unavailable: %s", exc)
+            logger.debug("local diffusion unavailable: %s", exc)
             return False
 
     def generate(
@@ -345,11 +345,11 @@ class FooocusEngine:
         negative_prompt: str = "",
         size: str = "1024x1024",
         n: int = 1,
-        controls: FooocusControls | None = None,
+        controls: PromptControls | None = None,
     ) -> list[GeneratedImage]:
         # Validate controls BEFORE touching the Gradio client, so a bad
         # sampler/scheduler/LoRA weight fails fast with a clear error
-        # even when no Fooocus server is running. Real Fooocus is not
+        # even when no local diffusion server is running. No real runtime is not
         # available in this environment: after validation the existing
         # diagnostic path below still applies (see build log).
         if controls is not None:
@@ -357,30 +357,30 @@ class FooocusEngine:
             self.last_controls = controls
         client = self._connect()
         # Introspect the app: find the txt2img-style predict endpoint.
-        # Fooocus versions differ; we try the most likely candidates and
+        # versions differ; we try the most likely candidates and
         # fail with a diagnostic listing what exists.
         try:
             api_info = client.view_api(return_format="dict")  # type: ignore[union-attr]
         except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"Fooocus API introspection failed: {exc}") from exc
+            raise RuntimeError(f"local diffusion API introspection failed: {exc}") from exc
         raise RuntimeError(
-            "Fooocus headless generation is experimental and this Fooocus "
+            "local diffusion headless generation is experimental and this local diffusion "
             f"version's Gradio endpoints are not mapped yet. Endpoints seen: "
             f"{sorted(api_info.get('named_endpoints', {}).keys())[:10]}. "
-            "Generate in the Fooocus UI, or use the openai engine instead."
+            "Generate in the local diffusion UI, or use the openai engine instead."
         )
 
 
 # --- registry --------------------------------------------------------------------
 
-_ENGINE_PREFERENCE = ("openai", "fooocus")
+_ENGINE_PREFERENCE = ("openai", "local-diffusion")
 
 
 def _build(name: str) -> ImageEngine | None:
     if name == "openai":
         return OpenAIImagesEngine()
-    if name == "fooocus":
-        return FooocusEngine()
+    if name == "local-diffusion":
+        return LocalDiffusionEngine()
     return None
 
 
@@ -396,13 +396,13 @@ def resolve_image_engine(configured: str) -> ImageEngine | None:
 
 def describe_image_engines() -> list[dict]:
     out = []
-    for name in ("openai", "fooocus"):
+    for name in ("openai", "local-diffusion"):
         engine = _build(name)
         available = engine.is_available() if engine else False
         detail = ""
-        if name == "fooocus":
+        if name == "local-diffusion":
             detail = "experimental Gradio driver"
-            if isinstance(engine, FooocusEngine) and engine._load_error:
+            if isinstance(engine, LocalDiffusionEngine) and engine._load_error:
                 detail = engine._load_error
         supported = sorted(getattr(engine, "supported_controls", frozenset()) or frozenset())
         out.append({"name": name, "available": available, "detail": detail,
@@ -410,7 +410,7 @@ def describe_image_engines() -> list[dict]:
     return out
 
 
-def describe_fooocus_controls() -> dict:
+def describe_prompt_controls() -> dict:
     """Sampler/scheduler catalogue + ranges for /image/status."""
     return {
         "samplers": list(FOOCUSS_SAMPLERS),
@@ -420,7 +420,7 @@ def describe_fooocus_controls() -> dict:
         "ranges": {"steps": [1, 150], "cfg": [0.0, 30.0],
                    "sharpness": [0.0, 30.0], "clip_skip": [1, 12],
                    "lora_weight": [-2.0, 2.0]},
-        "note": ("Controls are honoured only by the fooocus engine; the "
+        "note": ("Controls are honoured only by the local diffusion engine; the "
                  "openai engine returns 422 when any is requested. "
                  "FaceSwap is excluded."),
     }

@@ -144,6 +144,15 @@ async def test_recall_excludes_chat(chroma_tmp):
 
 
 @pytest.mark.asyncio
+async def test_recall_omits_scoped_project_chats(chroma_tmp):
+    await save_memory("Project plan launch marker.", chat_id="project-chat", importance=0.9)
+    await save_memory("Independent launch marker.", chat_id="general-chat", importance=0.7)
+    await save_memory("Current launch message.", chat_id="current-chat", importance=0.8)
+    results = await recall("launch marker", top_k=5, exclude_chat_id="current-chat", exclude_chat_ids={"project-chat"})
+    assert [record.chat_id for record in results] == ["general-chat"]
+
+
+@pytest.mark.asyncio
 async def test_recall_kind_filter(chroma_tmp):
     await save_memory("I prefer concise answers.", kind=MemoryKind.SEMANTIC, importance=0.8)
     await save_memory("We discussed the deploy yesterday.", kind=MemoryKind.EPISODIC, importance=0.8)
@@ -277,6 +286,68 @@ def test_memory_api_crud(tmp_path, monkeypatch):
     assert resp.status_code == 200
     resp = client.delete(f"/api/memory/{mem_id}", headers=headers)
     assert resp.status_code == 404
+
+
+def test_saved_memory_operations_and_exports_use_the_active_account(tmp_path, monkeypatch):
+    import asyncio
+    import secrets
+    from contextlib import closing
+
+    from backend.auth import _hash_password
+    from backend.database import AsyncSessionLocal
+    from backend.models import User
+    from fastapi.testclient import TestClient
+
+    owner = _api_client(tmp_path, monkeypatch)
+    headers = _auth(owner)
+    content = "My fixture harbor preference is a red mooring."
+    owned = owner.post("/api/memory", headers=headers, json={"content": content})
+    assert owned.status_code == 201, owned.text
+    memory_id = owned.json()["id"]
+    credentials = {"username": "other_memory_account", "password": "ScopedMemory123!"}
+
+    async def seed_other():
+        salt = secrets.token_hex(16)
+        async with AsyncSessionLocal() as db:
+            db.add(User(username=credentials["username"], password_salt=salt,
+                        password_hash=_hash_password(credentials["password"], salt)))
+            await db.commit()
+        return await save_memory("A legacy installation fixture.")
+
+    legacy = asyncio.run(seed_other())
+    assert legacy is not None
+    with closing(TestClient(owner.app)) as other:
+        login = other.post("/api/auth/login", json=credentials)
+        assert login.status_code == 200, login.text
+        other_headers = {"X-CSRF-Token": login.json()["csrf_token"]}
+        assert other.get("/api/memory/stats", headers=other_headers).json()["total"] == 1
+        assert owner.get("/api/memory/stats", headers=headers).json()["total"] == 2
+        assert [row["id"] for row in other.get("/api/memory", headers=other_headers).json()] == [legacy.id]
+        for query in ("red mooring", "harbor preference"):
+            result = other.get("/api/memory", params={"q": query}, headers=other_headers)
+            assert result.status_code == 200 and content not in result.text
+        export = other.get("/api/memory/export", headers=other_headers)
+        assert export.headers["cache-control"] == "private, no-store"
+        assert [row["id"] for row in export.json()] == [legacy.id]
+        assert other.delete(f"/api/memory/{memory_id}", headers=other_headers).status_code == 404
+        preview = other.post("/api/memory/ops/preview", headers=other_headers, json={"content": content})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["decisions"][0]["op"] == "ADD"
+        added_text = "Other account's newly reviewed fixture."
+        add = {"op": "ADD", "new_content": added_text}
+        forbidden = other.post("/api/memory/ops/apply", headers=other_headers, json={
+            "confirm": True, "decisions": [add, {"op": "DELETE", "target_id": memory_id}],
+        })
+        assert forbidden.status_code == 422, forbidden.text
+        assert other.get("/api/memory/stats", headers=other_headers).json()["total"] == 1
+        applied = other.post("/api/memory/ops/apply", headers=other_headers,
+                             json={"confirm": True, "decisions": [add]})
+        assert applied.status_code == 200 and len(applied.json()["added"]) == 1
+        assert added_text in other.get("/api/memory/export", headers=other_headers).text
+    owner_export = owner.get("/api/memory/export", headers=headers)
+    assert owner_export.status_code == 200
+    assert {row["id"] for row in owner_export.json()} == {memory_id, legacy.id}
+    assert content in owner_export.text and added_text not in owner_export.text
 
 
 def test_memory_api_consolidate(tmp_path, monkeypatch):

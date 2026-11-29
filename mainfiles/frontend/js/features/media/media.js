@@ -7,8 +7,8 @@
  * not offered here — it was proposed as consent-gated and the user
  * has not confirmed it.
  */
-import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { apiFetch, apiPost } from '../../shared/http.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showToolSection } from '../tabs/tabs.js';
 
@@ -31,7 +31,7 @@ export async function renderMediaTab(bodyEl) {
           <input type="text" id="mjText" class="provider-key-input" placeholder="Text, prompt, or audio media id…" aria-label="Media job input" style="flex:1">
           <button class="btn-secondary" id="mjCreateBtn">Create job</button>
         </div>
-        <div id="mjCreateStatus" class="settings-hint"></div>
+        <div id="mjCreateStatus" class="settings-hint" role="status"></div>
       </section>
       <section>
         <h3>Jobs</h3>
@@ -44,27 +44,46 @@ export async function renderMediaTab(bodyEl) {
     showToolSection('work', 'activity');
   });
 
-  bodyEl.querySelector('#mjCreateBtn').addEventListener('click', async () => {
-    const kind = bodyEl.querySelector('#mjKind').value;
-    const text = bodyEl.querySelector('#mjText').value.trim();
-    const status = bodyEl.querySelector('#mjCreateStatus');
+  const kindInput = bodyEl.querySelector('#mjKind');
+  const textInput = bodyEl.querySelector('#mjText');
+  const create = bodyEl.querySelector('#mjCreateBtn');
+  const status = bodyEl.querySelector('#mjCreateStatus');
+  const readDraft = () => JSON.stringify([kindInput.value, textInput.value]);
+  let saved = readDraft();
+  const syncDraft = () => setWorkspaceDraftStatus(bodyEl, readDraft() !== saved);
+  kindInput.addEventListener('change', syncDraft);
+  textInput.addEventListener('input', syncDraft);
+
+  create.addEventListener('click', async () => {
+    if (create.disabled) return;
+    const submitted = readDraft();
+    const kind = kindInput.value;
+    const text = textInput.value.trim();
+    if (!text) {
+      status.textContent = kind === 'transcribe' ? 'Enter an audio media ID.' : 'Enter text or a prompt.';
+      textInput.focus();
+      return;
+    }
     const payload = { kind };
     if (kind === 'transcribe') payload.media_id = text;
     else if (kind === 'image') payload.prompt = text;
     else payload.text = text;
+    create.disabled = true;
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    status.textContent = 'Submitting job…';
     try {
-      const res = await apiFetch('/media-jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      const data = await (await apiPost('/media-jobs', payload)).json();
+      if (!bodyEl.isConnected) return;
+      saved = submitted;
+      syncDraft();
       status.textContent = `Job ${data.id} created (${data.status}).`;
       showToast({ type: 'success', title: 'Media job created' });
       loadJobs(bodyEl);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
+    } finally {
+      create.disabled = false;
+      bodyEl.removeAttribute('data-workspace-pending-action');
     }
   });
 
@@ -73,9 +92,12 @@ export async function renderMediaTab(bodyEl) {
 
 async function loadJobs(bodyEl) {
   const box = bodyEl.querySelector('#mjList');
+  const current = String(Number(box.dataset.loadVersion || '0') + 1);
+  box.dataset.loadVersion = current;
   box.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     const data = await (await apiFetch('/media-jobs')).json();
+    if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
     const jobs = data.jobs || [];
     if (!jobs.length) {
       box.innerHTML = '<p class="settings-hint">No media jobs yet.</p>';
@@ -95,6 +117,8 @@ async function loadJobs(bodyEl) {
       btn.addEventListener('click', () => loadJobs(bodyEl));
     });
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>';
+    if (bodyEl.isConnected && box.dataset.loadVersion === current) {
+      box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>';
+    }
   }
 }

@@ -13,30 +13,52 @@
  */
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { modeUnavailableReason } from './popovers.js';
 
 console.log('[Module] composer/slash.js loaded');
 
-const COMMANDS = [
+const MODE_COMMANDS = [
   { cmd: 'chat', label: 'Chat', desc: 'Normal conversation mode', run: () => setMode('chat') },
-  { cmd: 'think', label: 'Think', desc: 'Deep reasoning, shows thinking', run: () => setMode('think') },
-  { cmd: 'agent', label: 'Agent', desc: 'Agent mode — uses tools to get things done', run: () => setMode('agent') },
-  { cmd: 'code', label: 'Code', desc: 'Code agent mode with file tools', run: () => setMode('code') },
-  { cmd: 'research', label: 'Research', desc: 'Web research with citations', run: () => setMode('research') },
-  { cmd: 'image', label: 'Image', desc: 'Generate images', run: () => setMode('image') },
-  { cmd: 'council', label: 'Council', desc: 'Several AI helpers discuss and vote on your question (panel debate) — sends the agreed answer, not a normal reply', run: () => setMode('council') },
-  { cmd: 'search', label: 'Search the web', desc: 'Turn on web search + Research mode', run: async () => { const { setToolEnabled } = await import('./popovers.js'); setToolEnabled('web_search', true); setMode('research'); } },
+  { cmd: 'think', label: 'Think', desc: 'Enable the model’s adjustable reasoning',
+    available: () => !modeUnavailableReason('think'), run: () => setMode('think') },
+  { cmd: 'agent', label: 'Agent', desc: 'Agent mode', available: () => !modeUnavailableReason('agent'),
+    run: () => setMode('agent') },
+  { cmd: 'research', label: 'Research', desc: 'Web research with citations',
+    available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
+  { cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence, assumptions and uncertainty', run: () => setMode('analyze') },
+  { cmd: 'council', label: 'Council', desc: 'Ask a panel of AI helpers for an agreed answer',
+    available: () => !modeUnavailableReason('council'), run: () => setMode('council') },
+  { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',
+    available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
+];
+
+const NAVIGATION_COMMANDS = [
+  { cmd: 'compare', label: 'Compare models', desc: 'Open side-by-side model replies', run: async () => {
+    const { showToolSub } = await import('../tabs/tabs.js');
+    showToolSub('agents', 'data-agentsub', 'compare');
+  } },
+  { cmd: 'code', label: 'Open Code', desc: 'Open the Code workspace', run: () => openTool('work.code') },
+  { cmd: 'write', label: 'Open Documents', desc: 'Draft and revise a document', run: () => openTool('create.documents') },
+  { cmd: 'image', label: 'Open Image Studio', desc: 'Generate and edit images', run: () => openTool('create.image') },
   { cmd: 'runs', label: 'Open Runs', desc: 'Live runs, history, and artifacts (Work → Activity)', run: () => openSection('work', 'activity') },
+  { cmd: 'artifacts', label: 'Artifacts', desc: 'Browse and download saved outputs', run: () => openTool('work.artifacts') },
   { cmd: 'workflows', label: 'Open Workflows', desc: 'Build and run automations (Work → Workflows)', run: () => openSection('work', 'workflows') },
   { cmd: 'agents', label: 'Open Agents', desc: 'Agent teams and runs (Work → Agents)', run: () => openSection('work', 'agents') },
   { cmd: 'library', label: 'Open Library', desc: 'Skills, tools, extensions, templates', run: () => openTool('library') },
+  { cmd: 'templates', label: 'Prompt templates', desc: 'Browse ready-to-edit prompts', run: () => openTool('library.templates') },
   { cmd: 'knowledge', label: 'Open Knowledge', desc: 'Memory, files, and retrieval', run: () => openTool('knowledge') },
+  { cmd: 'files', label: 'Open Files', desc: 'Browse uploaded documents', run: () => openTool('knowledge.files') },
+  { cmd: 'projects', label: 'Open Projects', desc: 'Organize conversations and files', run: () => openTool('knowledge.projects') },
   { cmd: 'create', label: 'Open Create', desc: 'Make images, audio, documents, designs', run: () => openTool('create') },
   { cmd: 'settings', label: 'Open Settings', desc: 'Providers, appearance, devices', run: () => openSettings() },
+  { cmd: 'models', label: 'Open Models', desc: 'Browse connected model capabilities', run: () => openTool('settings.models') },
 ];
+
+const COMMANDS = [...MODE_COMMANDS, ...NAVIGATION_COMMANDS];
 
 async function setMode(mode) {
   const { setMode: apply } = await import('./popovers.js');
-  apply(mode);
+  return apply(mode);
 }
 
 async function openSection(tool, section) {
@@ -56,16 +78,21 @@ async function openSettings() {
 
 export function getSlashCommands() { return COMMANDS.map((c) => `/${c.cmd}`); }
 
-export function initSlashMenu(textarea) {
-  if (!textarea || textarea.dataset.slashInit === '1') return;
+export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
+  if (!textarea?.isConnected || signal?.aborted || textarea.dataset.slashInit === '1') return;
   textarea.dataset.slashInit = '1';
+  const commands = workspaceCommands ? [...workspaceCommands, ...NAVIGATION_COMMANDS] : COMMANDS;
 
-  const composer = document.getElementById('composer') || textarea.parentElement;
+  const composer = textarea.closest('.composer') || textarea.parentElement;
   const menu = document.createElement('div');
   menu.className = 'slash-menu hidden';
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', 'Slash commands');
   composer.appendChild(menu);
+  signal?.addEventListener('abort', () => {
+    menu.remove();
+    delete textarea.dataset.slashInit;
+  }, { once: true });
 
   let items = [];
   let active = 0;
@@ -101,10 +128,16 @@ export function initSlashMenu(textarea) {
 
   async function runCommand(command) {
     if (!command) return;
+    if (command.available && !command.available()) {
+      close();
+      return;
+    }
     const value = textarea.value;
     const before = tokenStart >= 0 ? value.slice(0, tokenStart) : value;
-    const after = value.slice(textarea.selectionStart || value.length);
+    const after = value.slice(textarea.selectionStart ?? value.length);
     textarea.value = before + after;
+    textarea.setSelectionRange(before.length, before.length);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
     close();
     textarea.focus();
     try {
@@ -121,13 +154,13 @@ export function initSlashMenu(textarea) {
     if (!match) { close(); return; }
     tokenStart = pos - match[1].length - 1;
     const query = match[1].toLowerCase();
-    items = COMMANDS.filter((c) => c.cmd.startsWith(query));
+    items = commands.filter((c) => c.cmd.startsWith(query) && (c.available?.() ?? true));
     active = 0;
     render();
-  });
+  }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
-    if (menu.classList.contains('hidden')) return;
+    if (e.isComposing || menu.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();
@@ -141,9 +174,9 @@ export function initSlashMenu(textarea) {
       e.preventDefault(); e.stopImmediatePropagation();
       close();
     }
-  }, true);
+  }, { capture: true, signal });
 
   document.addEventListener('click', (e) => {
     if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target !== textarea) close();
-  });
+  }, { signal });
 }

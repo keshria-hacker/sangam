@@ -8,8 +8,10 @@ Graceful-degradation contract preserved: failures are logged, never raised.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Any
 
 import chromadb
@@ -105,24 +107,41 @@ async def delete_memory(memory_id: str) -> bool:
         return False
 
 
+def memory_scope_filters(
+    user_id: str, *, include_installation: bool = False, exclude_chat_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    filters = []
+    if user_id:
+        owners = {"$in": [user_id, ""]} if include_installation else user_id
+        filters.append({"user_id": owners})
+    if exclude_chat_ids:
+        filters.append({"chat_id": {"$nin": sorted(exclude_chat_ids)}})
+    return filters
+
+
 async def list_memories(
     kind: MemoryKind | str | None = None,
     user_id: str = "",
     limit: int = 50,
+    *,
+    text_query: str = "",
+    include_installation: bool = False,
+    exclude_chat_ids: set[str] | None = None,
 ) -> list[MemoryRecord]:
-    """Most-recent memories first (no query text)."""
+    """List stored memory records with optional literal text and ownership filters."""
     try:
         col = _get_collection()
-        where: dict[str, Any] = {}
+        filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
         if kind is not None:
             kind = MemoryKind(kind) if isinstance(kind, str) else kind
-            where["kind"] = kind.value
-        if user_id:
-            where["user_id"] = user_id
+            filters.append({"kind": kind.value})
+        where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else None
+        document = {"where_document": {"$regex": "(?i)" + re.escape(text_query)}} if text_query else {}
         result = col.get(
-            where=where or None,
+            where=where,
             limit=min(max(1, limit), 200),
             include=["documents", "metadatas"],
+            **document,
         )
         ids = result.get("ids") or []
         docs = result.get("documents") or []
@@ -166,6 +185,7 @@ async def update_memory(
         record = await get_memory(memory_id)
         if record is None:
             return None
+        original = record.content
         if content is not None:
             record.content = content.strip() or record.content
         if importance is not None:
@@ -174,10 +194,11 @@ async def update_memory(
             record.room = room
         if drawer is not None:
             record.drawer = drawer
+        content_update = {"documents": [record.content]} if record.content != original else {}
         _get_collection().update(
             ids=[record.id],
-            documents=[record.content],
             metadatas=[record.to_metadata()],
+            **content_update,
         )
         return record
     except Exception as exc:  # noqa: BLE001
@@ -198,21 +219,21 @@ async def update_importance(memory_id: str, importance: float) -> bool:
         return False
 
 
-async def memory_stats(user_id: str = "") -> dict[str, Any]:
+async def memory_stats(
+    user_id: str = "", *, include_installation: bool = False, exclude_chat_ids: set[str] | None = None,
+) -> dict[str, Any]:
     """Counts by kind + totals for the settings UI."""
     try:
         col = _get_collection()
-        where = {"user_id": user_id} if user_id else None
-        total = col.count()
+        filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
         by_kind: dict[str, int] = {}
         for kind in MemoryKind:
             # Collection.count() takes no `where` — count via get().
-            got = col.get(
-                where={**(where or {}), "kind": kind.value},
-                include=[],
-            )
+            by_kind_filter = {"kind": kind.value}
+            where = {"$and": [*filters, by_kind_filter]} if filters else by_kind_filter
+            got = col.get(where=where, include=[])
             by_kind[kind.value] = len(got.get("ids") or [])
-        return {"total": total, "by_kind": by_kind}
+        return {"total": sum(by_kind.values()) if filters else col.count(), "by_kind": by_kind}
     except Exception as exc:  # noqa: BLE001
         logger.warning("memory_stats failed: %s", exc)
         return {"total": 0, "by_kind": {k.value: 0 for k in MemoryKind}}
@@ -221,14 +242,14 @@ async def memory_stats(user_id: str = "") -> dict[str, Any]:
 # --- Legacy compatibility (summarizer.py) ------------------------------------
 
 async def store_memory(chat_id: str, summary: str, key_topics: list[str], user_id: str = "") -> bool:
-    """Legacy: one summary memory per chat (id = chat_id), overwritten on
-    re-summarize. Kept for summarizer.py; new code should use save_memory."""
+    """Refresh an account's summary memory for a chat."""
     try:
         summary = (summary or "").strip()
         if not summary:
             return False
+        memory_id = sha256(f"sangam:summary:{user_id}:{chat_id}".encode()).hexdigest()[:12] if user_id else chat_id
         record = MemoryRecord(
-            id=chat_id,
+            id=memory_id,
             content=summary[:2000],
             kind=MemoryKind.EPISODIC,
             chat_id=chat_id,

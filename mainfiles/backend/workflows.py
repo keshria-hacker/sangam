@@ -23,7 +23,7 @@ third-party code execution); the closed node set is:
   ``loop`` (render a template per list item), ``crawl`` (same-host BFS,
   SSRF-guarded, capped pages/depth), ``extract`` (regex named groups or
   JSON path), ``prompt_transform`` (render system/user prompt parts).
-* Batch 12 node: ``human_input`` — Dify-style human-in-the-loop. The
+* Batch 12 node: ``human_input`` — workflow depth-style human-in-the-loop. The
   run pauses with status ``awaiting_input`` when it reaches this node
   without a submitted value, and resumes via the resume endpoint with
   ``human_input: {<node_id>: <value>}`` merged into the run input.
@@ -113,25 +113,30 @@ def validate_definition(definition: dict) -> list[str]:
     nodes = definition.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise WorkflowError("definition.nodes must be a non-empty list")
-    edges = definition.get("edges") or []
+    edges = definition.get("edges", [])
     if not isinstance(edges, list):
         raise WorkflowError("definition.edges must be a list")
     seen: set[str] = set()
     by_id: dict[str, dict] = {}
     for node in nodes:
-        if not isinstance(node, dict) or not node.get("id"):
-            raise WorkflowError("every node needs an id")
+        if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"].strip():
+            raise WorkflowError("every node needs a non-empty string id")
         if node["id"] in seen:
             raise WorkflowError(f"duplicate node id: {node['id']}")
-        if node.get("type") not in NODE_TYPES:
+        if not isinstance(node.get("type"), str) or node["type"] not in NODE_TYPES:
             raise WorkflowError(f"unknown node type: {node.get('type')!r}")
+        config = node.get("config", {})
+        if not isinstance(config, dict):
+            raise WorkflowError(f"node {node['id']}: config must be an object")
         retries = node.get("retries", 0)
         if not isinstance(retries, int) or not 0 <= retries <= MAX_RETRIES:
             raise WorkflowError(f"node {node['id']}: retries must be 0..{MAX_RETRIES}")
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 300:
             raise WorkflowError(f"node {node['id']}: timeout_seconds must be 1..300")
-        if node["type"] == "transform" and node.get("config", {}).get("op") not in TRANSFORM_OPS:
+        if node["type"] == "transform" and (
+            not isinstance(config.get("op"), str) or config["op"] not in TRANSFORM_OPS
+        ):
             raise WorkflowError(f"node {node['id']}: transform op must be one of {sorted(TRANSFORM_OPS)}")
         _validate_new_node(node)
         seen.add(node["id"])
@@ -139,7 +144,7 @@ def validate_definition(definition: dict) -> list[str]:
     indegree: dict[str, int] = {nid: 0 for nid in seen}
     outgoing: dict[str, list[str]] = {nid: [] for nid in seen}
     for edge in edges:
-        if not isinstance(edge, dict) or "from" not in edge or "to" not in edge:
+        if not isinstance(edge, dict) or not all(isinstance(edge.get(key), str) for key in ("from", "to")):
             raise WorkflowError("every edge needs 'from' and 'to'")
         if edge["from"] not in seen or edge["to"] not in seen:
             raise WorkflowError(f"edge references unknown node: {edge}")
@@ -148,7 +153,7 @@ def validate_definition(definition: dict) -> list[str]:
         outgoing[edge["from"]].append(edge["to"])
         indegree[edge["to"]] += 1
     # Kahn's algorithm; leftover indegree > 0 means a cycle.
-    queue = [nid for nid, deg in indegree.items() if deg == 0]
+    queue = [nid for nid in by_id if indegree[nid] == 0]
     order: list[str] = []
     while queue:
         nid = queue.pop(0)
@@ -196,12 +201,12 @@ def _validate_new_node(node: dict) -> None:
         raise WorkflowError(f"node {nid}: llm needs config.prompt")
     if ntype == "agent" and not config.get("team"):
         raise WorkflowError(f"node {nid}: agent needs config.team (a team id)")
-    if ntype == "tool" and config.get("tool") not in TOOL_NODE_TOOLS:
+    if ntype == "tool" and (not isinstance(config.get("tool"), str) or config["tool"] not in TOOL_NODE_TOOLS):
         raise WorkflowError(f"node {nid}: tool must be one of {sorted(TOOL_NODE_TOOLS)}")
     if ntype == "code" and not config.get("expression"):
         raise WorkflowError(f"node {nid}: code needs config.expression")
     if ntype == "condition":
-        if config.get("op") not in CONDITION_OPS:
+        if not isinstance(config.get("op"), str) or config["op"] not in CONDITION_OPS:
             raise WorkflowError(f"node {nid}: condition op must be one of {sorted(CONDITION_OPS)}")
         if "left" not in config or "right" not in config:
             raise WorkflowError(f"node {nid}: condition needs left and right")
@@ -210,9 +215,14 @@ def _validate_new_node(node: dict) -> None:
     if ntype == "crawl":
         if not config.get("url"):
             raise WorkflowError(f"node {nid}: crawl needs config.url")
-        if not 1 <= int(config.get("max_pages", 5)) <= 20:
+        try:
+            max_pages = int(config.get("max_pages", 5))
+            max_depth = int(config.get("max_depth", 1))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise WorkflowError(f"node {nid}: crawl limits must be integers") from exc
+        if not 1 <= max_pages <= 20:
             raise WorkflowError(f"node {nid}: crawl max_pages must be 1..20")
-        if not 0 <= int(config.get("max_depth", 1)) <= 2:
+        if not 0 <= max_depth <= 2:
             raise WorkflowError(f"node {nid}: crawl max_depth must be 0..2")
     if ntype == "extract" and not (config.get("pattern") or config.get("json_path")):
         raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
@@ -303,7 +313,9 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
     return _eval_expr(tree, variables)
 
 
-async def _run_node(node: dict, run_input: dict, node_outputs: dict, db: Any = None) -> Any:
+async def _run_node(
+    node: dict, run_input: dict, node_outputs: dict, db: Any = None, user_id: str | None = None,
+) -> Any:
     """Execute one node (no retries/timeout here — the caller wraps).
 
     ``db`` is required by the llm/agent/tool nodes (provider keys, team
@@ -336,11 +348,21 @@ async def _run_node(node: dict, run_input: dict, node_outputs: dict, db: Any = N
             return text.title()
         raise WorkflowError(f"unknown transform op: {op}")
     if ntype == "retrieve":
+        from sqlalchemy import select
+
+        from .models import UploadedFile
         from .rag import retrieve_hybrid_chunks
 
         query = render_template(config.get("query", ""), run_input, node_outputs)
         file_ids = config.get("file_ids") or []
-        chunks = retrieve_hybrid_chunks(query, file_ids, top_k=int(config.get("top_k", 5)))
+        if not file_ids:
+            return []
+        if db is None:
+            raise WorkflowError("retrieve node needs a database session")
+        visible_ids = list(await db.scalars(select(UploadedFile.id).where(
+            UploadedFile.id.in_(file_ids), UploadedFile.visible_to(user_id),
+        )))
+        chunks = retrieve_hybrid_chunks(query, visible_ids, top_k=int(config.get("top_k", 5))) if visible_ids else []
         return [c.get("citation", {}) for c in chunks]
     if ntype == "memory_save":
         from .memory import MemoryKind, save_memory
@@ -349,7 +371,7 @@ async def _run_node(node: dict, run_input: dict, node_outputs: dict, db: Any = N
         kind = config.get("kind", "semantic")
         if kind not in ("episodic", "semantic", "procedural"):
             raise WorkflowError(f"unknown memory kind: {kind}")
-        record = await save_memory(content, kind=MemoryKind(kind))
+        record = await save_memory(content, kind=MemoryKind(kind), user_id=user_id or "")
         return {"memory_id": record.id if record else None}
     if ntype == "http_fetch":
         import httpx
@@ -538,6 +560,7 @@ async def execute_definition(
     *,
     on_node_done=None,
     db: Any = None,
+    user_id: str | None = None,
 ) -> tuple[dict, dict, str | None]:
     """Execute a validated definition.
 
@@ -582,7 +605,7 @@ async def execute_definition(
             attempts = attempt + 1
             try:
                 output = await asyncio.wait_for(
-                    _run_node(node, run_input, node_outputs, db=db), timeout=timeout
+                    _run_node(node, run_input, node_outputs, db=db, user_id=user_id), timeout=timeout
                 )
                 last_error = None
                 break
@@ -654,7 +677,7 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     db.add(run)
     await db.flush()
     try:
-        outputs, results, error = await execute_definition(definition, run_input, db=db)
+        outputs, results, error = await execute_definition(definition, run_input, db=db, user_id=wf.user_id)
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
     run.output_json = _json.dumps(outputs)

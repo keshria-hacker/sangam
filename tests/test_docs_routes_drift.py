@@ -78,7 +78,7 @@ def _live_routes(app):
 
 def _table_routes():
     doc = _ROOT / "ARCHITECTURE.md"
-    text = doc.read_text()
+    text = doc.read_text(encoding="utf-8")
     start = text.index("### 13.2 API Endpoints Summary")
     end = text.index("### 13.3", start)
     section = text[start:end]

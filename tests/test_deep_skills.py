@@ -3,7 +3,7 @@
 Covers: invocation semantics + progressive disclosure, stack detection
 v2, curated import (preview + per-skill install, never bulk), authoring
 contract, skill-creator eval loop, the curated science pack, the
-file-based persona registry, and the ponytail ladder / shortcut ledger.
+file-based persona registry, and the ranked findings ladder / shortcut ledger.
 Pytest TestClient/direct tests only — no Playwright, no servers.
 """
 import json
@@ -82,7 +82,7 @@ def test_script_observation_truncates_and_never_includes_source():
 
 def test_code_agent_call_site_uses_progressive_injection():
     # The old prompt[:2000] dump must be gone from the injection block.
-    text = (ROOT / "mainfiles" / "backend" / "code_agent.py").read_text()
+    text = (ROOT / "mainfiles" / "backend" / "code_agent.py").read_text(encoding="utf-8")
     assert "prompt[:2000]" not in text
     assert "progressive_injection" in text
     assert "is_model_callable" in text
@@ -152,7 +152,7 @@ def test_curated_preview_writes_nothing_and_installs_per_skill(tmp_path, monkeyp
     assert preview["checks"]["failed"] == 0
     result = install_curated(preview, fetcher=fetcher)
     assert result["upstream"]["commit"] == "abc123def456"
-    lock = json.loads((tmp_path / "skills-lock.json").read_text())
+    lock = json.loads((tmp_path / "skills-lock.json").read_text(encoding="utf-8"))
     assert lock["imported-skill"]["upstream"]["commit"] == "abc123def456"
 
 
@@ -231,7 +231,7 @@ def test_creator_loop_rewrites_then_publishes(tmp_path, monkeypatch):
         skill_dir, [{"prompt": "do the thing", "expected_substrings": ["the thing"]}],
         agent_runner=runner,
         rewriter=lambda _r: (skill_dir / "SKILL.md").write_text(
-            (skill_dir / "SKILL.md").read_text() + "\nAlways say the thing.\n"),
+            (skill_dir / "SKILL.md").read_text(encoding="utf-8") + "\nAlways say the thing.\n"),
         max_rounds=3)
     assert report["passed"] is True and report["rounds_run"] == 2
     published = publish_skill(skill_dir, report)
@@ -263,7 +263,7 @@ def test_science_review_pack_contract_and_script(tmp_path):
     skill = pack / "skills" / "citation-verify"
     out = run_skill_checks(skill)
     assert out["failed"] == 0, out
-    assert len((skill / "SKILL.md").read_text().splitlines()) <= 500
+    assert len((skill / "SKILL.md").read_text(encoding="utf-8").splitlines()) <= 500
     draft = tmp_path / "draft.txt"
     draft.write_text("Effect shown [1].\n\n## References\n"
                      "[1] Alpha (2020). Study. doi:10.1000/a\n")
@@ -314,7 +314,7 @@ def test_persona_suggestion_reuses_recommendation_pattern():
     assert suggest_personas("the weather is nice today", personas) == []
 
 
-# ------------------------------------------------------- 8. ponytail ladder + ledger
+# ------------------------------------------------------- 8. ranked findings ladder + ledger
 def test_ladder_modes_and_never_refuse():
     from backend.skills.minimalism import ladder_system_prompt
     lite = ladder_system_prompt("lite")

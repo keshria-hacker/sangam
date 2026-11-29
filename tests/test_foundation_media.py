@@ -1,6 +1,7 @@
 """Foundation F4/F6 tests: media message types, SSE media events, feature flags."""
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mainfiles"))
 
 import asyncio
 
-from backend.api_routes import media_routes
+from backend.api_routes import chat_media, media_routes
 from backend.api_routes.media_routes import (
     ALLOWED_MEDIA,
     _media_dir,
@@ -61,6 +62,30 @@ def test_media_delta_outside_block_raises():
     builder.message_start()
     with pytest.raises(RuntimeError):
         builder.media_delta("xx")
+
+
+def test_generated_media_omits_raw_data_and_enforces_the_shared_byte_budget(monkeypatch):
+    signature = b"\x89PNG\r\n\x1a\n"
+    monkeypatch.setattr(chat_media, "_BYTES_LIMIT", 2 * len(signature) - 1)
+    saved = chat_media.GeneratedMediaBuffer()
+    builder = ResponseEventBuilder(provider="p", model="m")
+    builder.message_start()
+
+    oversized = "data:image/png;base64," + base64.b64encode(signature * 20).decode("ascii")
+    data_url = "data:image/png;base64," + base64.b64encode(signature).decode("ascii")
+    for url in (oversized, data_url, data_url):
+        events = [builder.media_start("image", {"filename": "example.png"}),
+                  builder.media_delta(url[:27]), builder.media_delta(url[27:]), builder.media_end()]
+        for event in events:
+            emitted = saved.observe(event)
+            assert emitted.sequence == event.sequence
+            assert emitted.content is None
+            assert emitted.metadata == {}
+
+    assert [asset.content for asset in saved.assets] == [signature]
+    assert [(media["filename"], media["size_bytes"]) for media in saved.metadata()] == [
+        ("example.png", len(signature)),
+    ]
 
 
 def test_chat_stream_request_accepts_media_ids():
@@ -145,7 +170,7 @@ def test_message_out_survives_bad_media_json():
 def test_feature_flags_shape():
     s = Settings(_env_file=None)
     flags = s.feature_flags()
-    assert set(flags) == {"voice", "image_gen", "mcp", "multi_agent", "analytics", "spec_kit", "learning"}
+    assert set(flags) == {"voice", "image_gen", "mcp", "multi_agent", "analytics", "spec_chain", "learning"}
     assert all(isinstance(v, bool) for v in flags.values())
     assert s.API_VERSION == "v1"
 
@@ -170,15 +195,19 @@ def test_resolve_media_json_skips_unknown():
     assert resolve_media_json(["nope-not-real"]) is None
 
 
-def test_media_content_parts_builder():
+def test_media_content_parts_builder(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path)
     assert media_content_parts(None, "hi") is None
-    media_json = json.dumps([{
-        "id": "a1", "kind": "image", "filename": "a.png", "mime_type": "image/png",
-        "size_bytes": 1, "url": "/api/media/a1",
-    }])
+    attachment = media_routes.save_media_file(b"\x89PNG\r\n\x1a\n", "a.png", "image/png")
+    media_json = resolve_media_json([attachment.id, attachment.id], require_images=True)
+    assert json.loads(media_json)[0]["requires_vision"] is True
     parts = media_content_parts(media_json, "describe")
     assert parts[0] == {"type": "text", "text": "describe"}
-    assert parts[1]["type"] == "image_url"
+    assert parts[1] == {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+    assert len(parts) == 2
+    assert media_content_parts(json.dumps({"unexpected": True}), "describe") is None
+    (tmp_path / "media" / f"{attachment.id}.png").unlink()
+    assert media_content_parts(media_json, "describe") is None
     # audio-only attachments produce no vision parts
     audio_json = json.dumps([{
         "id": "a2", "kind": "audio", "filename": "a.mp3", "mime_type": "audio/mpeg",
@@ -202,8 +231,8 @@ def test_upload_and_serve_media(tmp_path, monkeypatch):
     class FakeUpload:
         filename = "test.png"
 
-        async def read(self):
-            return png
+        async def read(self, size):
+            return png[:size]
 
     class FakeRequest:
         headers = {}
@@ -213,11 +242,19 @@ def test_upload_and_serve_media(tmp_path, monkeypatch):
         assert att.kind == "image"
         assert att.size_bytes == len(png)
         assert media_routes.load_media_attachment(att.id) is not None
-        resp = await media_routes.get_media(att.id)
+        resp = media_routes.media_file_response(att.id)
         assert resp.status_code == 200
         # unknown id -> 404
         with pytest.raises(HTTPException):
-            await media_routes.get_media("000000000000")
+            media_routes.media_file_response("000000000000")
+
+        class WrongImage(FakeUpload):
+            async def read(self, size):
+                return b"plain text"[:size]
+
+        with pytest.raises(HTTPException) as wrong_format:
+            await media_routes.upload_media(FakeRequest(), WrongImage())
+        assert wrong_format.value.status_code == 415
         return att
 
     asyncio.run(go())

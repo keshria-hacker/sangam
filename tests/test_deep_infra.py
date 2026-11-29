@@ -1,7 +1,7 @@
-"""Wave-2 INFRA tests: cassettes, mDNS, pack updates, Fooocus controls.
+"""Wave-2 INFRA tests: cassettes, mDNS, pack updates, local diffusion controls.
 
 Covers backend/cassette.py, backend/mdns.py, backend/pack_updates.py and
-the Fooocus controls on the image-gen abstraction. No live network is
+the local diffusion controls on the image-gen abstraction. No live network is
 used anywhere here: upstream traffic is an httpx MockTransport, the
 mDNS test parses locally-built packets, and the pack feed is a file://
 fixture. No Playwright, no servers.
@@ -33,8 +33,8 @@ from backend.cassette import (  # noqa: E402
 )
 from backend.image_gen.engines import (  # noqa: E402
     FOOCUSS_CONTROL_FIELDS,
-    FooocusControls,
-    FooocusEngine,
+    PromptControls,
+    LocalDiffusionEngine,
     GeneratedImage,
     LoRARef,
     OpenAIImagesEngine,
@@ -297,7 +297,7 @@ def test_pack_updates_installed_packs_against_example_feed():
 
 
 # ---------------------------------------------------------------------------
-# Fooocus controls
+# local diffusion controls
 # ---------------------------------------------------------------------------
 
 def test_prompt_weights_basic_and_bare():
@@ -352,14 +352,14 @@ def test_wildcards_nested_expand(tmp_path):
     assert expand_wildcards("__outer__", wildcards_dir=wild_dir, in_order=True) == "deep shade"
 
 
-def test_fooocus_controls_validation():
+def test_prompt_controls_validation():
     with pytest.raises(ValueError, match="sampler"):
-        FooocusControls(sampler="nope").validate()
+        PromptControls(sampler="nope").validate()
     with pytest.raises(ValueError, match="clip_skip"):
-        FooocusControls(clip_skip=13).validate()
+        PromptControls(clip_skip=13).validate()
     with pytest.raises(ValueError, match="LoRA"):
-        FooocusControls(loras=[LoRARef(name="x", weight=3.0)]).validate()
-    FooocusControls(sampler="dpmpp_2m_sde_gpu", scheduler="karras",
+        PromptControls(loras=[LoRARef(name="x", weight=3.0)]).validate()
+    PromptControls(sampler="dpmpp_2m_sde_gpu", scheduler="karras",
                     steps=20, cfg=7.0, seed=1, clip_skip=2,
                     loras=[LoRARef(name="detail", weight=-2.0)],
                     embeddings=["easynegative"]).validate()
@@ -368,23 +368,23 @@ def test_fooocus_controls_validation():
 def test_openai_engine_rejects_controls_without_network():
     with pytest.raises(UnsupportedImageControl):
         OpenAIImagesEngine().generate(
-            "a cat", controls=FooocusControls(sampler="euler", steps=20))
+            "a cat", controls=PromptControls(sampler="euler", steps=20))
 
 
-def test_fooocus_engine_validates_before_connect():
+def test_local_diffusion_engine_validates_before_connect():
     # Bad sampler must fail on validation, not on the missing Gradio server.
     with pytest.raises(ValueError, match="sampler"):
-        FooocusEngine().generate("a cat", controls=FooocusControls(sampler="nope"))
+        LocalDiffusionEngine().generate("a cat", controls=PromptControls(sampler="nope"))
     # Valid controls reach the (honest, still unmapped) Gradio path and
-    # raise a diagnostic RuntimeError — real Fooocus is not available here.
+    # raise a diagnostic RuntimeError — real local diffusion is not available here.
     with pytest.raises(RuntimeError):
-        FooocusEngine().generate(
-            "a cat", controls=FooocusControls(sampler="euler", scheduler="karras"))
+        LocalDiffusionEngine().generate(
+            "a cat", controls=PromptControls(sampler="euler", scheduler="karras"))
 
 
 def test_service_forwards_controls_and_strips_weights(monkeypatch):
     class FakeEngine:
-        name = "fake-fooocus"
+        name = "fake-local diffusion"
         supported_controls = FOOCUSS_CONTROL_FIELDS
 
         def __init__(self):
@@ -405,7 +405,7 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
     try:
         out = svc.generate_images(
             "(cat:1.5) in __color__ field",
-            controls=FooocusControls(sampler="euler", scheduler="karras",
+            controls=PromptControls(sampler="euler", scheduler="karras",
                                      steps=20, cfg=7.0, seed=7,
                                      loras=[LoRARef(name="detail", weight=0.8)],
                                      embeddings=["easynegative"]),
@@ -435,15 +435,15 @@ def test_service_sampler_on_openai_engine_is_422(monkeypatch):
     svc.reset_image_gen_for_testing()
     try:
         with pytest.raises(UnsupportedImageControl):
-            svc.generate_images("a cat", controls=FooocusControls(sampler="euler"))
+            svc.generate_images("a cat", controls=PromptControls(sampler="euler"))
     finally:
         svc.reset_image_gen_for_testing()
 
 
-def test_image_status_lists_fooocus_controls(monkeypatch):
+def test_image_status_lists_prompt_controls(monkeypatch):
     monkeypatch.setattr(svc, "_get_engine", lambda: None)
     status = svc.image_status()
-    controls = status["fooocus_controls"]
+    controls = status["prompt_controls"]
     assert "dpmpp_2m_sde_gpu" in controls["samplers"]
     assert "karras" in controls["schedulers"]
     assert controls["ranges"]["clip_skip"] == [1, 12]

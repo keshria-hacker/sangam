@@ -1,5 +1,5 @@
 """
-spec_chain.py — spec-kit artifact chain (deep-read refinement, Wave 1).
+spec_chain.py — the spec chain artifact chain (deep-read refinement, Wave 1).
 
 Replaces ``spec_wizard.py`` (retired: one 46-line template, no stored
 artifact, whole-spec single-prompt dispatch, TDD as a prompt sentence).
@@ -60,7 +60,7 @@ _MARKER_RE = re.compile(r"\[NEEDS CLARIFICATION[^\]]*\]")
 # --------------------------------------------------------------------- spec
 def render_spec(title: str, problem: str,
                 stories: list[dict], requirements: list[str]) -> str:
-    """Render a spec-kit spec: stories + numbered FRs + markers.
+    """Render a the spec chain spec: stories + numbered FRs + markers.
 
     stories: [{title, priority ("P0".."P2"), given, when, then}]
     requirements: free-text FRs; markers may be embedded verbatim.
@@ -87,7 +87,7 @@ def build_spec(title: str, problem: str, goals: list[str],
                constraints: list[str], plan: list[str],
                tasks: list[str]) -> str:
     """Back-compat shape for the retired wizard's inputs, rendered as a
-    spec-kit spec instead of the old flat template.
+    the spec chain spec instead of the old flat template.
 
     Goals become P1 stories (one acceptance scenario each, marked for
     clarification where no scenario is given); constraints and plan
@@ -119,7 +119,7 @@ def spec_markers(spec: str) -> list[str]:
 
 
 def validate_spec(spec: str) -> None:
-    """Raise ValueError unless the spec is structurally spec-kit shaped."""
+    """Raise ValueError unless the spec is structurally the spec chain shaped."""
     text = spec or ""
     if "Story S" not in text:
         raise ValueError("spec requires at least one user story ('Story S<n>')")
@@ -326,7 +326,7 @@ def spec_to_agent_task(spec: str, tasks_text: str = "") -> str:
     chain dispatches per-task briefs (task_briefs), never one prompt
     carrying the entire spec. Callers must migrate."""
     raise NotImplementedError(
-        "Whole-spec single-prompt dispatch is retired with spec_wizard. "
+        "Whole-spec single-prompt dispatch is retired with the legacy spec wizard. "
         "Use task_briefs(spec, tasks) and run one agent per task.")
 
 

@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from enum import StrEnum
+from math import ceil
 from typing import Any
 
 import httpx
@@ -52,7 +55,7 @@ class FinishReason(StrEnum):
     UNKNOWN = "unknown"
 
 
-class ErrorCategory(StrEnum):
+class Errteamstegory(StrEnum):
     AUTHENTICATION_ERROR = "authentication_error"
     RATE_LIMIT = "rate_limit"
     QUOTA_EXCEEDED = "quota_exceeded"
@@ -72,8 +75,26 @@ class ModelCapabilities(BaseModel):
 
     streaming: bool = True
     tools: bool = False
+    chart_tools: bool = False
+    chat_tools_requires_reasoning_off: bool = False
     reasoning: bool = False
+    reasoning_efforts: list[str] | None = None
+    temperature_adjustable: bool | None = None
+    max_tokens_adjustable: bool | None = None
+    max_output_tokens: int | None = None
+    auto_reply_tokens: int | None = None
+    auto_reply_tokens_by_effort: dict[str, int] | None = None
+    separate_output_budget: bool = False
+    sampling_parameters: list[str] = Field(default_factory=list)
+    sampling_requires_reasoning_off: bool = False
+    thinking_top_p_min: float | None = None
+    greedy_requires_full_top_p: bool = False
+    reasoning_off_by_default: bool = False
     vision: bool = False
+    chat_image_input: bool = False
+    chat_image_output: bool = False
+    chat_audio_input: bool = False
+    chat_audio_output: bool = False
     documents: bool = False
     citations: bool = False
     structured_output: bool = False
@@ -88,13 +109,14 @@ class UsageInfo(BaseModel):
 
 
 class NormalizedError(BaseModel):
-    category: ErrorCategory = ErrorCategory.UNKNOWN
+    category: Errteamstegory = Errteamstegory.UNKNOWN
     message: str
     retryable: bool = False
     provider: str | None = None
     model: str | None = None
     status: int | None = None
     code: str | None = None
+    retry_after_seconds: int | None = None
 
 
 class ResponseEvent(BaseModel):
@@ -305,52 +327,103 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
     return usage if any(v is not None for v in usage.model_dump().values()) else None
 
 
+_QUOTA_CODES = {"insufficient_quota", "billing_hard_limit_reached", "insufficient_balance"}
+_RATE_CODES = {"rate_limit_exceeded", "rate_limit_error", "resource_exhausted"}
+
+
+def _retry_after_seconds(response: httpx.Response | None, provider_error: dict) -> int | None:
+    header = getattr(response, "headers", {}).get("retry-after", "").strip()
+    if re.fullmatch(r"[0-9]{1,7}", header):
+        seconds = int(header)
+        return seconds if 0 < seconds <= 604_800 else None
+    if header and len(header) <= 64:
+        try:
+            timestamp = parsedate_to_datetime(header)
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=UTC)
+            seconds = ceil((timestamp - datetime.now(UTC)).total_seconds())
+            if 0 < seconds <= 604_800:
+                return seconds
+        except (TypeError, ValueError, OverflowError):
+            pass
+    details = provider_error.get("details")
+    if isinstance(details, list):
+        for item in details:
+            if isinstance(item, dict) and item.get("@type") == "type.googleapis.com/google.rpc.RetryInfo":
+                delay = item.get("retryDelay")
+                if isinstance(delay, str) and re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,9})?s", delay):
+                    seconds = ceil(float(delay.removesuffix("s")))
+                    if 0 < seconds <= 604_800:
+                        return seconds
+    return None
+
+
 def normalize_error(  # noqa: PLR0912
     exc: BaseException, provider: str | None = None, model: str | None = None
 ) -> NormalizedError:
-    status = None
-    if isinstance(exc, httpx.HTTPStatusError):
-        status = exc.response.status_code
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None) or getattr(exc, "status_code", None)
+    status = status if type(status) is int and 100 <= status <= 599 else None
     msg = redact_secrets(str(exc))
-    lower = msg.lower()
-    category = ErrorCategory.UNKNOWN
+    category = Errteamstegory.UNKNOWN
     retryable = False
     code = None
-    response = getattr(exc, "response", None)
+    provider_error = {}
     if response is not None:
         try:
             body = response.json()
-            raw_code = body.get("error", {}).get("code") if isinstance(body, dict) else None
-            code = str(raw_code) if raw_code is not None else None
-        except (ValueError, TypeError, AttributeError):
-            code = None
-
-    if "quota" in lower or "insufficient_quota" in lower or code == "insufficient_quota":
-        category = ErrorCategory.QUOTA_EXCEEDED
-    elif status in {401, 403} or "api key" in lower or "unauthorized" in lower or "authentication" in lower:
-        category = ErrorCategory.AUTHENTICATION_ERROR
-    elif status == 429 or "rate limit" in lower:
-        category = ErrorCategory.RATE_LIMIT
+            if isinstance(body, dict) and isinstance(body.get("error"), dict):
+                provider_error = body["error"]
+        except (ValueError, TypeError, AttributeError, httpx.ResponseNotRead):
+            pass
+    hints = [
+        value.lower() for field in ("code", "type", "status")
+        if isinstance(value := provider_error.get(field), str) and len(value) <= 64
+    ]
+    supplied_message = provider_error.get("message")
+    lower = (supplied_message[:2_000] if isinstance(supplied_message, str) else msg).lower()
+    quota_code = next((hint for hint in hints if hint in _QUOTA_CODES), None)
+    rate_code = next((hint for hint in hints if hint in _RATE_CODES), None)
+    retry_after = _retry_after_seconds(response, provider_error) if status == 429 or rate_code else None
+    billing = status == 402 or quota_code or any(indicator in lower for indicator in (
+        "insufficient_quota", "insufficient balance", "credit balance is too low", "billing hard limit",
+    ))
+    quota = billing or (not (retry_after or rate_code) and ("quota exceeded" in lower or "current quota" in lower))
+    if quota:
+        category = Errteamstegory.QUOTA_EXCEEDED
+        code = quota_code
+        msg = "The provider reached a usage or billing limit. Check your API account limits and balance."
+    elif status in {401, 403} or (status != 429 and not rate_code and any(
+        indicator in lower for indicator in ("api key", "unauthorized", "authentication")
+    )):
+        category = Errteamstegory.AUTHENTICATION_ERROR
+        msg = "The provider could not authenticate this request. Check the API key in Settings."
+    elif status == 429 or rate_code or "rate limit" in lower:
+        category = Errteamstegory.RATE_LIMIT
+        code = rate_code
         retryable = True
+        msg = "The provider is limiting requests."
+        if retry_after:
+            msg += f" Wait at least {retry_after} seconds before retrying."
     elif status == 404 or "model not found" in lower or "does not exist" in lower or "not available" in lower:
-        category = ErrorCategory.MODEL_NOT_FOUND
+        category = Errteamstegory.MODEL_NOT_FOUND
     elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or "timeout" in lower or "timed out" in lower:
-        category = ErrorCategory.TIMEOUT
+        category = Errteamstegory.TIMEOUT
         retryable = True
     elif isinstance(exc, httpx.NetworkError) or "connection" in lower or "network" in lower:
-        category = ErrorCategory.NETWORK_ERROR
+        category = Errteamstegory.NETWORK_ERROR
         retryable = True
     elif status and 500 <= status <= 599:
-        category = ErrorCategory.PROVIDER_UNAVAILABLE
+        category = Errteamstegory.PROVIDER_UNAVAILABLE
         retryable = True
     elif "context" in lower and ("length" in lower or "token" in lower):
-        category = ErrorCategory.CONTEXT_LENGTH
+        category = Errteamstegory.CONTEXT_LENGTH
     elif "content filter" in lower or "safety" in lower or "blocked" in lower:
-        category = ErrorCategory.CONTENT_FILTER
+        category = Errteamstegory.CONTENT_FILTER
     elif "json" in lower or "stream" in lower or "chunk" in lower:
-        category = ErrorCategory.STREAM_ERROR
+        category = Errteamstegory.STREAM_ERROR
     elif status and 400 <= status <= 499:
-        category = ErrorCategory.INVALID_REQUEST
+        category = Errteamstegory.INVALID_REQUEST
     return NormalizedError(
         category=category,
         message=msg or "Provider request failed",
@@ -359,6 +432,7 @@ def normalize_error(  # noqa: PLR0912
         model=model,
         status=status,
         code=code,
+        retry_after_seconds=retry_after if category == Errteamstegory.RATE_LIMIT else None,
     )
 
 

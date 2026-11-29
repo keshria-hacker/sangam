@@ -13,7 +13,7 @@ injection, which is the point of that test):
 4. Fingerprint freshness: edit without rebuild -> stale; a rebuild
    failure serves stale + warning, never an error.
 5. JS/TS extraction (incl. a real Sangam frontend file as dogfood).
-6. Graft's six tools + affected + diff + JSON/HTML exports.
+6. symbol-search layer's six tools + affected + diff + JSON/HTML exports.
 7. Diagram IR: strict validation with fixable errors, canonical diff,
    measured evidence pinned to a git revision.
 8. Note graph: link index (incl. dangling), rename propagation,
@@ -43,6 +43,7 @@ from backend.code_graph import (  # noqa: E402
     build_graph,
     cached_graph,
     check_freshness,
+    discover_files,
     ensure_fresh_graph,
     explain,
     find_path,
@@ -209,6 +210,75 @@ def test_freshness_reports_edit_without_restart(tmp_path):
         "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n")
     drift = check_freshness(root, g)
     assert drift["fresh"] is False and drift["changed"] == ["a.py"]
+
+
+def test_code_discovery_skips_virtual_environments_but_keeps_normal_sources(tmp_path):
+    (tmp_path / "src").mkdir()
+    source = tmp_path / "src" / "app.py"
+    source.write_text("def app():\n    pass\n", encoding="utf-8")
+    for name in ("venv", "custom-env"):
+        env = tmp_path / name
+        env.mkdir()
+        (env / "pyvenv.cfg").write_text("home = example\n", encoding="utf-8")
+        (env / "dependency.py").write_text("def dependency():\n    pass\n", encoding="utf-8")
+    assert discover_files(tmp_path) == [source]
+
+
+def test_code_discovery_does_not_index_links_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("def outside():\n    pass\n", encoding="utf-8")
+    try:
+        (workspace / "linked.py").symlink_to(outside)
+    except OSError:
+        pytest.skip("Creating symbolic links requires permission")
+    assert discover_files(workspace) == []
+
+
+def test_capped_cache_reuses_graph_until_indexed_file_set_changes(tmp_path):
+    for name in ("b", "c", "d"):
+        (tmp_path / f"{name}.py").write_text(f"def {name}():\n    pass\n", encoding="utf-8")
+
+    first, warning = ensure_fresh_graph(tmp_path, max_files=2)
+    assert warning is None
+    assert set(first["fingerprint"]) == {"b.py", "c.py"}
+    assert check_freshness(tmp_path, first)["fresh"]
+
+    (tmp_path / "d.py").write_text("def changed_outside_limit():\n    pass\n", encoding="utf-8")
+    second, warning = ensure_fresh_graph(tmp_path, max_files=2)
+    assert warning is None
+    assert second is first
+
+    (tmp_path / "a.py").write_text("def a():\n    pass\n", encoding="utf-8")
+    drift = check_freshness(tmp_path, first)
+    assert drift["added"] == ["a.py"]
+    assert drift["removed"] == ["c.py"]
+    refreshed, warning = ensure_fresh_graph(tmp_path, max_files=2)
+    assert warning is None
+    assert set(refreshed["fingerprint"]) == {"a.py", "b.py"}
+
+    larger, warning = ensure_fresh_graph(tmp_path, max_files=3)
+    assert warning is None
+    assert set(larger["fingerprint"]) == {"a.py", "b.py", "c.py"}
+    invalidate_cache(tmp_path)
+
+
+def test_cache_refreshes_same_size_edit_within_one_second(tmp_path):
+    source = tmp_path / "source.py"
+    source.write_text("def first():\n    pass\n", encoding="utf-8")
+    second = 1_700_000_000_000_000_000
+    os.utime(source, ns=(second, second + 100_000_000))
+    original, _ = ensure_fresh_graph(tmp_path)
+
+    source.write_text("def other():\n    pass\n", encoding="utf-8")
+    os.utime(source, ns=(second, second + 200_000_000))
+    updated, warning = ensure_fresh_graph(tmp_path)
+
+    assert warning is None
+    assert updated is not original
+    assert set(updated["symbols"]) == {"source.py#other"}
+    invalidate_cache(tmp_path)
 
 
 def test_rebuild_failure_serves_stale_with_warning(tmp_path, monkeypatch):

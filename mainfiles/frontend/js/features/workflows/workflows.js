@@ -9,10 +9,13 @@
  * status, including the failed node (dead letter) on a failed run.
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] workflows.js loaded');
+
+const canvasLoads = new WeakMap();
+const workflowViews = new WeakMap();
 
 const EXAMPLE = JSON.stringify({
   nodes: [
@@ -27,14 +30,16 @@ export async function renderWorkflowsTab(bodyEl) {
     <div class="library">
       <h2>Workflows</h2>
       <p class="settings-hint">Typed DAG nodes: text, transform, retrieve, memory_save, http_fetch. No arbitrary code nodes. Runs are idempotent by key, replayable, and keep failed nodes as dead letters.</p>
-      <section>
+      <section data-workflow-create>
         <h3>Create workflow</h3>
         <div class="kn-mem-controls">
           <input type="text" id="wfName" class="provider-key-input" placeholder="Workflow name" aria-label="Workflow name" style="flex:1">
           <button class="btn-secondary" id="wfCreateBtn">Create</button>
+          <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
         </div>
         <textarea id="wfDefinition" class="provider-key-input" rows="12" style="width:100%;margin-top:8px;font-family:monospace" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
-        <div id="wfCreateStatus" class="settings-hint"></div>
+        <div id="wfCreateStatus" class="settings-hint" role="status"></div>
+        <div id="wfPreviewStatus" role="status"></div>
       </section>
       <section>
         <h3>Your workflows</h3>
@@ -44,23 +49,70 @@ export async function renderWorkflowsTab(bodyEl) {
         <h3>Canvas</h3>
         <div id="wfCanvas"><details class="advanced-section"><summary>How workflows work</summary><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result.</p></details></div>
       </section>
-      <section>
-        <h3>Workflow runs</h3>
+      <section aria-labelledby="wfRunsTitle">
+        <h3 id="wfRunsTitle">Workflow runs</h3>
         <div id="wfRuns" class="kn-mem-list"><p class="settings-hint">Select a workflow and run it to see runs here.</p></div>
       </section>
     </div>`;
 
-  bodyEl.querySelector('#wfCreateBtn').addEventListener('click', async () => {
-    const name = bodyEl.querySelector('#wfName').value.trim();
+  const preview = bodyEl.querySelector('#wfPreviewBtn');
+  const create = bodyEl.querySelector('#wfCreateBtn');
+  const createSection = bodyEl.querySelector('[data-workflow-create]');
+  const nameInput = bodyEl.querySelector('#wfName');
+  const definitionInput = bodyEl.querySelector('#wfDefinition');
+  const previewStatus = bodyEl.querySelector('#wfPreviewStatus');
+  workflowViews.set(bodyEl, {
+    list: bodyEl.querySelector('#wfList'),
+    history: bodyEl.querySelector('#wfRuns'),
+    title: bodyEl.querySelector('#wfRunsTitle'),
+    canvas: bodyEl.querySelector('#wfCanvas'),
+    drafts: new Map(), pending: new Set(), status: new Map(), selection: null,
+  });
+  const fingerprint = () => JSON.stringify([nameInput.value, definitionInput.value]);
+  let created = fingerprint();
+  const syncDraft = () => setWorkspaceDraftStatus(createSection, fingerprint() !== created);
+  createSection.addEventListener('input', syncDraft);
+  definitionInput.addEventListener('input', () => { previewStatus.replaceChildren(); });
+  preview.addEventListener('click', async () => {
+    const source = definitionInput.value;
+    preview.disabled = true;
+    previewStatus.textContent = 'Validating definition…';
+    try {
+      let definition;
+      try { definition = JSON.parse(source); }
+      catch { throw new Error('Definition is not valid JSON.'); }
+      const data = await (await apiFetch('/workflows/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ definition }),
+      })).json();
+      if (definitionInput.value !== source) return;
+      const order = document.createElement('ol');
+      for (const { id, type } of data.nodes) {
+        const item = document.createElement('li');
+        item.textContent = `${id} (${type})`;
+        order.append(item);
+      }
+      previewStatus.replaceChildren('Validated. No workflow was saved or run.', order);
+    } catch (error) {
+      if (definitionInput.value === source) previewStatus.textContent = error.message;
+    } finally {
+      preview.disabled = false;
+    }
+  });
+  create.addEventListener('click', async () => {
+    if (create.disabled) return;
+    const name = nameInput.value.trim();
     const status = bodyEl.querySelector('#wfCreateStatus');
     let definition;
     try {
-      definition = JSON.parse(bodyEl.querySelector('#wfDefinition').value);
+      definition = JSON.parse(definitionInput.value);
     } catch {
       status.textContent = 'Definition is not valid JSON.';
       return;
     }
     if (!name) { status.textContent = 'Give the workflow a name.'; return; }
+    const submitted = fingerprint();
+    create.disabled = true;
+    createSection.setAttribute('data-workspace-pending-action', '');
     try {
       const res = await apiFetch('/workflows', {
         method: 'POST',
@@ -69,11 +121,17 @@ export async function renderWorkflowsTab(bodyEl) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!bodyEl.isConnected) return;
+      created = submitted;
+      syncDraft();
       status.textContent = `Created. Webhook: ${data.webhook_url} (token shown once — copy it now).`;
       showToast({ type: 'success', title: 'Workflow created' });
       loadWorkflows(bodyEl);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
+    } finally {
+      create.disabled = false;
+      createSection.removeAttribute('data-workspace-pending-action');
     }
   });
 
@@ -81,10 +139,14 @@ export async function renderWorkflowsTab(bodyEl) {
 }
 
 async function loadWorkflows(bodyEl) {
-  const box = bodyEl.querySelector('#wfList');
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  const state = workflowViews.get(bodyEl);
+  const box = state.list;
+  const request = Symbol();
+  state.listRequest = request;
+  if (!box.hasChildNodes()) box.innerHTML = '<p class="settings-hint" role="status">Loading workflows…</p>';
   try {
     const data = await (await apiFetch('/workflows')).json();
+    if (!box.isConnected || state.listRequest !== request) return;
     const items = data.workflows || [];
     if (!items.length) {
       box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template, or create one above.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
@@ -94,70 +156,145 @@ async function loadWorkflows(bodyEl) {
       return;
     }
     box.innerHTML = items.map((w) => `
-      <div class="kn-mem" data-id="${escapeHtml(w.id)}">
+      <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
         <span class="kn-mem-content"><strong>${escapeHtml(w.name)}</strong> · trigger ${escapeHtml(w.trigger)}</span>
         <input type="text" class="provider-key-input wf-run-input" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON" style="flex:1">
-        <button class="btn-secondary wf-run-btn">Run</button>
+        <button class="btn-secondary wf-run-btn" type="button">Run</button>
         <button class="btn-secondary wf-runs-btn">Runs</button>
         <button class="btn-secondary wf-canvas-btn">Canvas</button>
         <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash"></i></button>
+        <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
       </div>`).join('');
-    box.querySelectorAll('.wf-run-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const row = btn.closest('.kn-mem');
-        const id = row.dataset.id;
+    for (const [index, row] of [...box.querySelectorAll('.wf-list-row')].entries()) {
+      const workflow = items[index];
+      const { id } = workflow;
+      const field = row.querySelector('.wf-run-input');
+      const draft = state.drafts.get(id) ?? { value: '', submitted: '' };
+      field.value = draft.value;
+      field.addEventListener('input', () => {
+        field.removeAttribute('aria-invalid');
+        draft.value = field.value;
+        state.drafts.set(id, draft);
+        syncRunDrafts(state);
+      });
+      const button = row.querySelector('.wf-run-btn');
+      button.addEventListener('click', async () => {
+        if (state.pending.has(id)) return;
+        const submitted = field.value;
         let input = {};
         try {
-          input = JSON.parse(row.querySelector('.wf-run-input').value || '{}');
+          input = JSON.parse(submitted || '{}');
+          if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error();
         } catch {
-          showToast({ type: 'error', title: 'Run input is not valid JSON' });
+          field.setAttribute('aria-invalid', 'true');
+          setRunStatus(state, id, 'Use a JSON object for workflow input.');
+          field.focus();
           return;
         }
+        const release = beginWorkflowRun(state, id, 'Running workflow…');
+        void loadRuns(bodyEl, workflow);
         try {
-          const res = await apiFetch(`/workflows/${encodeURIComponent(id)}/run`, {
+          const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/run`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ input }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-          showToast({ type: data.status === 'succeeded' ? 'success' : 'error', title: `Run ${data.status}` });
-          loadRuns(bodyEl, id);
+          })).json();
+          draft.submitted = submitted;
+          syncRunDrafts(state);
+          setRunStatus(state, id, `Run ${data.status}.`);
+          if (state.selection?.id === id && box.isConnected) void loadRuns(bodyEl, workflow);
         } catch (err) {
-          showToast({ type: 'error', title: 'Run failed', message: err?.message || String(err) });
+          setRunStatus(state, id, `Run request failed: ${err?.message || String(err)}`);
+        } finally {
+          release();
         }
       });
-    });
-    box.querySelectorAll('.wf-runs-btn').forEach((btn) => {
-      btn.addEventListener('click', () => loadRuns(bodyEl, btn.closest('.kn-mem').dataset.id));
-    });
-    box.querySelectorAll('.wf-canvas-btn').forEach((btn) => {
-      btn.addEventListener('click', () => openCanvas(bodyEl, btn.closest('.kn-mem').dataset.id));
-    });
-    box.querySelectorAll('.wf-del-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = btn.closest('.kn-mem').dataset.id;
-        if (!confirm('Delete this workflow and its runs?')) return;
-        await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        loadWorkflows(bodyEl);
+      row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
+      row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
+      row.querySelector('.wf-del-btn').addEventListener('click', async () => {
+        if (state.pending.has(id) || !confirm('Delete this workflow and its runs?')) return;
+        try {
+          await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          state.drafts.delete(id);
+          state.status.delete(id);
+          syncRunDrafts(state);
+          if (state.selection?.id === id) {
+            state.selection = null;
+            state.title.textContent = 'Workflow runs';
+            state.history.textContent = 'Select a workflow to see its runs.';
+          }
+          if (box.isConnected) void loadWorkflows(bodyEl);
+        } catch (error) {
+          setRunStatus(state, id, `Could not delete workflow: ${error.message}`);
+        }
       });
-    });
+    }
+    syncRunControls(state);
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load workflows.</p>';
+    if (box.isConnected && state.listRequest === request) {
+      box.innerHTML = '<p class="settings-hint" role="status">Could not load workflows.</p><button class="btn-secondary" type="button">Retry workflows</button>';
+      box.querySelector('button').addEventListener('click', () => loadWorkflows(bodyEl));
+    }
   }
 }
 
-async function loadRuns(bodyEl, workflowId) {
-  const box = bodyEl.querySelector('#wfRuns');
-  box.innerHTML = '<p class="settings-hint">Loading runs…</p>';
+function syncRunDrafts(state) {
+  setWorkspaceDraftStatus(state.list, [...state.drafts.values()].some(({ value, submitted }) => value !== submitted));
+}
+
+function setRunStatus(state, id, message) {
+  state.status.set(id, message);
+  syncRunControls(state);
+}
+
+function syncRunControls(state) {
+  state.list.toggleAttribute('data-workspace-pending-action', state.pending.size > 0);
+  for (const row of state.list.querySelectorAll('.wf-list-row')) {
+    const { id } = row.dataset;
+    const pending = state.pending.has(id);
+    row.querySelector('.wf-run-btn').disabled = pending;
+    row.querySelector('.wf-del-btn').disabled = pending;
+    const status = row.querySelector('[data-wf-row-status]');
+    const message = state.status.get(id) || '';
+    if (status.textContent !== message) status.textContent = message;
+  }
+  const id = state.selection?.id;
+  for (const button of state.history.querySelectorAll('.wf-replay-btn')) button.disabled = state.pending.has(id);
+  const status = state.history.querySelector('[data-wf-history-status]');
+  if (status && status.textContent !== (state.status.get(id) || '')) status.textContent = state.status.get(id) || '';
+  const canvasRun = state.canvas.querySelector('#wfCanvasRunBtn');
+  if (canvasRun) {
+    canvasRun.disabled = state.pending.has(state.canvas.dataset.workflowId)
+      || state.canvas.hasAttribute('data-workspace-pending-action');
+  }
+}
+
+function beginWorkflowRun(state, id, message) {
+  if (state.pending.has(id)) return null;
+  state.pending.add(id);
+  setRunStatus(state, id, message);
+  return () => {
+    state.pending.delete(id);
+    syncRunControls(state);
+  };
+}
+
+async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
+  const state = workflowViews.get(bodyEl);
+  const { history: box, title } = state;
+  const { id: workflowId, name } = workflow;
+  const selection = { id: workflowId };
+  const moved = state.selection?.id !== workflowId;
+  state.selection = selection;
+  title.textContent = `Workflow runs · ${name}`;
+  if (moved) box.innerHTML = '<p class="settings-hint" role="status">Loading runs…</p>';
+  const ownsHistory = () => box.isConnected && state.selection === selection;
   try {
     const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs`)).json();
+    if (!ownsHistory()) return;
     const runs = data.runs || [];
-    if (!runs.length) {
-      box.innerHTML = '<p class="settings-hint">No runs yet.</p>';
-      return;
-    }
-    box.innerHTML = runs.map((r) => {
+    const focusedReplay = restoreReplay && document.activeElement?.matches('.wf-replay-btn');
+    const markup = runs.map((r) => {
       const nodes = Object.entries(r.node_results || {}).map(([nid, nr]) =>
         `${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.error ? ` — ${escapeHtml(nr.error.slice(0, 120))}` : ''}`).join('<br>');
       return `<div class="kn-mem">
@@ -165,14 +302,37 @@ async function loadRuns(bodyEl, workflowId) {
         <button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>
       </div>`;
     }).join('');
+    box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status></p>
+      ${markup || '<p class="settings-hint">No runs yet.</p>'}`;
+    syncRunControls(state);
+    if (focusedReplay) {
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+    }
     box.querySelectorAll('.wf-replay-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/replay`, { method: 'POST' });
-        loadRuns(bodyEl, workflowId);
+        const release = beginWorkflowRun(state, workflowId, 'Replaying run…');
+        if (!release) return;
+        try {
+          const data = await (await apiFetch(
+            `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/replay`,
+            { method: 'POST' },
+          )).json();
+          setRunStatus(state, workflowId, `Replay ${data.status}.`);
+        } catch (err) {
+          setRunStatus(state, workflowId, `Replay request failed: ${err?.message || String(err)}`);
+          return;
+        } finally {
+          release();
+        }
+        if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow, { restoreReplay: true });
       });
     });
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load runs.</p>';
+    if (ownsHistory()) {
+      box.innerHTML = '<p class="settings-hint" role="status">Could not load runs.</p><button class="btn-secondary" type="button">Retry history</button>';
+      box.querySelector('button').addEventListener('click', () => loadRuns(bodyEl, workflow));
+    }
   }
 }
 
@@ -203,14 +363,23 @@ const CANVAS_NODE_TYPES = {
 
 async function openCanvas(bodyEl, workflowId) {
   const box = bodyEl.querySelector('#wfCanvas');
+  if (box.hasAttribute('data-workspace-pending-action')) return;
+  if (box.dataset.workspaceDraft === 'true' && !confirm('Discard unsaved workflow canvas changes?')) return;
+  const state = workflowViews.get(bodyEl);
+  box.dataset.workflowId = workflowId;
+  setWorkspaceDraftStatus(box, false);
+  const load = {};
+  canvasLoads.set(box, load);
+  const ownsCanvas = () => box.isConnected && canvasLoads.get(box) === load;
   box.innerHTML = '<p class="settings-hint">Loading canvas…</p>';
   let wf;
   try {
     wf = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}`)).json();
   } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load workflow.</p>';
+    if (ownsCanvas()) box.innerHTML = '<p class="settings-hint">Could not load workflow.</p>';
     return;
   }
+  if (!ownsCanvas()) return;
   const def = wf.definition || { nodes: [], edges: [] };
   def.nodes = def.nodes || [];
   def.edges = def.edges || [];
@@ -220,6 +389,23 @@ async function openCanvas(bodyEl, workflowId) {
   });
   let selectedId = def.nodes[0]?.id || null;
   let lastResults = null;
+  let saved = JSON.stringify(def);
+  let busy = false;
+  let statusText = '';
+  const invalidConfigs = new Map();
+  const syncDraft = () => setWorkspaceDraftStatus(box, invalidConfigs.size > 0 || JSON.stringify(def) !== saved);
+
+  function setBusy(value) {
+    busy = value;
+    box.toggleAttribute('data-workspace-pending-action', busy);
+    box.querySelector('#wfCanvasSaveBtn').disabled = busy;
+    box.querySelector('#wfCanvasRunBtn').disabled = busy || state.pending.has(workflowId);
+  }
+
+  function showStatus(message) {
+    statusText = message;
+    box.querySelector('#wfCanvasStatus').textContent = message;
+  }
 
   function render() {
     box.innerHTML = `
@@ -230,10 +416,10 @@ async function openCanvas(bodyEl, workflowId) {
             ${Object.keys(CANVAS_NODE_TYPES).map((t) => `<option value="${t}">${t}</option>`).join('')}
           </select>
           <button class="btn-secondary" id="wfCanvasAddBtn">Add node</button>
-          <button class="btn-primary" id="wfCanvasSaveBtn">Save canvas</button>
-          <button class="btn-secondary" id="wfCanvasRunBtn">Run</button>
+          <button class="btn-primary" id="wfCanvasSaveBtn"${busy ? ' disabled' : ''}>Save canvas</button>
+          <button class="btn-secondary" id="wfCanvasRunBtn"${busy || state.pending.has(workflowId) ? ' disabled' : ''}>Run</button>
         </div>
-        <p class="settings-hint" id="wfCanvasStatus"></p>
+        <p class="settings-hint" id="wfCanvasStatus" role="status"></p>
       </div>
       <div class="wf-canvas" id="wfCanvasArea">
         <svg id="wfCanvasEdges" class="wf-canvas-edges"></svg>
@@ -248,7 +434,9 @@ async function openCanvas(bodyEl, workflowId) {
       </div>
       <div class="wf-canvas-editor" id="wfCanvasEditor"></div>`;
     drawEdges(box);
-    wireCanvas(bodyEl, box, wf, def, () => selectedId, (id) => { selectedId = id; renderEditor(); });
+    showStatus(statusText);
+    syncDraft();
+    wireCanvas(bodyEl, box, wf, def, (id) => { selectedId = id; renderEditor(); });
     renderEditor();
   }
 
@@ -282,8 +470,9 @@ async function openCanvas(bodyEl, workflowId) {
         <label>Run only if <input type="text" id="wfEdRunIf" class="provider-key-input" placeholder="{{nodes.check.branch}}" value="${escapeHtml(node.run_if || '')}"></label>
         <button class="btn-secondary" id="wfEdDelete">Delete node</button>
       </div>
-      <label>Config (JSON)</label>
-      <textarea id="wfEdConfig" class="provider-key-input" rows="6" style="width:100%;font-family:monospace">${escapeHtml(JSON.stringify(node.config || {}, null, 2))}</textarea>
+      <label for="wfEdConfig">Config (JSON)</label>
+      <textarea id="wfEdConfig" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input" rows="6" style="width:100%;font-family:monospace">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
+      <p id="wfConfigHint" class="settings-hint"${invalidConfigs.has(node.id) ? '' : ' hidden'}>Enter a valid JSON object to save this node.</p>
       ${last ? `<p class="settings-hint">Last run: ${escapeHtml(last.status)}${last.error ? ` — ${escapeHtml(last.error.slice(0, 200))}` : ''}</p>` : ''}
       <div class="kn-mem-controls">
         <label>Edge from <select id="wfEdFrom" class="provider-key-input">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
@@ -294,19 +483,32 @@ async function openCanvas(bodyEl, workflowId) {
     ed.querySelector('#wfEdType').addEventListener('change', (e) => {
       node.type = e.target.value;
       node.config = { ...(CANVAS_NODE_TYPES[node.type] || {}) };
+      invalidConfigs.delete(node.id);
       render();
     });
-    ed.querySelector('#wfEdRunIf').addEventListener('change', (e) => {
+    ed.querySelector('#wfEdRunIf').addEventListener('input', (e) => {
       node.run_if = e.target.value.trim() || undefined;
       if (!node.run_if) delete node.run_if;
+      syncDraft();
     });
-    ed.querySelector('#wfEdConfig').addEventListener('change', (e) => {
-      try { node.config = JSON.parse(e.target.value); }
-      catch { showToast({ type: 'error', title: 'Config is not valid JSON' }); }
+    ed.querySelector('#wfEdConfig').addEventListener('input', (e) => {
+      const raw = e.target.value;
+      try {
+        const config = JSON.parse(raw);
+        if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error();
+        node.config = config;
+        invalidConfigs.delete(node.id);
+      } catch {
+        invalidConfigs.set(node.id, raw);
+      }
+      e.target.setAttribute('aria-invalid', String(invalidConfigs.has(node.id)));
+      ed.querySelector('#wfConfigHint').hidden = !invalidConfigs.has(node.id);
+      syncDraft();
     });
     ed.querySelector('#wfEdDelete').addEventListener('click', () => {
       def.nodes = def.nodes.filter((n) => n.id !== node.id);
       def.edges = def.edges.filter((e) => e.from !== node.id && e.to !== node.id);
+      invalidConfigs.delete(node.id);
       selectedId = def.nodes[0]?.id || null;
       render();
     });
@@ -325,7 +527,7 @@ async function openCanvas(bodyEl, workflowId) {
     });
   }
 
-  function wireCanvas(bodyElScope, scope, wfObj, defObj, getSelected, setSelected) {
+  function wireCanvas(bodyElScope, scope, wfObj, defObj, setSelected) {
     scope.querySelector('#wfCanvasAddBtn').addEventListener('click', () => {
       const type = scope.querySelector('#wfCanvasAddType').value;
       let base = type;
@@ -337,25 +539,45 @@ async function openCanvas(bodyEl, workflowId) {
       render();
     });
     scope.querySelector('#wfCanvasSaveBtn').addEventListener('click', async () => {
-      const status = scope.querySelector('#wfCanvasStatus');
+      if (busy) return;
+      if (invalidConfigs.size) {
+        showStatus('Fix the invalid node configuration before saving.');
+        return;
+      }
+      const submitted = JSON.stringify(defObj);
+      setBusy(true);
+      showStatus('Saving canvas…');
       try {
         const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: wfObj.name, definition: defObj, trigger: wfObj.trigger || 'manual', enabled: wfObj.enabled !== false }),
+          body: JSON.stringify({
+            name: wfObj.name, definition: JSON.parse(submitted), trigger: wfObj.trigger || 'manual', enabled: wfObj.enabled !== false,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!ownsCanvas()) return;
         wfObj.version = data.version;
-        status.textContent = `Saved (v${data.version}).`;
+        saved = submitted;
+        syncDraft();
+        showStatus(`Saved (v${data.version}).`);
         showToast({ type: 'success', title: 'Workflow saved' });
-        loadWorkflows(bodyElScope);
+        void loadWorkflows(bodyElScope);
       } catch (err) {
-        status.textContent = `Save failed: ${err?.message || String(err)}`;
+        if (ownsCanvas()) showStatus(`Save failed: ${err?.message || String(err)}`);
+      } finally {
+        if (ownsCanvas()) setBusy(false);
       }
     });
     scope.querySelector('#wfCanvasRunBtn').addEventListener('click', async () => {
-      const status = scope.querySelector('#wfCanvasStatus');
+      if (busy) return;
+      const release = beginWorkflowRun(state, workflowId, 'Running workflow…');
+      if (!release) return;
+      const workflow = { id: workflowId, name: wfObj.name };
+      setBusy(true);
+      showStatus('Running workflow…');
+      void loadRuns(bodyElScope, workflow);
       try {
         const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/run`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -363,34 +585,55 @@ async function openCanvas(bodyEl, workflowId) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!ownsCanvas()) return;
         lastResults = data.node_results || null;
-        status.textContent = `Run ${data.status}.`;
+        showStatus(`Run ${data.status}.`);
+        setRunStatus(state, workflowId, `Run ${data.status}.`);
         render();
-        loadRuns(bodyElScope, workflowId);
+        if (state.selection?.id === workflowId) void loadRuns(bodyElScope, workflow);
       } catch (err) {
-        status.textContent = `Run failed: ${err?.message || String(err)}`;
+        if (ownsCanvas()) {
+          const message = `Run request failed: ${err?.message || String(err)}`;
+          showStatus(message);
+          setRunStatus(state, workflowId, message);
+        }
+      } finally {
+        release();
+        if (ownsCanvas()) setBusy(false);
       }
     });
     scope.querySelectorAll('[data-node]').forEach((el) => {
-      el.addEventListener('click', () => { setSelected(el.dataset.node); render(); });
+      el.addEventListener('click', () => setSelected(el.dataset.node));
+      el.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        setSelected(el.dataset.node);
+      });
       el.addEventListener('pointerdown', (e) => {
         const node = defObj.nodes.find((n) => n.id === el.dataset.node);
         if (!node) return;
         const startX = e.clientX - node.x;
         const startY = e.clientY - node.y;
         const move = (ev) => {
+          if (!el.isConnected) {
+            up();
+            return;
+          }
           node.x = Math.max(0, ev.clientX - startX);
           node.y = Math.max(0, ev.clientY - startY);
           el.style.left = `${node.x}px`;
           el.style.top = `${node.y}px`;
           drawEdges(scope);
+          syncDraft();
         };
         const up = () => {
           document.removeEventListener('pointermove', move);
           document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', up);
         };
         document.addEventListener('pointermove', move);
         document.addEventListener('pointerup', up);
+        document.addEventListener('pointercancel', up);
       });
     });
   }

@@ -1,6 +1,6 @@
 """
 backend/writing_lint.py — offline, deterministic grammar/spell/repetition
-lint (Harper-style, no model, no network).
+lint (deterministic lint-style, no model, no network).
 
 Candidate-only by design: this linter NEVER rewrites text and never
 autocorrects. It returns issues [{rule, line, offset, quote, suggestion}]
@@ -24,7 +24,7 @@ Rules:
   Capitalized words are skipped (assumed proper nouns) and words shorter
   than 4 letters are skipped, to keep false positives down. An
   unknown word is a candidate, not proof of a misspelling.
-Batch 12 (Harper-shaped additions, same issue shape, same route):
+Batch 12 (deterministic-rule additions, same issue shape, same route):
 - a-an-agreement: "a apple" / "an cat" (a small exception list covers
   hour/honest/honour/honor/heir/herb, where spelling misleads).
 - double-comparative: "more better", "most fastest".
@@ -188,7 +188,7 @@ def lint_text(text: str) -> list[dict]:
     if depth > 0 and first_open >= 0:
         issues.append(_issue("unbalanced-parens", first_open, "(",
                              "Opening parenthesis is never closed."))
-    # Batch 12: Harper-shaped deterministic rules (see qa/devqa.py
+    # Batch 12: deterministic-rule deterministic rules (see qa/devqa.py
     # extra_writing_issues for the rule bodies; the issue shape matches
     # this function's _issue output so the route needs no change).
     from .qa.devqa import extra_writing_issues

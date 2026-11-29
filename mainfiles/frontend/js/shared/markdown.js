@@ -5,6 +5,65 @@
  */
 
 import { escapeHtml } from './utils.js';
+import { showToast } from './toast.js';
+import { downloadCsv, downloadText } from './downloads.js';
+
+let footnoteRenderId = 0;
+
+function parseWithFootnotes(source) {
+  if (!source.includes('[^') || !/^[ ]{0,3}\[\^[\w-]+\]:/m.test(source)) {
+    return marked.parse(source);
+  }
+  const definitions = new Map();
+  const references = new Map();
+  const prefix = 'sangam-note-' + ++footnoteRenderId;
+  const parser = new marked.Marked({ extensions: [
+    {
+      name: 'footnoteDefinition',
+      level: 'block',
+      start: (text) => text.search(/^[ ]{0,3}\[\^[\w-]+\]:/m),
+      tokenizer(text) {
+        const match = /^ {0,3}\[\^([\w-]+)\]:[ \t]*([^\n]*(?:\n(?: {4}|\t)[^\n]*)*)(?:\n|$)/.exec(text);
+        if (!match) return;
+        const [, label, body] = match;
+        if (!definitions.has(label)) {
+          definitions.set(label, body.replace(/\n(?: {4}|\t)/g, '\n'));
+        }
+        return { type: 'footnoteDefinition', raw: match[0] };
+      },
+      renderer: () => '',
+    },
+    {
+      name: 'footnoteReference',
+      level: 'inline',
+      start: (text) => text.search(/\[\^[\w-]+\]/),
+      tokenizer(text) {
+        if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return;
+        const match = /^\[\^([\w-]+)\]/.exec(text);
+        if (match) return { type: 'footnoteReference', raw: match[0], label: match[1] };
+      },
+      renderer({ raw, label }) {
+        if (!definitions.has(label)) return raw;
+        if (!references.has(label)) references.set(label, { number: references.size + 1, count: 0 });
+        const ref = references.get(label);
+        const target = prefix + '-' + ref.number;
+        return '<sup><a id="' + target + '-ref-' + ++ref.count + '" href="#' + target +
+          '" aria-label="Footnote ' + ref.number + '">' + ref.number + '</a></sup>';
+      },
+    },
+  ] });
+  const html = parser.parse(source);
+  if (!references.size) return html;
+  const notes = Array.from(references, ([label, { number, count }]) => {
+    const id = prefix + '-' + number;
+    const backlinks = Array.from({ length: count }, (_, i) =>
+      '<a href="#' + id + '-ref-' + (i + 1) + '" aria-label="Return to footnote ' +
+      number + ' reference ' + (i + 1) + '">↩</a>').join(' ');
+    return '<li id="' + id + '" tabindex="-1">' + marked.parse(definitions.get(label)) + backlinks + '</li>';
+  });
+  return html + '<section class="markdown-footnotes" aria-label="Footnotes"><ol>' +
+    notes.join('') + '</ol></section>';
+}
 
 // Language normalization map - maps common aliases to highlight.js language IDs
 const LANGUAGE_ALIASES = {
@@ -79,7 +138,7 @@ function preprocessKaTeX(markdown) {
   let processed = markdown;
 
   // Split by code blocks to avoid processing math inside them
-  const codeBlockRegex = /(```[\s\S]*?```)|(`[^`]*`)/g;
+  const codeBlockRegex = /(```[\s\S]*?(?:```|(?![\s\S])))|(`[^`]*`)/g;
   const parts = [];
   let lastIndex = 0;
 
@@ -109,7 +168,7 @@ function preprocessKaTeX(markdown) {
       });
 
       // Process inline math: $...$
-      text = text.replace(/(?<!\\)\$([^\$\s][^$]*?[^\$\s])\$/g, (match, mathContent) => {
+      text = text.replace(/(?<!\\)\$([^$\s](?:[^$\n]*?[^$\s])?)\$/g, (match, mathContent) => {
         // Escape HTML in math content to prevent XSS
         const escaped = escapeHtml(mathContent);
         return `<span class="math-inline">${escaped}</span>`;
@@ -175,7 +234,7 @@ export function parseMarkdown(markdown) {
   processed = preprocessMermaid(processed);
 
   // Convert to HTML using marked
-  const html = marked.parse(processed);
+  const html = parseWithFootnotes(processed);
 
   // Sanitize HTML to prevent XSS
   return DOMPurify.sanitize(html, {
@@ -207,12 +266,120 @@ export function renderMarkdownStream(markdown) {
   });
 }
 
+export function updateStreamMarkdown(container, markdown, showCursor = false) {
+  const template = document.createElement('template');
+  template.innerHTML = renderMarkdownStream(markdown);
+  for (const code of template.content.querySelectorAll('pre > code:only-child')) {
+    const pre = code.parentElement;
+    describeScrollableCode(pre);
+    pre.dataset.streamCode = '';
+  }
+  if (showCursor) {
+    const cursor = document.createElement('span');
+    cursor.className = 'stream-cursor';
+    cursor.setAttribute('aria-hidden', 'true');
+    template.content.append(cursor);
+  }
+  let current = container.firstChild;
+  let incoming = template.content.firstChild;
+  while (current && incoming && (current.isEqualNode(incoming) || extendStreamCode(current, incoming))) {
+    current = current.nextSibling;
+    incoming = incoming.nextSibling;
+  }
+  if (current) {
+    const range = document.createRange();
+    range.setStartBefore(current);
+    range.setEnd(container, container.childNodes.length);
+    range.deleteContents();
+  }
+  while (incoming) {
+    const next = incoming.nextSibling;
+    container.append(incoming);
+    incoming = next;
+  }
+}
+
+function describeScrollableCode(pre) {
+  pre.tabIndex = 0;
+  pre.setAttribute('role', 'region');
+  pre.setAttribute('aria-label', 'Scrollable code sample');
+}
+
+function extendStreamCode(current, incoming) {
+  if (!current.matches?.('pre[data-stream-code]') || !incoming.matches?.('pre[data-stream-code]')) return false;
+  if (!current.cloneNode(false).isEqualNode(incoming.cloneNode(false))) return false;
+  const before = current.firstChild;
+  const after = incoming.firstChild;
+  if (current.childNodes.length !== 1 || incoming.childNodes.length !== 1
+    || before?.nodeName !== 'CODE' || after?.nodeName !== 'CODE'
+    || !before.cloneNode(false).isEqualNode(after.cloneNode(false))) return false;
+  const oldText = before.firstChild;
+  const newText = after.firstChild;
+  if (before.childNodes.length !== 1 || after.childNodes.length !== 1
+    || oldText?.nodeType !== Node.TEXT_NODE || newText?.nodeType !== Node.TEXT_NODE) return false;
+  // An unfinished fence can pick up a trailing newline from the parser.
+  const prefix = newText.data.startsWith(oldText.data) ? oldText.data : oldText.data.replace(/\n$/, '');
+  if (!newText.data.startsWith(prefix)) return false;
+  oldText.replaceData(prefix.length, oldText.length - prefix.length, newText.data.slice(prefix.length));
+  return true;
+}
+
 /**
  * Render markdown to HTML with syntax highlighting.
  * Alias for parseMarkdown for backward compatibility.
  */
 export function renderMarkdown(markdown) {
   return parseMarkdown(markdown);
+}
+
+function numberedCodeLines(block) {
+  const result = document.createDocumentFragment();
+  const tokens = [];
+  let line;
+  let lineNumber = 0;
+  const target = () => tokens.at(-1)?.copy || line;
+  function startLine() {
+    line = document.createElement('span');
+    line.className = 'code-line';
+    const number = document.createElement('span');
+    number.className = 'code-line-number';
+    number.dataset.line = String(++lineNumber);
+    number.setAttribute('aria-hidden', 'true');
+    line.append(number);
+    let parent = line;
+    for (const token of tokens) {
+      token.copy = token.original.cloneNode(false);
+      token.copy.removeAttribute('id');
+      parent.append(token.copy);
+      parent = token.copy;
+    }
+    result.append(line);
+  }
+  function append(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const parts = node.data.split('\n');
+      for (const [index, text] of parts.entries()) {
+        if (index) {
+          const newline = document.createElement('span');
+          newline.hidden = true;
+          newline.textContent = '\n';
+          line.append(newline);
+          startLine();
+        }
+        if (text) target().append(text);
+      }
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const copy = node.cloneNode(false);
+      target().append(copy);
+      tokens.push({ original: node, copy });
+      for (const child of node.childNodes) append(child);
+      tokens.pop();
+    }
+  }
+  startLine();
+  for (const node of block.childNodes) append(node);
+  if (!line.textContent && lineNumber > 1) line.remove();
+  return result;
 }
 
 /**
@@ -236,16 +403,21 @@ export function enhanceCodeBlocks(container) {
       codeBlock.appendChild(pre);
     }
 
-    // Add copy button if not already present
-    if (!codeBlock.querySelector('.copy-code-btn')) {
+    if (!codeBlock.querySelector('.code-block-controls')) {
+      const controls = document.createElement('div');
+      controls.className = 'code-block-controls';
+      const source = block.textContent;
+      const lineCount = source.replace(/\n$/, '').split('\n').length;
+      describeScrollableCode(pre);
       const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
       copyBtn.className = 'copy-code-btn';
       copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
       copyBtn.setAttribute('aria-label', 'Copy code');
 
       copyBtn.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(block.textContent);
+          await navigator.clipboard.writeText(source);
           copyBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
           copyBtn.setAttribute('aria-label', 'Copied!');
 
@@ -264,9 +436,197 @@ export function enhanceCodeBlocks(container) {
         }
       });
 
-      codeBlock.appendChild(copyBtn);
+      controls.append(copyBtn);
+      const wrap = makeButton('Wrap', () => {
+        wrap.setAttribute('aria-pressed', String(codeBlock.classList.toggle('code-wrapped')));
+        checkExpandedHeight();
+      });
+      wrap.setAttribute('aria-pressed', 'false');
+      const expand = makeButton('Expand', () => {
+        const expanded = codeBlock.classList.toggle('code-expanded');
+        expand.textContent = expanded ? 'Collapse' : 'Expand';
+        expand.setAttribute('aria-expanded', String(expanded));
+        checkExpandedHeight();
+      });
+      expand.setAttribute('aria-expanded', 'false');
+      expand.hidden = lineCount < 15;
+      function checkExpandedHeight() {
+        if (!pre.clientHeight || codeBlock.classList.contains('code-expanded')) return;
+        expand.hidden = pre.scrollHeight <= pre.clientHeight + 1;
+      }
+      const original = document.createDocumentFragment();
+      const numbered = document.createDocumentFragment();
+      const numbers = makeButton('Line numbers', () => {
+        const enabled = numbers.getAttribute('aria-pressed') === 'true';
+        if (!enabled && !numbered.hasChildNodes()) numbered.append(numberedCodeLines(block));
+        const previous = enabled ? numbered : original;
+        while (block.firstChild) previous.append(block.firstChild);
+        block.append(enabled ? original : numbered);
+        numbers.setAttribute('aria-pressed', String(!enabled));
+        checkExpandedHeight();
+      });
+      numbers.setAttribute('aria-pressed', 'false');
+      numbers.hidden = lineCount < 2;
+      block.style.setProperty('--code-gutter', `${String(lineCount).length + 2}ch`);
+      const language = block.className.match(/(?:^|\s)language-([a-zA-Z0-9-]+)(?:\s|$)/)?.[1]?.toLowerCase();
+      const extension = ({ javascript: 'js', python: 'py', typescript: 'ts', bash: 'sh',
+        js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml' })[language] || 'txt';
+      controls.append(wrap, numbers, expand, makeButton('Download code', () => downloadText(source, `code.${extension}`)));
+      codeBlock.prepend(controls);
     }
   });
+}
+
+function makeButton(text, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'copy-code-btn';
+  button.textContent = text;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function enhanceTables(container) {
+  for (const table of container.querySelectorAll('table')) {
+    if (table.closest('.table-scroll')) continue;
+    const headings = table.tHead?.rows;
+    if (headings?.length === 1) {
+      for (const cell of headings[0].cells) {
+        if (cell.tagName === 'TH' && !cell.hasAttribute('scope')) cell.scope = 'col';
+      }
+    }
+    const wrapper = document.createElement('div');
+    const scroller = document.createElement('div');
+    scroller.className = 'table-scroll';
+    scroller.tabIndex = 0;
+    scroller.setAttribute('role', 'region');
+    scroller.setAttribute('aria-label', table.caption?.textContent.trim() || 'Scrollable response table');
+    const controls = document.createElement('div');
+    controls.className = 'code-block-controls';
+    const rows = () => Array.from(table.rows, (row) => Array.from(row.cells, (cell) => cell.textContent.trim()));
+    controls.append(makeButton('Copy table', async () => {
+      try {
+        await navigator.clipboard.writeText(rows().map((cells) => cells.join('\t')).join('\n'));
+        showToast({ type: 'success', title: 'Table copied' });
+      } catch {
+        showToast({ type: 'error', title: 'Could not copy the table' });
+      }
+    }), makeButton('Download CSV', () => downloadCsv(rows(), 'table.csv')));
+    table.before(wrapper);
+    wrapper.append(controls, scroller);
+    scroller.append(table);
+  }
+}
+
+function enhanceMath(container) {
+  for (const math of container.querySelectorAll('.math-display, .math-inline')) {
+    if (math.dataset.enhanced || math.children.length) continue;
+    const source = math.textContent;
+    if (!source.trim() || source.length > 4000) continue;
+    math.dataset.enhanced = 'true';
+    const display = math.classList.contains('math-display');
+    if (display) {
+      math.tabIndex = 0;
+      math.setAttribute('role', 'region');
+      math.setAttribute('aria-label', 'Scrollable equation');
+    }
+    if (window.katex?.render) {
+      try {
+        window.katex.render(source, math, {
+          displayMode: display,
+          trust: false,
+          maxExpand: 500,
+          maxSize: 20,
+        });
+      } catch {
+        math.textContent = source;
+      }
+    }
+    const copy = makeButton('Copy LaTeX', async () => {
+      try {
+        await navigator.clipboard.writeText(source);
+        showToast({ type: 'success', title: 'LaTeX copied' });
+      } catch {
+        showToast({ type: 'error', title: 'Could not copy LaTeX' });
+      }
+    });
+    copy.classList.add('copy-latex-btn');
+    math.after(copy);
+  }
+}
+
+let diagramId = 0;
+
+export async function renderMermaidSvg(source) {
+  if (!window.mermaid?.render || typeof DOMPurify === 'undefined') {
+    throw new Error('Diagram preview is unavailable.');
+  }
+  if (source.length > 20_000 || /%%\s*\{|^\s*---/m.test(source)) {
+    throw new Error('Diagram source is too long or contains configuration overrides.');
+  }
+  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false } });
+  const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, source);
+  return DOMPurify.sanitize(svg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['a', 'image', 'foreignObject', 'style'],
+    FORBID_ATTR: ['href', 'xlink:href'],
+  });
+}
+
+function enhanceDiagrams(container) {
+  for (const diagram of container.querySelectorAll('.mermaid-diagram')) {
+    if (diagram.querySelector('details')) continue;
+    const source = diagram.textContent;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Diagram source';
+    const pre = document.createElement('pre');
+    pre.textContent = source;
+    details.append(summary, pre);
+    diagram.replaceChildren(details);
+    const preview = document.createElement('div');
+    preview.className = 'diagrams-preview';
+    preview.hidden = true;
+    preview.id = `sangam-diagram-preview-${++diagramId}`;
+    preview.tabIndex = 0;
+    preview.setAttribute('role', 'region');
+    preview.setAttribute('aria-label', 'Scrollable diagram preview');
+    const status = document.createElement('p');
+    status.className = 'settings-hint';
+    status.setAttribute('role', 'status');
+    const setPreviewOpen = (open) => {
+      preview.hidden = !open;
+      button.textContent = open ? 'Hide diagram preview' : 'Preview diagram';
+      button.setAttribute('aria-expanded', String(open));
+    };
+    const button = makeButton('Preview diagram', async () => {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      if (preview.firstElementChild) {
+        setPreviewOpen(preview.hidden);
+        return;
+      }
+      button.setAttribute('aria-disabled', 'true');
+      status.textContent = 'Rendering diagram…';
+      try {
+        preview.innerHTML = await renderMermaidSvg(source);
+        const svg = preview.querySelector('svg');
+        if (!svg) throw new Error('Diagram did not render.');
+        const width = svg.viewBox.baseVal.width;
+        if (width > 0) svg.style.inlineSize = `${Math.min(2400, Math.ceil(width))}px`;
+        status.textContent = '';
+        setPreviewOpen(true);
+      } catch {
+        preview.replaceChildren();
+        status.textContent = 'Could not preview this diagram. You can retry or read its source.';
+        details.open = true;
+      } finally {
+        button.removeAttribute('aria-disabled');
+      }
+    });
+    button.setAttribute('aria-controls', preview.id);
+    button.setAttribute('aria-expanded', 'false');
+    diagram.prepend(button, status, preview);
+  }
 }
 
 /**
@@ -278,7 +638,7 @@ export function highlightElement(element) {
   if (!pre) return;
 
   // Extract language from class (e.g., "language-javascript" -> "javascript")
-  const languageMatch = pre.className.match(/language-(\w+)/);
+  const languageMatch = (element.className + ' ' + pre.className).match(/language-(\w+)/);
   if (!languageMatch) return;
 
   const language = languageMatch[1];
@@ -287,7 +647,8 @@ export function highlightElement(element) {
   // Only highlight if the language is supported by highlight.js
   if (SUPPORTED_LANGUAGES.has(normalizedLanguage)) {
     // Use highlight.js to highlight the code block
-    if (typeof window !== 'undefined' && window.hljs) {
+    if (typeof window !== 'undefined' && window.hljs && !element.dataset.highlighted) {
+      element.classList.add(`language-${normalizedLanguage}`);
       window.hljs.highlightElement(element);
     }
   }
@@ -299,9 +660,41 @@ export function highlightElement(element) {
  * @param {HTMLElement} container - The container element containing rendered markdown
  */
 export function finalizeMarkdownRender(container) {
-  // Apply syntax highlighting to code blocks
   enhanceCodeBlocks(container);
-}/**
+  enhanceTables(container);
+  enhanceMath(container);
+  enhanceDiagrams(container);
+}
+
+export function renderRichMarkdown(container, markdown) {
+  const ready = areMarkdownLibsLoaded();
+  container.classList.toggle('assistant-response', ready);
+  container.innerHTML = renderMarkdown(markdown);
+  if (ready) finalizeMarkdownRender(container);
+}
+
+export function addResponseOutline(response) {
+  const headings = [...response.querySelectorAll('h1, h2, h3, h4, h5, h6')].slice(0, 50);
+  if (headings.length < 3) return;
+  const outline = document.createElement('details');
+  outline.className = 'response-outline';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Response outline';
+  const list = document.createElement('ul');
+  for (const heading of headings) {
+    const item = document.createElement('li');
+    const jump = makeButton(heading.textContent.trim().slice(0, 120) || 'Heading', () => {
+      heading.tabIndex = -1;
+      heading.focus();
+    });
+    item.append(jump);
+    list.append(item);
+  }
+  outline.append(summary, list);
+  response.before(outline);
+}
+
+/**
  * Clear the streaming markdown cache.
  * Called before starting a new generation to ensure clean state.
  */

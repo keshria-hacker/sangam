@@ -1,4 +1,4 @@
-# Example cassette (Keploy-shaped, hand-written, no live traffic).
+# Example cassette (cassette tests-shaped, hand-written, no live traffic).
 # Request fingerprint: POST https://lite.duckduckgo.com/lite/ with the
 # DuckDuckGo-Lite User-Agent header and form body "q=test&kl=".
 # This file documents the format; the replay test in test_deep_infra.py

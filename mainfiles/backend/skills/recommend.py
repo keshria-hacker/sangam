@@ -2,7 +2,7 @@
 skills/recommend.py — stack-aware skill recommendations, v2 (deep-read).
 
 Deterministic, no model call. v1 scanned only the workspace root for 6
-languages. v2 (autoskills-style, Sangam-native) scans:
+languages. v2 (skill recommendations-style, Sangam-native) scans:
 
 * manifests at the root AND in workspace subdirectories (depth-capped,
   skip dirs) — package.json (incl. ``workspaces`` members),

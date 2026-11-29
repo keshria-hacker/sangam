@@ -7,33 +7,561 @@
  * - Tune: reasoning effort, token cap, temperature, output style, streaming, context %
  */
 import { getSetting, setSetting } from '../../shared/settings_store.js';
+import { OUTPUT_STYLE_OPTIONS } from '../../shared/settings_schema.js';
+import { getApiBaseUrl } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
 import {
-  getReasoningEffort, setReasoningEffort, getMaxTokens, setMaxTokens,
-  getTemperature, setTemperature, getAgentModeEnabled, setAgentModeEnabled,
+  getReasoningEffort, setReasoningEffort, subscribeReasoningEffort,
+  getMaxTokens, setMaxTokens, subscribeMaxTokens,
+  getTemperature, setTemperature, subscribeTemperature, getAgentModeEnabled, setAgentModeEnabled,
   getThinkingDisplay, setThinkingDisplayPref,
+  getWebSearchEnabled, setWebSearchEnabled, subscribeWebSearchEnabled,
+  getSelectedModel, subscribeSelectedModel,
 } from '../../core/state.js';
+import { getModelReasoningEfforts, modelReasoningIsOff, modelSupportsChatTools, REASONING_EFFORT_LABELS } from '../models/models.js';
+import { wireModelToolSelection } from './model_tool_selection.js';
 
 console.log('[Module] popovers.js loaded');
 
 export const MODES = [
   { id: 'chat',     label: 'Chat',     icon: 'fa-comment',            desc: 'Normal conversation' },
-  { id: 'think',    label: 'Think',    icon: 'fa-brain',              desc: 'Deep reasoning, shows thinking' },
+  { id: 'think',    label: 'Think',    icon: 'fa-brain',              desc: 'Enable the model’s adjustable reasoning' },
   { id: 'agent',    label: 'Agent',    icon: 'fa-robot',              desc: 'Uses tools to get things done' },
   { id: 'research', label: 'Research', icon: 'fa-magnifying-glass',   desc: 'Web research with citations' },
-  { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Code agent with file tools' },
-  { id: 'image',    label: 'Image',    icon: 'fa-image',              desc: 'Generate images' },
+  { id: 'analyze',  label: 'Analyze',  icon: 'fa-chart-simple',      desc: 'Examine evidence, assumptions and uncertainty' },
+  { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Open the Code workspace to run a coding task and review the result', tool: 'work.code' },
+  { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Open Documents for drafting and revision', tool: 'create.documents' },
+  { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Open the creation workspace', tool: 'create' },
+  { id: 'image',    label: 'Image Studio', icon: 'fa-image',          desc: 'Open image generation and editing', tool: 'create.image' },
   { id: 'council',  label: 'Council',  icon: 'fa-users',              desc: 'Several AI helpers discuss your question and vote — you get the agreed answer plus any disagreements' },
 ];
 
 let currentMode = 'chat';
+let tunePresetPrefix = null;
+let pinnedSampling = {};
+let skipModelTools = false;
+let modelToolSelection = null;
+let syncPinnedToolSelection;
+const PROVIDER_TUNE_DEFAULTS = { tokens: 'auto', temperature: null, effort: 'none', sampling: {} };
+const MAX_CHAT_REPLY_TOKENS = 128_000;
+export const CHAT_CONTEXT_SAFETY_MARGIN = 256;
+const SAMPLING_FIELDS = [
+  { key: 'top_p', label: 'Nucleus sampling (top-p)', min: 0, max: 1, step: 'any' },
+  { key: 'top_k', label: 'Token candidates (top-k)', min: 1, max: Number.MAX_SAFE_INTEGER, step: '1' },
+  { key: 'frequency_penalty', label: 'Frequency penalty', min: -2, max: 2, step: 'any' },
+  { key: 'presence_penalty', label: 'Presence penalty', min: -2, max: 2, step: 'any' },
+  { key: 'repeat_penalty', label: 'Repetition penalty', min: 0, step: 'any', exclusiveMin: true },
+];
+const TUNE_HELP = [
+  ['#tuneEffort, [data-tune="effort"]', 'Thinking depth', 'Higher settings can spend more time and tokens on difficult tasks. Auto uses the model’s default.'],
+  ['#tuneTokens, [data-tune="tokens"]', 'Longest reply', 'Caps how much the model can write. A shorter cap leaves more room for input. Auto lets the provider choose.'],
+  ['[data-tune="temperature"]', 'Creativity', 'Lower values favor more predictable wording. Higher values allow more variation. Auto uses the provider’s default.'],
+  ['[data-sampling="top_p"]', 'Nucleus sampling', 'Lower values narrow the set of likely next words the model can choose from.'],
+  ['[data-sampling="top_k"]', 'Token candidates', 'Limits how many likely next words the model can choose from at each step.'],
+  ['[data-sampling="frequency_penalty"]', 'Frequency penalty', 'Higher values reduce repeated words in proportion to how often they have appeared.'],
+  ['[data-sampling="presence_penalty"]', 'Presence penalty', 'Higher values steer the model toward words it has yet to use.'],
+  ['[data-sampling="repeat_penalty"]', 'Repetition penalty', 'Higher values discourage the model from repeating recent wording.'],
+  ['#tuneStyle, [data-tune="style"]', 'Output style', 'Asks for a tone or level of detail. Normal adds no style instruction.'],
+  ['#tuneThinking', 'Thinking block', 'Controls how the app displays reasoning returned by the provider.'],
+];
+const outputStyleOptions = OUTPUT_STYLE_OPTIONS.map(({ v, l }) => `<option value="${v}">${l}</option>`).join('');
+
+function focusFirstControl(panel) {
+  const control = Array.from(panel.querySelectorAll('input:enabled, select:enabled, button:enabled, summary'))
+    .find((element) => element.getClientRects().length > 0);
+  control?.focus();
+}
+
+function attachTuneHelp(panel) {
+  const details = document.createElement('details');
+  details.className = 'tune-help';
+  const summary = document.createElement('summary');
+  summary.textContent = 'About these settings';
+  const list = document.createElement('dl');
+  for (const [index, [selector, label, explanation]] of TUNE_HELP.entries()) {
+    const control = panel.querySelector(selector);
+    if (!control) continue;
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.id = `${panel.id}-help-${index}`;
+    description.textContent = explanation;
+    control.setAttribute('aria-describedby', description.id);
+    list.append(term, description);
+  }
+  details.append(summary, list);
+  panel.append(details);
+}
+
+export function initTunePresetAccount(username) {
+  const prefix = username ? `sangam:tuning:${encodeURIComponent(getApiBaseUrl())}:${encodeURIComponent(username)}:` : null;
+  if (prefix !== tunePresetPrefix || !prefix) pinnedSampling = {};
+  tunePresetPrefix = prefix;
+}
+
+export function getPinnedSampling() { return pinnedSampling; }
+
+function validSamplingValue(value, { min, max = Infinity, step, exclusiveMin = false }) {
+  return Number.isFinite(value) && (exclusiveMin ? value > min : value >= min)
+    && value <= max && (step !== '1' || Number.isSafeInteger(value));
+}
+
+function reasoningAllowsSampling(model, effort) {
+  const capabilities = model?.capabilities;
+  if (!capabilities?.sampling_requires_reasoning_off) return true;
+  return modelReasoningIsOff(model, effort);
+}
+
+export function canAdjustTemperature(model, effort) {
+  return hasAdjustableParameter(model, 'temperature_adjustable') && reasoningAllowsSampling(model, effort);
+}
+
+function hasAdjustableParameter(model, key) {
+  const advertised = model?.capabilities?.[key];
+  const usesPublishedControls = model?.provider === 'openrouter' || model?.provider === 'mistral';
+  return Boolean(model) && (usesPublishedControls ? advertised === true : advertised !== false);
+}
+
+function maximumReplyLimit(model) {
+  const capabilities = model?.capabilities;
+  const contextWindow = model?.context_window;
+  const sharedWindow = capabilities?.separate_output_budget !== true
+    && Number.isSafeInteger(contextWindow) && contextWindow > 0;
+  const contextLimit = sharedWindow ? Math.max(0, contextWindow - CHAT_CONTEXT_SAFETY_MARGIN - 1) : MAX_CHAT_REPLY_TOKENS;
+  return Math.min(capabilities?.max_output_tokens || MAX_CHAT_REPLY_TOKENS, MAX_CHAT_REPLY_TOKENS, contextLimit);
+}
+
+export function replyLimitForModel(model, selected) {
+  const limit = Number(selected);
+  return hasAdjustableParameter(model, 'max_tokens_adjustable') && Number.isSafeInteger(limit)
+    && limit > 0 && limit <= maximumReplyLimit(model)
+    ? limit : null;
+}
+
+function samplingFieldForModel(field, model, effort, temperature) {
+  const capabilities = model?.capabilities;
+  if (field.key === 'top_p' && Number.isFinite(capabilities?.thinking_top_p_min)
+    && !modelReasoningIsOff(model, effort)) {
+    return { ...field, min: capabilities.thinking_top_p_min };
+  }
+  if (!Array.isArray(capabilities?.sampling_parameters) || !capabilities.sampling_parameters.includes(field.key)
+      || !reasoningAllowsSampling(model, effort)) return null;
+  return field.key === 'top_p' && capabilities.greedy_requires_full_top_p && temperature === 0
+    ? { ...field, min: 1, hint: 'Top-p must be 1 at temperature 0.' } : field;
+}
+
+export function samplingForModel(model, sampling, effort, temperature) {
+  const values = {};
+  for (const field of SAMPLING_FIELDS) {
+    const constraint = samplingFieldForModel(field, model, effort, temperature);
+    if (constraint && validSamplingValue(sampling?.[field.key], constraint)) values[field.key] = sampling[field.key];
+  }
+  return values;
+}
+
+function samplingMarkup() {
+  return SAMPLING_FIELDS.map(({ key, label, min, max, step }) => `
+    <label class="tune-row" hidden>${label}
+      <input type="number" min="${min}" ${max === undefined ? '' : `max="${max}"`} step="${step}" placeholder="Auto" data-sampling="${key}">
+    </label>`).join('');
+}
+
+function wireSampling(root, { getModel, getEffort, getTemperature, read, apply, signal }) {
+  const fields = [...root.querySelectorAll('[data-sampling]')];
+  const topP = root.querySelector('[data-sampling="top_p"]');
+  const topPDescription = document.getElementById(topP?.getAttribute('aria-describedby'));
+  const topPHelp = topPDescription?.textContent;
+  const getConstraint = (input) => samplingFieldForModel(
+    SAMPLING_FIELDS.find(({ key }) => key === input.dataset.sampling), getModel(), getEffort(), getTemperature(),
+  );
+  const sync = () => {
+    const values = read();
+    for (const field of fields) {
+      const constraint = getConstraint(field);
+      field.disabled = !constraint;
+      field.closest('.tune-row').hidden = field.disabled;
+      if (constraint) field.min = String(constraint.min);
+      field.placeholder = constraint?.hint ? 'Auto (1)' : 'Auto';
+      if (field === topP && topPDescription) {
+        topPDescription.textContent = constraint?.hint ? `${topPHelp} ${constraint.hint}` : topPHelp;
+      }
+      const value = values[field.dataset.sampling];
+      field.value = constraint && validSamplingValue(value, constraint) ? value : '';
+    }
+  };
+  for (const field of fields) {
+    const key = field.dataset.sampling;
+    field.addEventListener('input', () => {
+      const constraint = getConstraint(field);
+      if (!constraint || field.disabled || !field.validity.valid) return;
+      if (field.value !== '' && !validSamplingValue(field.valueAsNumber, constraint)) return;
+      const values = { ...read() };
+      if (field.value === '') delete values[key];
+      else values[key] = field.valueAsNumber;
+      apply(values);
+    }, { signal });
+    field.addEventListener('change', sync, { signal });
+  }
+  return sync;
+}
+
+export function validatedTuneValues(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { tokens, temperature, effort, style } = value;
+  const validTokens = tokens === 'auto' || (typeof tokens === 'string' && /^\d{1,6}$/.test(tokens)
+    && Number(tokens) > 0 && Number(tokens) <= MAX_CHAT_REPLY_TOKENS);
+  const validTemperature = temperature === null || (Number.isFinite(temperature) && temperature >= 0 && temperature <= 2);
+  if (!validTokens || !validTemperature
+    || (effort !== 'none' && !REASONING_EFFORT_LABELS.has(effort))
+    || !OUTPUT_STYLE_OPTIONS.some(({ v }) => v === style)) return null;
+  const sampling = Object.fromEntries(SAMPLING_FIELDS
+    .filter((field) => validSamplingValue(value.sampling?.[field.key], field))
+    .map(({ key }) => [key, value.sampling[key]]));
+  return { tokens, temperature, effort, style, sampling };
+}
+
+function syncEffortControl(select, model, selected, disabled = false) {
+  const levels = getModelReasoningEfforts(model);
+  select.replaceChildren(new Option('Auto', 'none'),
+    ...levels.map((level) => new Option(REASONING_EFFORT_LABELS.get(level), level)));
+  select.value = levels.includes(selected) ? selected : 'none';
+  select.disabled = !levels.length || disabled;
+  select.closest('.tune-row').hidden = !levels.length;
+  const hint = select.closest('.composer-popover').querySelector('[data-reasoning-hint]');
+  hint.hidden = Boolean(levels.length || disabled);
+}
+
+function temperatureMarkup(id) {
+  return `<div class="tune-row"><label for="${id}">Creativity (temperature)</label>
+    <span class="tune-temp">
+      <span data-tune-temperature-value aria-hidden="true"></span>
+      <input type="range" id="${id}" min="0" max="2" step="0.1" data-tune="temperature">
+      <label><input type="checkbox" data-tune-temperature-auto aria-label="Use provider temperature"> Auto</label>
+    </span>
+    <span class="settings-hint tune-temperature-unavailable" data-temperature-unavailable hidden>Provider default</span>
+  </div>`;
+}
+
+function wireTemperature(root, { read, apply, getModel, getEffort, disabled = false, signal }) {
+  const slider = root.querySelector('[data-tune="temperature"]');
+  const automatic = root.querySelector('[data-tune-temperature-auto]');
+  const label = root.querySelector('[data-tune-temperature-value]');
+  const controls = slider.closest('.tune-temp');
+  const unavailable = root.querySelector('[data-temperature-unavailable]');
+  const sync = () => {
+    const value = read();
+    const model = getModel();
+    const supported = canAdjustTemperature(model, getEffort());
+    controls.hidden = !supported;
+    unavailable.hidden = supported;
+    unavailable.textContent = model?.provider === 'openrouter' && model.capabilities?.temperature_adjustable == null
+      ? 'Temperature support is unavailable in the catalog.'
+      : model?.capabilities?.sampling_requires_reasoning_off
+        ? 'Available with Thinking depth set to Off.' : 'Provider default';
+    automatic.checked = value === null;
+    automatic.disabled = disabled || !supported;
+    slider.disabled = disabled || !supported || automatic.checked;
+    slider.value = value ?? 0.7;
+    label.textContent = value === null ? '' : value.toFixed(1);
+  };
+  slider.addEventListener('input', () => {
+    apply(Number(slider.value));
+    sync();
+  }, { signal });
+  automatic.addEventListener('change', () => {
+    apply(automatic.checked ? null : Number(slider.value));
+    sync();
+  }, { signal });
+  return sync;
+}
+
+const reasoningHint = '<p class="settings-hint tune-hint" data-reasoning-hint hidden>This model has no adjustable reasoning setting.</p>';
+const providerDefaultsButton = '<button type="button" class="btn-secondary btn-sm tune-reset" data-tune-reset>Use provider defaults</button>';
+const replyLimitUnavailable = '<span class="settings-hint" data-reply-limit-unavailable hidden>Provider sets the limit</span>';
+const modelOutputLimit = '<span class="settings-hint" data-model-output-limit hidden></span>';
+
+function syncReplyLimit(control, model, selected, disabled = false) {
+  const providerMaximum = model?.capabilities?.max_output_tokens;
+  const maximum = maximumReplyLimit(model);
+  const unavailable = !hasAdjustableParameter(model, 'max_tokens_adjustable') || maximum === 0;
+  const limit = replyLimitForModel(model, selected);
+  control.hidden = unavailable;
+  control.disabled = unavailable || disabled;
+  const row = control.closest('.tune-row');
+  const unavailableNote = row.querySelector('[data-reply-limit-unavailable]');
+  unavailableNote.hidden = !unavailable;
+  unavailableNote.textContent = maximum === 0 ? 'The context window leaves no room for a reply limit'
+    : model?.provider === 'openrouter' && model.capabilities?.max_tokens_adjustable == null
+      ? 'Reply limit support is unavailable in the catalog.' : 'Provider sets the limit';
+  const note = row.querySelector('[data-model-output-limit]');
+  const limitedByContext = maximum < Math.min(providerMaximum || MAX_CHAT_REPLY_TOKENS, MAX_CHAT_REPLY_TOKENS);
+  note.hidden = (!providerMaximum && !limitedByContext) || unavailable;
+  const modelMaximumLabel = model?.provider === 'openrouter' ? 'Listed provider maximum' : 'Model maximum';
+  const label = limitedByContext ? 'Maximum within context'
+    : providerMaximum > maximum ? 'Sangam maximum' : modelMaximumLabel;
+  note.textContent = `${label}: ${maximum.toLocaleString()} tokens`;
+  if (control.tagName === 'SELECT') {
+    control.querySelector('[data-catalog-maximum]')?.remove();
+    if (!note.hidden && !Array.from(control.options).some((option) => option.value === String(maximum))) {
+      const maxOption = new Option(`${maximum.toLocaleString()} (maximum)`, String(maximum));
+      maxOption.dataset.catalogMaximum = '';
+      control.add(maxOption);
+    }
+    const value = limit ? String(limit) : 'auto';
+    if (limit && !Array.from(control.options).some((option) => option.value === value)) {
+      control.add(new Option(limit.toLocaleString(), value));
+    }
+    for (const option of control.options) {
+      option.disabled = option.value !== 'auto' && !replyLimitForModel(model, option.value);
+    }
+    control.value = value;
+  } else {
+    control.max = String(maximum);
+    control.value = limit ?? '';
+  }
+}
+
+function validTunePreset(preset) {
+  return typeof preset?.name === 'string' && preset.name.length > 0 && preset.name.length <= 40
+    && Boolean(validatedTuneValues(preset));
+}
+
+function tunePresetsMarkup(pinned = false) {
+  if (!tunePresetPrefix) return '';
+  return `<details class="tune-presets">
+    <summary>Saved presets</summary>
+    <p class="settings-hint">Saved in this browser for this account.</p>
+    <form>
+      <label>Preset name
+        <input data-preset-name ${pinned ? 'id="tunePresetName"' : ''} class="provider-key-input" maxlength="40" required>
+      </label>
+      <button type="submit" class="btn-secondary btn-sm">Save current</button>
+    </form>
+    <div>
+      <label>Saved preset <select data-preset-picker ${pinned ? 'id="tunePresetPicker"' : ''}></select></label>
+      <button type="button" class="btn-secondary btn-sm" data-preset-apply disabled>Apply</button>
+      <button type="button" class="btn-secondary btn-sm" data-preset-remove disabled>Remove</button>
+    </div>
+    <p class="settings-hint" role="status"></p>
+  </details>`;
+}
+
+function wireTunePresets(popover, { read, applyValues }) {
+  const panel = popover.querySelector('.tune-presets');
+  if (!panel || !tunePresetPrefix) return;
+  const prefix = tunePresetPrefix;
+  const nameField = panel.querySelector('[data-preset-name]');
+  const picker = panel.querySelector('[data-preset-picker]');
+  const status = panel.querySelector('[role="status"]');
+  const apply = panel.querySelector('[data-preset-apply]');
+  const remove = panel.querySelector('[data-preset-remove]');
+  const updateActions = () => { apply.disabled = remove.disabled = !picker.value; };
+  const refresh = (selected = picker.value) => {
+    picker.replaceChildren(new Option('Choose a preset', ''));
+    for (const key of Object.keys(localStorage).filter((entry) => entry.startsWith(prefix)).sort()) {
+      try {
+        const preset = JSON.parse(localStorage.getItem(key));
+        if (validTunePreset(preset)) picker.add(new Option(preset.name, key));
+      } catch { /* A malformed entry is skipped. */ }
+    }
+    picker.value = selected;
+    updateActions();
+  };
+  const handle = (action) => {
+    try { action(); }
+    catch { status.textContent = 'Browser storage is unavailable.'; }
+  };
+  handle(refresh);
+  panel.addEventListener('toggle', () => { if (panel.open) handle(refresh); });
+  picker.addEventListener('change', updateActions);
+  panel.querySelector('form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    handle(() => {
+      const name = nameField.value.trim();
+      const key = `${prefix}${encodeURIComponent(name.toLowerCase())}`;
+      const preset = { ...read(), name };
+      if (!validTunePreset(preset)) { status.textContent = 'Enter a name and choose valid tuning values.'; return; }
+      if (localStorage.getItem(key) !== null) { status.textContent = 'A preset already uses this name.'; return; }
+      if (Object.keys(localStorage).filter((entry) => entry.startsWith(prefix)).length >= 12) {
+        status.textContent = 'Remove a preset before saving another.';
+        return;
+      }
+      localStorage.setItem(key, JSON.stringify(preset));
+      nameField.value = '';
+      refresh(key);
+      status.textContent = `Saved ${name}.`;
+    });
+  });
+  apply.addEventListener('click', () => handle(() => {
+    if (!picker.value.startsWith(prefix)) return;
+    const preset = JSON.parse(localStorage.getItem(picker.value));
+    if (!validTunePreset(preset)) { refresh(); status.textContent = 'This preset is unavailable.'; return; }
+    applyValues(preset);
+    status.textContent = `Applied ${preset.name}.`;
+  }));
+  remove.addEventListener('click', () => handle(() => {
+    if (!picker.value.startsWith(prefix)) return;
+    localStorage.removeItem(picker.value);
+    refresh('');
+    picker.focus();
+    status.textContent = 'Preset removed.';
+  }));
+}
+
+export function wireWorkspaceTune(root, getModel, signal, { initialValues, onChange = () => {} } = {}) {
+  if (!root) return null;
+  const panelId = `${root.closest('.tool-tab-body').id}-tune`;
+  root.innerHTML = `
+    <button type="button" class="pill-control" aria-expanded="false" aria-controls="${panelId}">Tune</button>
+    <div id="${panelId}" class="composer-popover workspace-tune-panel" role="group" aria-label="Generation tuning" hidden>
+      <label class="tune-row" data-workspace-reasoning>Thinking depth (reasoning effort)
+        <select data-tune="effort"></select>
+      </label>
+      ${reasoningHint}
+      <div class="tune-row"><label for="${panelId}-tokens">Longest reply (max tokens)</label>
+        <input id="${panelId}-tokens" type="number" min="1" max="${MAX_CHAT_REPLY_TOKENS}" step="1" placeholder="Auto" data-tune="tokens">
+        ${replyLimitUnavailable}${modelOutputLimit}
+      </div>
+      ${temperatureMarkup(`${panelId}-temperature`)}
+      ${samplingMarkup()}
+      <label class="tune-row">Output style
+        <select data-tune="style">
+          ${outputStyleOptions}
+        </select>
+      </label>
+      ${providerDefaultsButton}
+      ${tunePresetsMarkup()}
+    </div>`;
+  const button = root.firstElementChild;
+  const panel = button.nextElementSibling;
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  };
+  attachTuneHelp(panel);
+  button.addEventListener('click', (event) => {
+    setOpen(panel.hidden);
+    if (!panel.hidden && event.detail === 0) focusFirstControl(panel);
+  }, { signal });
+  const fields = Object.fromEntries([...root.querySelectorAll('[data-tune]')].map((field) => [field.dataset.tune, field]));
+  let values = validatedTuneValues(initialValues) || { tokens: 'auto', temperature: getTemperature(), effort: getReasoningEffort(),
+    style: getSetting('outputStyle') || 'normal', sampling: {} };
+  const sync = () => {
+    syncModel();
+    fields.style.value = values.style;
+  };
+  const setValues = (next) => {
+    values = next;
+    onChange(values);
+  };
+  const syncModel = () => {
+    const model = getModel();
+    syncEffortControl(fields.effort, model, values.effort);
+    syncReplyLimit(fields.tokens, model, values.tokens);
+    syncTemperature();
+    syncSampling();
+  };
+  const syncTemperature = wireTemperature(root, {
+    read: () => values.temperature,
+    apply(temperature) {
+      setValues({ ...values, temperature });
+      syncSampling();
+    },
+    signal,
+    getModel, getEffort: () => values.effort,
+  });
+  const syncSampling = wireSampling(root, {
+    getModel, getEffort: () => values.effort, getTemperature: () => values.temperature, read: () => values.sampling,
+    apply: (sampling) => setValues({ ...values, sampling }), signal,
+  });
+  root.querySelector('[data-tune-reset]').addEventListener('click', () => {
+    setValues({ ...values, ...PROVIDER_TUNE_DEFAULTS });
+    sync();
+  }, { signal });
+  fields.tokens.addEventListener('input', () => {
+    if (!fields.tokens.validity.valid) return;
+    const tokens = fields.tokens.value ? String(Number(fields.tokens.value)) : 'auto';
+    setValues({ ...values, tokens });
+  }, { signal });
+  fields.tokens.addEventListener('change', () => {
+    syncReplyLimit(fields.tokens, getModel(), values.tokens);
+  }, { signal });
+  fields.effort.addEventListener('change', () => {
+    setValues({ ...values, effort: fields.effort.value });
+    syncTemperature();
+    syncSampling();
+  }, { signal });
+  fields.style.addEventListener('change', () => setValues({ ...values, style: fields.style.value }), { signal });
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || panel.hidden) return;
+    event.stopPropagation();
+    setOpen(false);
+    button.focus();
+  }, { signal });
+  document.addEventListener('pointerdown', (event) => {
+    if (!panel.hidden && !root.contains(event.target)) setOpen(false);
+  }, { signal });
+  wireTunePresets(root, {
+    read: () => values,
+    applyValues(preset) {
+      setValues(validatedTuneValues(preset));
+      sync();
+    },
+  });
+  sync();
+  return {
+    syncModel,
+    applyThinkPreset() {
+      const effort = thinkEffort(getModelReasoningEfforts(getModel()), values.effort);
+      if (!effort || effort === values.effort) return;
+      setValues({ ...values, effort });
+      syncModel();
+    },
+    open() {
+      setOpen(true);
+      button.focus();
+    },
+    read: () => values,
+  };
+}
 
 export function getMode() { return currentMode; }
+
+export function isChatPreset(mode) {
+  return mode === 'chat' || mode === 'think' || mode === 'analyze' || mode === 'research';
+}
+
+export function modeUnavailableReason(mode, model = getSelectedModel()) {
+  if (mode === 'think' && !getModelReasoningEfforts(model).some((effort) => effort !== 'off')) {
+    return 'Choose a model with adjustable reasoning.';
+  }
+  if (mode === 'research' && getSetting('webSearchEnabled') === false) {
+    return 'Enable web search in Research settings.';
+  }
+  if ((mode === 'agent' || mode === 'council') && !model) {
+    return 'Choose an available model first.';
+  }
+  return '';
+}
+
+function thinkEffort(efforts, current) {
+  if (efforts.includes(current) && current !== 'off') return current;
+  return efforts.includes('medium') ? 'medium' : efforts.find((effort) => effort !== 'off');
+}
+
 export function setMode(mode) {
-  if (!MODES.some((m) => m.id === mode)) return;
+  const selection = MODES.find((entry) => entry.id === mode);
+  if (!selection || modeUnavailableReason(mode)) return;
+  if (selection.tool) return import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab(selection.tool));
+  const efforts = getModelReasoningEfforts(getSelectedModel());
   currentMode = mode;
   // Map modes to underlying state
-  setAgentModeEnabled(mode === 'agent' || mode === 'code');
-  if (mode === 'think' && getReasoningEffort() === 'none') setReasoningEffort('medium');
+  setAgentModeEnabled(mode === 'agent');
+  resetMessageTools({ preserveModelTools: true });
+  if (mode === 'think') {
+    const effort = thinkEffort(efforts, getReasoningEffort());
+    if (effort) setReasoningEffort(effort);
+  }
   document.dispatchEvent(new CustomEvent('sangam:mode-changed', { detail: { mode } }));
   renderModeButton();
 }
@@ -47,43 +575,67 @@ function renderModeButton() {
   }
 }
 
-const TOOL_DEFS = [
-  { id: 'web_search',    label: 'Web search',    icon: 'fa-globe',             desc: 'Search the web for current info' },
-  { id: 'memory_recall', label: 'Memory recall', icon: 'fa-brain',             desc: 'Recall from your memories' },
-  { id: 'image_gen',     label: 'Image gen',     icon: 'fa-image',              desc: 'Generate images' },
-  { id: 'voice_reply',   label: 'Voice reply',   icon: 'fa-volume-high',       desc: 'Speak the response aloud' },
-  { id: 'documents',     label: 'Documents',     icon: 'fa-file-lines',        desc: 'Use attached documents' },
-  { id: 'mcp_tools',     label: 'MCP tools',     icon: 'fa-plug',              desc: 'Use MCP server tools' },
-  { id: 'code_tools',    label: 'Code tools',    icon: 'fa-code',              desc: 'File + shell tools' },
-];
+function webSearchAvailable() {
+  return getSetting('webSearchEnabled') !== false && !getAgentModeEnabled() && getMode() !== 'council';
+}
 
-let enabledTools = new Set(['web_search', 'memory_recall', 'documents']);
-if (getSetting('webSearchEnabled') === false) enabledTools.delete('web_search');
+export function resetMessageTools({ preserveModelTools = false } = {}) {
+  setWebSearchEnabled(getMode() === 'research' && webSearchAvailable());
+  if (!preserveModelTools) {
+    skipModelTools = false;
+    modelToolSelection = null;
+  }
+  const panel = document.getElementById('toolsPopover');
+  const webToggle = panel?.querySelector('[data-tool="web_search"]');
+  if (webToggle) webToggle.checked = isToolEnabled('web_search');
+  syncPinnedToolSelection?.();
+}
 
-export function getEnabledTools() { return [...enabledTools]; }
-export function isToolEnabled(id) { return enabledTools.has(id); }
+export function getEnabledTools() { return isToolEnabled('web_search') ? ['web_search'] : []; }
+export function getModelToolsSkipped() { return skipModelTools; }
+export function getModelToolSelection() { return modelToolSelection; }
+export function setModelToolSelection(selection) {
+  modelToolSelection = selection;
+  syncPinnedToolSelection?.();
+}
+export function syncPinnedToolControl() { syncPinnedToolSelection?.(); }
+export function isToolEnabled(id) {
+  if (id === 'skip_model_tools') return modelToolsAvailable() && skipModelTools;
+  return id === 'web_search' && webSearchAvailable() && getWebSearchEnabled();
+}
+function modelToolsAvailable() {
+  return modelSupportsChatTools(getSelectedModel(), getReasoningEffort()) && !getAgentModeEnabled() && getMode() !== 'council'
+    && !document.getElementById('composer')?.hasAttribute('data-project-tools-disabled');
+}
 export function setToolEnabled(id, on) {
-  if (on) enabledTools.add(id); else enabledTools.delete(id);
-  if (id === 'web_search') setSetting('webSearchEnabled', on);
-  document.dispatchEvent(new CustomEvent('sangam:tools-changed', { detail: { tools: [...enabledTools] } }));
-  renderToolsButton();
+  if (id === 'skip_model_tools') {
+    skipModelTools = Boolean(on);
+    syncPinnedToolSelection?.();
+    return modelToolsAvailable();
+  }
+  if (id !== 'web_search' || !webSearchAvailable()) return false;
+  setWebSearchEnabled(on);
+  return true;
 }
 
 function renderToolsButton() {
   const btn = document.getElementById('toolsBtn');
   if (btn) {
-    const n = enabledTools.size;
-    btn.innerHTML = `<i class="fa-solid fa-wrench"></i><span>Tools${n ? ` · ${n}` : ''}</span><i class="fa-solid fa-chevron-down"></i>`;
+    btn.innerHTML = `<i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools${isToolEnabled('web_search') ? ' · Web' : ''}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
   }
 }
 
 function closeAllPopovers() {
-  document.querySelectorAll('.composer-popover').forEach((p) => p.classList.add('hidden'));
+  document.querySelectorAll('#modePopover, #toolsPopover, #tunePopover').forEach((p) => p.classList.add('hidden'));
+  document.getElementById('modeBtn')?.setAttribute('aria-expanded', 'false');
+  document.getElementById('tuneBtn')?.setAttribute('aria-expanded', 'false');
+  document.getElementById('toolsBtn')?.setAttribute('aria-expanded', 'false');
 }
 
 export function initPopovers() {
   renderModeButton();
   renderToolsButton();
+  subscribeWebSearchEnabled(renderToolsButton);
   // Phase 1 remainder: one click from chat to the Runs centre, so a
   // user can start in chat, invoke a capability, and monitor its run
   // without hunting through the tab picker.
@@ -91,32 +643,72 @@ export function initPopovers() {
     const { openToolTab } = await import('../tabs/tabs.js');
     openToolTab('runs');
   });
+  let webSearchSetting = getSetting('webSearchEnabled');
   document.addEventListener('sangam:settings-changed', (event) => {
-    if (event.detail?.key !== 'webSearchEnabled') return;
-    const enabled = event.detail.value !== false;
-    if (enabled) enabledTools.add('web_search');
-    else enabledTools.delete('web_search');
-    document.dispatchEvent(new CustomEvent('sangam:tools-changed', { detail: { tools: [...enabledTools] } }));
+    if (event.detail?.key !== 'webSearchEnabled' && event.detail?.key !== '*') return;
+    const next = getSetting('webSearchEnabled');
+    if (next === webSearchSetting) return;
+    webSearchSetting = next;
+    if (getMode() === 'research' && modeUnavailableReason('research')) setMode('chat');
+    else resetMessageTools({ preserveModelTools: true });
     renderToolsButton();
+    closeAllPopovers();
   });
 
   // Mode popover
   const modeBtn = document.getElementById('modeBtn');
   const modePop = document.getElementById('modePopover');
+  let syncPinnedTemperature;
+  let syncPinnedReplyLimit;
+  let syncPinnedSampling;
+  subscribeSelectedModel((model) => {
+    if (getMode() === 'think') {
+      if (modeUnavailableReason('think', model)) setMode('chat');
+      else if (getReasoningEffort() === 'off' || !getModelReasoningEfforts(model).includes(getReasoningEffort())) setMode('think');
+    }
+    if (modePop && !modePop.classList.contains('hidden')) {
+      const restoreFocus = modePop.contains(document.activeElement);
+      closeAllPopovers();
+      if (restoreFocus) modeBtn.focus();
+    }
+    const effort = document.getElementById('tuneEffort');
+    if (effort) {
+      syncEffortControl(effort, model, getReasoningEffort(), getAgentModeEnabled() || getMode() === 'council');
+    }
+    syncPinnedTemperature?.();
+    syncPinnedReplyLimit?.();
+    syncPinnedSampling?.();
+  });
   modeBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     const wasHidden = modePop.classList.contains('hidden');
     closeAllPopovers();
     if (wasHidden) {
-      modePop.innerHTML = MODES.map((m) => `
-        <button class="popover-option${m.id === currentMode ? ' selected' : ''}" data-mode="${m.id}">
-          <i class="fa-solid ${m.icon}"></i>
-          <span><strong>${m.label}</strong><small>${m.desc}</small></span>
-          ${m.id === currentMode ? '<i class="fa-solid fa-check"></i>' : ''}
-        </button>`).join('');
+      modePop.innerHTML = MODES.map((m) => {
+        const unavailable = modeUnavailableReason(m.id);
+        return `
+        <button type="button" class="popover-option${m.id === currentMode ? ' selected' : ''}" data-mode="${m.id}" aria-pressed="${m.id === currentMode}" aria-disabled="${Boolean(unavailable)}">
+          <i class="fa-solid ${m.icon}" aria-hidden="true"></i>
+          <span><strong>${m.label}</strong><small>${unavailable || m.desc}</small></span>
+          ${m.id === currentMode ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}
+        </button>`;
+      }).join('');
       modePop.classList.remove('hidden');
+      modeBtn.setAttribute('aria-expanded', 'true');
+      if (e.detail === 0) {
+        const selected = modePop.querySelector('.selected[aria-disabled="false"]');
+        if (selected) selected.focus();
+        else focusFirstControl(modePop);
+      }
       modePop.querySelectorAll('[data-mode]').forEach((b) => {
-        b.addEventListener('click', () => { setMode(b.dataset.mode); closeAllPopovers(); });
+        b.addEventListener('click', async () => {
+          if (modeUnavailableReason(b.dataset.mode)) return;
+          const ownedFocus = modePop.contains(document.activeElement);
+          closeAllPopovers();
+          if (ownedFocus) modeBtn.focus();
+          try { await setMode(b.dataset.mode); }
+          catch (error) { showToast({ type: 'error', title: 'Could not open the selected workspace', message: error.message }); }
+        });
       });
     }
   });
@@ -129,71 +721,171 @@ export function initPopovers() {
     const wasHidden = toolsPop.classList.contains('hidden');
     closeAllPopovers();
     if (wasHidden) {
-      toolsPop.innerHTML = TOOL_DEFS.map((t) => `
+      const allowed = webSearchAvailable();
+      const description = allowed ? 'Search the web for the next Chat reply.'
+        : getSetting('webSearchEnabled') === false ? 'Enable web search in Research settings.'
+          : 'This mode uses its own tools.';
+      toolsPop.innerHTML = `
         <label class="popover-check">
-          <input type="checkbox" data-tool="${t.id}"${enabledTools.has(t.id) ? ' checked' : ''}>
-          <i class="fa-solid ${t.icon}"></i>
-          <span><strong>${t.label}</strong><small>${t.desc}</small></span>
-        </label>`).join('');
+          <input type="checkbox" data-tool="web_search" aria-label="Web search" aria-describedby="webSearchHint"${isToolEnabled('web_search') ? ' checked' : ''}${allowed ? '' : ' disabled'}>
+          <i class="fa-solid fa-globe" aria-hidden="true"></i>
+          <span><strong>Web search</strong><small id="webSearchHint">${description}</small></span>
+        </label>
+        <label class="popover-check" data-skip-model-tools-label>
+          <input type="checkbox" data-skip-model-tools aria-label="Skip model tools for next reply">
+          <span><strong>Skip model tools for next reply</strong><small>Web search has its own switch.</small></span>
+        </label>
+        <div data-model-tool-selection hidden></div>
+        <p class="settings-hint" data-thinking-tool-hint hidden>Set Thinking depth to Off in Tune to use model tools.</p>`;
       toolsPop.classList.remove('hidden');
+      toolsBtn.setAttribute('aria-expanded', 'true');
+      const skip = toolsPop.querySelector('[data-skip-model-tools]');
+      const hint = toolsPop.querySelector('[data-thinking-tool-hint]');
+      const syncSelection = wireModelToolSelection(toolsPop.querySelector('[data-model-tool-selection]'), {
+        read: getModelToolSelection,
+        write: (selection) => { modelToolSelection = selection; },
+        model: getSelectedModel,
+        available: modelToolsAvailable,
+        skipped: getModelToolsSkipped,
+        focusFallback: () => skip.disabled ? toolsBtn : skip,
+      });
+      syncPinnedToolSelection = () => {
+        if (toolsPop.classList.contains('hidden')) return;
+        const available = modelToolsAvailable();
+        if (!available && document.activeElement === skip) toolsBtn.focus();
+        skip.parentElement.hidden = !available;
+        skip.disabled = !available;
+        skip.checked = skipModelTools;
+        const model = getSelectedModel();
+        hint.hidden = available || !model?.capabilities?.chat_tools_requires_reasoning_off
+          || modelReasoningIsOff(model, getReasoningEffort());
+        syncSelection();
+      };
+      syncPinnedToolSelection();
+      if (e.detail === 0) focusFirstControl(toolsPop);
       toolsPop.querySelectorAll('[data-tool]').forEach((cb) => {
         cb.addEventListener('change', () => setToolEnabled(cb.dataset.tool, cb.checked));
       });
+      skip.addEventListener('change', () => setToolEnabled('skip_model_tools', skip.checked));
     }
   });
 
   // Tune popover
   const tuneBtn = document.getElementById('tuneBtn');
   const tunePop = document.getElementById('tunePopover');
+  const tuneSummary = tuneBtn?.querySelector('[data-tune-summary]');
+  if (tuneSummary) {
+    const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+    const updateSummary = () => {
+      const tokens = replyLimitForModel(getSelectedModel(), getMaxTokens());
+      const hasLimit = tokens !== null;
+      const automaticTemperature = getTemperature() === null || !canAdjustTemperature(getSelectedModel(), getReasoningEffort());
+      const temperature = automaticTemperature ? 'automatic' : getTemperature().toFixed(1);
+      const levels = getModelReasoningEfforts(getSelectedModel());
+      const effort = levels.includes(getReasoningEffort()) ? REASONING_EFFORT_LABELS.get(getReasoningEffort()) : 'automatic';
+      const limit = hasLimit ? `${tokens.toLocaleString()} tokens` : 'automatic reply limit';
+      tuneSummary.textContent = `Tune · ${hasLimit ? compact.format(tokens) : 'Auto'}`;
+      tuneBtn.title = `Tune generation. ${limit}, temperature ${temperature}${levels.length ? `, reasoning ${effort.toLowerCase()}` : ''}.`;
+    };
+    updateSummary();
+    subscribeMaxTokens(updateSummary);
+    subscribeTemperature(updateSummary);
+    subscribeReasoningEffort(updateSummary);
+    subscribeSelectedModel(updateSummary);
+  }
   tuneBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     const wasHidden = tunePop.classList.contains('hidden');
     closeAllPopovers();
     if (wasHidden) {
+      const runsOutsideChat = getAgentModeEnabled() || getMode() === 'council';
       tunePop.innerHTML = `
-        <div class="tune-row"><label>Thinking depth (reasoning effort)</label>
-          <select id="tuneEffort">
-            <option value="none">Auto</option><option value="low">Low</option>
-            <option value="medium">Medium</option><option value="high">High</option>
-            <option value="extra_high">Extra High</option>
-          </select></div>
-        <div class="tune-row"><label>Longest reply (max tokens)</label>
+        ${runsOutsideChat ? '<p class="settings-hint">Generation tuning is available for Chat replies. This mode uses its own settings.</p>' : ''}
+        <div class="tune-row"><label for="tuneEffort">Thinking depth (reasoning effort)</label>
+          <select id="tuneEffort"></select></div>
+        ${reasoningHint}
+        <div class="tune-row"><label for="tuneTokens">Longest reply (max tokens)</label>
           <select id="tuneTokens">
             <option value="auto">Auto</option><option value="512">512</option>
             <option value="1024">1,024</option><option value="2048">2,048</option>
             <option value="4096">4,096</option><option value="8192">8,192</option>
-          </select></div>
-        <div class="tune-row"><label>Creativity (temperature)</label>
-          <span class="tune-temp"><span id="tuneTempVal"></span><input type="range" id="tuneTemp" min="0" max="2" step="0.1"></span></div>
-        <div class="tune-row"><label>Output style</label>
+          </select>${replyLimitUnavailable}${modelOutputLimit}</div>
+        ${temperatureMarkup('tuneTemp')}
+        ${runsOutsideChat ? '' : samplingMarkup()}
+        <div class="tune-row"><label for="tuneStyle">Output style</label>
           <select id="tuneStyle">
-            <option value="normal">Normal</option><option value="concise">Concise</option>
-            <option value="adhd">ADHD-friendly</option><option value="no-slop">No-slop</option>
-            <option value="verbose">Verbose</option><option value="teacher">Teacher</option>
+            ${outputStyleOptions}
           </select></div>
-        <div class="tune-row"><label>Thinking block</label>
+        <div class="tune-row"><label for="tuneThinking">Thinking block</label>
           <select id="tuneThinking">
             <option value="expand">Always expand</option><option value="collapse">Collapsed</option>
             <option value="hide">Hide</option>
-          </select></div>`;
+          </select></div>
+        ${!runsOutsideChat ? providerDefaultsButton + tunePresetsMarkup(true) : ''}`;
+      attachTuneHelp(tunePop);
       tunePop.classList.remove('hidden');
-      // Init values
-      tunePop.querySelector('#tuneEffort').value = getReasoningEffort();
-      tunePop.querySelector('#tuneTokens').value = getMaxTokens();
-      const tempEl = tunePop.querySelector('#tuneTemp');
-      tempEl.value = getTemperature();
-      tunePop.querySelector('#tuneTempVal').textContent = getTemperature().toFixed(1);
-      tunePop.querySelector('#tuneStyle').value = getSetting('outputStyle') || 'normal';
-      tunePop.querySelector('#tuneThinking').value = getThinkingDisplay();
-      // Wire
-      tunePop.querySelector('#tuneEffort').addEventListener('change', (e) => setReasoningEffort(e.target.value));
-      tunePop.querySelector('#tuneTokens').addEventListener('change', (e) => setMaxTokens(e.target.value));
-      tempEl.addEventListener('input', (e) => {
-        setTemperature(parseFloat(e.target.value));
-        tunePop.querySelector('#tuneTempVal').textContent = parseFloat(e.target.value).toFixed(1);
+      tuneBtn.setAttribute('aria-expanded', 'true');
+      const tokenSelect = tunePop.querySelector('#tuneTokens');
+      syncPinnedSampling = wireSampling(tunePop, {
+        getModel: getSelectedModel, getEffort: getReasoningEffort, getTemperature,
+        read: getPinnedSampling, apply: (sampling) => { pinnedSampling = sampling; },
       });
+      syncPinnedReplyLimit = () => syncReplyLimit(tokenSelect, getSelectedModel(), getMaxTokens(), runsOutsideChat);
+      syncPinnedTemperature = wireTemperature(tunePop, {
+        read: getTemperature,
+        apply(temperature) {
+          setTemperature(temperature);
+          syncPinnedSampling();
+        },
+        disabled: runsOutsideChat,
+        getModel: getSelectedModel, getEffort: getReasoningEffort,
+      });
+      const syncFields = () => {
+        syncEffortControl(tunePop.querySelector('#tuneEffort'), getSelectedModel(), getReasoningEffort(), runsOutsideChat);
+        syncPinnedReplyLimit();
+        syncPinnedTemperature();
+        syncPinnedSampling();
+        tunePop.querySelector('#tuneStyle').value = getSetting('outputStyle') || 'normal';
+        tunePop.querySelector('#tuneThinking').value = getThinkingDisplay();
+      };
+      syncFields();
+      tunePop.querySelector('[data-tune-reset]')?.addEventListener('click', () => {
+        setMaxTokens(PROVIDER_TUNE_DEFAULTS.tokens);
+        setTemperature(PROVIDER_TUNE_DEFAULTS.temperature);
+        setReasoningEffort(PROVIDER_TUNE_DEFAULTS.effort);
+        pinnedSampling = {};
+        syncFields();
+      });
+      wireTunePresets(tunePop, {
+        read: () => ({
+          tokens: String(getMaxTokens()), temperature: getTemperature(),
+          effort: getReasoningEffort(), style: getSetting('outputStyle') || 'normal', sampling: pinnedSampling,
+        }),
+        applyValues(preset) {
+          setMaxTokens(preset.tokens);
+          setTemperature(preset.temperature);
+          setReasoningEffort(preset.effort);
+          setSetting('outputStyle', preset.style);
+          pinnedSampling = validatedTuneValues(preset).sampling;
+          syncFields();
+        },
+      });
+      if (runsOutsideChat) {
+        for (const control of tunePop.querySelectorAll('#tuneTokens, #tuneStyle')) {
+          control.disabled = true;
+        }
+      }
+      // Wire
+      tunePop.querySelector('#tuneEffort').addEventListener('change', (e) => {
+        setReasoningEffort(e.target.value);
+        if (e.target.value === 'off' && getMode() === 'think') setMode('chat');
+        syncPinnedTemperature();
+        syncPinnedSampling();
+      });
+      tokenSelect.addEventListener('change', (e) => setMaxTokens(e.target.value));
       tunePop.querySelector('#tuneStyle').addEventListener('change', (e) => setSetting('outputStyle', e.target.value));
       tunePop.querySelector('#tuneThinking').addEventListener('change', (e) => setThinkingDisplayPref(e.target.value));
+      if (e.detail === 0) focusFirstControl(tunePop);
     }
   });
 
@@ -203,6 +895,13 @@ export function initPopovers() {
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeAllPopovers();
+    if (e.key !== 'Escape') return;
+    const restoreTuneFocus = tunePop?.contains(document.activeElement);
+    const restoreToolsFocus = toolsPop?.contains(document.activeElement);
+    const restoreModeFocus = modePop?.contains(document.activeElement);
+    closeAllPopovers();
+    if (restoreTuneFocus) tuneBtn?.focus();
+    if (restoreToolsFocus) toolsBtn?.focus();
+    if (restoreModeFocus) modeBtn?.focus();
   });
 }

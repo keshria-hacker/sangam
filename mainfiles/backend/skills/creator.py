@@ -179,7 +179,7 @@ def trigger_eval(skill_dir: Path, positive_prompts: list[str],
 def evaluate_blind(skill_dir: Path, cases: list[dict],
                    runner_with: AgentRunner | None = None,
                    runner_without: AgentRunner | None = None) -> dict:
-    """Blind A/B publish gate (taste-skill evals + superpowers §12).
+    """Blind A/B publish gate (the blind-A/B gate evals + the task graph §12).
 
     Each case runs against a fresh agent WITH the skill and a fresh
     agent WITHOUT it; a case counts for a side when every
@@ -242,7 +242,7 @@ def publish_skill(skill_dir: Path, eval_report: dict,
     authoring checks currently fail — re-checking at publish time, so a
     report from an older, edited skill cannot sneak through.
 
-    Batch 10 (superpowers "watch it fail first"): with
+    Batch 10 (the task graph "watch it fail first"): with
     ``require_failing_baseline=True``, publish additionally refuses
     unless ``baseline_report`` shows the agent WITHOUT the skill failed
     at least one case (``baseline_passed < baseline_total``) — a skill

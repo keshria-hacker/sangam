@@ -33,11 +33,11 @@ class ProviderRegistry:
         cfg = self._providers.get(provider_id)
         if cfg is None:
             return None
-        # OmniRoute uses a user-configured endpoint (local gateway or cloud),
+        # Smart gateway uses a user-configured endpoint (local gateway or cloud),
         # not the hardcoded default. Return a copy with the live endpoint.
-        if provider_id == "omniroute":
+        if provider_id == "gateway":
             try:
-                from ..omniroute_config import get_endpoint
+                from ..gateway_config import get_endpoint
                 import dataclasses
                 ep = get_endpoint()
                 cfg = dataclasses.replace(cfg, api_base=ep, model_endpoint=f"{ep}/models")
@@ -183,10 +183,12 @@ _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [
         env_key_name="GEMINI_API_KEY",
         api_base="https://generativelanguage.googleapis.com/v1beta",
         model_endpoint="https://generativelanguage.googleapis.com/v1beta/models",
-        auth_type="query",
-        query_key="key",
+        auth_type="header",
+        auth_header_name="x-goog-api-key",
         json_path="models",
         id_field="name",
+        name_field="displayName",
+        description_field="description",
         strip_prefix="models/",
         litellm_prefix="gemini/",
     ),
@@ -203,10 +205,10 @@ _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [
         litellm_prefix="ollama/",
     ),
     ProviderConfig(
-        provider_id="omniroute",
-        label="OmniRoute",
+        provider_id="gateway",
+        label="smart gateway",
         local=True,
-        env_key_name="OMNIROUTE_API_KEY",
+        env_key_name="GATEWAY_API_KEY",
         api_base="http://localhost:20128/v1",
         model_endpoint="http://localhost:20128/v1/models",
         auth_type="bearer",

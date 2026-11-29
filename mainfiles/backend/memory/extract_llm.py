@@ -1,5 +1,5 @@
 """
-memory/extract_llm.py — Batch 4: LLM fact extraction (mem0-style).
+memory/extract_llm.py — Batch 4: LLM fact extraction (memory-op).
 
 Two callers: (1) on-demand POST /api/memory/extract and
 POST /api/memory/entities/extract (``extract_facts_llm``), and
@@ -203,10 +203,10 @@ async def extract_facts_llm(
 
 
 # ---------------------------------------------------------------------------
-# Deep-memory: mem0-style ADDITIVE extraction for the chat path
+# Deep-memory: memory-op ADDITIVE extraction for the chat path
 # ---------------------------------------------------------------------------
 # The endpoint path above stays as-is. The chat path uses a different
-# contract, ported from mem0's live ``_add_to_vector_store`` pipeline:
+# contract, ported from the memory ops live ``_add_to_vector_store`` pipeline:
 # last-10-messages context + top recalled memories (real ids remapped
 # to small ints so the model can neither invent nor leak real ids),
 # ONE additive call over BOTH roles (assistant content reframed as
@@ -241,7 +241,7 @@ def _normalize_for_hash(text: str) -> str:
 
 
 def md5_dedup_key(text: str) -> str:
-    """mem0-style exact-text dedup key (normalized md5)."""
+    """memory-op exact-text dedup key (normalized md5)."""
     return hashlib.md5(_normalize_for_hash(text).encode("utf-8")).hexdigest()
 
 
@@ -354,8 +354,10 @@ async def extract_chat_memories_llm(
     user_id: str = "",
     recalled: list[Any] | None = None,
     observation_date: str | None = None,
+    *,
+    exclude_chat_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Background LLM extraction for one chat turn (mem0-style additive).
+    """Background LLM extraction for one chat turn (memory-op additive).
 
     ``messages`` is the turn history (dicts or message objects);
     ``assistant_text`` is the just-streamed reply, appended as the
@@ -381,7 +383,10 @@ async def extract_chat_memories_llm(
     if recalled is None:
         last_user = next((t["content"] for t in reversed(turns) if t["role"] == "user"), "")
         try:
-            recalled = await recall(last_user, top_k=CHAT_EXTRACTION_MAX_RECALLED, touch=False) if last_user else []
+            recalled = await recall(
+                last_user, top_k=CHAT_EXTRACTION_MAX_RECALLED, touch=False, exclude_chat_ids=exclude_chat_ids,
+                user_id=user_id, include_installation=True,
+            ) if last_user else []
         except Exception as exc:  # noqa: BLE001 — recall must not kill extraction
             logger.warning("chat extraction recall failed: %s", exc)
             recalled = []
@@ -416,7 +421,7 @@ async def extract_chat_memories_llm(
         # Near-duplicate (e.g. the heuristic path just saved the same
         # sentence concurrently) bumps importance instead of doubling.
         try:
-            existing = await find_near_duplicate(fact["text"], user_id=user_id)
+            existing = await find_near_duplicate(fact["text"], user_id=user_id, exclude_chat_ids=exclude_chat_ids)
         except Exception:  # noqa: BLE001
             existing = None
         if existing is not None:

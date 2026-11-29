@@ -21,14 +21,14 @@ from typing import Any
 
 from .models import MemoryKind, MemoryRecord
 from .scoring import access_boost, rank, recency_factor
-from .store import _get_collection, touch_memory
+from .store import _get_collection, memory_scope_filters, touch_memory
 
 logger = logging.getLogger(__name__)
 
 DUPLICATE_DISTANCE = 0.25  # below this L2 distance, a memory is a near-duplicate
 KEYWORD_POOL_LIMIT = 500  # same cap as document hybrid retrieval
 
-# mem0's entity-boost cap (ENTITY_BOOST_WEIGHT = 0.5), damped for
+# the memory ops entity-boost cap (ENTITY_BOOST_WEIGHT = 0.5), damped for
 # entities linked to many memories so a generic entity cannot dominate.
 ENTITY_BOOST_CAP = 0.5
 
@@ -38,7 +38,7 @@ def entity_boosts(
     records: list[MemoryRecord],
     entity_names: list[str],
 ) -> dict[str, float]:
-    """Pure entity-graph boost (mem0-style, no DB access).
+    """Pure entity-graph boost (memory-op, no DB access).
 
     An entity counts only when its name appears in the *query* (the
     query-entity step) and in a candidate record's text (the linked-
@@ -93,12 +93,13 @@ async def recall(
     touch: bool = True,
     db: Any = None,
     graph_user_id: str = "",
+    exclude_chat_ids: set[str] | None = None,
+    include_installation: bool = False,
 ) -> list[MemoryRecord]:
     """Return the top_k memories for a query, best-first. Never raises.
 
-    ``db`` + ``graph_user_id`` are optional and only feed the entity
-    boost: they never filter memories (chat-saved memories carry no
-    user_id, so filtering by user here would hide them). Without a
+    ``db`` and ``graph_user_id`` feed the entity boost. Memory visibility
+    is controlled by the owner and conversation arguments. Without a
     DB session the hybrid rerank still runs; without either, the
     vector-only ranking is the fallback.
     """
@@ -108,15 +109,11 @@ async def recall(
             return []
         col = _get_collection()
         kwargs: dict[str, Any] = {"n_results": max(top_k * 3, 10)}
-        where: dict[str, Any] = {}
-        if user_id:
-            where["user_id"] = user_id
+        filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
         if kinds:
             kind_values = [k.value if isinstance(k, MemoryKind) else str(k) for k in kinds]
-            if len(kind_values) == 1:
-                where["kind"] = kind_values[0]
-            else:
-                where["$or"] = [{"kind": v} for v in kind_values]
+            filters.append({"kind": {"$in": kind_values}})
+        where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else {}
         if where:
             kwargs["where"] = where
         results = col.query(
@@ -138,15 +135,15 @@ async def recall(
             i: (d if isinstance(d, (int, float)) else None)
             for i, d in zip(ids, distances)
         }
-        if exclude_chat_id:
-            records = [r for r in records if r.chat_id != exclude_chat_id]
+        excluded = (exclude_chat_ids or set()) | ({exclude_chat_id} if exclude_chat_id else set())
+        records = [r for r in records if r.chat_id not in excluded]
         # Vector-only baseline: kept as the fallback if anything below
         # fails, so a hybrid/graph error degrades chat, never breaks it.
         ranked = rank(list(records))[:top_k]
         try:
             hybrid = await _hybrid_recall(
                 query, records, dist_by_id, col, where,
-                exclude_chat_id=exclude_chat_id, top_k=top_k,
+                excluded_chat_ids=excluded, top_k=top_k,
                 db=db, graph_user_id=graph_user_id,
             )
             if hybrid:
@@ -169,7 +166,7 @@ async def _hybrid_recall(
     col: Any,
     where: dict[str, Any],
     *,
-    exclude_chat_id: str = "",
+    excluded_chat_ids: set[str] | None = None,
     top_k: int = 3,
     db: Any = None,
     graph_user_id: str = "",
@@ -205,7 +202,7 @@ async def _hybrid_recall(
         if not doc:
             continue
         rec = MemoryRecord.from_chroma(pid, doc, meta)
-        if exclude_chat_id and rec.chat_id == exclude_chat_id:
+        if excluded_chat_ids and rec.chat_id in excluded_chat_ids:
             continue
         pool_records[pid] = rec
         keyword_candidates.append({"id": pid, "text": doc})
@@ -251,9 +248,11 @@ async def find_near_duplicate(
     content: str,
     user_id: str = "",
     threshold: float = DUPLICATE_DISTANCE,
+    *,
+    exclude_chat_ids: set[str] | None = None,
 ) -> MemoryRecord | None:
     """Return an existing near-duplicate memory, if any (for dedup on save)."""
-    candidates = await recall(content, user_id=user_id, top_k=1, touch=False)
+    candidates = await recall(content, user_id=user_id, top_k=1, touch=False, exclude_chat_ids=exclude_chat_ids)
     if not candidates:
         return None
     record = candidates[0]

@@ -1,5 +1,5 @@
 """
-response_quality/adhd.py — ADHD-friendly formatting (ayghri/i-have-adhd).
+response_quality/adhd.py — ADHD-friendly formatting (ayghri/the ADHD formatter).
 
 What this module actually does (deterministic, post-hoc, and nothing
 more — the Settings help text says exactly this):
@@ -141,7 +141,7 @@ def adhd_format(text: str) -> tuple[str, int]:
 
 
 # ---------------------------------------------------------------- pre-send
-# Batch 13: the pre-send self-check i-have-adhd describes (first line =
+# Batch 13: the pre-send self-check the ADHD formatter describes (first line =
 # action, last line = one next step, no tangent sidebar) applied to the
 # GENERATED text, plus per-turn state restatement data. Deterministic
 # heuristics, never a rewrite: a check that fails is reported, not
@@ -253,7 +253,7 @@ def apply_adhd_style_to_messages(messages: list) -> list:
 
 
 def adhd_style_text() -> str:
-    """Prompt-level ADHD style block (ayghri/i-have-adhd, 10 rules).
+    """Prompt-level ADHD style block (ayghri/the ADHD formatter, 10 rules).
 
     This is TEXT for a system prompt, not a transform: it tells the model
     how to write. It is served at GET /api/quality/adhd-style and,

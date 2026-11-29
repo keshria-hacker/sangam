@@ -251,14 +251,14 @@ def test_stream_persists_evidence_and_reload_returns_it(client, monkeypatch):
 # ------------------------------------------------------- frontend render path
 
 def test_devices_renders_hydrated_pairing_by_device_name():
-    src = (_ROOT / "mainfiles/frontend/js/features/settings/devices.js").read_text()
+    src = (_ROOT / "mainfiles/frontend/js/features/settings/devices.js").read_text(encoding="utf-8")
     assert "code unavailable after restart — approve by device name" in src
     # The old placeholder made a null code look like a hidden real code.
     assert "p.code || '••••••'" not in src
 
 
 def test_message_view_normalizes_reloaded_evidence():
-    src = (_ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
+    src = (_ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
     # Object tool arguments must not render as "[object Object]".
     assert "JSON.stringify(tc.arguments)" in src
     # Title-less citations fall back to label/text instead of blank "Source".

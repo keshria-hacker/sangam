@@ -11,7 +11,7 @@ creator + Runs data):
   the draft body is a template the USER edits before saving. Nothing
   is saved here — saving is a separate, user-reviewed step via
   ``creator.draft_skill`` (route: ``POST /skills/drafts/save``).
-* :func:`propose_skills_from_runs` — the scientific-agent-skills
+* :func:`propose_skills_from_runs` — the science pack
   autoskill loop, minus screen capture (Sangam has no screenpipe and
   must not invent one): cluster the user's OWN run history (Runs
   centre titles) by shared words and stage one draft per cluster.

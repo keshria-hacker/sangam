@@ -476,12 +476,14 @@ def signing_secret(master_key: str | None) -> str:
 
 
 def sign_artifact_token(artifact_id: str, owner_id: str, secret: str,
-                        expires_in_seconds: int = 900) -> str:
+                        expires_in_seconds: int = 900, *, revision_id: str | None = None) -> str:
     payload = {
         "artifact_id": artifact_id,
         "owner_id": owner_id,
         "exp": int(time.time()) + int(expires_in_seconds),
     }
+    if revision_id is not None:
+        payload["revision_id"] = revision_id
     body = base64.urlsafe_b64encode(_json.dumps(payload, sort_keys=True).encode()).decode().rstrip("=")
     sig = _hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{sig}"

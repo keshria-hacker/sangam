@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from html import unescape
+from typing import Literal
 
 import httpx
 
@@ -36,17 +37,39 @@ _DDG_HEADERS = {
 }
 
 
-async def web_search(query: str, max_results: int | None = None) -> list[SearchResult]:
+WebSearchProvider = Literal["duckduckgo", "tavily", "brave"]
+
+
+def configured_search_provider() -> WebSearchProvider:
+    provider = (settings.WEB_SEARCH_PROVIDER or "").strip().lower()
+    if provider == "tavily" and settings.WEB_SEARCH_API_KEY:
+        return "tavily"
+    if provider in {"brave", "bravesearch"} and settings.WEB_SEARCH_API_KEY:
+        return "brave"
+    return "duckduckgo"
+
+
+async def web_search(
+    query: str, max_results: int | None = None, *, provider: WebSearchProvider | None = None,
+) -> list[SearchResult]:
     """Run a web search and return parsed results. Raises ``RuntimeError`` on
     network/parse failure so the caller can surface a helpful message."""
     max_results = max_results or settings.WEB_SEARCH_MAX_RESULTS
-    provider = (settings.WEB_SEARCH_PROVIDER or "").lower()
+    provider = provider or configured_search_provider()
 
-    if provider == "tavily" and settings.WEB_SEARCH_API_KEY:
+    if provider != "duckduckgo" and not settings.WEB_SEARCH_API_KEY:
+        raise RuntimeError("The configured search provider key is unavailable.")
+    if provider == "tavily":
         return await _search_tavily(query, max_results)
-    if provider in ("brave", "bravesearch") and settings.WEB_SEARCH_API_KEY:
+    if provider == "brave":
         return await _search_brave(query, max_results)
     return await _search_duckduckgo(query, max_results)
+
+
+def _request_failure(service: str, error: httpx.HTTPError) -> RuntimeError:
+    status = f" (HTTP {error.response.status_code})" if isinstance(error, httpx.HTTPStatusError) else ""
+    # HTTP client errors can include the full request URL and its search query.
+    return RuntimeError(f"{service} search request failed{status}.")
 
 
 async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]:
@@ -60,7 +83,7 @@ async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]
             response.raise_for_status()
             html = response.text
     except httpx.HTTPError as exc:
-        raise RuntimeError(f"Web search request failed: {exc}") from exc
+        raise _request_failure("Web", exc) from None
 
     return _parse_duckduckgo(html, max_results)
 
@@ -140,7 +163,7 @@ async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as exc:
-        raise RuntimeError(f"Tavily search request failed: {exc}") from exc
+        raise _request_failure("Tavily", exc) from None
 
     results: list[SearchResult] = []
     for item in data.get("results", [])[:max_results]:
@@ -171,7 +194,7 @@ async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as exc:
-        raise RuntimeError(f"Brave search request failed: {exc}") from exc
+        raise _request_failure("Brave", exc) from None
 
     results: list[SearchResult] = []
     for item in data.get("web", {}).get("results", [])[:max_results]:
@@ -189,13 +212,8 @@ async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
 
 
 def format_context(query: str, results: list[SearchResult]) -> str:
-    """Render search results as a system/context block the model can use."""
+    """Format retrieved source evidence for inclusion with the user turn."""
     if not results:
         return ""
-    lines = "\n".join(r.to_context() for r in results)
-    return (
-        f"Web search results for the user's question ({query}):\n"
-        f"{lines}\n\n"
-        "Use the sources above to answer when relevant. Cite the source URL "
-        "when you base a claim on a search result."
-    )
+    lines = "\n".join(result.to_context() for result in results)
+    return f"Web search results for the user's question ({query}):\n{lines}"

@@ -1,6 +1,6 @@
 """
 Configuration System for Enhanced Provider Routing
-Based on OmniRoute's approach but adapted for Sangam
+Based on Smart gateway's approach but adapted for Sangam
 """
 import os
 from dataclasses import asdict, dataclass
@@ -180,7 +180,7 @@ class ConfigManager:
         provider_ids = [
             "openai", "anthropic", "nvidia", "together", 
             "groq", "openrouter", "deepseek", "mistral", 
-            "gemini", "ollama", "omniroute"
+            "gemini", "ollama", "gateway"
         ]
         
         for provider_id in provider_ids:
@@ -207,7 +207,7 @@ class ConfigManager:
     def _get_default_priority(self, provider_id: str) -> int:
         """Get default priority for provider (lower = higher priority)"""
         # Local providers get higher priority
-        local_providers = {"ollama", "omniroute"}
+        local_providers = {"ollama", "gateway"}
         if provider_id in local_providers:
             return 0
         
@@ -238,7 +238,7 @@ class ConfigManager:
             "deepseek": 1.3,    # Good coding models
             "gemini": 1.2,      # Good multimodal
             "openrouter": 1.0,  # Aggregator, variable quality
-            "omniroute": 1.0,   # Local proxy
+            "gateway": 1.0,   # Local proxy
         }
         return weights.get(provider_id, 1.0)
     
@@ -255,7 +255,7 @@ class ConfigManager:
             "nvidia": 0.0015,   # Variable
             "gemini": 0.0005,   # Cheap for basic models
             "openrouter": 0.0010, # Aggregator markup
-            "omniroute": 0.0,   # Free (local proxy)
+            "gateway": 0.0,   # Free (local proxy)
         }
         return costs.get(provider_id, 0.0010)
     
@@ -272,7 +272,7 @@ class ConfigManager:
             "nvidia": 0.8,      # Good for specific use cases
             "gemini": 0.85,     # Strong multimodal
             "openrouter": 0.7,  # Variable (depends on upstream)
-            "omniroute": 0.75,  # Depends on configured upstream
+            "gateway": 0.75,  # Depends on configured upstream
         }
         return quality.get(provider_id, 0.7)
     
@@ -289,7 +289,7 @@ class ConfigManager:
             "nvidia": 500.0,    # Fast for optimized models
             "gemini": 550.0,    # Good
             "openrouter": 1000.0, # Variable (additional hop)
-            "omniroute": 50.0,  # Very fast local proxy
+            "gateway": 50.0,  # Very fast local proxy
         }
         return latency.get(provider_id, 800.0)
     

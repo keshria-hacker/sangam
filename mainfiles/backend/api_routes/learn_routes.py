@@ -1,5 +1,5 @@
 """
-api_routes/learn_routes.py — learning mode API (OpenMAIC classroom pattern).
+api_routes/learn_routes.py — learning mode API (the classroom classroom pattern).
 
 Stateless lesson/feedback flow, gated end-to-end by FEATURE_LEARNING.
 The frontend keeps the current lesson in memory and sends it back with
@@ -7,8 +7,10 @@ the learner's answer.
 """
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
@@ -23,9 +25,18 @@ def _require_learn() -> None:
         raise HTTPException(status_code=404, detail="Learning mode is not enabled")
 
 
+class LessonOutlineSection(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+    points: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]] = Field(
+        default_factory=list, max_length=6,
+    )
+    duration_min: int = Field(default=5, ge=1, le=60)
+
+
 class LessonIn(BaseModel):
     topic: str = Field(min_length=1, max_length=500)
     model: str | None = None
+    outline: list[LessonOutlineSection] = Field(default_factory=list, max_length=12)
 
 
 class FeedbackIn(BaseModel):
@@ -72,7 +83,10 @@ async def create_lesson(
     """Teacher agent produces a structured lesson on the topic."""
     _require_learn()
     try:
-        lesson = await start_lesson(payload.topic, await _model_id(payload.model, db), db)
+        lesson = await start_lesson(
+            payload.topic, await _model_id(payload.model, db), db,
+            outline=[section.model_dump() for section in payload.outline],
+        )
     except LearnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record

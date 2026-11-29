@@ -1,5 +1,5 @@
 """
-api_routes/fit_routes.py — model fit advisor API (Batch 7, llmfit analogue).
+api_routes/fit_routes.py — model fit advisor API (Batch 7).
 
 GET  /models/hardware           host CPU/RAM/VRAM detection (VRAM unknown
                                 unless nvidia-smi answers — never guessed)
@@ -20,14 +20,16 @@ and returns no numbers — numbers are never faked.
 """
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 
 import httpx
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from .. import llm
 from ..auth import get_current_user
@@ -48,6 +50,7 @@ OLLAMA_UNREACHABLE = (
 )
 
 _PULLS: dict[str, dict] = {}
+_PULL_LOCK = threading.Lock()
 
 
 def _ollama_base() -> str:
@@ -56,7 +59,7 @@ def _ollama_base() -> str:
 
 @router.get("/models/hardware")
 async def get_hardware(user=Depends(get_current_user)):
-    return detect_hardware()
+    return await run_in_threadpool(detect_hardware)
 
 
 @router.get("/models/catalogue")
@@ -90,7 +93,7 @@ async def _latest_benchmarks(db: AsyncSession) -> dict[str, float]:
 @router.post("/models/recommend")
 async def recommend_models(payload: RecommendIn, db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    hardware = detect_hardware()
+    hardware = await run_in_threadpool(detect_hardware)
     benchmarks = await _latest_benchmarks(db)
     return {
         "hardware": hardware,
@@ -111,7 +114,7 @@ class RouteIn(BaseModel):
 
 @router.post("/models/route")
 async def route_model(payload: RouteIn, user=Depends(get_current_user)):
-    """OmniRoute strategy choice over Sangam's provider registry:
+    """Smart gateway strategy choice over Sangam's provider registry:
     returns the chosen provider + why (scores/inputs shown), or
     available=false with a reason (fail-closed never bills).
     With pin=true and a session_id, the session is pinned to the
@@ -167,16 +170,20 @@ async def benchmark_model(
             status_code=503,
             detail="No model is configured. Add a provider key or start Ollama, then try again.",
         )
-    is_local = "ollama" in model_id.lower()
+    provider_id, separator, model_name = model_id.partition("::")
+    if not separator and model_id.startswith("ollama:"):
+        provider_id, model_name = "ollama", model_id.removeprefix("ollama:")
+    is_local = provider_id == "ollama" and bool(model_name.strip())
     if not is_local and not payload.allow_remote:
         raise HTTPException(
             status_code=422,
             detail="Benchmarking is for local models unless allow_remote=true is passed explicitly.",
         )
+    stream_model_id = f"ollama::{model_name}" if is_local else model_id
     messages = [{"role": "user", "content": payload.prompt}]
     try:
         result = await run_benchmark(
-            llm.stream_completion(model_id, messages, db, max_tokens=payload.max_tokens)
+            llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens)
         )
     except HTTPException:
         raise
@@ -217,14 +224,24 @@ async def list_benchmarks(db: AsyncSession = Depends(get_db), user=Depends(get_c
 # ---------------------------------------------------------------- Ollama mgmt
 
 class OllamaPullIn(BaseModel):
-    model: str
+    model: str = Field(max_length=200)
+
+
+def _pull_key(model: str) -> str:
+    # Ollama uses the latest tag when a tag is omitted.
+    return model if ":" in model.rsplit("/", 1)[-1] else f"{model}:latest"
+
+
+def _update_pull(pull_id: str, status: str, detail: str) -> None:
+    with _PULL_LOCK:
+        _PULLS[pull_id].update(status=status, detail=detail[:500])
 
 
 def _pull_worker(pull_id: str, model: str) -> None:
-    rec = _PULLS[pull_id]
     try:
+        completed = False
         with httpx.stream(
-            "POST", f"{_ollama_base()}/api/pull", json={"name": model, "stream": True},
+            "POST", f"{_ollama_base()}/api/pull", json={"model": model, "name": model, "stream": True},
             timeout=3600,
         ) as resp:
             resp.raise_for_status()
@@ -232,49 +249,67 @@ def _pull_worker(pull_id: str, model: str) -> None:
                 if not line:
                     continue
                 try:
-                    import json as _json
-
-                    data = _json.loads(line)
+                    data = json.loads(line)
                 except ValueError:
                     continue
-                rec["status"] = data.get("status", rec["status"])
+                if not isinstance(data, dict):
+                    continue
                 if data.get("error"):
-                    rec["status"] = "error"
-                    rec["detail"] = str(data["error"])
+                    _update_pull(pull_id, "error", str(data["error"]))
                     return
-        rec["status"] = "success"
+                status = data.get("status")
+                if status == "success":
+                    completed = True
+                elif isinstance(status, str) and status:
+                    _update_pull(pull_id, "pulling", status)
+        if completed:
+            _update_pull(pull_id, "success", "")
+        else:
+            _update_pull(pull_id, "error", "Ollama ended the download before confirming success.")
     except Exception as exc:  # noqa: BLE001
-        rec["status"] = "error"
-        rec["detail"] = str(exc)
+        _update_pull(pull_id, "error", str(exc))
 
 
 @router.post("/models/ollama/pull", status_code=202)
 async def ollama_pull(payload: OllamaPullIn, user=Depends(get_current_user)):
+    model = payload.model.strip()
+    if not model:
+        raise HTTPException(status_code=422, detail="Enter a model name.")
     try:
-        resp = httpx.get(f"{_ollama_base()}/api/tags", timeout=5)
+        resp = await run_in_threadpool(httpx.get, f"{_ollama_base()}/api/tags", timeout=5)
         resp.raise_for_status()
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
-    pull_id = uuid.uuid4().hex[:12]
-    _PULLS[pull_id] = {"id": pull_id, "model": payload.model, "status": "pulling", "detail": ""}
-    thread = threading.Thread(target=_pull_worker, args=(pull_id, payload.model), daemon=True)
-    thread.start()
-    return {"id": pull_id, "model": payload.model, "status": "pulling"}
+    with _PULL_LOCK:
+        active = next((pull for pull in _PULLS.values()
+                       if pull["status"] == "pulling" and _pull_key(pull["model"]) == _pull_key(model)), None)
+        if active:
+            return dict(active)
+        pull_id = uuid.uuid4().hex[:12]
+        _PULLS[pull_id] = {"id": pull_id, "model": model, "status": "pulling", "detail": ""}
+    thread = threading.Thread(target=_pull_worker, args=(pull_id, model), daemon=True)
+    try:
+        thread.start()
+    except RuntimeError as exc:
+        _update_pull(pull_id, "error", "Could not start the download worker.")
+        raise HTTPException(status_code=503, detail="Could not start the download worker.") from exc
+    return {"id": pull_id, "model": model, "status": "pulling"}
 
 
 @router.get("/models/ollama/pulls/{pull_id}")
 async def ollama_pull_status(pull_id: str, user=Depends(get_current_user)):
-    rec = _PULLS.get(pull_id)
-    if not rec:
-        raise HTTPException(status_code=404, detail="Unknown pull id")
-    return rec
+    with _PULL_LOCK:
+        rec = _PULLS.get(pull_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Unknown pull id")
+        return dict(rec)
 
 
 @router.delete("/models/ollama/{model:path}")
 async def ollama_delete(model: str, user=Depends(get_current_user)):
     try:
-        resp = httpx.request("DELETE", f"{_ollama_base()}/api/delete",
-                             json={"name": model}, timeout=30)
+        resp = await run_in_threadpool(httpx.request, "DELETE", f"{_ollama_base()}/api/delete",
+                                       json={"model": model, "name": model}, timeout=30)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
     if resp.status_code == 404:

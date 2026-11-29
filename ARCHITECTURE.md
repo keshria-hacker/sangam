@@ -85,7 +85,7 @@
 │   │   │   ├── runs_routes.py          # /runs history
 │   │   │   ├── settings_routes.py      # /user/settings
 │   │   │   ├── memory_routes.py        # /memory*
-│   │   │   ├── omniroute_routes.py     # /omniroute/*
+│   │   │   ├── gateway_routes.py     # /gateway/*
 │   │   │   ├── features_routes.py      # /features flags
 │   │   │   ├── extensions_routes.py    # /extensions
 │   │   │   ├── media_routes.py         # /media/*
@@ -102,9 +102,9 @@
 │   │   ├── knowledge_graph.py  # Unified knowledge graph builder
 │   │   ├── graph_provenance.py # Edge provenance (EXTRACTED/INFERRED/AMBIGUOUS)
 │   │   ├── automations.py      # Automation scheduler
-│   │   ├── spec_chain.py       # Spec → plan → tasks → coverage chain (spec_wizard.py retired)
+│   │   ├── spec_chain.py       # Spec → plan → tasks → coverage chain (the retired spec wizard.py retired)
 │   │   ├── instincts.py        # Learned coding patterns (confidence-scored)
-│   │   ├── omniroute_config.py # OmniRoute gateway config
+│   │   ├── gateway_config.py # smart gateway config
 │   │   ├── feature_flags.py    # Runtime feature flags (persisted)
 │   │   ├── domain.py / response_policy.py  # Response policy rules
 │   │   ├── capability_orchestration.py  # Clarification gate
@@ -608,7 +608,7 @@ def _hash_token(token: str) -> str:
 | Mistral | `mistral` | Cloud | Yes | (none) |
 | Gemini | `gemini` | Cloud | Yes | `gemini/` |
 | Ollama | `ollama` | Local | No | `ollama/` |
-| OmniRoute | `omniroute` | Local proxy | Optional | OpenAI-compatible base URL |
+| Smart gateway | `gateway` | Local proxy | Optional | OpenAI-compatible base URL |
 
 ### 7.2 Model Discovery — Two-Tier System
 
@@ -1058,10 +1058,11 @@ OPENROUTER_API_KEY=sk-or-...
 DEEPSEEK_API_KEY=sk-...
 MISTRAL_API_KEY=...
 GEMINI_API_KEY=AIza...
-OMNIROUTE_API_KEY=...                          # optional (local proxy)
+GATEWAY_API_KEY=...                          # optional (local proxy)
 
 # --- Local Runtimes ---
 OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_AUTO_START=true        # Set false when managing the Ollama server separately
 LM_STUDIO_BASE_URL=http://localhost:1234/v1
 VLLM_BASE_URL=http://localhost:8001/v1
 
@@ -1076,42 +1077,90 @@ WEB_SEARCH_MAX_RESULTS=5
 | Method | Endpoint | Auth | Purpose |
 |--------|----------|------|---------|
 | GET | `/api/health` | **No** | Health check (public) |
-| GET | `/api/websearch?q=...` | Yes | Direct web search |
-| GET | `/api/models` | Yes | Available models (live + curated fallback) |
+| GET | `/api/version` | Yes | Report running and deployment-configured release versions |
+| GET | `/api/websearch?q=...` | Yes | Direct web search with an optional expected search provider |
+| GET | `/api/models` | Yes | Selectable models with an optional `X-Sangam-Incomplete-Providers` header for interrupted catalog refreshes |
 | GET | `/api/models/{provider}` | Yes | Per-provider model listing |
 | POST | `/api/models/inaccessible/clear` | Yes | Reset inaccessible-model markers |
-| GET | `/api/analytics/stats` | Yes | Aggregate usage stats (opt-in) |
-| GET | `/api/analytics/summary` | Yes | Quota-view summary: messages (14-day DB count) + tokens/cost (process-lifetime telemetry ledger) |
+| GET | `/api/analytics/stats` | Yes | Opt-in activity, Chat usage by provider and aggregate stream health for the signed-in account |
+| GET | `/api/analytics/summary` | Yes | Opt-in completed Chat requests, reported tokens, reply time and estimated cost in one date range |
+| POST | `/api/analytics/chat-stream` | Yes | Record opt-in counts of observed sequence gaps and slow visible reply updates without saving reply data |
 | GET | `/api/providers` | Yes | Provider status |
 | GET | `/api/providers/status` | Yes | Circuit breaker + quota states (Phase 6.4d) |
-| GET | `/api/omniroute/status` | Yes | OmniRoute gateway status |
-| POST | `/api/omniroute/config` | Yes | Save OmniRoute endpoint + key |
-| POST | `/api/omniroute/sync` | Yes | Sync models from OmniRoute |
+| GET | `/api/gateway/status` | Yes | Smart gateway status |
+| POST | `/api/gateway/config` | Yes | Save Smart gateway endpoint + key |
+| POST | `/api/gateway/sync` | Yes | Sync models from the Smart gateway |
 | POST | `/api/chat/stream` | Yes | Stream chat response (SSE) |
+| GET | `/api/chat/last-failed-turn` | Yes | Read private generation details for the last failed first turn or follow-up in a visible conversation |
 | POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve/deny tool call |
 | POST | `/api/code-agent/run` | Yes | Code agent execution (SSE) |
 | GET | `/api/designs/{project_id}/{filename}` | Yes | Design Studio generated file serving |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
-| GET | `/api/chats` | Yes | List all chats (with summaries) |
+| GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID |
 | POST | `/api/chats` | Yes | Create a chat |
 | GET | `/api/chats/{id}` | Yes | Get chat with messages |
+| PATCH | `/api/chats/{id}` | Yes | Rename or group a conversation |
+| PUT | `/api/chats/{id}/archive` | Yes | Archive or restore a conversation |
 | DELETE | `/api/chats/{id}` | Yes | Delete chat |
 | GET | `/api/chats/{id}/summary` | Yes | Rolling summary + topics |
 | GET | `/api/chats/{id}/export` | Yes | Export chat as Markdown |
+| GET | `/api/chats/{id}/share` | Yes | Read snapshot status or preview exact text, optionally for a saved message |
+| PUT | `/api/chats/{id}/share` | Yes | Publish a reviewed project conversation or message snapshot |
+| DELETE | `/api/chats/{id}/share` | Yes | Revoke the account's active conversation or message snapshot |
+| GET | `/api/privacy/chat-shares` | Yes | List active snapshot metadata without bearer tokens |
+| GET | `/api/chats/shared` | No | Open the text-only recipient page |
+| POST | `/api/chats/shared` | No | Read a snapshot using its unexpired bearer token in the request body |
 | POST | `/api/chats/{id}/messages` | Yes | Append message (used by Agent mode) |
+| POST | `/api/chats/{id}/messages/{message_id}/artifacts/{position}` | Yes | Save or reopen one generated artifact from the saved reply. Links are private to the account and retain the original revision. |
+| POST | `/api/chats/{id}/messages/{message_id}/document` | Yes | Save a reply once, or reopen the same account's existing Documents artifact |
+| POST | `/api/chats/{id}/messages/{message_id}/code-document` | Yes | Save or reopen the same rendered code selection as a private Documents artifact |
+| GET | `/api/chats/{id}/messages/{message_id}/attachments/{attachment_id}` | Yes | Read an uploaded-file preview or stored input or generated media linked to a visible chat message |
+| GET | `/api/chats/{id}/messages/{message_id}/last-failure` | Yes | Read the current account's last failed regeneration of a saved reply |
+| POST | `/api/chats/{id}/branches` | Yes | Create a conversation from a saved message prefix, with an optional edited prompt |
+| GET | `/api/chats/{id}/instructions` | Yes | Read conversation instructions, saved memory and archive review preferences |
+| PUT | `/api/chats/{id}/instructions` | Yes | Update conversation preferences with the previously read values |
+| GET | `/api/privacy/archive-review` | Yes | List archived conversations due for manual retention review |
+| PUT | `/api/messages/{id}/labels` | Yes | Update an individual message's pin, favorite and tags |
 | POST | `/api/messages/{id}/feedback` | Yes | Message quality feedback (up/down + note) |
-| POST | `/api/files` | Yes | Upload document |
+| POST | `/api/files` | Yes | Upload a document and optionally link it to a project |
+| GET | `/api/files` | Yes | Search paginated upload metadata with an optional owned project filter |
+| GET | `/api/files/{id}/preview` | Yes | Read a bounded extracted-text preview |
+| GET | `/api/files/{id}/download` | Yes | Download the original bytes of an owned upload |
+| DELETE | `/api/files/{id}` | Yes | Delete an owned upload and its search chunks. Incomplete cleanup after a deletion commits returns `file_cleanup_pending`. |
+| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account |
+| POST | `/api/projects` | Yes | Create a project with optional Chat instructions, memory, default model and model-tool setting |
+| POST | `/api/projects/import` | Yes | Restore a version 1 or 2 snapshot into a new project |
+| GET | `/api/projects/{id}` | Yes | Read project settings and linked sources |
+| GET | `/api/projects/{id}/search` | Yes | Search project conversations, files, saved documents, notes and webpages |
+| GET | `/api/projects/{id}/export` | Yes | Download a project transcript and source manifest, optionally with saved source text, memory, source settings and the project plan |
+| PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision |
+| PUT | `/api/projects/{id}/archive` | Yes | Archive or restore a project and keep its sources |
+| GET | `/api/projects/{id}/deletion-review` | Yes | Review project deletion counts and the current review revision |
+| DELETE | `/api/projects/{id}` | Yes | Confirm reviewed deletion, revoke project shares and retain conversations privately |
+| PUT | `/api/projects/{id}/source-settings/{kind}/{source_id}` | Yes | Set priority and trust for a linked source |
+| PUT | `/api/projects/{id}/chats/{chat_id}` | Yes | Assign or remove a conversation |
+| POST | `/api/projects/{id}/chats/{chat_id}/replies/{message_id}/document` | Yes | Save a reply as a reusable Document in its project |
+| GET | `/api/projects/{id}/plan` | Yes | Read project tasks, milestones, progress and the next task |
+| POST | `/api/projects/{id}/plan` | Yes | Create a task or milestone |
+| PUT | `/api/projects/{id}/plan/{item_id}` | Yes | Update a task or milestone with an expected revision |
+| DELETE | `/api/projects/{id}/plan/{item_id}` | Yes | Delete a task or milestone with an expected revision |
+| PUT | `/api/projects/{id}/files/{file_id}` | Yes | Add or remove a file reference |
+| PUT | `/api/projects/{id}/documents/{artifact_id}` | Yes | Add or remove a saved document reference |
+| GET | `/api/projects/{id}/note-options` | Yes | Find eligible notebook notes by title or notebook name |
+| PUT | `/api/projects/{id}/notes/{note_id}` | Yes | Add or remove a notebook note reference |
+| GET | `/api/projects/{id}/webpage-options` | Yes | Find eligible saved notebook webpages by URL or notebook name |
+| PUT | `/api/projects/{id}/webpages/{source_id}` | Yes | Add or remove a saved webpage reference |
 | POST | `/api/media/upload` | Yes | Upload image/audio, returns attachment |
 | GET | `/api/media/{media_id}` | Yes | Serve stored media file |
 | GET | `/api/user/settings` | Yes | Get all settings (Phase 2) |
 | PUT | `/api/user/settings` | Yes | Update settings |
-| GET | `/api/memory` | Yes | List/search memories (ranked) |
+| GET | `/api/memory` | Yes | List or rank saved memories visible to this account, including installation memories |
 | POST | `/api/memory` | Yes | Save a memory |
-| DELETE | `/api/memory/{id}` | Yes | Forget a memory |
-| GET | `/api/memory/stats` | Yes | Memory totals by kind |
+| DELETE | `/api/memory/{id}` | Yes | Forget a visible memory |
+| GET | `/api/memory/stats` | Yes | Count visible saved memories by kind |
 | POST | `/api/memory/consolidate` | Yes | Decay + prune stale memories |
-| PUT | `/api/memory/{id}/move` | Yes | Move memory to room/drawer |
+| PUT | `/api/memory/{id}/move` | Yes | Move a visible memory to a group or folder while retaining its ID |
 | GET | `/api/memory/rooms` | Yes | Rooms/drawers hierarchy + counts |
 | GET | `/api/memory/rooms/{room}/{drawer}` | Yes | Memories in one room/drawer |
 | POST | `/api/memory/extract` | Yes | On-demand LLM fact extraction, saved as semantic memories (Batch 4) |
@@ -1120,8 +1169,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/memory/entities/extract` | Yes | LLM extraction + entity/relation upsert, heuristic fallback without a model (Batch 4) |
 | POST | `/api/memory/transcripts` | Yes | Store a verbatim transcript message, no cap (Batch 4) |
 | GET | `/api/memory/transcripts` | Yes | List transcripts, newest first (Batch 4) |
-| PUT | `/api/memory/{id}` | Yes | PATCH-style memory update, absent fields kept (Batch 4) |
-| POST | `/api/memory/reflect` | Yes | Reflect over recalled memories + timelines, stored as a semantic memory; 503 without a model (Batch 4) |
+| PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory |
+| POST | `/api/memory/reflect` | Yes | Read-only reflection over visible account memories and entity timelines, with 503 when unavailable |
 | POST | `/api/notebooks` | Yes | Create a notebook (Batch 4) |
 | GET | `/api/notebooks` | Yes | List notebooks (Batch 4) |
 | GET | `/api/notebooks/{id}` | Yes | Get a notebook (Batch 4) |
@@ -1146,16 +1195,19 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/settings/providers/{id}/key` | Yes | Remove API key |
 | GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
-| GET | `/api/knowledge/search` | Yes | Search across memories, docs, code, chats |
+| GET | `/api/knowledge/search` | Yes | Search visible saved memories, document filenames and conversation text |
+| GET | `/api/knowledge/memory/{memory_id}` | Yes | Preview a saved memory visible to the current account |
 | GET | `/api/knowledge/retrieve` | Yes | Hybrid retrieval over documents (Phase 2) |
 | POST | `/api/knowledge/ingest-url` | Yes | Ingest a public page as a document (Phase 2) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
+| POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
 | GET | `/api/workflows` | Yes | List workflows (Phase 3) |
 | GET | `/api/workflows/{id}` | Yes | Get workflow (Phase 3) |
 | PUT | `/api/workflows/{id}` | Yes | Update workflow, version bumps on definition change (Phase 3) |
 | DELETE | `/api/workflows/{id}` | Yes | Delete workflow (Phase 3) |
 | POST | `/api/workflows/{id}/run` | Yes | Run workflow manually (Phase 3) |
 | GET | `/api/workflows/{id}/runs` | Yes | List workflow runs (Phase 3) |
+| GET | `/api/workflow-runs` | Yes | Recent workflow run summaries for the signed-in account |
 | POST | `/api/workflows/{id}/runs/{run_id}/replay` | Yes | Replay a run with the same input (Phase 3) |
 | POST | `/api/workflows/{id}/webhook` | Yes | Webhook trigger, token-authenticated (Phase 3) |
 | POST | `/api/media-jobs` | Yes | Create a media worker job, runs in background (Phase 4) |
@@ -1198,8 +1250,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/security/runs/{run_id}/findings` | Yes | List findings (Batch 2) |
 | POST | `/api/security/findings/{finding_id}/validate` | Yes | Set validation verdict (Batch 2) |
 | POST | `/api/security/runs/{run_id}/report` | Yes | Gated report (refuses unless findings PASS) (Batch 2) |
-| GET | `/api/memory/export` | Yes | Export memories as JSON download (Phase 2) |
-| POST | `/api/memory/forget` | Yes | Bulk forget memories by filter, confirm required (Phase 2) |
+| GET | `/api/memory/export` | Yes | Export up to 200 visible memories as JSON |
+| POST | `/api/memory/forget` | Yes | Bulk forget visible memories by filter, with confirmation required |
 | GET | `/api/agents` | Yes | List custom agents (Phase 3) |
 | POST | `/api/agents` | Yes | Create custom agent |
 | GET | `/api/agents/{id}` | Yes | Get agent |
@@ -1210,19 +1262,20 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/teams/run` | Yes | Run team (fan-out/fan-in) |
 | POST | `/api/teams/run/stream` | Yes | Stream team run (SSE per specialist, Phase 6.4a) |
 | POST | `/api/teams/retry-agent` | Yes | Retry single specialist |
-| POST | `/api/teams/stop-agent` | Yes | Stop one specialist mid-stream |
+| POST | `/api/teams/stop-agent` | Yes | Stop one specialist in the caller's active team run |
 | GET | `/api/runs` | Yes | Agent run history |
 | POST | `/api/runs` | Yes | Record a completed agent run |
-| GET | `/api/runs/live` | Yes | Live run plane (Phase 1 Runs centre) |
+| GET | `/api/runs/live` | Yes | Current account run records with an active-only filter for Activity |
 | GET | `/api/runs/{run_id}` | Yes | Run detail with steps |
-| GET | `/api/artifacts` | Yes | List artifacts (Phase 4) |
+| GET | `/api/artifacts` | Yes | List artifacts with optional type, title and current-content filters |
 | POST | `/api/artifacts` | Yes | Create artifact |
 | GET | `/api/artifacts/{id}` | Yes | Get artifact |
 | PUT | `/api/artifacts/{id}` | Yes | Update artifact (new version) |
 | DELETE | `/api/artifacts/{id}` | Yes | Delete artifact |
 | GET | `/api/artifacts/{id}/versions` | Yes | Version history |
-| POST | `/api/artifacts/{id}/signed-url` | Yes | Signed download URL, 15 min (Phase 1) |
-| GET | `/api/artifacts/download` | No | Signed-token download, no session (Phase 1) |
+| GET | `/api/artifacts/{id}/diff` | Yes | Compare source from two saved revisions of the same artifact |
+| POST | `/api/artifacts/{id}/signed-url` | Yes | Create a 15-minute download link, optionally pinned to the saved revision |
+| GET | `/api/artifacts/download` | No | Download an artifact revision with a valid signed token |
 | POST | `/api/artifacts/retention/prune` | Yes | Delete stale artifacts, explicit only (Phase 1) |
 | POST | `/api/spec/build` | Yes | Build spec from prompt (Phase 4) |
 | POST | `/api/spec/to-task` | Yes | Convert spec to task |
@@ -1236,7 +1289,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE) |
 | POST | `/api/routing/evaluate` | Yes | Evaluate routing rules on a message |
-| POST | `/api/arena/vote` | Yes | Record Arena vote |
+| POST | `/api/arena/vote` | Yes | Record an account's Arena vote and accept an optional retry key |
 | GET | `/api/arena/leaderboard` | Yes | Win rates by model |
 | POST | `/api/voice/tts` | Yes | Text-to-speech |
 | POST | `/api/voice/stt` | Yes | Speech-to-text |
@@ -1244,7 +1297,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/voice/status` | Yes | Voice engine status |
 | POST | `/api/image/generate` | Yes | Generate image |
 | GET | `/api/image/status` | Yes | Image engine status |
-| POST | `/api/learn/lesson` | Yes | Generate lesson |
+| POST | `/api/learn/lesson` | Yes | Generate a lesson, optionally using a validated learner-edited outline |
 | POST | `/api/learn/feedback` | Yes | Tutor feedback |
 | POST | `/api/learn/outline` | Yes | Generate lesson outline |
 | POST | `/api/learn/quiz` | Yes | Generate lesson quiz |
@@ -1304,7 +1357,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/models/hardware` | Yes | Host CPU/RAM/VRAM detection; VRAM unknown unless nvidia-smi answers (Batch 7) |
 | GET | `/api/models/catalogue` | Yes | Built-in model catalogue estimates, embeddings marked non-runnable (Batch 7) |
 | POST | `/api/models/recommend` | Yes | Ranked fit/speed/quality/context recommendations (Batch 7); Batch 13 adds shown per-use-case weights, weighted scores, bandwidth speed estimate, measured-benchmark override |
-| POST | `/api/models/route` | Yes | OmniRoute-style strategy choice (priority / cost-optimized / headroom / quota-weighted / round-robin / fail-closed) with reasons + session pinning (Batch 13) |
+| POST | `/api/models/route` | Yes | smart-gateway strategy choice (priority / cost-optimized / headroom / quota-weighted / round-robin / fail-closed) with reasons + session pinning (Batch 13) |
 | POST | `/api/models/benchmark` | Yes | Timed generation via provider stream; local-only unless allow_remote=true (Batch 7) |
 | GET | `/api/models/benchmarks` | Yes | Stored benchmark results, newest first (Batch 7) |
 | POST | `/api/models/ollama/pull` | Yes | Start an Ollama pull (202 + poll id) (Batch 7) |
@@ -1312,7 +1365,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/models/ollama/{model}` | Yes | Delete an Ollama model (Batch 7) |
 | POST | `/api/quality/lint` | Yes | Offline deterministic grammar/spell/repetition lint, candidate issues only (Batch 7) |
 | GET | `/api/quality/adhd-style` | Yes | Prompt-level ADHD style block; wired into chat behind adhdFriendly (Deep-read Wave-1) |
-| POST | `/api/quality/check` | Yes | Ponytail-shaped ranked findings (must-fix first, fix + if-skipped, not-checked footer); detect-only (Batch 13) |
+| POST | `/api/quality/check` | Yes | ranked findings-shaped ranked findings (must-fix first, fix + if-skipped, not-checked footer); detect-only (Batch 13) |
 | POST | `/api/quality/humanize` | Yes | Natural rewrite for readability only; states it does not evade AI detectors (Batch 13) |
 | POST | `/api/quality/report` | Yes | Per-message quality report: readability, slop, structure, lint count, ADHD pre-send check (Batch 13) |
 | GET | `/api/diagrams/catalogue` | Yes | Editorial diagram templates (13 types) (Batch 7) |
@@ -1327,7 +1380,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/image/outpaint` | Yes | Outpaint with a border mask via engine edits (422 if unsupported) (Batch 7) |
 | POST | `/api/image/image-prompt` | Yes | Image-prompt (img2img) via engine edits (422 if unsupported) (Batch 7) |
 | POST | `/api/image/describe` | Yes | Describe an image via a vision chat model; 503 with no model (Batch 7) |
-| GET | `/api/code-graph/find-code` | Yes | Graft-style code search, lexical + PageRank re-rank (Deep-read Wave-2) |
+| GET | `/api/code-graph/find-code` | Yes | symbol-search layer-style code search, lexical + PageRank re-rank (Deep-read Wave-2) |
 | GET | `/api/code-graph/file-api` | Yes | File-scoped code API (Deep-read Wave-2) |
 | GET | `/api/code-graph/find-all` | Yes | Find all symbols matching a pattern (Deep-read Wave-2) |
 | GET | `/api/code-graph/repo-map` | Yes | Repository map: clusters/hubs/hotspots (Deep-read Wave-2) |
@@ -1341,8 +1394,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/knowledge/graph/check` | Yes | Fingerprint drift vs the cached code graph (Deep-read Wave-2) |
 | GET | `/api/devices/discovery` | Yes | mDNS LAN discovery; 403 unless LAN_ENABLED (Deep-read Wave-2) |
 | GET | `/api/system/doctor` | Yes | System health report with fix hints, never 500s (Deep-read Wave-2) |
-| GET | `/api/engineering/{spec_id}/chain` | Yes | Spec-kit chain state for a spec (Deep-read Wave-2) |
-| POST | `/api/engineering/{spec_id}/chain/advance` | Yes | Advance the spec-kit chain stage (Deep-read Wave-2) |
+| GET | `/api/engineering/{spec_id}/chain` | Yes | the spec chain chain state for a spec (Deep-read Wave-2) |
+| POST | `/api/engineering/{spec_id}/chain/advance` | Yes | Advance the the spec chain chain stage (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/finish` | Yes | Finish chain; gated on package-referencing review verdicts (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review-package` | Yes | Build a BASE/HEAD diff review package; 422 on empty diff (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}` | Yes | Spec or quality review over a review package (Deep-read Wave-2) |
@@ -1408,7 +1461,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/teams/worktrees/run` | Yes | Run an argv command inside a worktree (Deep-read Wave-2) |
 | POST | `/api/teams/worktrees/annotate` | Yes | Validate diff-line review comments against a diff (Deep-read Wave-2) |
 | GET | `/api/knowledge/catalogue` | Yes | Curated MCP-server + LLM-pattern catalogue (Batch 9) |
-| POST | `/api/knowledge/packs` | Yes | Repomix-style workspace pack (Batch 9) |
+| POST | `/api/knowledge/packs` | Yes | the workspace pack-style workspace pack (Batch 9) |
 | POST | `/api/knowledge/code-map/refresh` | Yes | Refresh code memory if stale (Batch 9) |
 | POST | `/api/knowledge/code-map/change-impact` | Yes | Callers + tests + layers for a symbol (Batch 9) |
 | POST | `/api/knowledge/code-map/analysis` | Yes | Code-map analysis incl. hubs + surprising links (Batch 9) |
@@ -1418,13 +1471,15 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/memory/observations/{id}` | Yes | One observation (Batch 9) |
 | POST | `/api/memory/observations/{id}/refine` | Yes | Strengthen/weaken an observation (Batch 9) |
 | POST | `/api/memory/observations/{id}/supersede` | Yes | Supersede an observation (Batch 9) |
-| POST | `/api/memory/ops/preview` | Yes | mem0-style ops preview, never writes (Batch 9) |
+| POST | `/api/memory/ops/preview` | Yes | memory-op ops preview, never writes (Batch 9) |
 | POST | `/api/memory/ops/apply` | Yes | Apply previewed ops (confirm + known ids only) (Batch 9) |
 | GET | `/api/memory/notes` | Yes | Browsable Markdown memory notes (Batch 9) |
 | POST | `/api/memory/notes` | Yes | Write a dated, typed Markdown memory note (Batch 9) |
 | GET | `/api/memory/notes/{id}` | Yes | One Markdown memory note (Batch 9) |
 | POST | `/api/memory/notes/normalize` | Yes | Merge duplicate Markdown notes, with report (Batch 9) |
+| GET | `/api/research/search-provider` | Yes | Effective search provider and the account's web-search preference |
 | POST | `/api/research/jobs` | Yes | Create a deep-research job (Batch 9) |
+| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
 | POST | `/api/research/jobs/{id}/report` | Yes | Cited report (422 on uncited claims) (Batch 9) |
@@ -1459,11 +1514,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/skills/{name}/bootstrap` | Yes | Approval-gated bootstrap skill body (Batch 10) |
 
 | GET | `/api/devqa/node-catalogue` | Yes | Typed workflow node catalogue (Batch 12) |
-| GET | `/api/devqa/workflow-templates` | Yes | Dify-style starter graphs: chatbot / agent / workflow (Batch 12) |
+| GET | `/api/devqa/workflow-templates` | Yes | workflow depth-style starter graphs: chatbot / agent / workflow (Batch 12) |
 | GET | `/api/devqa/workflow-templates/{name}` | Yes | One starter graph (Batch 12) |
 | POST | `/api/devqa/workflows/validate` | Yes | Strict workflow validation incl. variable-pool scoping (Batch 12) |
 | POST | `/api/devqa/workflows/{workflow_id}/runs/{run_id}/resume` | Yes | Resume an awaiting_input run, exactly once (Batch 12) |
-| POST | `/api/devqa/spec/constitution/check` | Yes | Spec-kit constitution gate (keyword-overlap heuristic) (Batch 12) |
+| POST | `/api/devqa/spec/constitution/check` | Yes | the spec chain constitution gate (keyword-overlap heuristic) (Batch 12) |
 | POST | `/api/devqa/spec/mvp-order` | Yes | P1-only MVP task order with dependency checks (Batch 12) |
 | POST | `/api/devqa/crawl/order` | Yes | Crawl frontier order: bfs / dfs / best_first (Batch 12) |
 | POST | `/api/devqa/crawl/filter` | Yes | Crawl FilterChain: content_type / domain / keyword (Batch 12) |
@@ -1488,11 +1543,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/devqa/platform/services` | Yes | List registered services (Batch 12) |
 | POST | `/api/devqa/platform/services/{service_id}/check` | Yes | Probe a service now, record in uptime history (Batch 12) |
 | GET | `/api/devqa/platform/services/{service_id}/uptime` | Yes | Uptime summary (unknown until checks exist) (Batch 12) |
-| POST | `/api/devqa/platform/notifications/webhook` | Yes | Gotify-shaped webhook-in (secret-gated inbox) (Batch 12) |
+| POST | `/api/devqa/platform/notifications/webhook` | Yes | webhook inbox-shaped webhook-in (secret-gated inbox) (Batch 12) |
 | GET | `/api/devqa/platform/notifications` | Yes | In-app notification inbox (Batch 12) |
 | POST | `/api/devqa/platform/notifications/{note_id}/read` | Yes | Mark a notification read (Batch 12) |
-| GET | `/api/devqa/platform/vm-profiles` | Yes | Quickemu-style VM profiles, documented configs only (Batch 12) |
-| GET | `/api/devqa/platform/winutil-catalog` | Yes | Winutil safe half: read-only checks + documented tweaks (Batch 12) |
+| GET | `/api/devqa/platform/vm-profiles` | Yes | pre-flight gates-style VM profiles, documented configs only (Batch 12) |
+| GET | `/api/devqa/platform/platform-checks-catalog` | Yes | safe half of the platform checks: read-only checks + documented tweaks (Batch 12) |
 | POST | `/api/devqa/platform/analytics/event` | Yes | Taxonomy-validated analytics event (Batch 12) |
 | POST | `/api/devqa/platform/analytics/funnel` | Yes | Simple session funnel over supplied events (Batch 12) |
 | GET | `/api/devqa/chat/prompt-templates` | Yes | Prompt template library (Batch 12) |

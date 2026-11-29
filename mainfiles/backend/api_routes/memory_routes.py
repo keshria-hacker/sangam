@@ -1,28 +1,32 @@
 """
 api_routes/memory_routes.py — long-term memory management API.
 
-MemPalace-inspired: typed memories (episodic/semantic/procedural) with
+Sangam-native: typed memories (episodic/semantic/procedural) with
 importance-ranked recall, user-curated via these endpoints.
 """
 from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import get_current_user
+from ..database import get_db
 from ..memory import (
     MemoryKind,
     MemoryRecord,
     consolidate,
     delete_memory,
-    get_memory,
     list_memories,
     memory_stats,
     recall,
     save_memory,
 )
+from ..memory.store import update_memory
 from .common import router
+from .memory_access import require_visible_memory, visible_memory_filters
 
 
 class MemoryIn(BaseModel):
@@ -66,22 +70,26 @@ async def search_memories(
     q: str = "",
     kind: Literal["episodic", "semantic", "procedural"] | None = None,
     limit: int = 20,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """Search memories (q) or list recent ones. Ranked best-first on search."""
     limit = min(max(1, limit), 100)
     kinds = [MemoryKind(kind)] if kind else None
+    scope = await visible_memory_filters(db, user.id)
     if q.strip():
-        records = await recall(q, top_k=limit, kinds=kinds, touch=False)
+        records = await recall(q, top_k=limit, kinds=kinds, touch=False, **scope)
         return [MemoryOut.from_record(r, with_score=True) for r in records]
-    records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=limit)
+    records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=limit, **scope)
     return [MemoryOut.from_record(r) for r in records]
 
 
 @router.post("/memory", response_model=MemoryOut, status_code=201)
-async def create_memory(payload: MemoryIn):
+async def create_memory(payload: MemoryIn, user=Depends(get_current_user)):
     """Explicitly save a memory (the user telling Sangam to remember)."""
     record = await save_memory(
         payload.content,
+        user_id=user.id,
         kind=MemoryKind(payload.kind),
         importance=payload.importance if payload.importance is not None else 0.9,
         room=payload.room,
@@ -93,20 +101,21 @@ async def create_memory(payload: MemoryIn):
 
 
 @router.get("/memory/export")
-async def export_memories(kind: Literal["episodic", "semantic", "procedural"] | None = None):
+async def export_memories(kind: Literal["episodic", "semantic", "procedural"] | None = None,
+                          db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Export memories as a JSON download (local-first portability).
 
     Returns stored memories (or one kind) as a JSON array with a
     download filename. Honest limit: the memory store caps listings
-    at 200, so an export covers the 200 most-recent memories, not an
-    unbounded archive — the same cap the rooms view already uses.
+    at 200, so an export covers up to 200 visible memories.
     This is the user's own data leaving through their own
     authenticated session — the same protection as the rest of the
     memory API.
     """
     from fastapi.responses import JSONResponse
 
-    records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=10000)
+    scope = await visible_memory_filters(db, user.id)
+    records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=200, **scope)
     payload = [
         {
             "id": r.id,
@@ -123,7 +132,8 @@ async def export_memories(kind: Literal["episodic", "semantic", "procedural"] | 
     ]
     return JSONResponse(
         content=payload,
-        headers={"Content-Disposition": "attachment; filename=sangam-memories.json"},
+        headers={"Content-Disposition": "attachment; filename=sangam-memories.json",
+                 "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -135,7 +145,7 @@ class MemoryForgetIn(BaseModel):
 
 
 @router.post("/memory/forget")
-async def forget_memories(payload: MemoryForgetIn):
+async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Bulk forget by filter. Two guards against accidents: at least
     one filter must be given (no wipe-all), and ``confirm: true`` is
     required. Returns the deleted count and ids."""
@@ -148,9 +158,8 @@ async def forget_memories(payload: MemoryForgetIn):
     cutoff = None
     if payload.older_than_days is not None:
         cutoff = datetime.now(timezone.utc) - timedelta(days=payload.older_than_days)
-    records = await list_memories(
-        kind=MemoryKind(payload.kind) if payload.kind else None, limit=10000
-    )
+    scope = await visible_memory_filters(db, user.id)
+    records = await list_memories(kind=MemoryKind(payload.kind) if payload.kind else None, limit=200, **scope)
     deleted: list[str] = []
     for r in records:
         if payload.room is not None and (r.room or "default") != payload.room:
@@ -167,26 +176,24 @@ async def forget_memories(payload: MemoryForgetIn):
 
 
 @router.get("/memory/stats")
-async def get_memory_stats():
+async def get_memory_stats(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Totals by kind for the settings UI."""
-    return await memory_stats()
+    return await memory_stats(**await visible_memory_filters(db, user.id))
 
 
 @router.delete("/memory/{memory_id}")
-async def remove_memory(memory_id: str):
+async def remove_memory(memory_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Forget one memory by id."""
-    record = await get_memory(memory_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="Memory not found")
+    await require_visible_memory(db, user.id, memory_id)
     if not await delete_memory(memory_id):
         raise HTTPException(status_code=500, detail="Could not delete memory")
     return {"deleted": memory_id}
 
 
 @router.post("/memory/consolidate")
-async def run_consolidation():
+async def run_consolidation(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Decay stale memories and prune dead ones. Safe to run on a schedule."""
-    return await consolidate()
+    return await consolidate(**await visible_memory_filters(db, user.id))
 
 
 class MemoryMoveIn(BaseModel):
@@ -195,14 +202,12 @@ class MemoryMoveIn(BaseModel):
 
 
 @router.get("/memory/rooms")
-async def get_memory_rooms():
+async def get_memory_rooms(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Get the rooms/drawers hierarchy with memory counts.
 
     Returns: {rooms: [{name, drawers: [{name, count}], total}]}
     """
-    from ..memory import list_memories
-
-    records = await list_memories(limit=10000)
+    records = await list_memories(limit=200, **await visible_memory_filters(db, user.id))
     rooms: dict[str, dict[str, int]] = {}
     for r in records:
         room = r.room or "default"
@@ -226,36 +231,21 @@ async def get_memory_rooms():
 
 
 @router.get("/memory/rooms/{room}/{drawer}")
-async def get_drawer_memories(room: str, drawer: str, limit: int = 50):
+async def get_drawer_memories(room: str, drawer: str, limit: int = 50,
+                              db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """List memories in a specific room/drawer."""
-    from ..memory import list_memories
-
-    records = await list_memories(limit=10000)
+    records = await list_memories(limit=200, **await visible_memory_filters(db, user.id))
     filtered = [r for r in records if (r.room or "default") == room and (r.drawer or "general") == drawer]
     filtered = filtered[: min(max(1, limit), 200)]
     return [MemoryOut.from_record(r) for r in filtered]
 
 
 @router.put("/memory/{memory_id}/move")
-async def move_memory(memory_id: str, payload: MemoryMoveIn):
+async def move_memory(memory_id: str, payload: MemoryMoveIn,
+                      db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Move a memory to a different room/drawer."""
-    from ..memory import get_memory, save_memory, delete_memory
-
-    record = await get_memory(memory_id)
-    if not record:
-        raise HTTPException(status_code=404, detail="Memory not found")
-    # Update room/drawer by re-saving (ChromaDB metadata is immutable on update)
-    record.room = payload.room
-    record.drawer = payload.drawer
-    await delete_memory(memory_id)
-    new_record = await save_memory(
-        record.content,
-        kind=record.kind,
-        importance=record.importance,
-        chat_id=record.chat_id,
-        room=record.room,
-        drawer=record.drawer,
-    )
-    if not new_record:
+    await require_visible_memory(db, user.id, memory_id)
+    updated = await update_memory(memory_id, room=payload.room, drawer=payload.drawer)
+    if not updated:
         raise HTTPException(status_code=500, detail="Could not move memory")
-    return MemoryOut.from_record(new_record)
+    return MemoryOut.from_record(updated)

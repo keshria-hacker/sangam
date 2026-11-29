@@ -1,9 +1,9 @@
 """
 backend/image_ops.py — image operations on the engine abstraction
-(Batch 7, Fooocus feature set minus FaceSwap).
+(Batch 7, local diffusion feature set minus FaceSwap).
 
 Capability matrix (mirrors image_gen/engines.py docstring):
-  op            openai engine                   fooocus engine
+  op            openai engine                   local diffusion engine
   vary          variations() API call           unsupported -> 422
   upscale       API does not offer it           unsupported
                 -> Pillow lanczos local resize, labelled "local resize,

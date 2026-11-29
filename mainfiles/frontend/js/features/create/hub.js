@@ -7,13 +7,19 @@
 import { apiFetch, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
-import { renderMarkdown } from '../../shared/markdown.js';
+import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { renderDataChart } from '../chat/data_chart.js';
+import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
+import { wireRevisionDiff } from './revision_diff.js';
 
 console.log('[Module] create/hub.js loaded');
 
 const TYPE_META = {
   doc:     { label: 'Document',    icon: 'fa-file-lines',     placeholder: 'Untitled document' },
   diagram: { label: 'Diagram',     icon: 'fa-diagram-project', placeholder: 'Untitled diagram' },
+  chart:   { label: 'Bar chart',   icon: 'fa-chart-bar',       placeholder: 'Untitled chart' },
   code:    { label: 'Code file', icon: 'fa-code',           placeholder: 'Untitled code file' },
   html:    { label: 'HTML page',   icon: 'fa-globe',           placeholder: 'Untitled page' },
   design:  { label: 'Design system', icon: 'fa-palette',       placeholder: 'Untitled design system' },
@@ -67,315 +73,568 @@ const TEMPLATES = [
   },
 ];
 
-// --- module state (one hub instance per mount) ---
-let root = null;
-let artifacts = [];
-let editing = null;   // {id, title, type, language, content, version, dirty}
-let viewVersion = null; // when viewing an old version: {version, content}
-let docClickWired = false; // guard: document-level menu closers are wired once
+let docClickWired = false;
 
-/** Close any open dropdown menus in the hub. Idempotent. */
 function closeAllMenus() {
-  root?.querySelectorAll('.create-new-menu').forEach((m) => m.classList.add('hidden'));
+  document.querySelectorAll('.create-new-menu').forEach((menu) => {
+    menu.classList.add('hidden');
+    menu.parentElement?.querySelector('#ceVersions')?.setAttribute('aria-expanded', 'false');
+  });
 }
 
 function wireDocClickOnce() {
   if (docClickWired) return;
   docClickWired = true;
-  document.addEventListener('click', () => closeAllMenus());
+  document.addEventListener('click', closeAllMenus);
+  window.addEventListener('beforeunload', (event) => {
+    const unsaved = [...document.querySelectorAll('[data-document-dirty="true"]')];
+    if (!unsaved.length || (unsaved.every((root) => root.dataset.documentRecoverable === 'true') && saveDocumentDrafts())) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+  window.addEventListener('pagehide', saveDocumentDrafts);
 }
 
-async function renderDocumentsView(bodyEl) {
-  root = bodyEl;
-  editing = null;
-  viewVersion = null;
-  bodyEl.innerHTML = `
-    <div class="create-hub">
-      <div class="hub-header create-hub-header">
-        <div class="create-new-wrap">
-          <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New <i class="fa-solid fa-chevron-down"></i></button>
-          <div class="create-new-menu hidden" id="createNewMenu" role="menu">
-            ${Object.entries(TYPE_META).map(([k, m]) => `
-              <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
-          </div>
-        </div>
+async function renderSavedRevision(root, artifactId, revisionId) {
+  const query = new URLSearchParams({ revision_id: revisionId });
+  const artifact = await (await apiFetch(`/artifacts/${encodeURIComponent(artifactId)}?${query}`)).json();
+  if (!root.isConnected) return;
+  if (artifact.revision_id !== revisionId || artifact.id !== artifactId) {
+    throw new Error('The saved revision did not match this request.');
+  }
+  const supported = Object.hasOwn(TYPE_META, artifact.type);
+  const type = supported ? TYPE_META[artifact.type] : TYPE_META.doc;
+  const sourceOnly = !supported || artifact.type === 'html';
+  root.innerHTML = `
+    <section class="create-editor create-saved-revision">
+      <header class="create-ed-bar">
+        <h2></h2>
+        <span class="settings-hint">Version ${escapeHtml(String(artifact.version))} · Read-only</span>
+        <button type="button" class="btn-secondary btn-sm" data-open-current>Open document editor</button>
+      </header>
+      <details class="revision-diff">
+        <summary>Compare revisions</summary>
+        <form class="revision-diff-controls" hidden>
+          <label>Compare with <select class="provider-key-input" required></select></label>
+          <button class="btn-secondary btn-sm" type="submit">Show changes</button>
+        </form>
+        <p role="status" class="settings-hint"></p>
+        <button class="btn-secondary btn-sm" type="button" data-retry-versions hidden>Retry version list</button>
+        <pre class="artifact-source" role="region" aria-label="Source changes" tabindex="0" hidden></pre>
+      </details>
+      <div class="${sourceOnly ? '' : 'create-ed-split'}">
+        <textarea class="create-ed-input" readonly aria-label="${type.label} revision source" spellcheck="false"></textarea>
+        ${sourceOnly ? '' : `<div class="create-ed-preview" role="region" aria-label="${type.label} revision preview"></div>`}
       </div>
-      <div id="createEditorWrap"></div>
-      <div id="createListWrap">
-        <h4 class="hub-section-title">Start from a template</h4>
-        <div class="hub-grid" id="createTemplates"></div>
-        <h4 class="hub-section-title">My artifacts</h4>
-        <div class="hub-grid" id="createGrid"><p class="settings-hint">Loading…</p></div>
-      </div>
-    </div>`;
-
-  wireNewMenu();
-  renderTemplates();
-  await loadArtifacts();
-}
-
-function wireNewMenu() {
-  wireDocClickOnce();
-  const btn = root.querySelector('#createNewBtn');
-  const menu = root.querySelector('#createNewMenu');
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const wasHidden = menu.classList.contains('hidden');
-    closeAllMenus();
-    if (wasHidden) menu.classList.remove('hidden');
-  });
-  menu.querySelectorAll('[data-newtype]').forEach((b) => {
-    b.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      menu.classList.add('hidden');
-      await createArtifact(b.dataset.newtype, '', '');
-    });
+    </section>`;
+  root.querySelector('h2').textContent = artifact.title || type.placeholder;
+  root.querySelector('textarea').value = artifact.content || '';
+  if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
+  wireRevisionDiff(root.querySelector('.revision-diff'), artifact);
+  const open = root.querySelector('[data-open-current]');
+  open.addEventListener('click', async () => {
+    const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+    if (!open.getClientRects().length) return;
+    const id = openArtifactWorkspace(artifactId);
+    if (id) {
+      document.getElementById(`tabbody-${id}`)?.dispatchEvent(new Event('sangam:open-document-editor'));
+      document.getElementById(`tab-${id}`)?.focus();
+    }
   });
 }
 
-function renderTemplates() {
-  const wrap = root.querySelector('#createTemplates');
-  wrap.innerHTML = TEMPLATES.map((t, i) => {
-    const label = escapeHtml(TYPE_META[t.type].label);
-    // Diagram starter is a link to the Diagrams tab, not a document:
-    // its template content is kept in TEMPLATES (above) but no artifact
-    // is created from this card.
-    const isDiagramStarter = t.name === 'Diagram starter';
-    return `
-    <button type="button" class="hub-card create-tpl" data-tpl="${i}">
-      <div class="hub-card-head"><i class="fa-solid ${t.icon}"></i><strong>${escapeHtml(t.name)}</strong></div>
-      <span class="settings-hint">${label}${isDiagramStarter ? ' · Opens the Diagrams tab' : ''}</span>
-    </button>`;
-  }).join('');
-  wrap.querySelectorAll('[data-tpl]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const t = TEMPLATES[Number(b.dataset.tpl)];
-      if (t.name === 'Diagram starter') {
-        // Navigate to the Diagrams subview on this same Create page;
-        // fall back to creating the starter artifact if that tab is absent.
-        const diagramsTab = document.querySelector('[data-createsub="diagrams"]');
-        if (diagramsTab) { diagramsTab.click(); return; }
-      }
-      createArtifact(t.type, t.title, t.content);
-    });
-  });
-}
-
-async function loadArtifacts() {
-  const grid = root.querySelector('#createGrid');
-  try {
-    const data = await (await apiFetch('/artifacts')).json();
-    artifacts = data.artifacts || [];
-  } catch {
-    artifacts = [];
-    grid.innerHTML = '<p class="settings-hint">Could not load artifacts.</p>';
-    return;
-  }
-  if (!artifacts.length) {
-    grid.innerHTML = '<p class="settings-hint">No artifacts yet — create one or start from a template.</p>';
-    return;
-  }
-  grid.innerHTML = artifacts.map((a) => {
-    const m = TYPE_META[a.type] || TYPE_META.doc;
-    return `
-    <button type="button" class="hub-card create-card" data-id="${escapeHtml(a.id)}">
-      <div class="hub-card-head"><i class="fa-solid ${m.icon}"></i><strong>${escapeHtml(a.title || m.placeholder)}</strong></div>
-      <span class="settings-hint">${escapeHtml(m.label)}${a.language ? ` · ${escapeHtml(a.language)}` : ''} · ${escapeHtml(formatTime(a.updated_at))}</span>
-    </button>`;
-  }).join('');
-  grid.querySelectorAll('[data-id]').forEach((b) => {
-    b.addEventListener('click', () => openEditor(b.dataset.id));
-  });
-}
-
-async function createArtifact(type, title, content) {
-  try {
-    const data = await (await apiPost('/artifacts', {
-      title: title || TYPE_META[type].placeholder,
-      type, content, language: type === 'code' ? 'plaintext' : null,
-    })).json();
-    showToast({ type: 'success', title: 'Artifact created' });
-    await loadArtifacts();
-    openEditor(data.id);
-  } catch (err) {
-    showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
-  }
-}
-
-// ---------------------------------------------------------------- editor ---
-
-async function openEditor(id) {
-  try {
-    const a = await (await apiFetch(`/artifacts/${id}`)).json();
-    editing = { id: a.id, title: a.title, type: a.type, language: a.language || 'plaintext',
-                content: a.content || '', version: a.version, dirty: false };
+export async function renderDocumentsView(bodyEl, { artifactId = null, revisionId = null } = {}) {
+  if (artifactId && revisionId) return renderSavedRevision(bodyEl, artifactId, revisionId);
+  const root = bodyEl;
+  const workspace = root.closest('.tool-tab-body')?.id;
+  let artifacts = [];
+  let editing = null;   // {id, title, type, language, content, version, dirty}
+  let viewVersion = null; // when viewing an old version: {version, content}
+  let revision = 0;
+  const pendingSaves = new Map(); // artifact id -> in-flight save response
+  let navigationRequest = 0;
+  let historyRequest = 0;
+  const captureDraft = () => {
+    root.dataset.documentRecoverable = String(rememberDocumentDraft(workspace, editing));
+  };
+  root.addEventListener('sangam:capture-document-draft', captureDraft);
+  root.addEventListener('sangam:open-document-editor', () => {
+    if (!viewVersion) return;
     viewVersion = null;
     renderEditor();
-  } catch (err) {
-    showToast({ type: 'error', title: 'Could not open artifact', message: err?.message || String(err) });
-  }
-}
+  });
 
-function renderEditor() {
-  const wrap = root.querySelector('#createEditorWrap');
-  const listWrap = root.querySelector('#createListWrap');
-  const a = editing;
-  if (!a) { wrap.innerHTML = ''; listWrap.classList.remove('hidden'); return; }
-  listWrap.classList.add('hidden');
-  const m = TYPE_META[a.type] || TYPE_META.doc;
-
-  wrap.innerHTML = `
-    <div class="create-editor">
-      <div class="create-ed-bar">
-        <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></button>
-        <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
-        <span class="settings-hint">v${a.version}</span>
-        <div class="create-ver-wrap">
-          <button class="btn-secondary btn-sm" id="ceVersions"><i class="fa-solid fa-clock-rotate-left"></i> History</button>
-          <div class="create-new-menu hidden" id="ceVersionsMenu" role="menu"></div>
-        </div>
-        <button class="btn-secondary btn-sm" id="ceDelete"><i class="fa-solid fa-trash"></i></button>
-        <button class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk"></i> Save</button>
-      </div>
-      ${a.type === 'code' ? `
-      <div class="create-ed-tools">
-        <label class="settings-hint">Language
-          <select id="ceLang" class="provider-key-input">
-            ${CODE_LANGUAGES.map((l) => `<option value="${l}"${a.language === l ? ' selected' : ''}>${l}</option>`).join('')}
-          </select>
-        </label>
-      </div>` : ''}
-      ${viewVersion ? `<div class="create-ver-banner"><i class="fa-solid fa-eye"></i> Viewing version ${viewVersion.version} (read-only)
-        <button class="btn-secondary btn-sm" id="ceRestore">Restore this version</button>
-        <button class="btn-secondary btn-sm" id="ceBackToCurrent">Back to current</button></div>` : ''}
-      <div class="create-ed-split">
-        <textarea id="ceContent" class="create-ed-input" spellcheck="false"
-          placeholder="Write here…">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
-        <div id="cePreview" class="create-ed-preview"></div>
-      </div>
-    </div>`;
-
-  const textarea = wrap.querySelector('#ceContent');
-  const preview = wrap.querySelector('#cePreview');
-  const saveBtn = wrap.querySelector('#ceSave');
-  if (viewVersion) textarea.setAttribute('readonly', '');
-
-  const markDirty = () => {
-    if (viewVersion) return;
-    editing.dirty = true;
-    saveBtn.disabled = false;
-  };
-
-  wrap.querySelector('#ceBack').addEventListener('click', async () => {
-    if (editing.dirty && !viewVersion) {
-      if (!confirm('Discard unsaved changes?')) return;
+  function syncDirty() {
+    captureDraft();
+    const dirty = String(Boolean(editing?.dirty));
+    if (root.dataset.documentDirty !== dirty) {
+      root.dataset.documentDirty = dirty;
+      root.dispatchEvent(new Event('sangam:document-dirty-changed', { bubbles: true }));
     }
-    editing = null; viewVersion = null;
-    wrap.innerHTML = '';
-    listWrap.classList.remove('hidden');
+    const editingId = editing?.id;
+    if (root.dataset.editingArtifact !== editingId) {
+      if (editingId) root.dataset.editingArtifact = editingId;
+      else delete root.dataset.editingArtifact;
+      root.dispatchEvent(new Event('sangam:document-selection-changed', { bubbles: true }));
+    }
+  }
+
+  async function mount() {
+    syncDirty();
+    bodyEl.innerHTML = `
+      <div class="create-hub">
+        <div class="hub-header create-hub-header">
+          <div class="create-new-wrap">
+            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New <i class="fa-solid fa-chevron-down"></i></button>
+            <div class="create-new-menu hidden" id="createNewMenu" role="menu">
+              ${Object.entries(TYPE_META).map(([k, m]) => `
+                <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div id="createEditorWrap"></div>
+        <div id="createListWrap">
+          <h4 class="hub-section-title">Start from a template</h4>
+          <div class="hub-grid" id="createTemplates"></div>
+          <h4 class="hub-section-title">My artifacts</h4>
+          <div class="hub-grid" id="createGrid"><p class="settings-hint">Loading…</p></div>
+        </div>
+      </div>`;
+
+    wireNewMenu();
+    renderTemplates();
     await loadArtifacts();
-  });
+    if (artifactId && navigationRequest === 0 && root.isConnected) await openEditor(artifactId);
+  }
 
-  wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
-    editing.title = e.target.value;
-    markDirty();
-  });
+  function wireNewMenu() {
+    wireDocClickOnce();
+    const btn = root.querySelector('#createNewBtn');
+    const menu = root.querySelector('#createNewMenu');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasHidden = menu.classList.contains('hidden');
+      closeAllMenus();
+      if (wasHidden) menu.classList.remove('hidden');
+    });
+    menu.querySelectorAll('[data-newtype]').forEach((b) => {
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        menu.classList.add('hidden');
+        await createArtifact(b.dataset.newtype, '', '');
+      });
+    });
+  }
 
-  const doPreview = debounce(() => { updatePreview(a.type, textarea.value, preview, a.language); }, 250);
-  textarea.addEventListener('input', () => { markDirty(); doPreview(); });
-  updatePreview(a.type, textarea.value, preview, a.language);
+  function renderTemplates() {
+    const wrap = root.querySelector('#createTemplates');
+    wrap.innerHTML = TEMPLATES.map((t, i) => {
+      const label = escapeHtml(TYPE_META[t.type].label);
+      // Diagram starter is a link to the Diagrams tab, not a document:
+      // its template content is kept in TEMPLATES (above) but no artifact
+      // is created from this card.
+      const isDiagramStarter = t.name === 'Diagram starter';
+      return `
+      <button type="button" class="hub-card create-tpl" data-tpl="${i}">
+        <div class="hub-card-head"><i class="fa-solid ${t.icon}"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <span class="settings-hint">${label}${isDiagramStarter ? ' · Opens the Diagrams tab' : ''}</span>
+      </button>`;
+    }).join('');
+    wrap.querySelectorAll('[data-tpl]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const t = TEMPLATES[Number(b.dataset.tpl)];
+        if (t.name === 'Diagram starter') {
+          // Navigate to the Diagrams subview on this same Create page;
+          // fall back to creating the starter artifact if that tab is absent.
+          const diagramsTab = root.closest('.create-page')?.querySelector('[data-createsub="diagrams"]');
+          if (diagramsTab) { diagramsTab.click(); return; }
+        }
+        createArtifact(t.type, t.title, t.content);
+      });
+    });
+  }
 
-  wrap.querySelector('#ceLang')?.addEventListener('change', (e) => {
-    editing.language = e.target.value;
-    markDirty();
-    updatePreview(a.type, textarea.value, preview, a.language);
-  });
-
-  saveBtn.addEventListener('click', async () => {
-    saveBtn.disabled = true;
+  async function loadArtifacts() {
+    const grid = root.querySelector('#createGrid');
     try {
-      const res = await (await apiPut(`/artifacts/${a.id}`, {
-        title: editing.title, content: textarea.value,
+      const data = await (await apiFetch('/artifacts')).json();
+      artifacts = data.artifacts || [];
+    } catch {
+      artifacts = [];
+      grid.innerHTML = '<p class="settings-hint">Could not load artifacts.</p>';
+      return;
+    }
+    if (!artifacts.length) {
+      grid.innerHTML = '<p class="settings-hint">No artifacts yet — create one or start from a template.</p>';
+      return;
+    }
+    grid.innerHTML = artifacts.map((a) => {
+      const m = TYPE_META[a.type] || TYPE_META.doc;
+      return `
+      <button type="button" class="hub-card create-card" data-id="${escapeHtml(a.id)}">
+        <div class="hub-card-head"><i class="fa-solid ${m.icon}"></i><strong>${escapeHtml(a.title || m.placeholder)}</strong></div>
+        <span class="settings-hint">${escapeHtml(m.label)}${a.language ? ` · ${escapeHtml(a.language)}` : ''} · ${escapeHtml(formatTime(a.updated_at))}</span>
+      </button>`;
+    }).join('');
+    grid.querySelectorAll('[data-id]').forEach((b) => {
+      b.addEventListener('click', () => openEditor(b.dataset.id));
+    });
+  }
+
+  async function createArtifact(type, title, content) {
+    if (editing?.dirty && !confirm('Discard unsaved changes?')) return;
+    const request = ++navigationRequest;
+    const startedRevision = revision;
+    try {
+      const data = await (await apiPost('/artifacts', {
+        title: title || TYPE_META[type].placeholder,
+        type, content, language: type === 'code' ? 'plaintext' : null,
       })).json();
-      editing.content = textarea.value;
-      editing.version = res.version;
-      editing.dirty = false;
+      showToast({ type: 'success', title: 'Artifact created' });
+      await loadArtifacts();
+      if (request === navigationRequest && startedRevision === revision && root.isConnected) {
+        await openEditor(data.id, request);
+      }
+    } catch (err) {
+      showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
+    }
+  }
+
+  // ---------------------------------------------------------------- editor ---
+
+  async function openEditor(id, request = ++navigationRequest, { restoreDraft = true } = {}) {
+    const startedRevision = revision;
+    try {
+      // A reopened artifact must be read after its submitted save settles.
+      // Save errors are reported by the submitting editor; reopening still
+      // reads the last successfully persisted version.
+      await pendingSaves.get(id)?.catch(() => {});
+      if (request !== navigationRequest || startedRevision !== revision || !root.isConnected) return;
+      const a = await (await apiFetch(`/artifacts/${id}`)).json();
+      if (request !== navigationRequest || startedRevision !== revision || !root.isConnected) return;
+      if (editing && editing.id !== id) discardDocumentDraft(workspace, editing.id);
+      editing = { id: a.id, title: a.title, type: a.type, language: a.language || 'plaintext',
+                  content: a.content || '', version: a.version, revisionId: a.revision_id, dirty: false };
+      const draft = restoreDraft ? getDocumentDraft(workspace, a.id) : null;
+      if (draft) {
+        const { title, content, language, version, revisionId } = draft;
+        const conflict = version !== a.version || Boolean(revisionId && revisionId !== a.revision_id);
+        editing = { ...editing, title, content, language, version, revisionId, dirty: true, conflict };
+      }
       viewVersion = null;
-      showToast({ type: 'success', title: `Saved as v${res.version}` });
       renderEditor();
     } catch (err) {
-      saveBtn.disabled = false;
-      showToast({ type: 'error', title: 'Save failed', message: err?.message || String(err) });
+      if (request !== navigationRequest || !root.isConnected) return;
+      showToast({ type: 'error', title: 'Could not open artifact', message: err?.message || String(err) });
     }
-  });
+  }
 
-  wrap.querySelector('#ceDelete').addEventListener('click', async () => {
-    if (!confirm(`Delete "${editing.title || 'artifact'}" and all its versions?`)) return;
-    try {
-      await apiDelete(`/artifacts/${a.id}`);
-      showToast({ type: 'success', title: 'Deleted' });
+  function renderEditor() {
+    historyRequest += 1;
+    syncDirty();
+    const wrap = root.querySelector('#createEditorWrap');
+    const listWrap = root.querySelector('#createListWrap');
+    const a = editing;
+    if (!a) { wrap.innerHTML = ''; listWrap.classList.remove('hidden'); return; }
+    listWrap.classList.add('hidden');
+    const m = TYPE_META[a.type] || TYPE_META.doc;
+
+    wrap.innerHTML = `
+      <div class="create-editor">
+        <div class="create-ed-bar">
+          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></button>
+          <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
+          <span class="settings-hint">v${a.version}</span>
+          <div class="create-ver-wrap">
+            <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
+            <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
+          </div>
+          <button class="btn-secondary btn-sm" id="ceDelete"><i class="fa-solid fa-trash"></i></button>
+          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+        </div>
+        ${a.type === 'code' ? `
+        <div class="create-ed-tools">
+          <label class="settings-hint">Language
+            <select id="ceLang" class="provider-key-input">
+              ${CODE_LANGUAGES.map((l) => `<option value="${l}"${a.language === l ? ' selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </label>
+        </div>` : ''}
+        ${a.conflict ? `<div class="create-ver-banner">
+          <span role="alert">A saved version changed while you were editing. Your draft is still here.</span>
+          <button type="button" class="btn-secondary btn-sm" id="ceLoadLatest">Load latest version</button></div>` : ''}
+        ${viewVersion ? `<div class="create-ver-banner"><i class="fa-solid fa-eye"></i> Viewing version ${viewVersion.version} (read-only)
+          ${validArtifactRevisionId(viewVersion.revisionId) ? '<button type="button" class="btn-secondary btn-sm" id="ceOpenRevision">Open revision in tab</button>' : ''}
+          <button type="button" class="btn-secondary btn-sm" id="ceRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Restore source as draft</button>
+          <button class="btn-secondary btn-sm" id="ceBackToCurrent">Back to current</button></div>` : ''}
+        ${a.restoreUndo && !viewVersion ? `<div class="create-ver-banner" data-restore-draft>
+          <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
+          <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
+        <div class="create-ed-split">
+          <textarea id="ceContent" class="create-ed-input" spellcheck="false"
+            aria-label="${m.label} source"
+            placeholder="Write here…">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
+          <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
+        </div>
+      </div>`;
+
+    const textarea = wrap.querySelector('#ceContent');
+    const preview = wrap.querySelector('#cePreview');
+    const saveBtn = wrap.querySelector('#ceSave');
+    saveBtn.disabled = pendingSaves.has(a.id) || !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
+    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', () => {
+      if (confirm('Discard this draft and load the latest saved version?')) openEditor(a.id, undefined, { restoreDraft: false });
+    });
+    if (viewVersion) textarea.setAttribute('readonly', '');
+    wrap.querySelector('#ceTitle').readOnly = Boolean(viewVersion);
+    if (wrap.querySelector('#ceLang')) wrap.querySelector('#ceLang').disabled = Boolean(viewVersion);
+
+    const markDirty = () => {
+      if (viewVersion) return;
+      editing.dirty = true;
+      if (a.restoreUndo) {
+        delete a.restoreUndo;
+        wrap.querySelector('[data-restore-draft]')?.remove();
+      }
+      revision += 1;
+      historyRequest += 1;
+      syncDirty();
+      saveBtn.disabled = pendingSaves.has(a.id) || Boolean(a.conflict);
+    };
+
+    wrap.querySelector('#ceBack').addEventListener('click', async () => {
+      if (editing.dirty) {
+        if (!confirm('Discard unsaved changes?')) return;
+      }
+      discardDocumentDraft(workspace, editing.id);
       editing = null; viewVersion = null;
+      navigationRequest += 1;
+      historyRequest += 1;
+      syncDirty();
       wrap.innerHTML = '';
       listWrap.classList.remove('hidden');
       await loadArtifacts();
-    } catch (err) {
-      showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
-    }
-  });
+    });
 
-  wireVersionsMenu(wrap);
-  wrap.querySelector('#ceRestore')?.addEventListener('click', () => {
-    // Load old content into the editor (not auto-saved) so the user can review then Save
-    editing.content = viewVersion.content;
-    viewVersion = null;
-    editing.dirty = true;
-    showToast({ type: 'info', title: 'Old version loaded — Save to restore it' });
-    renderEditor();
-  });
-  wrap.querySelector('#ceBackToCurrent')?.addEventListener('click', () => {
-    viewVersion = null;
-    renderEditor();
-  });
-}
+    wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
+      editing.title = e.target.value;
+      markDirty();
+    });
 
-async function wireVersionsMenu(wrap) {
-  wireDocClickOnce();
-  const btn = wrap.querySelector('#ceVersions');
-  const menu = wrap.querySelector('#ceVersionsMenu');
-  btn.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
-    closeAllMenus();
-    menu.innerHTML = '<span class="settings-hint" style="padding:8px">Loading…</span>';
-    menu.classList.remove('hidden');
-    try {
-      const data = await (await apiFetch(`/artifacts/${editing.id}/versions`)).json();
-      const vers = data.versions || [];
-      menu.innerHTML = vers.length ? vers.map((v) => `
-        <button type="button" data-ver="${v.version}"${v.version === editing.version && !viewVersion ? ' class="selected"' : ''}>
-          <i class="fa-solid fa-clock-rotate-left"></i> v${v.version}
-          <span class="settings-hint">${escapeHtml(formatTime(v.created_at))}</span>
-        </button>`).join('')
-        : '<span class="settings-hint" style="padding:8px">No versions</span>';
-      menu.querySelectorAll('[data-ver]').forEach((b) => {
-        b.addEventListener('click', async (ev) => {
-          ev.stopPropagation();
-          menu.classList.add('hidden');
-          const v = Number(b.dataset.ver);
-          if (v === editing.version) { viewVersion = null; renderEditor(); return; }
-          try {
-            const a = await (await apiFetch(`/artifacts/${editing.id}?version=${v}`)).json();
-            viewVersion = { version: v, content: a.content || '' };
-            renderEditor();
-          } catch (err) {
-            showToast({ type: 'error', title: 'Could not load version' });
-          }
+    let renderedContent;
+    let renderedLanguage;
+    const refreshPreview = () => {
+      if (!preview.isConnected || preview.contains(document.activeElement)
+        || (renderedContent === textarea.value && renderedLanguage === a.language)) return;
+      renderedContent = textarea.value;
+      renderedLanguage = a.language;
+      updatePreview(a.type, renderedContent, preview, renderedLanguage);
+    };
+    const doPreview = debounce(refreshPreview, 250);
+    textarea.addEventListener('input', () => {
+      if (viewVersion) return;
+      editing.content = textarea.value;
+      markDirty();
+      doPreview();
+    });
+    textarea.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab' && !event.shiftKey) refreshPreview();
+    });
+    preview.addEventListener('focusout', (event) => {
+      if (!preview.contains(event.relatedTarget)) doPreview();
+    });
+    refreshPreview();
+
+    wrap.querySelector('#ceLang')?.addEventListener('change', (e) => {
+      editing.language = e.target.value;
+      markDirty();
+      refreshPreview();
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (pendingSaves.has(a.id) || a.conflict) return;
+      const savedRevision = revision;
+      saveBtn.disabled = true;
+      const undoRestore = wrap.querySelector('#ceUndoRestore');
+      if (undoRestore) undoRestore.disabled = true;
+      const pending = apiPut(`/artifacts/${a.id}`, {
+        title: a.title, content: a.content, expected_version: a.version,
+        ...(a.type === 'code' ? { language: a.language } : {}),
+      }).then((response) => response.json());
+      pendingSaves.set(a.id, pending);
+      try {
+        const res = await pending;
+        pendingSaves.delete(a.id);
+        if (editing !== a || !root.isConnected) return;
+        a.version = res.version;
+        a.revisionId = res.revision_id;
+        a.dirty = revision !== savedRevision;
+        delete a.restoreUndo;
+        viewVersion = null;
+        showToast({ type: 'success', title: `Saved as v${res.version}` });
+        renderEditor();
+      } catch (err) {
+        if (err?.status === 409 && editing === a && root.isConnected) {
+          a.conflict = true;
+          renderEditor();
+        } else {
+          showToast({ type: 'error', title: 'Save failed', message: `${a.title || 'Untitled artifact'}: ${err?.message || String(err)}` });
+        }
+      } finally {
+        pendingSaves.delete(a.id);
+        if (editing === a && root.isConnected) {
+          root.querySelector('#ceSave').disabled = !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
+          if (undoRestore?.isConnected) undoRestore.disabled = false;
+        }
+      }
+    });
+
+    wrap.querySelector('#ceDelete').addEventListener('click', async () => {
+      if (!confirm(`Delete "${editing.title || 'artifact'}" and all its versions?`)) return;
+      try {
+        await apiDelete(`/artifacts/${a.id}`);
+        discardDocumentDraft(workspace, a.id);
+        showToast({ type: 'success', title: 'Deleted' });
+        if (editing !== a || !root.isConnected) return;
+        editing = null; viewVersion = null;
+        navigationRequest += 1;
+        historyRequest += 1;
+        syncDirty();
+        wrap.innerHTML = '';
+        listWrap.classList.remove('hidden');
+        await loadArtifacts();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
+      }
+    });
+
+    wireVersionsMenu(wrap);
+    wrap.querySelector('#ceOpenRevision')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+      if (!button.getClientRects().length || !viewVersion?.revisionId) return;
+      const id = openArtifactWorkspace(a.id, { revisionId: viewVersion.revisionId });
+      if (id) document.getElementById(`tab-${id}`)?.focus();
+    });
+    wrap.querySelector('#ceRestore')?.addEventListener('click', () => {
+      if (pendingSaves.has(a.id) || (a.dirty && !confirm('Replace unsaved source with this saved version?'))) return;
+      a.restoreUndo = { content: a.content, dirty: a.dirty, version: viewVersion.version };
+      a.content = viewVersion.content;
+      viewVersion = null;
+      a.dirty = true;
+      revision += 1;
+      renderEditor();
+      wrap.querySelector('#ceContent').focus();
+    });
+    wrap.querySelector('#ceUndoRestore')?.addEventListener('click', () => {
+      if (pendingSaves.has(a.id) || !a.restoreUndo) return;
+      a.content = a.restoreUndo.content;
+      a.dirty = a.restoreUndo.dirty;
+      delete a.restoreUndo;
+      revision += 1;
+      renderEditor();
+      wrap.querySelector('#ceContent').focus();
+    });
+    wrap.querySelector('#ceBackToCurrent')?.addEventListener('click', () => {
+      viewVersion = null;
+      renderEditor();
+      wrap.querySelector('#ceContent').focus();
+    });
+  }
+
+  function wireVersionsMenu(wrap) {
+    wireDocClickOnce();
+    const btn = wrap.querySelector('#ceVersions');
+    const menu = wrap.querySelector('#ceVersionsMenu');
+    const documentState = editing;
+    let listRequest = 0;
+    const isOpen = () => !menu.classList.contains('hidden');
+    const choices = () => [...menu.querySelectorAll('[data-ver]')];
+    const close = () => {
+      menu.classList.add('hidden');
+      btn.setAttribute('aria-expanded', 'false');
+    };
+    const focusEdge = (key) => choices().at(key === 'ArrowUp' ? -1 : 0)?.focus();
+    async function open(initialKey) {
+      closeAllMenus();
+      const request = ++listRequest;
+      menu.innerHTML = '<span class="settings-hint" role="status" style="padding:8px">Loading versions…</span>';
+      menu.classList.remove('hidden');
+      btn.setAttribute('aria-expanded', 'true');
+      try {
+        const data = await (await apiFetch(`/artifacts/${documentState.id}/versions`)).json();
+        if (request !== listRequest || editing !== documentState || !btn.isConnected || !isOpen()) return;
+        const vers = data.versions || [];
+        const isCurrent = (v) => v.revision_id && documentState.revisionId
+          ? v.revision_id === documentState.revisionId
+          : v.version === documentState.version;
+        menu.innerHTML = vers.length ? vers.map((v, index) => `
+          <button type="button" data-ver="${v.version}" data-index="${index}"${isCurrent(v) ? ' class="selected" aria-current="true"' : ''}>
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> v${v.version}
+            <span class="settings-hint">${escapeHtml(formatTime(v.created_at))}</span>
+          </button>`).join('')
+          : '<span class="settings-hint" style="padding:8px">No versions</span>';
+        choices().forEach((b) => {
+          b.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            close();
+            btn.focus();
+            const v = vers[Number(b.dataset.index)];
+            const request = ++historyRequest;
+            if (isCurrent(v)) {
+              viewVersion = null;
+              renderEditor();
+              wrap.querySelector('#ceVersions').focus();
+              return;
+            }
+            const query = new URLSearchParams(v.revision_id ? { revision_id: v.revision_id } : { version: v.version });
+            try {
+              const a = await (await apiFetch(`/artifacts/${documentState.id}?${query}`)).json();
+              if (request !== historyRequest || editing !== documentState || !btn.isConnected) return;
+              viewVersion = { version: v.version, revisionId: a.revision_id || v.revision_id, content: a.content || '' };
+              const restoreFocus = document.activeElement === btn;
+              renderEditor();
+              if (restoreFocus) wrap.querySelector('#ceContent').focus();
+            } catch (err) {
+              if (request !== historyRequest || editing !== documentState || !btn.isConnected) return;
+              showToast({ type: 'error', title: 'Could not load version' });
+            }
+          });
         });
-      });
-    } catch {
-      menu.innerHTML = '<span class="settings-hint" style="padding:8px">Failed to load</span>';
+        if (initialKey && document.activeElement === btn) focusEdge(initialKey);
+      } catch {
+        if (request !== listRequest || !btn.isConnected || !isOpen()) return;
+        menu.innerHTML = '<span class="settings-hint" role="status" style="padding:8px">Could not load versions</span>';
+      }
     }
-  });
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (isOpen()) close();
+      else void open();
+    });
+    btn.parentElement.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && isOpen()) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        btn.focus();
+      } else if (event.target === btn && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault();
+        if (isOpen()) focusEdge(event.key);
+        else void open(event.key);
+      } else if (menu.contains(event.target) && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        const items = choices();
+        const index = items.indexOf(event.target);
+        if (index < 0) return;
+        event.preventDefault();
+        const step = event.key === 'ArrowUp' ? -1 : 1;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + step + items.length) % items.length;
+        items[next].focus();
+      }
+    });
+  }
+
+  await mount();
 }
 
 // --------------------------------------------------------------- previews ---
@@ -383,22 +642,15 @@ async function wireVersionsMenu(wrap) {
 function updatePreview(type, content, previewEl, language) {
   try {
     if (type === 'doc') {
+      previewEl.classList.add('assistant-response');
       previewEl.innerHTML = renderMarkdown(content || '*Nothing to preview*');
+      finalizeMarkdownRender(previewEl);
     } else if (type === 'diagram') {
       previewEl.innerHTML = renderDiagram(content);
+    } else if (type === 'chart') {
+      renderDataChart(previewEl, content);
     } else if (type === 'code') {
-      const codeEl = document.createElement('code');
-      previewEl.innerHTML = '';
-      const pre = document.createElement('pre');
-      pre.className = `language-${language || 'plaintext'} create-code-pre`;
-      codeEl.textContent = content;
-      pre.appendChild(codeEl);
-      previewEl.appendChild(pre);
-      // highlight.js via CDN global (markdown.js's helper references a bare
-      // `highlight` global that may not exist — use window.hljs defensively)
-      if (window.hljs && typeof window.hljs.highlightElement === 'function') {
-        try { window.hljs.highlightElement(codeEl); } catch { /* keep plain */ }
-      }
+      renderCodePreview(previewEl, content, language);
     } else if (type === 'html') {
       previewEl.innerHTML = '';
       const frame = document.createElement('iframe');
@@ -413,104 +665,6 @@ function updatePreview(type, content, previewEl, language) {
   }
 }
 
-/**
- * Minimal diagram renderer. Supports a small flowchart subset, one per line:
- *   A[Label]      box        A{Label}      diamond        A(Label)      rounded
- *   A --> B       arrow      A -> B        arrow          A -- text --> B   labeled arrow
- * Anything else renders as plain text lines.
- */
-function renderDiagram(src) {
-  const lines = (src || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  const nodes = new Map(); // id -> {label, shape}
-  const edges = [];        // {from, to, label}
-
-  const nodeRe = /^([A-Za-z0-9_]+)\s*(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\))$/;
-  const edgeRe = /^([A-Za-z0-9_]+)\s*-{1,2}\s*(?:([^-]+?)\s*-{1,2}\s*)?>\s*([A-Za-z0-9_]+)\s*$/;
-
-  for (const line of lines) {
-    let m = line.match(nodeRe);
-    if (m) {
-      const shape = m[2] !== undefined ? 'box' : (m[3] !== undefined ? 'diamond' : 'round');
-      const label = (m[2] ?? m[3] ?? m[4] ?? '').trim() || m[1];
-      nodes.set(m[1], { label, shape });
-      continue;
-    }
-    m = line.match(edgeRe);
-    if (m) {
-      if (!nodes.has(m[1])) nodes.set(m[1], { label: m[1], shape: 'box' });
-      if (!nodes.has(m[3])) nodes.set(m[3], { label: m[3], shape: 'box' });
-      edges.push({ from: m[1], to: m[3], label: (m[2] || '').trim() });
-      continue;
-    }
-  }
-
-  if (!nodes.size) {
-    return `<div class="create-diagram-fallback">${escapeHtml(src || 'Empty diagram — try:\nA[Start]\nB[End]\nA --> B')}</div>`;
-  }
-
-  // Layered layout: depth = longest path from a root
-  const depth = new Map();
-  const visiting = new Set();
-  function calcDepth(id) {
-    if (depth.has(id)) return depth.get(id);
-    if (visiting.has(id)) return 0;
-    visiting.add(id);
-    let d = 0;
-    for (const e of edges) if (e.to === id) d = Math.max(d, calcDepth(e.from) + 1);
-    visiting.delete(id);
-    depth.set(id, d);
-    return d;
-  }
-  for (const id of nodes.keys()) calcDepth(id);
-
-  const layers = new Map();
-  for (const [id, d] of depth) {
-    if (!layers.has(d)) layers.set(d, []);
-    layers.get(d).push(id);
-  }
-
-  const W = 170, H = 76, GX = 200, GY = 110;
-  const maxLayer = Math.max(...layers.keys());
-  const maxRows = Math.max(...[...layers.values()].map((l) => l.length));
-  const svgW = (maxLayer + 1) * GX + 40;
-  const svgH = maxRows * GY + 40;
-  const pos = new Map();
-  for (const [d, ids] of layers) {
-    ids.forEach((id, i) => pos.set(id, { x: 20 + d * GX, y: 20 + i * GY }));
-  }
-
-  let svg = `<svg class="create-diagram-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Diagram preview">
-    <defs><marker id="cdArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 9 5 L 0 9 z" class="cd-arrow-head"/></marker></defs>`;
-
-  for (const e of edges) {
-    const a = pos.get(e.from), b = pos.get(e.to);
-    if (!a || !b) continue;
-    const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2;
-    const mx = (x1 + x2) / 2;
-    svg += `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - 2} ${y2}" class="cd-edge" marker-end="url(#cdArrow)"/>`;
-    if (e.label) svg += `<text x="${mx}" y="${(y1 + y2) / 2 - 6}" class="cd-edge-label" text-anchor="middle">${escapeHtml(e.label)}</text>`;
-  }
-  for (const [id, n] of nodes) {
-    const p = pos.get(id);
-    // Truncate long labels so they fit the fixed-size boxes
-    const short = n.label.length > 22 ? n.label.slice(0, 21) + '…' : n.label;
-    const label = escapeHtml(short);
-    const full = escapeHtml(n.label);
-    if (n.shape === 'diamond') {
-      const cx = p.x + W / 2, cy = p.y + H / 2;
-      svg += `<polygon points="${cx},${p.y} ${p.x + W},${cy} ${cx},${p.y + H} ${p.x},${cy}" class="cd-node"><title>${full}</title></polygon>`;
-      svg += `<text x="${cx}" y="${cy + 4}" class="cd-label" text-anchor="middle">${label}</text>`;
-    } else {
-      const rx = n.shape === 'round' ? 18 : 8;
-      svg += `<rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="${rx}" class="cd-node"><title>${full}</title></rect>`;
-      svg += `<text x="${p.x + W / 2}" y="${p.y + H / 2 + 4}" class="cd-label" text-anchor="middle">${label}</text>`;
-    }
-  }
-  svg += '</svg>';
-  return `<div class="create-diagram-scroll">${svg}</div>
-    <p class="settings-hint create-diagram-hint">Syntax: <code>A[Box]</code> <code>A{Choice}</code> <code>A(Round)</code> · <code>A --> B</code> · <code>A -- yes --> B</code></p>`;
-}
 
 // ---------------------------------------------------------------------------
 // Merged Create page (Phase 8 B7).
@@ -547,18 +701,47 @@ export async function renderCreateHub(bodyEl) {
       <div class="create-subbody" id="createSubBody"></div>
     </div>`;
   const subBody = bodyEl.querySelector('#createSubBody');
-  const show = (id) => {
-    bodyEl.querySelectorAll('[data-createsub]').forEach((b) => {
-      const on = b.dataset.createsub === id;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', String(on));
+  const sections = new Map();
+  const disposers = new Set();
+  let current = 'documents';
+  function mount(id) {
+    const container = document.createElement('div');
+    container.dataset.createPanel = id;
+    tabs.panel(id).append(container);
+    sections.set(id, container);
+    return renderCreateSubview(container, id).then((dispose) => {
+      if (typeof dispose !== 'function') return;
+      if (container.isConnected) disposers.add(dispose);
+      else dispose();
     });
-    renderCreateSubview(subBody, id);
+  }
+  const show = (id) => {
+    if (id === current) {
+      tabs.select(id);
+      return;
+    }
+    const previous = sections.get(current);
+    if (current === 'documents') {
+      const draft = previous.matches('[data-document-dirty="true"]')
+        ? previous : previous.querySelector('[data-document-dirty="true"]');
+      if (draft) {
+        if (!confirm('Discard unsaved changes?')) return;
+        discardDocumentDraft(bodyEl.closest('.tool-tab-body')?.id, draft.dataset.editingArtifact);
+      }
+      previous.remove();
+      sections.delete(current);
+      subBody.dispatchEvent(new Event('sangam:document-dirty-changed', { bubbles: true }));
+    }
+    current = id;
+    tabs.select(id);
+    if (!sections.has(id)) mount(id);
   };
-  bodyEl.querySelectorAll('[data-createsub]').forEach((b) => {
-    b.addEventListener('click', () => show(b.dataset.createsub));
-  });
-  await renderCreateSubview(subBody, 'documents');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'createsub', show);
+  await mount('documents');
+  return () => {
+    for (const dispose of disposers) dispose();
+    disposers.clear();
+  };
 }
 
 async function renderCreateSubview(container, id) {
@@ -568,21 +751,27 @@ async function renderCreateSubview(container, id) {
       await renderDocumentsView(container);
     } else if (id === 'diagrams') {
       const { renderDiagramsSection } = await import('./diagrams.js');
+      if (!container.isConnected) return;
       await renderDiagramsSection(container);
     } else if (id === 'image') {
       const { renderImageTab } = await import('../image/image.js');
+      if (!container.isConnected) return;
       await renderImageTab(container);
     } else if (id === 'voice') {
       const { renderVoiceStudio } = await import('../voice/studio.js');
-      await renderVoiceStudio(container);
+      if (!container.isConnected) return;
+      return renderVoiceStudio(container);
     } else if (id === 'design') {
       const { renderDesignTab } = await import('../design/design-studio.js');
+      if (!container.isConnected) return;
       await renderDesignTab(container);
     } else if (id === 'media') {
       const { renderMediaTab } = await import('../media/media.js');
+      if (!container.isConnected) return;
       await renderMediaTab(container);
     } else if (id === 'studio') {
       const { renderStudioSection } = await import('../media/studio.js');
+      if (!container.isConnected) return;
       await renderStudioSection(container);
     }
   } catch (err) {

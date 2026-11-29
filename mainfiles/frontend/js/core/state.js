@@ -104,19 +104,66 @@ export function createSyncedSignal(sourceGet) {
 // ============================================================================
 
 // Core state signals
-export const [getProviders, setProviders] = createSignal([]);
-export const [getModels, setModels] = createSignal([]);
+export const [getProviders, setProviders, subscribeProviders] = createSignal([]);
+export const [getModels, setModels, subscribeModels] = createSignal([]);
 export const [getChats, setChats] = createSignal([]);
-export const [getActiveChatId, setActiveChatId] = createSignal(null);
-export const [getSelectedModel, setSelectedModel] = createSignal(null);
+
+export function createChatWorkspaceState() {
+  const [getActiveChatId, setActiveChatId, subscribeActiveChatId] = createSignal(null);
+  const [getChatHistoryLoad, setChatHistoryLoad] = createSignal({ status: 'ready' });
+  const [getMessages, setMessages, subscribeMessages] = createSignal([]);
+  const [getAttachedFiles, setAttachedFiles] = createSignal([]);
+  const [getIsGenerating, setIsGenerating] = createSignal(false);
+  const [getAbortController, setAbortController] = createSignal(null);
+  const [getLastUserText, setLastUserText] = createSignal('');
+  const [getWebSearchEnabled, setWebSearchEnabled, subscribeWebSearchEnabled] = createSignal(false);
+  const [getAgentModeEnabled, setAgentModeEnabled] = createSignal(false);
+
+  function abortGeneration() {
+    getAbortController()?.abort();
+    setAbortController(null);
+    setIsGenerating(false);
+  }
+
+  function beginChatHistoryLoad() {
+    getChatHistoryLoad().controller?.abort();
+    const load = { status: 'loading', controller: new AbortController() };
+    setChatHistoryLoad(load);
+    abortGeneration();
+    return load;
+  }
+
+  function resetChatState() {
+    getChatHistoryLoad().controller?.abort();
+    setChatHistoryLoad({ status: 'ready' });
+    abortGeneration();
+    setActiveChatId(null);
+    setMessages([]);
+    setAttachedFiles([]);
+    setLastUserText('');
+  }
+
+  return {
+    getActiveChatId, setActiveChatId, subscribeActiveChatId, getChatHistoryLoad, beginChatHistoryLoad,
+    getMessages, setMessages, subscribeMessages, getAttachedFiles, setAttachedFiles, getIsGenerating, setIsGenerating,
+    getAbortController, setAbortController, getLastUserText, setLastUserText,
+    getWebSearchEnabled, setWebSearchEnabled, subscribeWebSearchEnabled,
+    getAgentModeEnabled, setAgentModeEnabled, resetChatState,
+  };
+}
+
+// The pinned Chat keeps the existing entry points for sidebar, startup and composer actions.
+export const pinnedChatWorkspaceState = createChatWorkspaceState();
+export const {
+  getActiveChatId, setActiveChatId, subscribeActiveChatId, getChatHistoryLoad, beginChatHistoryLoad,
+  getMessages, setMessages, getAttachedFiles, setAttachedFiles, getIsGenerating, setIsGenerating,
+  getAbortController, setAbortController, getLastUserText, setLastUserText,
+  getWebSearchEnabled, setWebSearchEnabled, subscribeWebSearchEnabled,
+  getAgentModeEnabled, setAgentModeEnabled, resetChatState,
+} = pinnedChatWorkspaceState;
+
+export const [getSelectedModel, setSelectedModel, subscribeSelectedModel] = createSignal(null);
 export const [getActiveProviderFilter, setActiveProviderFilter] = createSignal('all');
-export const [getMessages, setMessages] = createSignal([]);
-export const [getAttachedFiles, setAttachedFiles] = createSignal([]);
-export const [getIsGenerating, setIsGenerating] = createSignal(false);
-export const [getAbortController, setAbortController] = createSignal(null);
-export const [getLastUserText, setLastUserText] = createSignal('');
-export const [getWebSearchEnabled, setWebSearchEnabled] = createSignal(false);
-export const [getAgentModeEnabled, setAgentModeEnabled] = createSignal(false);
 // Think mode: how to display the Thinking block — 'expand' | 'collapse' | 'hide'
 const _thinkPref = localStorage.getItem('sangam:thinking-display') || 'collapse';
 export const [getThinkingDisplay, setThinkingDisplay] = createSignal(_thinkPref);
@@ -126,9 +173,9 @@ export function setThinkingDisplayPref(v) {
 }
 export const [getSidebarCollapsed, setSidebarCollapsed] = createSignal(false);
 export const [getBackendReachable, setBackendReachable] = createSignal(null);
-export const [getMaxTokens, setMaxTokens] = createSignal('auto');
-export const [getReasoningEffort, setReasoningEffort] = createSignal('medium');
-export const [getTemperature, setTemperature] = createSignal(0.7);
+export const [getMaxTokens, setMaxTokens, subscribeMaxTokens] = createSignal('auto');
+export const [getReasoningEffort, setReasoningEffort, subscribeReasoningEffort] = createSignal('none');
+export const [getTemperature, setTemperature, subscribeTemperature] = createSignal(0.7);
 
 // Phase 8 B3: the legacy settings blob (localStorage 'sangam-settings') is
 // gone. All settings live in the typed store (shared/settings_store.js),
@@ -239,18 +286,6 @@ export function selectModel(model, { silent = false } = {}) {
 }
 
 /**
- * Reset chat-related state (for new chat).
- */
-export function resetChatState() {
-  setActiveChatId(null);
-  setMessages([]);
-  setAttachedFiles([]);
-  setLastUserText('');
-  setIsGenerating(false);
-  setAbortController(null);
-}
-
-/**
  * Reset all app state (for logout).
  */
 export function resetAllState() {
@@ -265,7 +300,7 @@ export function resetAllState() {
   setWebSearchEnabled(false);
   setTemperature(0.7);
   setMaxTokens('auto');
-  setReasoningEffort('medium');
+  setReasoningEffort('none');
   // Don't reset settings - those are user preferences
 }
 

@@ -4,9 +4,9 @@ Kept separate from models.py (SQLAlchemy) so persistence and the wire
 format can evolve independently.
 """
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 import json
 
@@ -38,11 +38,15 @@ class MediaAttachment(BaseModel):
     size_bytes: int
     url: str                           # GET /api/media/{id}
     created_at: datetime | None = None
+    requires_vision: bool = False
+    vision_provider: str | None = Field(default=None, max_length=32)
+    generated: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class ChatMessageIn(BaseModel):
     role: str = Field(pattern="^(user|assistant|system)$")
     content: str = Field(min_length=1, max_length=100_000, description="Message content (max 100k chars)")
+    saved_image_message_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     # Optional multimodal parts (foundation for voice/image). When present,
     # providers that support vision/audio receive them as content parts.
     parts: list[MessageContentPart] | None = Field(default=None, max_length=10)
@@ -54,23 +58,93 @@ class ChatMessageIn(BaseModel):
         return self
 
 
+class SamplingOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    top_p: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    top_k: int | None = Field(default=None, ge=1, strict=True)
+    frequency_penalty: float | None = Field(default=None, ge=-2, le=2, allow_inf_nan=False)
+    presence_penalty: float | None = Field(default=None, ge=-2, le=2, allow_inf_nan=False)
+    repeat_penalty: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+ProjectSourceKind = Literal["files", "documents", "notes", "webpages"]
+
+
+class ProjectSourceSettingsIn(BaseModel):
+    source_priority: Literal["preferred", "normal", "low"] = "normal"
+    source_trusted: bool = False
+
+
+class ProjectSourceIn(BaseModel):
+    project_id: str = Field(min_length=1, max_length=32)
+    kind: ProjectSourceKind
+    id: str = Field(min_length=1, max_length=32)
+
+
+MAX_PROJECT_PLAN_ITEMS = 500
+ProjectPlanId = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{12}$")]
+MAX_CHAT_WAV_BYTES = 2 * 1024 * 1024
+MAX_CHAT_WAV_BASE64 = 4 * ((MAX_CHAT_WAV_BYTES + 2) // 3)
+
+
+class ProjectPlanIn(BaseModel):
+    kind: Literal["task", "milestone"]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    state: Literal["todo", "in_progress", "done"] = "todo"
+    checkpoint: str = Field(default="", max_length=2000)
+    milestone_id: ProjectPlanId | None = None
+
+
 class ChatStreamRequest(BaseModel):
     chat_id: str | None = None                 # None => create a new chat
+    disable_saved_memory: bool = Field(default=False, strict=True)
     model: str = Field(min_length=1, description="Model ID (required)")
     messages: list[ChatMessageIn] = Field(min_length=1, max_length=200, description="1-200 messages per request")
     file_ids: list[str] = Field(default_factory=list, max_length=10, description="Max 10 files per request")
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    project_source: ProjectSourceIn | None = None
+    temperature: float | None = Field(default=0.7, ge=0.0, le=2.0, description="Null uses the provider default")
     max_tokens: int | None = Field(default=None, gt=0, le=128_000, description="Max tokens to generate (1-128k); null = provider default")
     regenerate: bool = False                   # True => resend without re-persisting the user turn
+    replace_response_id: str | None = Field(default=None, min_length=1, max_length=12)
+    retry_attempt_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
+    expected_history_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_project_context: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    resume_prefix: str = Field(default="", max_length=100_000)
+    output_style: Literal["normal", "concise", "adhd", "no-slop", "verbose", "teacher", "formal"] = "normal"
+    task_mode: Literal["chat", "analyze"] = "chat"
+    reply_media: Literal["image", "audio"] | None = None
+    audio_input: str | None = Field(
+        default=None, min_length=1, max_length=MAX_CHAT_WAV_BASE64, repr=False,
+        description="One request-local PCM WAV encoded as base64. Requires an explicit OpenAI audio reply.",
+    )
     web_search: bool = False                   # True => augment the prompt with live web results
+    allow_tools: bool = True
+    tool_names: list[Literal["calculate_arithmetic", "create_bar_chart", "create_line_chart"]] | None = Field(
+        None, max_length=3,
+    )
     web_search_max_results: int = Field(default=5, ge=1, le=10)
     reasoning_effort: str | None = Field(default=None, description="Reasoning effort: low, medium, high, etc.")
     media_ids: list[str] = Field(default_factory=list, max_length=10, description="Media attachment IDs (image/audio)")
+    require_image_input: bool = False
+    sampling: SamplingOptions | None = None
 
     @model_validator(mode="after")
     def final_message_must_be_user(self) -> "ChatStreamRequest":
         if not self.messages or self.messages[-1].role != "user":
             raise ValueError("The final chat message must be from the user")
+        if self.project_source and not self.chat_id:
+            raise ValueError("A project source requires a saved project conversation")
+        if self.replace_response_id and (not self.chat_id or not self.regenerate or self.resume_prefix):
+            raise ValueError("Replacing a response requires a saved chat and regeneration")
+        if self.replace_response_id and self.retry_attempt_id:
+            raise ValueError("A saved reply regeneration has its own failure details")
+        if self.reply_media and self.resume_prefix:
+            raise ValueError("A media reply must be requested as a complete reply")
+        if not self.chat_id and {"expected_history_revision", "expected_project_context"} & self.model_fields_set:
+            raise ValueError("Checking conversation history or project settings requires a saved chat")
+        if self.chat_id and self.disable_saved_memory:
+            raise ValueError("Update an existing conversation's saved-memory preference in Chat instructions.")
         return self
 
 
@@ -103,6 +177,7 @@ class MessageOut(BaseModel):
     feedback: str | None = None
     feedback_note: str | None = None
     created_at: datetime
+    file_ids: list[str] = Field(default_factory=list)
     # Multimodal attachments (image/audio). Serialized from Message.media_json.
     media: list[MediaAttachment] = Field(default_factory=list)
     content_type: str = "text"           # "text" | "multimodal"
@@ -113,6 +188,8 @@ class MessageOut(BaseModel):
     tool_calls: list[dict] = Field(default_factory=list)
     citations: list[dict] = Field(default_factory=list)
     artifacts: list[dict] = Field(default_factory=list)
+    generation: dict | None = None
+    labels: dict | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -122,6 +199,12 @@ class MessageOut(BaseModel):
             return data
         attachments: list[dict] = []
         media_json = getattr(data, "media_json", None)
+        def parse_object(field: str) -> dict | None:
+            try:
+                parsed = json.loads(getattr(data, field, None) or "null")
+            except (ValueError, TypeError):
+                return None
+            return parsed if isinstance(parsed, dict) else None
         if media_json:
             try:
                 parsed = json.loads(media_json)
@@ -138,11 +221,14 @@ class MessageOut(BaseModel):
             "feedback": getattr(data, "feedback", None),
             "feedback_note": getattr(data, "feedback_note", None),
             "created_at": getattr(data, "created_at", None),
+            "file_ids": [file_id for file_id in (getattr(data, "file_ids", None) or "").split(",") if file_id],
             "media": attachments,
             "content_type": "multimodal" if attachments else "text",
             "tool_calls": _parse_evidence_json(getattr(data, "tool_calls_json", None)),
             "citations": _parse_evidence_json(getattr(data, "citations_json", None)),
             "artifacts": _parse_evidence_json(getattr(data, "artifacts_json", None)),
+            "generation": parse_object("generation_json"),
+            "labels": parse_object("labels_json"),
         }
 
 
@@ -153,6 +239,9 @@ class ChatOut(BaseModel):
     title: str
     model: str
     summary: str | None = None
+    archived_at: datetime | None = None
+    group_name: str | None = None
+    project_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -160,6 +249,12 @@ class ChatOut(BaseModel):
 class ChatDetailOut(ChatOut):
     message_count: int = 0
     messages: list[MessageOut] = Field(default_factory=list)
+    history_revision: str | None = None
+    instructions: str | None = None
+    use_saved_memory: bool = True
+    project_allows_model_tools: bool = True
+    project_uses_memory: bool = False
+    project_context_revision: str | None = None
 
 
 class FileUploadOut(BaseModel):
@@ -168,6 +263,7 @@ class FileUploadOut(BaseModel):
     extension: str
     size_bytes: int
     preview: str | None = None   # first ~300 chars of extracted text
+    original_download_available: bool = False
 
 
 class ProviderStatus(BaseModel):
@@ -192,7 +288,10 @@ class ModelInfo(BaseModel):
     name: str
     provider: str
     litellm_id: str
+    provider_label: str | None = None
     context_window: int | None = None
+    input_price_per_token_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    output_price_per_token_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     # Providers supply a typed ModelCapabilities model (see response_events).
     # Declaring it here keeps the wire shape identical to the previous dict
     # while letting Pydantic validate provider objects instead of rejecting

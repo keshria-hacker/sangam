@@ -25,6 +25,7 @@ from .providers import (
     registry,
 )
 from .providers.base import ProviderStreamChunk
+from .providers.mock_provider import MOCK_MODEL_ID, mock_enabled
 from .providers.model_discovery import (
     cleanup_ollama,
     fetch_ollama_models,
@@ -50,8 +51,10 @@ def _model_id_for(provider: str, litellm_id: str) -> str:
 
 def _resolve_model(model_id: str) -> ModelInfo | None:
     """Resolve a model ID string to a ModelInfo (None for unknown formats)."""
+    if model_id == MOCK_MODEL_ID and not mock_enabled():
+        return None
     # Handle ollama:<model> format
-    if model_id.startswith("ollama:"):
+    if model_id.startswith("ollama:") and not model_id.startswith("ollama::"):
         model_name = model_id.split(":", 1)[1]
         return ModelInfo(
             id=f"ollama::{model_name}",
@@ -65,7 +68,7 @@ def _resolve_model(model_id: str) -> ModelInfo | None:
         provider, litellm_id = model_id.split("::", 1)
         # Prefer a curated entry when one matches
         for m in CURATED_MODELS.values():
-            if m.litellm_id == litellm_id:
+            if m.litellm_id == litellm_id and m.provider_id == provider:
                 return m
         # Fallback: build a basic ModelInfo on the fly
         return ModelInfo(
@@ -118,10 +121,12 @@ def sanitize_error(msg: str) -> str:
 # Async API — delegated to the providers package at call time
 # ---------------------------------------------------------------------------
 
-async def list_models(db: Any) -> list[ModelInfo]:
+async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[ModelInfo]:
     """Return all selectable models from all linked providers."""
     from . import providers
-    return await providers.list_models(db)
+    if incomplete is None:
+        return await providers.list_models(db)
+    return await providers.list_models(db, incomplete=incomplete)
 
 
 async def list_provider_status(db: Any) -> list[dict[str, Any]]:
@@ -211,11 +216,18 @@ async def stream_response_events(  # noqa: PLR0913
     model_id: str,
     messages: list[dict],
     db: Any,
-    temperature: float = 0.7,
+    temperature: float | None = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
     message_id: str | None = None,
     request_id: str | None = None,
+    *,
+    sampling: dict[str, float | int] | None = None,
+    allow_tools: bool = True,
+    tool_names: list[str] | None = None,
+    ollama_details: dict | None = None,
+    tool_prompt: str | None = None,
+    reply_media: str | None = None,
 ) -> AsyncGenerator[Any]:
     """Stream canonical Sangam response events from providers.
 
@@ -250,6 +262,12 @@ async def stream_response_events(  # noqa: PLR0913
         async for event in providers.stream_response_events(
             model_id, messages, db, temperature, max_tokens, reasoning_effort,
             message_id, request_id,
+            **({"sampling": sampling} if sampling else {}),
+            **({"allow_tools": False} if not allow_tools else {}),
+            **({"tool_names": tool_names} if tool_names is not None else {}),
+            **({"ollama_details": ollama_details} if ollama_details is not None else {}),
+            **({"tool_prompt": tool_prompt} if tool_prompt is not None else {}),
+            **({"reply_media": reply_media} if reply_media else {}),
         ):
             yield event
         if provider_id:

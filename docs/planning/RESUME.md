@@ -1,0 +1,53 @@
+# Sangam session handoff
+
+Updated 2026-11-29. This repository file is the durable cross-session memory. Keep it short enough to read on every continuation.
+
+## Standing user instruction
+
+- On “continue” or “next,” pick up unfinished Sangam work and keep implementing and verifying across batches without waiting for repeated prompts. The user prefers active sessions longer than one hour when execution limits allow and wants the pace optimized for one month of subscription access and a weekly usage cap.
+- Start with this handoff and use the requirement queue to read only the active rows. Batch related edits and checks, reuse cached fixtures, and keep test output concise. Use an existing skill or plugin when it solves a specific bottleneck and costs less than repeating the work.
+- Checkpoint after verified batches with the exact tests, remaining gaps, and next action. Report the latest counts with their meaning. The user's 676+ figure is the earlier unaudited baseline.
+
+## Current work
+
+- The November 29 checkpoint is on `integration/full-program` after local commit `e54dac6`. GitHub's verified tip was `da36f51`. Twelve of the 23 paths between the merge base and that remote tip overlap the checkpoint. Check the live branch and the local worktree before integrating.
+- The traceability index has 733 audited requirements and records 434 implemented, 295 partial and 4 unimplemented. SG-0046 and SG-0224 cover per-reply tool controls and continuity into the final reply. SG-0194, SG-0199 and SG-0200 cover verified ordered lists, emphasis and inline code. Rows overlap and describe requirement coverage.
+- Both Chat composers keep tool restrictions through retries, draft recovery and regeneration. Model capability, project settings and the reply format still govern availability. The [tool selection checkpoint](CODEX_PROGRESS.md#november-28-chat-tool-selection) records the fixtures and their results.
+- Mistral Small 4, Medium 3.5 and Large 4 now use their documented Tune choices and native Chat streams. The [Mistral checkpoint](CODEX_PROGRESS.md#november-28-mistral-chat-controls) records coverage and remaining live acceptance.
+- Groq GPT-OSS 20B and 120B use the published Tune choices and native text streams. Chat also checks Think availability by model. See [Chat modes and Groq controls](CODEX_PROGRESS.md#november-29-chat-modes-and-groq-controls).
+- Projects supports reviewed deletion. The owner keeps the conversations privately and can reopen them in History. Project plan items, source links and published links are removed. The [project deletion checkpoint](CODEX_PROGRESS.md#november-29-project-deletion-and-ownership) records multi-account and browser evidence.
+- Files preserves the selected upload destination while browsing, and Projects keeps staged uploads, chat titles and snapshot imports through refresh or canceled close. Settings names the recipient of a manual search test. See [upload and search recovery](CODEX_PROGRESS.md#november-29-upload-and-search-recovery).
+- Code keeps pending spec and symbol lookups scoped to the workspace. Research identifies the search service and honors the account preference. Doctor previews the exact JSON before a user copies or downloads it. See [workspace recovery and disclosure](CODEX_PROGRESS.md#november-29-workspace-recovery-and-disclosure).
+- Chat keeps source previews, chart controls and tool disclosures through the transition from a live reply to its final rendering. The [rich reply checkpoint](CODEX_PROGRESS.md#november-28-rich-reply-evidence) records the narrow-width and provider fixture coverage.
+- Dev & QA preserves writing and registration drafts through canceled close, stale results and service-list reload failures. Opt-in Chat draft recovery also remembers web search.
+- Chat now has explicit per-reply OpenRouter image and OpenAI WAV output, inline spoken playback, and editable audio-file transcripts. Inspector preserves failed-turn details, and Chat and Projects reuse saved reply documents. Devices protects pairing-name edits and pending actions. Artifacts retains previous results through read failures, Activity confirms destructive actions, and Automations waits for its refreshed list before closing a saved form.
+- The latest Ubuntu snapshot passed 1,802 tests and 61 subtests with 101 skips. The later Settings search change passed five focused API tests. Chromium passed 283 release checks. The preceding integrated snapshot passed nine visual comparisons and seven native Windows checks.
+- History streamed 25,000 messages with sources and 400 conversations at a 512 MiB address-space cap, a 1.73 s median and 330 MiB peak RSS. The streaming benchmark counts original ASGI body bytes. Buffered response parsing reached the cap at 16,000 and 25,000 messages. Physical lower-memory hardware and large browser cases remain open.
+
+## Resume priorities
+
+- SG-0094 and SG-0147 now have owner-scoped original-file download and deletion from Files, with preview and original download from a saved Chat attachment. Legacy original files without an owner still need an upgrade plan. SG-0376 covers supported local generated formats. Live provider accounts and remote artifact URLs remain open.
+- The P0 queue still includes draft and close protection, rich-content accessibility, and capability coverage for hosted providers. Hosted CI, branch protection and physical lower-memory devices remain unverified.
+- The unused enhanced-routing prototype has two undefined fallback configuration references. Its provider selection, consent and stream contract need review before connection to Chat.
+- The full earlier handoff is preserved in [Earlier session handoff notes](CODEX_PROGRESS.md#earlier-session-handoff-notes).
+
+## Resume workflow
+
+1. Check Git status and branch divergence before edits.
+2. Read the selected rows in [FEATURE_TRACEABILITY.json](FEATURE_TRACEABILITY.json) and trace the normal UI and API entry points.
+3. Run the narrowest checks that cover the batch, including the route documentation parity check for new endpoints. When a cross-cutting change warrants it, start a single isolated broad suite once the focused checks pass and continue with independent work.
+4. Record the requirement IDs, checks that actually ran, unresolved gaps, and the next batch here and in [CODEX_PROGRESS.md](CODEX_PROGRESS.md).
+
+Use the bundled Python environment and isolated browser fixtures. Run `rtk proxy .\venv\Scripts\python.exe -X utf8 scripts/run_isolated_tests.py --tag focused -- -q tests/test_docs_routes_drift.py` for a narrow example. Use `--cached-embeddings` for retrieval and memory tests. Omit the pytest arguments for a broad run. The runner copies the working tree into the operating system's temporary directory and writes the test log under `test-results`. Record verified release changes and upgrade notes in the [changelog](../../CHANGELOG.md).
+
+Set `--timeout` explicitly for a long custom pytest selection. Passing arguments such as `-- -q` uses the focused runner’s nine-minute default.
+
+Keep Node on the process path for the JavaScript response-controller tests. In the Ubuntu WSL Playwright cache, the executable is under the Python environment’s `playwright/driver` directory.
+
+For a capped History measurement, run the benchmark in an isolated fixture with `--streaming-history --timing-only --with-sources`. This mode retains a bounded tail for response validation. The default benchmark also measures the buffered JSON client.
+
+Use `rtk proxy .\venv\Scripts\python.exe -X utf8 tests/e2e/verify_workspace_tabs.py --only verify_study_drafts` to run one standalone Chromium check. Pass additional check names to cover a batch.
+
+For the two hosted reply workflows, run `rtk proxy .\venv\Scripts\python.exe -X utf8 tests/e2e/verify_app_smoke.py --hosted-media-only`. That check uses an isolated backend and provider fixtures. The app smoke test and isolated pytest runner use native temporary storage for application snapshots and retain verification output under `test-results`.
+
+The [master prompt](../../integration-program/SANGAM_Codex_Master_Prompt_FULL.md), [roadmap](IMPLEMENTATION_ROADMAP.md), and [reference inventory](REFERENCE_INVENTORY.json) hold the full project context.

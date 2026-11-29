@@ -5,30 +5,38 @@
  * - "Pick winner" on any model card records an Arena vote.
  * - Arena leaderboard (win rates) shown below.
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
-import { renderMarkdown } from '../../shared/markdown.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { renderRichMarkdown } from '../../shared/markdown.js';
+import { readModelCatalog } from '../models/models.js';
 console.log('[Module] compare.js loaded');
 
 export async function renderCompareTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="compare-tab">
       <div class="compare-controls">
-        <textarea id="cmpPrompt" rows="3" placeholder="Enter a prompt to compare across models…" aria-label="Compare prompt"></textarea>
+        <textarea id="cmpPrompt" rows="3" maxlength="8000" placeholder="Enter a prompt to compare across models…" aria-label="Compare prompt"></textarea>
         <div class="cmp-model-row">
           <div id="cmpModels" class="cmp-models"></div>
-          <button class="btn-secondary btn-sm" id="cmpAddModel" type="button">+ Add model</button>
+          <button class="btn-secondary btn-sm" id="cmpAddModel" type="button" disabled>+ Add model</button>
+          <button class="btn-secondary btn-sm" data-cmp-reload type="button" hidden>Reload models</button>
         </div>
+        <p class="settings-hint" data-cmp-catalog-status role="status"></p>
+        <p class="settings-hint" data-cmp-recipients aria-live="polite" hidden></p>
         <div class="cmp-actions">
-          <button class="btn-primary" id="cmpRun" type="button">Compare</button>
+          <button class="btn-primary" id="cmpRun" type="button" disabled>Compare</button>
           <button class="btn-secondary hidden" id="cmpStop" type="button">Stop</button>
         </div>
       </div>
+      <p id="cmpStatus" class="settings-hint" role="status"></p>
+      <p class="settings-hint" data-cmp-vote-note hidden>An Arena vote records one pair of models and up to 500 characters of the prompt.</p>
       <div class="cmp-results hidden" id="cmpResults"></div>
       <div class="cmp-arena">
         <h4>Arena Leaderboard</h4>
-        <div id="cmpLeaderboard"><p class="cmp-muted">Loading…</p></div>
+        <div id="cmpLeaderboard" tabindex="-1"><p class="cmp-muted">Loading…</p></div>
+        <button class="btn-secondary btn-sm" data-cmp-leaderboard-retry type="button" hidden>Retry leaderboard</button>
       </div>
     </div>`;
 
@@ -38,22 +46,88 @@ export async function renderCompareTab(bodyEl) {
   const runBtn = bodyEl.querySelector('#cmpRun');
   const stopBtn = bodyEl.querySelector('#cmpStop');
   const resultsEl = bodyEl.querySelector('#cmpResults');
-
-  // Load available models
-  let allModels = [];
-  try {
-    const data = await (await apiFetch('/models')).json();
-    allModels = data.models || data || [];
-  } catch {
-    allModels = [];
-  }
-  const modelOptions = allModels.map((m) => {
-    const id = m.id || m;
-    const label = m.name || m.id || m;
-    return `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`;
-  }).join('');
+  const statusEl = bodyEl.querySelector('#cmpStatus');
+  const root = bodyEl.querySelector('.compare-tab');
+  const reload = root.querySelector('[data-cmp-reload]');
+  const catalogStatus = root.querySelector('[data-cmp-catalog-status]');
+  const recipientNote = root.querySelector('[data-cmp-recipients]');
+  const voteNote = root.querySelector('[data-cmp-vote-note]');
+  const retryBoard = root.querySelector('[data-cmp-leaderboard-retry]');
+  const names = new Map();
+  const labels = new Map();
+  const providers = new Map();
 
   const selected = [];
+  let abort = null;
+  let catalogLoading = false;
+  let catalogError = false;
+  let catalogIncomplete = false;
+  let catalogModels = [];
+  let votePending = false;
+  let boardRequest = 0;
+  let submitted = '';
+  const signature = () => JSON.stringify([promptEl.value.trim(), selected]);
+  const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(
+    promptEl.value.trim() && signature() !== submitted,
+  ));
+  promptEl.addEventListener('input', syncDraft);
+
+  function syncControls() {
+    const missing = selected.some((model) => !names.has(model));
+    const duplicates = new Set(selected).size !== selected.length;
+    addBtn.disabled = Boolean(abort) || catalogLoading || selected.length >= 4
+      || [...names.keys()].every((model) => selected.includes(model));
+    runBtn.disabled = Boolean(abort) || votePending || catalogLoading || selected.length < 2 || missing || duplicates;
+    reload.disabled = catalogLoading;
+    reload.hidden = !(catalogError || catalogIncomplete || names.size < 2 || missing);
+    for (const field of modelsEl.querySelectorAll('select, button')) field.disabled = Boolean(abort);
+    if (catalogLoading) catalogStatus.textContent = 'Loading models…';
+    else if (catalogError) catalogStatus.textContent = 'Could not load models. Reload to try again.';
+    else if (names.size < 2) catalogStatus.textContent = 'Connect at least two models to compare replies.';
+    else if (missing) catalogStatus.textContent = 'Replace an unavailable model before comparing.';
+    else if (duplicates) catalogStatus.textContent = 'Choose a different model in each picker.';
+    else if (catalogIncomplete) catalogStatus.textContent = 'Some provider catalogs could not refresh. Earlier results remain available.';
+    else catalogStatus.textContent = '';
+    const recipients = selected.map((id) => providers.get(id));
+    recipientNote.hidden = selected.length < 2 || missing || duplicates;
+    const note = recipientNote.hidden ? '' : recipients.some((provider) => !provider)
+      ? 'A provider name is unavailable for one or more selected models.'
+      : `This prompt will be sent to ${new Intl.ListFormat(undefined, { type: 'conjunction' })
+        .format([...new Set(recipients)])}.`;
+    if (recipientNote.textContent !== note) recipientNote.textContent = note;
+  }
+
+  async function loadModels() {
+    if (catalogLoading) return;
+    catalogLoading = true;
+    catalogError = false;
+    syncControls();
+    try {
+      const { models, partial } = await readModelCatalog(catalogModels);
+      if (!root.isConnected) return;
+      catalogModels = models;
+      catalogIncomplete = partial;
+      names.clear();
+      labels.clear();
+      providers.clear();
+      for (const model of models) {
+        if (typeof model?.id !== 'string' || !model.id) continue;
+        const name = model.name || model.id;
+        const provider = model.provider_label || model.provider || (model.id.includes('::') ? model.id.split('::')[0] : '');
+        names.set(model.id, name);
+        providers.set(model.id, provider);
+        const label = provider ? `${name} (${provider})` : name;
+        labels.set(model.id, model.catalogStale ? `${label} · Last listed` : label);
+      }
+      if (selected.length === 0) selected.push(...[...names.keys()].slice(0, 2));
+      renderModelPickers();
+    } catch {
+      catalogError = true;
+    } finally {
+      catalogLoading = false;
+      if (root.isConnected) syncControls();
+    }
+  }
 
   function renderModelPickers() {
     modelsEl.innerHTML = '';
@@ -61,42 +135,51 @@ export async function renderCompareTab(bodyEl) {
       const wrap = document.createElement('div');
       wrap.className = 'cmp-model-picker';
       wrap.innerHTML = `
-        <select aria-label="Model ${idx + 1}">${modelOptions}</select>
-        <button class="btn-secondary btn-sm" type="button" aria-label="Remove">×</button>`;
+        <select aria-label="Comparison model ${idx + 1}"></select>
+        <button class="btn-secondary btn-sm" type="button" aria-label="Remove model ${idx + 1}">×</button>`;
       const sel = wrap.querySelector('select');
+      for (const [id, label] of labels) sel.add(new Option(label, id));
+      if (!names.has(modelId)) sel.add(new Option(`${modelId} (unavailable)`, modelId));
       sel.value = modelId;
-      sel.addEventListener('change', () => { selected[idx] = sel.value; });
+      sel.addEventListener('change', () => {
+        selected[idx] = sel.value;
+        syncControls();
+        syncDraft();
+      });
       wrap.querySelector('button').addEventListener('click', () => {
         selected.splice(idx, 1);
         renderModelPickers();
+        syncDraft();
+        (modelsEl.querySelectorAll('select')[Math.min(idx, selected.length - 1)] || addBtn).focus();
       });
       modelsEl.appendChild(wrap);
     });
-    addBtn.disabled = selected.length >= 4;
+    syncControls();
   }
-
-  // Start with 2 pickers
-  if (allModels.length >= 2) {
-    selected.push(allModels[0].id || allModels[0], allModels[1].id || allModels[1]);
-  } else if (allModels.length === 1) {
-    selected.push(allModels[0].id || allModels[0]);
-  }
-  renderModelPickers();
 
   addBtn.addEventListener('click', () => {
     if (selected.length >= 4) return;
-    const unused = allModels.find((m) => !selected.includes(m.id || m));
-    selected.push(unused ? (unused.id || unused) : (allModels[0]?.id || ''));
+    const unused = [...names.keys()].find((model) => !selected.includes(model));
+    if (!unused) return;
+    selected.push(unused);
     renderModelPickers();
+    syncDraft();
+    modelsEl.lastElementChild.querySelector('select').focus();
   });
 
-  let abort = null;
+  reload.addEventListener('click', loadModels);
+  retryBoard.addEventListener('click', () => {
+    root.querySelector('#cmpLeaderboard').focus();
+    loadLeaderboard();
+  });
   runBtn.addEventListener('click', () => runCompare());
   stopBtn.addEventListener('click', () => abort?.abort());
 
   async function runCompare() {
+    if (abort || runBtn.disabled) return;
     const prompt = promptEl.value.trim();
     const models = selected.filter(Boolean);
+    const submittedRun = signature();
     if (!prompt) {
       showToast({ type: 'info', title: 'Enter a prompt first' });
       return;
@@ -109,37 +192,63 @@ export async function renderCompareTab(bodyEl) {
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     resultsEl.classList.remove('hidden');
+    voteNote.hidden = true;
+    statusEl.textContent = 'Comparing replies…';
     resultsEl.innerHTML = `<div class="cmp-grid">${models.map((m) => `
       <div class="cmp-card" data-model="${escapeHtml(m)}">
         <div class="cmp-card-head">
-          <strong>${escapeHtml(m)}</strong>
-          <span class="cmp-status" data-status>waiting…</span>
+          <strong>${escapeHtml(names.get(m) || m)}</strong>
+          <span class="cmp-status" data-status aria-live="polite">Waiting…</span>
         </div>
-        <div class="cmp-card-body" data-body></div>
+        <div class="cmp-card-body" data-body role="region" aria-label="${escapeHtml(names.get(m) || m)} response" tabindex="0"></div>
         <div class="cmp-card-foot hidden" data-foot>
           <button class="btn-primary btn-sm" data-winner type="button">Pick winner</button>
         </div>
       </div>`).join('')}</div>`;
 
     abort = new AbortController();
+    const request = abort;
+    const job = startJob({ kind: 'compare', title: prompt.slice(0, 60),
+      workspaceId: bodyEl.closest('.tool-tab-body')?.id, abort: () => request.abort() });
+    const pending = new Set(models);
+    const successful = new Set();
+    let completed = false;
+    let voted = false;
+    let failure = '';
+    const voteKey = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, '0')).join('');
+    syncControls();
     const outputs = new Map(models.map((m) => [m, '']));
     const cardFor = (m) => resultsEl.querySelector(`[data-model="${CSS.escape(m)}"]`);
 
     const vote = async (winner) => {
-      const losers = models.filter((m) => m !== winner);
-      if (!losers.length) return;
-      // For simplicity, record winner vs first loser (Arena is pairwise)
+      const loser = models.find((model) => model !== winner && successful.has(model));
+      if (!root.isConnected || !loser || voted || votePending) return;
+      votePending = true;
+      resultsEl.setAttribute('data-workspace-pending-action', '');
+      const buttons = resultsEl.querySelectorAll('[data-winner]');
+      for (const button of buttons) button.disabled = true;
+      syncControls();
+      statusEl.textContent = 'Saving Arena vote…';
       try {
         await apiPost('/arena/vote', {
           prompt: prompt.slice(0, 500),
           winner_model: winner,
-          loser_model: losers[0],
+          loser_model: loser,
           models_compared: models,
+          idempotency_key: voteKey,
         });
-        showToast({ type: 'success', title: `Voted for ${winner}` });
-        loadLeaderboard();
+        voted = true;
+        if (root.isConnected) {
+          statusEl.textContent = `Vote saved for ${names.get(winner) || winner}.`;
+          loadLeaderboard();
+        }
       } catch (err) {
-        showToast({ type: 'error', title: 'Vote failed', message: String(err?.message || err) });
+        if (root.isConnected) statusEl.textContent = `Could not save the vote. ${err?.message || String(err)}`;
+      } finally {
+        votePending = false;
+        for (const button of buttons) button.disabled = voted;
+        resultsEl.removeAttribute('data-workspace-pending-action');
+        syncControls();
       }
     };
 
@@ -150,90 +259,108 @@ export async function renderCompareTab(bodyEl) {
         body: JSON.stringify({ prompt, models, max_tokens: 500 }),
         signal: abort.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const parts = buf.split('\n\n');
-        buf = parts.pop();
-        for (const part of parts) {
-          const line = part.trim();
-          if (!line.startsWith('data:')) continue;
-          try {
-            const ev = JSON.parse(line.slice(5).trim());
-            const card = ev.model ? cardFor(ev.model) : null;
-            switch (ev.type) {
-              case 'model_start':
-                if (card) card.querySelector('[data-status]').textContent = 'streaming…';
-                break;
-              case 'model_chunk':
-                if (card) {
-                  outputs.set(ev.model, outputs.get(ev.model) + (ev.text || ''));
-                  card.querySelector('[data-body]').textContent = outputs.get(ev.model);
-                }
-                break;
-              case 'model_done':
-                if (card) {
-                  card.querySelector('[data-status]').textContent = `done (${ev.elapsed_s}s)`;
-                  card.querySelector('[data-body]').innerHTML = renderMarkdown(outputs.get(ev.model));
-                  const foot = card.querySelector('[data-foot]');
-                  foot.classList.remove('hidden');
-                  foot.querySelector('[data-winner]').addEventListener('click', () => vote(ev.model));
-                }
-                break;
-              case 'model_error':
-                if (card) {
-                  card.querySelector('[data-status]').textContent = 'failed';
-                  card.querySelector('[data-body]').innerHTML = `<p class="team-error">${escapeHtml(ev.error || 'Error')}</p>`;
-                }
-                break;
-              case 'compare_done':
-                break;
-              default:
-                break;
-            }
-          } catch { /* partial */ }
+      for await (const { event, data } of parseSSE(res.body)) {
+        if (!root.isConnected || request.signal.aborted) { request.abort(); break; }
+        if (event === 'error') throw new Error(data || 'Comparison stream failed.');
+        if (!data) continue;
+        const frame = JSON.parse(data);
+        if (frame.type === 'compare_done') {
+          completed = pending.size === 0;
+          break;
+        }
+        if (!pending.has(frame.model)) continue;
+        const card = cardFor(frame.model);
+        const state = card.querySelector('[data-status]');
+        const text = card.querySelector('[data-body]');
+        if (frame.type === 'model_start') {
+          state.textContent = 'Streaming…';
+        } else if (frame.type === 'model_chunk') {
+          outputs.set(frame.model, outputs.get(frame.model) + (frame.text || ''));
+          text.textContent = outputs.get(frame.model);
+        } else if (frame.type === 'model_done' || frame.type === 'model_error') {
+          pending.delete(frame.model);
+          const output = outputs.get(frame.model);
+          if (frame.type === 'model_done' && output.trim()) {
+            successful.add(frame.model);
+            state.textContent = `Done (${frame.elapsed_s}s)`;
+            renderRichMarkdown(text, output);
+          } else {
+            state.textContent = 'Failed';
+            const error = document.createElement('p');
+            error.className = 'team-error';
+            error.textContent = frame.error || 'The model did not return a reply.';
+            text.append(error);
+          }
         }
       }
     } catch (err) {
-      if (err?.name !== 'AbortError') {
-        showToast({ type: 'error', title: 'Compare failed', message: String(err?.message || err) });
+      if (!request.signal.aborted && err?.name !== 'AbortError') {
+        failure = String(err?.message || err);
       }
     } finally {
+      for (const model of pending) {
+        const card = cardFor(model);
+        if (card) card.querySelector('[data-status]').textContent = request.signal.aborted ? 'Stopped' : 'Interrupted';
+      }
+      if (!request.signal.aborted && completed && successful.size >= 2 && root.isConnected) {
+        voteNote.hidden = false;
+        for (const model of successful) {
+          const card = cardFor(model);
+          const winner = card.querySelector('[data-winner]');
+          const loser = models.find((other) => other !== model && successful.has(other));
+          winner.setAttribute('aria-label', `Pick winner · ${names.get(model) || model} over ${names.get(loser) || loser}`);
+          winner.addEventListener('click', () => vote(model));
+          card.querySelector('[data-foot]').classList.remove('hidden');
+        }
+      }
+      if (!request.signal.aborted && completed && successful.size === models.length) submitted = submittedRun;
+      if (root.isConnected) {
+        if (request.signal.aborted) statusEl.textContent = 'Comparison stopped. Your prompt is available.';
+        else if (!completed) statusEl.textContent = failure ? `Comparison failed. ${failure}` : 'Comparison ended before receiving all results.';
+        else statusEl.textContent = `${successful.size} of ${models.length} models returned a reply.`;
+        syncDraft();
+      }
+      finishJob(job, request.signal.aborted ? 'stopped' : completed && successful.size ? 'done' : 'failed');
       runBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
       abort = null;
+      syncControls();
     }
   }
 
   async function loadLeaderboard() {
-    const lbEl = bodyEl.querySelector('#cmpLeaderboard');
+    if (!root.isConnected) return;
+    const lbEl = root.querySelector('#cmpLeaderboard');
+    const current = ++boardRequest;
+    const isCurrent = () => root.isConnected && current === boardRequest;
+    retryBoard.hidden = true;
+    lbEl.setAttribute('aria-busy', 'true');
     try {
       const data = await (await apiFetch('/arena/leaderboard')).json();
+      if (!isCurrent()) return;
       const board = data.leaderboard || [];
+      const total = Number(data.total_votes);
       if (!board.length) {
         lbEl.innerHTML = '<p class="cmp-muted">No votes yet. Run a comparison and pick a winner.</p>';
         return;
       }
       lbEl.innerHTML = `
-        <table class="cmp-lb">
+        <table class="cmp-lb" aria-label="Arena leaderboard">
           <thead><tr><th>Model</th><th>Wins</th><th>Losses</th><th>Win rate</th></tr></thead>
           <tbody>${board.map((r) => `
-            <tr><td>${escapeHtml(r.model)}</td><td>${r.wins}</td><td>${r.losses}</td>
-            <td>${(r.win_rate * 100).toFixed(1)}%</td></tr>`).join('')}
-          </tbody>
+            <tr><th scope="row">${escapeHtml(r.model)}</th><td>${Number(r.wins)}</td><td>${Number(r.losses)}</td>
+            <td>${(Number(r.win_rate) * 100).toFixed(1)}%</td></tr>`).join('')}</tbody>
         </table>
-        <p class="cmp-muted">${data.total_votes} votes total</p>`;
+        <p class="cmp-muted">${total} ${total === 1 ? 'vote' : 'votes'} total</p>`;
     } catch {
+      if (!isCurrent()) return;
       lbEl.innerHTML = '<p class="cmp-muted">Could not load leaderboard.</p>';
+      retryBoard.hidden = false;
+    } finally {
+      if (isCurrent()) lbEl.setAttribute('aria-busy', 'false');
     }
   }
 
   loadLeaderboard();
-  setTimeout(() => promptEl.focus(), 0);
+  await loadModels();
 }

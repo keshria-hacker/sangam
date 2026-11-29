@@ -1,100 +1,88 @@
-/*
-autoscroll.js — smart auto-scroll controller for the chat view.
+const FOLLOW_THRESHOLD_PX = 220;
+const REENGAGE_THRESHOLD_PX = 60;
+const SMOOTH_SCROLL_SETTLE_MS = 400;
 
-While the user is near the bottom the stream keeps following the latest
-content; the moment they scroll up, following stops. A "↓ Jump to latest"
-button reappears and resumes following on click. Hysteresis keeps the
-flag from flapping on trackpad/touch momentum.
-*/
-let _followStream = true;             // whether new tokens auto-scroll the view
-let _suppressScrollHandler = false;   // guard for programmatic scrolls
-const AUTO_SCROLL_THRESHOLD_PX = 220; // dist beyond which following stops
-const AUTO_SCROLL_REENGAGE_PX = 60;   // dist within which following resumes
-const SMOOTH_SCROLL_SETTLE_MS = 400;  // how long a smooth scroll fires scroll events
+export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen }) {
+  let following = true;
+  let settling = false;
+  let settleTimer = null;
+  const listeners = new AbortController();
+  const showingWelcome = () => welcomeScreen && !welcomeScreen.classList.contains('hidden');
 
-let elements = {};
-
-export function initAutoscroll(elemMap) {
-  elements = elemMap;
-}
-
-export function nearBottomDist() {
-  const scrollEl = elements.chatScroll;
-  if (!scrollEl) return 0;
-  return scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-}
-
-/**
- * Scroll to bottom of chat. Programmatic smooth scrolls fire many passive
- * scroll events, so the follow-state listener is suspended for the duration
- * of the animation — otherwise an in-flight smooth scroll could re-capture a
- * user who is actively reading further up the history.
- */
-export function scrollToBottom(smooth = true) {
-  const scrollEl = elements.chatScroll;
-  if (!scrollEl) return;
-  if (smooth) {
-    _suppressScrollHandler = true;
-    scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' });
-    setTimeout(() => {
-      _suppressScrollHandler = false;
-      updateJumpBtn();
-    }, SMOOTH_SCROLL_SETTLE_MS);
-  } else {
-    scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: 'auto' });
+  function distanceFromBottom() {
+    return chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
   }
-}
 
-export function scrollToBottomIfNearBottom() {
-  if (!_followStream) return;         // user scrolled away — don't yank them down
-  if (nearBottomDist() < AUTO_SCROLL_THRESHOLD_PX) scrollToBottom(false);
-}
-
-/**
- * Show/hide the "↓ Jump to latest" button. Visible only when following has
- * been suspended (user scrolled up) and there is actual overflow.
- */
-export function updateJumpBtn() {
-  const btn = elements.scrollBottomBtn;
-  if (!btn) return;
-  btn.classList.toggle('hidden', _followStream || nearBottomDist() < AUTO_SCROLL_THRESHOLD_PX);
-}
-
-/**
- * Passive scroll listener — tracks whether the user is still near the bottom.
- * Uses hysteresis so momentum scrolls near the threshold don't flicker the flag.
- */
-export function onChatScroll() {
-  if (_suppressScrollHandler) return;
-  const dist = nearBottomDist();
-  if (_followStream) {
-    if (dist > AUTO_SCROLL_THRESHOLD_PX) _followStream = false;
-  } else if (dist < AUTO_SCROLL_REENGAGE_PX) {
-    _followStream = true;
+  function updateJumpButton() {
+    scrollBottomBtn?.classList.toggle('hidden', following || distanceFromBottom() < FOLLOW_THRESHOLD_PX);
   }
-  updateJumpBtn();
-}
 
-/**
- * Jump to the latest message and resume auto-following.
- */
-export function resumeFollow() {
-  _followStream = true;
-  _suppressScrollHandler = true;
-  scrollToBottom(false);
-  requestAnimationFrame(() => {
-    _suppressScrollHandler = false;
-    updateJumpBtn();
+  function finishScroll() {
+    settling = false;
+    updateJumpButton();
+  }
+
+  function scrollToBottom(smooth = true) {
+    if (showingWelcome()) return;
+    if (smooth) {
+      settling = true;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(finishScroll, SMOOTH_SCROLL_SETTLE_MS);
+    }
+    chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function onScroll() {
+    if (settling || !chatScroll.clientHeight) return;
+    const distance = distanceFromBottom();
+    // Different thresholds prevent trackpad momentum from flipping follow mode repeatedly.
+    if (following && distance > FOLLOW_THRESHOLD_PX) following = false;
+    else if (!following && distance < REENGAGE_THRESHOLD_PX) following = true;
+    updateJumpButton();
+  }
+
+  function resumeFollow() {
+    following = true;
+    clearTimeout(settleTimer);
+    scrollToBottom(false);
+    finishScroll();
+  }
+
+  chatScroll.addEventListener('scroll', onScroll, { passive: true, signal: listeners.signal });
+  scrollBottomBtn?.addEventListener('click', resumeFollow, { signal: listeners.signal });
+  const resize = new ResizeObserver(() => {
+    if (!chatScroll.clientHeight) return;
+    if (following) scrollToBottom(false);
+    updateJumpButton();
   });
-}
+  resize.observe(chatScroll);
 
-/**
- * Whether the view is currently following the streaming output.
- */
-export function isFollowingStream() {
-  return _followStream;
-}
-
-export function setFollowingStream(value) {
-  _followStream = value;
+  return {
+    scrollToBottom,
+    capture() {
+      if (chatScroll.clientHeight) return { top: chatScroll.scrollTop, following };
+    },
+    restore(position) {
+      clearTimeout(settleTimer);
+      following = position?.following ?? true;
+      if (following) scrollToBottom(false);
+      else chatScroll.scrollTop = position.top;
+      finishScroll();
+    },
+    scrollToBottomIfNearBottom() {
+      if (following && distanceFromBottom() < FOLLOW_THRESHOLD_PX) scrollToBottom(false);
+    },
+    resetFollow() {
+      clearTimeout(settleTimer);
+      settling = false;
+      following = true;
+      if (showingWelcome()) chatScroll.scrollTo({ top: 0, behavior: 'instant' });
+      updateJumpButton();
+    },
+    dispose() {
+      listeners.abort();
+      resize.disconnect();
+      clearTimeout(settleTimer);
+    },
+  };
 }

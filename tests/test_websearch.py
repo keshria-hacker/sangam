@@ -416,7 +416,7 @@ class FormatContextTests(unittest.TestCase):
 
         self.assertIn("Web search results for the user's question (test query):", context)
         self.assertIn("- Title (https://example.com): Snippet", context)
-        self.assertIn("Use the sources above to answer", context)
+        self.assertNotIn("Use the sources above to answer", context)
 
     def test_multiple_results(self):
         """Multiple results all included."""
@@ -777,13 +777,18 @@ class SearchBraveTests(unittest.IsolatedAsyncioTestCase):
         with patch("httpx.AsyncClient") as mock_client_class:
             mock_client = AsyncMock()
             mock_client.__aenter__.return_value = mock_client
-            mock_client.get.side_effect = httpx.HTTPError("Connection failed")
+            request = httpx.Request("GET", "https://api.search.brave.com/res/v1/web/search", params={
+                "q": "synthetic-private-query",
+            })
+            mock_client.get.return_value = httpx.Response(429, request=request)
             mock_client_class.return_value = mock_client
 
             from backend.websearch import _search_brave
             with self.assertRaises(RuntimeError) as cm:
                 await _search_brave("query", 5)
             self.assertIn("brave search request failed", str(cm.exception).lower())
+            self.assertIn("HTTP 429", str(cm.exception))
+            self.assertNotIn("synthetic-private-query", str(cm.exception))
 
 
 class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):

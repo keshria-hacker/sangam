@@ -1,6 +1,6 @@
 """agent_runtime/sandbox.py — per-run sandbox/worktree default (Batch 10).
 
-OpenHands portable idea, Sangam-native: a code-agent run's DEFAULT
+the worktree sandbox portable idea, Sangam-native: a code-agent run's DEFAULT
 execution context is an isolated context, not the bare workspace.
 
 * :func:`default_execution_context` — given a workspace, prefer a
@@ -67,7 +67,7 @@ def default_execution_context(workspace: str | Path, run_id: str,
     """Return the DEFAULT execution context for a code-agent run.
 
     Git repo + worktrees parent available -> a fresh detached worktree
-    named after the run (ownership handoff primitive, orca §10). Any
+    named after the run (ownership handoff primitive, teams §10). Any
     failure creating the worktree falls back to the workspace with a
     warning that names the failure — the run never silently runs
     un-sandboxed while claiming otherwise.

@@ -1,0 +1,19 @@
+# Normalise line endings so Windows (CRLF) and Linux/macOS (LF) contributors
+# never produce whole-file diffs again.
+* text=auto eol=lf
+
+# Windows launchers must stay CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets: never touch
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.woff2 binary
+*.woff binary
+*.db   binary
+*.sqlite3 binary
+*.bin  binary

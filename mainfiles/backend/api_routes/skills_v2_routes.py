@@ -378,7 +378,7 @@ _pending_bootstrap: dict[str, dict] = {}
 
 @router.post("/{name}/bootstrap")
 async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn):
-    """Resolve a bootstrap skill body, approval-gated (ego-lite pattern).
+    """Resolve a bootstrap skill body, approval-gated (the bootstrap command pattern).
 
     First call (no approval_id): creates an approval gate and returns
     approval_needed + approval_id — approve via POST /api/agent/approve/{id}.

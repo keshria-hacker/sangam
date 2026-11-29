@@ -53,7 +53,7 @@ def choose_provider(candidates: list[str], strategy: str,
                     billable: set[str] | None = None,
                     round_robin_state: dict[str, Any] | None = None,
                     ) -> tuple[str | None, dict[str, Any]]:
-    """OmniRoute strategy layer over Sangam's provider registry (pure).
+    """Smart-gateway strategy layer over Sangam's provider registry (pure).
 
     ``states`` maps provider id -> get_states() shape (circuit,
     quota{remaining, limit}, plus optional latency_ms / cost_per_1k).
@@ -169,7 +169,7 @@ class FallbackChain:
                 self.quotas[pid] = ProviderQuota(limit)
 
     def pin_session(self, session_id: str, provider_id: str) -> None:
-        """Pin a conversation to a provider (OmniRoute session pinning):
+        """Pin a conversation to a provider (Smart gateway session pinning):
         it stays there unless it fails or the user switches. Unpin
         with unpin_session; a pin to an unknown provider is refused."""
         if provider_id not in self._order:
@@ -303,7 +303,7 @@ def get_fallback_chain() -> FallbackChain:
         _fallback_chain.configure([
             "ollama", "openai", "anthropic", "gemini", "groq",
             "together", "openrouter", "deepseek", "mistral", "nvidia",
-            "omniroute",
+            "gateway",
         ])
     return _fallback_chain
 

@@ -3,13 +3,13 @@
  * Main entry point - bootstraps all feature modules.
  */
 
-import { initAppState, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
-import { initElements as initChatElements, initChatEvents, handleSend, regenerate, runGeneration, stopGeneration, autoResizeTextarea, scrollToBottom, buildMessageNode, renderMessages, startNewChat as chatStartNewChat } from './features/chat/chat.js';
+import { initAppState, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
+import { initElements as initChatElements, initChatEvents, handleSend, regenerate, runGeneration, stopGeneration, autoResizeTextarea, scrollToBottom, buildMessageNode, renderMessages, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderProviderStatusList, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
 import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
-import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer } from './features/tabs/tabs.js';
+import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
 import { setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
@@ -181,10 +181,13 @@ async function loadRailFeatures() {
 function initGlobalListeners() {
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return;
+    const workspace = getChatWorkspaceActions(e.target);
     // Ctrl/Cmd+K - New chat
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      chatStartNewChat();
+      if (workspace) openChatWorkspace();
+      else chatStartNewChat();
     }
     // Escape - Close modals, dropdowns
     if (e.key === 'Escape') {
@@ -194,7 +197,7 @@ function initGlobalListeners() {
     // Ctrl+Shift+C - Copy last assistant message
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
       e.preventDefault();
-      const lastMsg = getMessages().slice().reverse().find((m) => m.role === 'assistant');
+      const lastMsg = (workspace ? workspace.getMessages() : getMessages()).findLast((m) => m.role === 'assistant');
       if (lastMsg && lastMsg.content) {
         navigator.clipboard.writeText(lastMsg.content).then(() => {
           showToast({ type: 'success', message: 'Last response copied to clipboard.' });
@@ -206,9 +209,12 @@ function initGlobalListeners() {
     // Ctrl+Shift+R - Regenerate last response
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
       e.preventDefault();
-      if (!getIsGenerating() && getLastUserText()) {
-        regenerate();
-      } else if (getIsGenerating()) {
+      const generating = workspace ? workspace.getIsGenerating() : getIsGenerating();
+      const lastPrompt = workspace ? workspace.getLastUserText() : getLastUserText();
+      if (!generating && lastPrompt) {
+        if (workspace) workspace.regenerate();
+        else regenerate();
+      } else if (generating) {
         showToast({ type: 'info', message: 'Generation already in progress.' });
       } else {
         showToast({ type: 'info', message: 'No previous response to regenerate.' });
@@ -222,13 +228,15 @@ function initGlobalListeners() {
     // Ctrl/Cmd+M - Open model selector
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') {
       e.preventDefault();
-      elements.modelSelector.classList.contains('open') ? closeModelDropdown() : openModelDropdown();
+      if (workspace) workspace.focusModel();
+      else elements.modelSelector.classList.contains('open') ? closeModelDropdown() : openModelDropdown();
     }
     // / (when not in input) - Focus composer. Never steal focus from an open modal.
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !document.activeElement.isContentEditable
         && !document.querySelector('.modal-overlay:not(.hidden), .confirm-overlay:not(.hidden), .auth-overlay:not(.hidden)')) {
       e.preventDefault();
-      elements.messageInput?.focus();
+      if (workspace) workspace.focusComposer();
+      else elements.messageInput?.focus();
     }
     // Ctrl+Shift+T - Toggle theme
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't') {
@@ -239,10 +247,16 @@ function initGlobalListeners() {
     // the window and cannot be intercepted — the old binding was dangerous.)
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'w') {
       e.preventDefault();
+      if (workspace) {
+        const enabled = workspace.toggleWebSearch();
+        showToast({ type: 'info', title: enabled === null ? 'Web search unavailable'
+          : enabled ? 'Web search on for the next reply' : 'Web search off' });
+        return;
+      }
       import('./features/composer/popovers.js').then(({ isToolEnabled, setToolEnabled }) => {
         const on = !isToolEnabled('web_search');
-        setToolEnabled('web_search', on);
-        showToast({ type: 'info', title: on ? 'Web search on' : 'Web search off' });
+        const changed = setToolEnabled('web_search', on);
+        showToast({ type: 'info', title: changed ? (on ? 'Web search on for the next reply' : 'Web search off') : 'Web search unavailable' });
       });
     }
     // Ctrl+/ - Shortcuts help
@@ -337,6 +351,9 @@ function setupGlobalNamespace() {
  * Main bootstrap function - called after auth succeeds.
  */
 export async function startApplication() {
+  const initialHistory = getChatHistoryLoad();
+  const canInitializeChat = () => getChatHistoryLoad() === initialHistory && getActiveChatId() === null
+    && !getIsGenerating() && !getMessages().length && !getAttachedFiles().length;
   // Load settings from the server (source of truth); one-time legacy migration
   try {
     const { loadSettings, getSetting } = await import('./shared/settings_store.js');
@@ -372,7 +389,23 @@ export async function startApplication() {
     // A9: render the rail now that /features returns authenticated state.
     await loadRailFeatures();
     elements.backendDownState?.classList.add('hidden');
-    chatStartNewChat();
+    const rememberedChat = takeRememberedChatId();
+    const messageLink = /^#chat=([a-f0-9]{12})(?:&message=([a-f0-9]{12}))?$/.exec(window.location.hash);
+    if (messageLink && canInitializeChat()) {
+      const [, chatId, messageId] = messageLink;
+      const { switchTab } = await import('./features/tabs/tabs.js');
+      if (canInitializeChat()) {
+        switchTab('main');
+        await openDefaultChatConversation(chatId);
+        if (messageId && getActiveChatId() === chatId && !focusMessage(messageId)) {
+          showToast({ type: 'info', title: 'This message is unavailable in the conversation' });
+        }
+      }
+    }
+    if (canInitializeChat()) {
+      if (rememberedChat) await openDefaultChatConversation(rememberedChat);
+      else await chatStartNewChat({ preserveDraft: true });
+    }
     // Voice: show mic/speak UI only when the backend flag is on.
     import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => {});
     // Image generation: show the composer button only when the flag is on.
@@ -390,9 +423,10 @@ export async function startApplication() {
     // Note: no "Connected" toast on every load — the topbar connection pulse
     // already shows backend status, and a toast here blocks mobile nav.
   } catch (err) {
-    chatStartNewChat();
-    elements.messages.innerHTML = '';
-    elements.welcomeScreen.classList.add('hidden');
+    if (canInitializeChat()) {
+      await chatStartNewChat({ preserveDraft: true });
+      elements.welcomeScreen.classList.add('hidden');
+    }
     elements.backendDownState.classList.remove('hidden');
     elements.backendDownState.innerHTML = `
       <div class="backend-down-header">

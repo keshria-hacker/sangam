@@ -9,21 +9,23 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
 
 from .models import MemoryRecord
 from .scoring import decayed_importance, should_prune
-from .store import _get_collection, delete_memory, update_importance
+from .store import _get_collection, delete_memory, memory_scope_filters, update_importance
 
 logger = logging.getLogger(__name__)
 
 
-async def consolidate(user_id: str = "", limit: int = 500) -> dict[str, int]:
+async def consolidate(
+    user_id: str = "", limit: int = 500, *, include_installation: bool = False, exclude_chat_ids: set[str] | None = None,
+) -> dict[str, int]:
     """Run one consolidation pass. Returns counts {decayed, pruned, kept}."""
     result = {"decayed": 0, "pruned": 0, "kept": 0}
     try:
         col = _get_collection()
-        where: dict[str, Any] = {"user_id": user_id} if user_id else None  # type: ignore[assignment]
+        filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
+        where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else None
         fetched = col.get(
             where=where,
             limit=limit,

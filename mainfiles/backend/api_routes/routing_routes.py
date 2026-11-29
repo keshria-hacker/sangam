@@ -22,19 +22,25 @@ class RoutingEvaluateIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
 
 
-def evaluate_routing_rules(message: str, rules: list[dict]) -> str | None:
+def evaluate_routing_rules(message: str, rules: object) -> str | None:
     """Evaluate routing rules against a message. Returns model_id or None."""
+    if not isinstance(rules, list):
+        return None
     lower = message.lower()
     for r in rules:
-        if not r.get("enabled", True):
+        if not isinstance(r, dict) or not r.get("enabled", True):
+            continue
+        model_id = r.get("model_id")
+        source = r.get("keywords")
+        if not isinstance(source, str) or not isinstance(model_id, str) or not model_id.strip():
             continue
         keywords = [
             k.strip().lower()
-            for k in (r.get("keywords") or "").split(",")
+            for k in source.split(",")
             if k.strip()
         ]
-        if keywords and any(k in lower for k in keywords):
-            return r.get("model_id")
+        if any(k in lower for k in keywords):
+            return model_id
     return None
 
 
@@ -62,8 +68,8 @@ async def evaluate_routing(
             settings = json.loads(pref.settings_json)
             rules_raw = settings.get("routingRules", "[]")
             rules = json.loads(rules_raw) if isinstance(rules_raw, str) else rules_raw
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
             rules = []
 
-    model_id = evaluate_routing_rules(payload.message, rules or [])
+    model_id = evaluate_routing_rules(payload.message, rules)
     return {"model_id": model_id, "matched": model_id is not None}

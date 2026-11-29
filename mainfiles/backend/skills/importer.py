@@ -1,6 +1,6 @@
 """
 skills/importer.py — curated registry import, never auto-install
-(deep-read Wave 2, autoskills distribution adapted to ask-before-act).
+(deep-read Wave 2, skill recommendations distribution adapted to ask-before-act).
 
 Flow, per skill, always in this order:
 
@@ -91,9 +91,15 @@ def github_fetcher(owner: str, repo: str, skill: str, ref: str) -> dict:
 
 def _materialize(files: dict[str, bytes]) -> Path:
     tmp = Path(tempfile.mkdtemp(prefix="sangam-skill-import-"))
+    # Compare resolved paths: tempfile may hand back a Windows 8.3 short
+    # path (e.g. ABHISHEK~1) and target.resolve() normalizes to the long
+    # form, so an unresolved-vs-resolved comparison would false-positive
+    # on EVERY file (Windows-only bug).
+    root = tmp.resolve()
     for rel, data in files.items():
         target = tmp / rel
-        if tmp not in target.resolve().parents and target.resolve() != tmp:
+        resolved = target.resolve()
+        if root not in resolved.parents and resolved != root:
             raise ValueError(f"Upstream file escapes skill dir: {rel!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

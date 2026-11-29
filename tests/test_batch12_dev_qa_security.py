@@ -1,7 +1,7 @@
 """Batch 12: Dev / QA / Security / Platform (pure helpers + endpoints).
 
 Exclusion tests matter most here: exploit/phishing/DDoS/RAT/WAF-bypass
-categories must be rejected wholesale, autonomous pentesting and model
+categories must be rejected wholesale, autonomous security-testinging and model
 decensoring are never offered, and no endpoint writes generated tests,
 launches a VM, installs a tool, or runs a Windows tweak.
 """
@@ -256,7 +256,7 @@ def test_new_writing_rules():
 # ---------------------------------------------------------- platform + chat
 
 def test_platform_helpers_and_chat_parity():
-    from backend.qa.devqa import (EVENT_TAXONOMY, VM_PROFILES, WINUTIL_CATALOG,
+    from backend.qa.devqa import (EVENT_TAXONOMY, VM_PROFILES, PLATFORM_CHECKS_CATALOG,
                                   funnel, health_action_catalog, service_status,
                                   share_preset, uptime_summary, validate_event,
                                   vm_profiles, webhook_notification)
@@ -279,7 +279,7 @@ def test_platform_helpers_and_chat_parity():
     assert webhook_notification({"title": "hi", "secret": "right"}, "right")["source"] == "webhook"
     assert all("never launches" in p["notes"] or "Sangam only stores" in p["notes"]
                for p in vm_profiles())
-    assert any(e["kind"] == "tweak-documented-only" and e["script"] is None for e in WINUTIL_CATALOG)
+    assert any(e["kind"] == "tweak-documented-only" and e["script"] is None for e in PLATFORM_CHECKS_CATALOG)
     shared = share_preset({"name": "Fast", "model": "m1", "temperature": 0.5})
     assert shared["shares_keys"] is False and shared["shares_history"] is False
     assert len(shared["share_code"]) == 12
@@ -350,7 +350,7 @@ def test_devqa_endpoints(tmp_path, monkeypatch):
     assert r.status_code == 422
     r = client.get("/api/devqa/platform/vm-profiles", headers=h)
     assert r.json()["profiles"]
-    r = client.get("/api/devqa/platform/winutil-catalog", headers=h)
+    r = client.get("/api/devqa/platform/platform-checks-catalog", headers=h)
     assert any(e["kind"] == "tweak-documented-only" for e in r.json()["entries"])
     r = client.post("/api/devqa/platform/analytics/event", json={"name": "bogus", "properties": {}}, headers=h)
     assert r.status_code == 422

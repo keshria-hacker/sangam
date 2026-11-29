@@ -1,7 +1,7 @@
 """
 image_gen/service.py — high-level image generation over the engine registry.
 
-Generates images, applies Fooocus-inspired style enhancement, and persists
+Generates images, applies local diffusion-inspired style enhancement, and persists
 results through the media pipeline so they render in chat like any image
 attachment. Engine resolution is cached per process; failures surface as
 ImageGenError with actionable messages.
@@ -13,9 +13,9 @@ import logging
 from ..config import settings
 from ..schemas import MediaAttachment
 from .engines import (
-    FooocusControls,
+    PromptControls,
     UnsupportedImageControl,
-    describe_fooocus_controls,
+    describe_prompt_controls,
     describe_image_engines,
     resolve_image_engine,
 )
@@ -53,7 +53,7 @@ def generate_images(
     style: str | None = None,
     size: str | None = None,
     n: int = 1,
-    controls: FooocusControls | dict | None = None,
+    controls: PromptControls | dict | None = None,
     performance: str | None = None,
     wildcards_dir=None,
     wildcard_seed: int | None = None,
@@ -62,12 +62,12 @@ def generate_images(
 ) -> list[MediaAttachment]:
     """Generate n images; returns saved media attachments. Raises ImageGenError.
 
-    Fooocus controls (Wave-2): ``controls`` may be a FooocusControls or a
-    plain dict with its fields. Preprocessing order is Fooocus order:
+    local diffusion controls (Wave-2): ``controls`` may be a PromptControls or a
+    plain dict with its fields. Preprocessing order is local diffusion order:
     wildcards expand first, then style enhancement, then prompt-weight
     parsing. Wildcard expansion is pure text substitution and works on
     any engine; prompt weights are honoured only by engines whose
-    supported_controls include the Fooocus set — on any other engine a
+    supported_controls include the local diffusion set — on any other engine a
     prompt carrying a non-1.0 weight raises UnsupportedImageControl
     (422 at the route) instead of silently dropping the emphasis.
     Unknown engines (no supported_controls attribute, e.g. test doubles)
@@ -85,7 +85,7 @@ def generate_images(
     if isinstance(controls, dict):
         from .engines import LoRARef
 
-        controls = FooocusControls(
+        controls = PromptControls(
             sampler=controls.get("sampler"), scheduler=controls.get("scheduler"),
             steps=controls.get("steps"), cfg=controls.get("cfg"),
             seed=controls.get("seed"), sharpness=controls.get("sharpness"),
@@ -101,7 +101,7 @@ def generate_images(
                 f"Unknown performance preset: {performance!r} "
                 f"(use one of {sorted(PERFORMANCE_PRESETS)}).")
         if controls is None:
-            controls = FooocusControls(
+            controls = PromptControls(
                 steps=PERFORMANCE_PRESETS[performance]["steps"])
         elif getattr(controls, "steps", None) is None:
             controls.steps = PERFORMANCE_PRESETS[performance]["steps"]
@@ -112,7 +112,7 @@ def generate_images(
     if engine is None:
         raise ImageGenError(
             "No image engine available. Set IMAGE_OPENAI_API_KEY, run a local "
-            "OpenAI-compatible image server, or start Fooocus locally."
+            "OpenAI-compatible image server, or start local diffusion locally."
         )
     expanded, plain, segments = prepare_prompt(
         prompt, wildcards_dir=wildcards_dir, seed=wildcard_seed,
@@ -132,7 +132,7 @@ def generate_images(
         if supported is not None and not supported:
             raise UnsupportedImageControl(
                 "Prompt weights (word:1.3) are not supported by the "
-                f"{getattr(engine, 'name', 'selected')} engine; use the fooocus "
+                f"{getattr(engine, 'name', 'selected')} engine; use the local diffusion "
                 "engine or remove the weights.")
     try:
         import inspect as _inspect
@@ -146,7 +146,7 @@ def generate_images(
             else:
                 raise UnsupportedImageControl(
                     f"The {getattr(engine, 'name', 'selected')} engine does not "
-                    "accept Fooocus controls.")
+                    "accept local diffusion controls.")
         results = engine.generate(plain_positive, negative, size, n, **kwargs)  # type: ignore[union-attr]
     except UnsupportedImageControl:
         raise
@@ -176,7 +176,7 @@ def image_status() -> dict:
         "engines": describe_image_engines(),
         "styles": list_styles(),
         "max_images": settings.IMAGE_MAX_IMAGES,
-        "fooocus_controls": describe_fooocus_controls(),
+        "prompt_controls": describe_prompt_controls(),
     }
 
 

@@ -69,7 +69,7 @@ Format: control — where it lives — works? — where it goes in the studio sh
 ### Settings modal (`index.html:398-560`, `js/features/settings/settings.js`)
 
 3 tabs, all wired: General (Connection, Appearance, Response style),
-Features (5 toggles), Providers (OmniRoute, Providers, API keys, **Memory**,
+Features (5 toggles), Providers (gateway, Providers, API keys, **Memory**,
 **Voice**). Memory/Voice misplaced → relocate per §4.4. Becomes full
 Settings page with 14 categories (§6).
 
@@ -165,10 +165,10 @@ has no design system / artifact type / export / versions.
 ---
 
 ## 4. License check — CLEAN
-Open WebUI / OpenPanel / Fooocus / VoiceStudio: ideas-only, no copied code.
-`FooocusEngine` drives a local Fooocus **as a separate service** via its public
-API (permitted). VoiceStudio referenced only as an example server URL.
-No Open WebUI/OpenPanel code found. **Gap:** no `NOTICE` file exists for
+Open WebUI / the analytics feed / the local diffusion driver / the voice studio: ideas-only, no copied code.
+`the local diffusion driverEngine` drives a local the local diffusion driver **as a separate service** via its public
+API (permitted). the voice studio referenced only as an example server URL.
+No Open WebUI/the analytics feed code found. **Gap:** no `NOTICE` file exists for
 MIT/Apache attributions — create in Phase 1.
 
 ---
@@ -185,7 +185,7 @@ MIT/Apache attributions — create in Phase 1.
    nonexistent `.agents/` dir to `sys.path` on every request (latent
    path-injection smell if the dir ever appears). Remove with the dead endpoint.
 3. **P2 — No tests for newest backend surface.** Nothing covers `code_agent.py`,
-   `code_graph.py`, `instincts.py`, `omniroute_routes.py` — violates the
+   `code_graph.py`, `instincts.py`, `gateway_routes.py` — violates the
    "tests for everything new" rule. Add in Phase 1.
 4. **Note — routers double-mounted** (`main.py:279-291`): every route under
    both `/api/*` and `/api/v1/*`. Intentional, but auth/rate-limit accounting
@@ -227,7 +227,7 @@ Code Agent — all fixable without layout changes (Phase 1 scope).
 5. Voice controller state machine + stop everywhere + AbortController.
 6. Tab state persistence (mount-once) + shared `RunLog` (dedupe `stepNode`).
 7. Max tokens default → Auto; image toggle hides sidebar item too.
-8. Tests for `code_agent.py`, `code_graph.py`, `instincts.py`, `omniroute_routes.py`.
+8. Tests for `code_agent.py`, `code_graph.py`, `instincts.py`, `gateway_routes.py`.
 9. Settings relocation hooks (no logic loss).
 
 *Gate: tests green; manual checklist for voice stop + Agent mode; no dead button.*
@@ -259,7 +259,7 @@ The gate verifies: registration, every rail item clickable, composer popovers (M
 | A1 | Knowledge graph 500 (`Chat.user_id`) | Real-DB regression test, fails on old code |
 | A2 | NaN token label | Single `renderTokenLabel()` owner |
 | A3 | Undefined CSS vars, transparent overlays | 32× `var(--surface)` → `var(--surface-raised)` |
-| A4 | OmniRoute sync signature mismatch | Fake-server regression test |
+| A4 | gateway sync signature mismatch | Fake-server regression test |
 | A5 | Rail "Turn on" → Settings | Now enables feature then opens destination |
 | A6 | Activity Tray overlap | Moved inside main panel |
 | A7 | Repeated inner titles | Replaced with breadcrumbs |
@@ -269,7 +269,7 @@ The gate verifies: registration, every rail item clickable, composer popovers (M
 ## Section B: Deletions (B1-B8) — All Done (8 commits)
 
 - B1: Deleted footer Settings button (rail is single entry)
-- B2: Deleted legacy settings modal (946 lines); migrated provider keys, OmniRoute, memory, voice into schema-driven page
+- B2: Deleted legacy settings modal (946 lines); migrated provider keys, gateway, memory, voice into schema-driven page
 - B3: Single source `/user/settings`; deleted `/user/preferences` API + legacy localStorage blob
 - B4: Deleted Temp/Tokens/Reasoning pills; Tune is single owner
 - B5: Deleted tab "+" picker and terminal button

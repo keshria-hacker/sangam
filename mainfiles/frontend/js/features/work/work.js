@@ -4,13 +4,14 @@
  * One destination for everything that *does* work: Agents (incl. Teams,
  * Compare, Automations inside the Agents page), Code, Workflows, and the
  * Activity feed (the old Runs centre, plus media jobs and workflow runs).
- * The four sections are mount-once and reuse the existing page renderers,
+ * Sections are mount-once and reuse the existing page renderers,
  * so no behaviour is rewritten here — only the navigation is consolidated.
  * Old ids (agents, code, workflows, runs, teams, compare) resolve here via
  * tabs.js ALIASES; this module registers the section activator for them.
  */
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] work.js loaded');
 
@@ -49,33 +50,57 @@ export async function renderWorkPage(bodyEl) {
     </div>`;
   const subBody = bodyEl.querySelector('#workSubBody');
   const descEl = bodyEl.querySelector('#workSectionDesc');
-  const mounted = new Map(); // section -> container
+  const mounted = new Set();
+  const disposers = new Set();
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'worksection', show);
+
+  async function loadSection(container, section) {
+    container.setAttribute('aria-busy', 'true');
+    const loading = document.createElement('p');
+    loading.className = 'settings-hint';
+    loading.textContent = `Loading ${section.label}…`;
+    container.replaceChildren(loading);
+    try {
+      const render = await LOADERS[section.id]();
+      if (!container.isConnected) return;
+      const dispose = await render(container);
+      if (typeof dispose === 'function') {
+        if (container.isConnected) disposers.add(dispose);
+        else dispose();
+      }
+    } catch (err) {
+      if (!container.isConnected) return;
+      const error = document.createElement('p');
+      error.className = 'team-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = `Could not load ${section.label}: ${err?.message || String(err)}`;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.textContent = `Retry ${section.label}`;
+      retry.addEventListener('click', () => loadSection(container, section));
+      container.replaceChildren(error, retry);
+    } finally {
+      container.setAttribute('aria-busy', 'false');
+    }
+  }
 
   async function show(id) {
     const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
-    bodyEl.querySelectorAll('[data-worksection]').forEach((b) => {
-      const on = b.dataset.worksection === section.id;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', String(on));
-    });
+    tabs.select(section.id);
     descEl.textContent = section.desc;
-    let container = mounted.get(section.id);
-    if (!container) {
-      container = document.createElement('div');
-      container.className = 'work-section-body';
-      subBody.appendChild(container);
-      mounted.set(section.id, container);
-      const render = await LOADERS[section.id]();
-      await render(container);
-    }
-    subBody.querySelectorAll('.work-section-body').forEach((el) => {
-      el.classList.toggle('hidden', el !== container);
-    });
+    if (mounted.has(section.id)) return;
+    mounted.add(section.id);
+    const container = tabs.panel(section.id);
+    container.className = 'work-section-body';
+    container.dataset.workPanel = section.id;
+    await loadSection(container, section);
   }
 
-  bodyEl.querySelectorAll('[data-worksection]').forEach((b) => {
-    b.addEventListener('click', () => show(b.dataset.worksection));
-  });
-  registerSectionActivator('work', (section) => show(section));
+  registerSectionActivator('work', bodyEl, (section) => show(section));
   await show('agents');
+  return () => {
+    for (const dispose of disposers) dispose();
+    disposers.clear();
+  };
 }

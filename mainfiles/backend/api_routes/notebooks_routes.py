@@ -1,6 +1,6 @@
 """
 api_routes/notebooks_routes.py — Batch 4: Research Notebooks
-(open-notebook-style grouping, Sangam-native).
+(notebook-style grouping, Sangam-native).
 
 Tables live here (not models.py), following the Batch 2 precedent:
 importing this module registers them on Base.metadata.
@@ -61,7 +61,7 @@ from ..auth import get_current_user
 from ..database import Base, get_db
 from ..ingest_url import fetch_page_text, normalize_url
 from ..memory import extract_llm
-from ..models import Chat, Message, UploadedFile
+from ..models import Chat, Message, ProjectSourceSettings, UploadedFile
 from ..note_graph import (
     NoteLinkIndex,
     expand_retrieval,
@@ -69,7 +69,7 @@ from ..note_graph import (
     index_note_rows,
     rename_note_propagate,
 )
-from .common import router
+from .common import router, visible_chat_scope
 
 __all__ = [
     "create_notebook", "list_notebooks", "get_notebook", "update_notebook",
@@ -166,6 +166,20 @@ class NotebookNote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class ProjectNote(ProjectSourceSettings, Base):
+    __tablename__ = "project_notes"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    note_id: Mapped[str] = mapped_column(ForeignKey("notebook_notes.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ProjectWebpage(ProjectSourceSettings, Base):
+    __tablename__ = "project_webpages"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("notebook_sources.id", ondelete="CASCADE"), primary_key=True)
+
+
 class NotebookTransform(Base):
     __tablename__ = "notebook_transforms"
 
@@ -180,7 +194,7 @@ class NotebookTransform(Base):
 
 
 class NotebookSavedTransform(Base):
-    """A reusable named prompt (open-notebook Transformation). With
+    """A reusable named prompt (reusable Transformation). With
     ``apply_default`` set, it runs automatically over each new source
     added to the notebook (best-effort: skipped when no model is
     configured, never a blocking failure)."""
@@ -300,22 +314,29 @@ async def _full_source_text(
 ) -> tuple[str | None, str | None]:
     """(full text, note). Text None means 'no retrievable text' — the
     caller lists the ref with the note instead of inventing content."""
-    if source.kind == "file":
+    if source.kind == "file" or (source.kind == "url" and source.file_id):
+        file_id = source.ref if source.kind == "file" else source.file_id
+        unavailable = ("No retrievable text for this file source." if source.kind == "file"
+                       else "URL source was ingested but its document is unavailable.")
+        row = await db.scalar(select(UploadedFile).where(
+            UploadedFile.id == file_id, UploadedFile.visible_to(source.user_id),
+        ))
+        if row is None:
+            return None, unavailable
         if q:
             try:
                 from ..rag import retrieve_relevant_chunks
-                chunks = retrieve_relevant_chunks(q, [source.ref], top_k=10)
+                chunks = retrieve_relevant_chunks(q, [row.id], top_k=10)
                 texts = [c.get("text", "") for c in chunks if c.get("text")]
                 if texts:
                     return "\n\n".join(texts), None
             except Exception:  # noqa: BLE001 — fall back to stored text
                 pass
-        row = await db.get(UploadedFile, source.ref)
-        if row and row.extracted_text:
+        if row.extracted_text:
             return row.extracted_text, None
-        return None, "No retrievable text for this file source."
+        return None, unavailable
     if source.kind == "chat":
-        chat = await db.get(Chat, source.ref)
+        chat = await db.scalar(select(Chat).where(Chat.id == source.ref, visible_chat_scope(source.user_id)))
         if chat is None:
             return None, "Chat not found; its messages are unavailable."
         rows = (await db.execute(
@@ -330,22 +351,6 @@ async def _full_source_text(
         if row is None:
             return None, "Note not found."
         return row.content or "", None
-    # kind == "url": ingested documents are joined via file_id
-    # (ingest-on-add). An un-ingested source keeps the old note.
-    if source.file_id:
-        if q:
-            try:
-                from ..rag import retrieve_relevant_chunks
-                chunks = retrieve_relevant_chunks(q, [source.file_id], top_k=10)
-                texts = [c.get("text", "") for c in chunks if c.get("text")]
-                if texts:
-                    return "\n\n".join(texts), None
-            except Exception:  # noqa: BLE001 — fall back to stored text
-                pass
-        row = await db.get(UploadedFile, source.file_id)
-        if row and row.extracted_text:
-            return row.extracted_text, None
-        return None, "URL source was ingested but its document is unavailable."
     if source.ingest_status == "failed":
         return None, ("URL ingest failed"
                       + (f": {source.ingest_error}" if source.ingest_error else "")
@@ -445,7 +450,7 @@ async def _context_entries(
     budget_tokens: int = DEFAULT_CONTEXT_BUDGET_TOKENS,
 ) -> list[dict]:
     """Build retrieve/transform context honouring context modes AND
-    a token budget (open-notebook's context_builder contract, via
+    a token budget (context-builder contract, via
     the chars/4 estimate).
 
     Excluded sources are absent. Summary sources use stored
@@ -643,10 +648,14 @@ async def add_notebook_source(
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
     # kind=file: ref must be an existing knowledge file_id.
-    if payload.kind == "file" and await db.get(UploadedFile, payload.ref) is None:
+    if payload.kind == "file" and await db.scalar(select(UploadedFile.id).where(
+        UploadedFile.id == payload.ref, UploadedFile.visible_to(user.id),
+    )) is None:
         raise HTTPException(status_code=404, detail="Knowledge file not found")
     # kind=chat: ref must be an existing chat_id.
-    if payload.kind == "chat" and await db.get(Chat, payload.ref) is None:
+    if payload.kind == "chat" and await db.scalar(select(Chat.id).where(
+        Chat.id == payload.ref, visible_chat_scope(user.id),
+    )) is None:
         raise HTTPException(status_code=404, detail="Chat not found")
     # kind=note: ref must be a note in this notebook.
     if payload.kind == "note":
@@ -792,7 +801,7 @@ async def save_insight_as_note(
     nb_id: str, insight_id: str,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
-    """Promote an insight row into a note (open-notebook
+    """Promote an insight row into a note (insight-to-note
     save-as-note). The note keeps its provenance: the insight's
     transform name is recorded in the title prefix."""
     notebook = await _get_notebook(db, user.id, nb_id)
@@ -868,7 +877,7 @@ async def note_from_chat(
     without it, the chat's latest message is used. 404 when the chat
     or the message is not found."""
     notebook = await _get_notebook(db, user.id, nb_id)
-    chat = await db.get(Chat, payload.chat_id)
+    chat = await db.scalar(select(Chat).where(Chat.id == payload.chat_id, visible_chat_scope(user.id)))
     if chat is None:
         raise HTTPException(status_code=404, detail="Chat not found")
     if payload.message_id:
@@ -1079,7 +1088,7 @@ async def run_notebook_transform(
     db.add(note)
     # Insight rows: the transform output is also recorded per
     # source, so it can be promoted to a note independently of the
-    # transform's own note (insight != note, open-notebook shape).
+    # transform's own note (insight != note).
     insight_source_ids = payload.source_ids or [e.get("source_id") for e in entries if e.get("source_id")]
     if insight_source_ids:
         for sid in insight_source_ids:

@@ -1,9 +1,9 @@
 """
 response_quality/structure.py — detect-only structural slop patterns
-(petergyang/no-ai-slop, structural half).
+(petergyang/the slop lint, structural half).
 
 Sangam's word/phrase catalogue (slop.py) catches "delve" and
-"tapestry" but none of the structural patterns no-ai-slop names:
+"tapestry" but none of the structural patterns the slop lint names:
 binary contrasts, colon reveals, faux-insight setups, importance
 puffery, weasel attribution, recap/kicker endings, formatting slop,
 em-dash clusters, robotic rhythm. This module adds those as

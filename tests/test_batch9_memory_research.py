@@ -3,12 +3,12 @@ Batch 9 (Unified Memory + Research) tests.
 
 Covers: observation ledger (mint / strengthen-no-dup / contradict-
 weakens-without-deleting / supersede / expiry / context block /
-defense block), mem0-style ops preview (NONE/UPDATE/DELETE/ADD) +
+defense block), memory-op ops preview (NONE/UPDATE/DELETE/ADD) +
 apply guards, memory-as-Markdown notes (write / list / normalize
 merge), research job state machine with stubbed search/fetch
 (plan -> breadth -> depth -> curate -> compress -> done, Runs
 mirror, cited report pass, uncited report 422, slides, source
-graph), repomix-style pack (secret filtering, token estimate,
+graph), the workspace pack-style pack (secret filtering, token estimate,
 chunk reassembly), code memory (refresh-if-stale, change impact,
 hubs, cross-layer links), catalogue search/dedupe, and graph edge
 confidence decay.
@@ -243,7 +243,7 @@ def test_memory_notes_write_list_normalize_merges(client, monkeypatch, tmp_path)
 # ------------------------------------------------------------ research jobs
 
 def _fake_search(monkeypatch):
-    async def fake_search(query):
+    async def fake_search(query, *, provider):
         return [
             {"title": f"Result about {query}", "url": "https://example.com/a",
              "snippet": "alpha beta gamma delta"},
@@ -261,6 +261,16 @@ def _fake_search(monkeypatch):
 
 def test_research_job_run_report_slides_source_graph(client, monkeypatch):
     _fake_search(monkeypatch)
+    import backend.api_routes.memory_research_routes as routes
+
+    original_fetch = routes._default_fetch
+    fetched = []
+
+    async def record_fetch(url):
+        fetched.append(url)
+        return await original_fetch(url)
+
+    monkeypatch.setattr(routes, "_default_fetch", record_fetch)
     with client:
         h = _auth_headers(client)
         r = client.post("/api/research/jobs", json={
@@ -273,7 +283,11 @@ def test_research_job_run_report_slides_source_graph(client, monkeypatch):
         assert r.status_code == 200, r.text
         done = r.json()
         assert done["status"] == "done", done
+        jobs = client.get("/api/research/jobs", headers=h).json()["jobs"]
+        assert {"id": job["id"], "question": "What is Sangam?", "status": "done"} in jobs
+        assert all("sources" not in item for item in jobs)
         assert len(done["sources"]) == 2  # deduped by URL across queries
+        assert len(fetched) == 2 and len(set(fetched)) == 2
         assert done["sources"][0]["curator_score"] >= done["sources"][-1]["curator_score"]
         assert done["learnings"]
         # Mirrored into the Runs centre.
@@ -311,6 +325,58 @@ def test_research_job_word_budget_compression_pure():
     compressed = compress_learnings(learnings, 400)
     assert sum(len(i["text"].split()) for i in compressed) <= 400
     assert compressed[0]["source_id"] == "src-1"  # highest score survives
+
+
+def test_research_checks_reviewed_provider_and_account_search_setting(client, monkeypatch):
+    from backend import websearch
+
+    queries = []
+
+    async def search(query, max_results=None, *, provider=None):
+        queries.append((query, provider))
+        # A changed installation default must never split the job across providers.
+        monkeypatch.setattr(websearch.settings, "WEB_SEARCH_PROVIDER", "tavily")
+        return []
+
+    monkeypatch.setattr(websearch, "web_search", search)
+    monkeypatch.setattr(websearch.settings, "WEB_SEARCH_PROVIDER", "bravesearch")
+    monkeypatch.setattr(websearch.settings, "WEB_SEARCH_API_KEY", None)
+    with client:
+        headers = _auth_headers(client)
+        path = "/api/research/search-provider"
+        first = client.get(path, headers=headers)
+        assert first.json() == {"provider": "duckduckgo", "enabled": True}
+        assert first.headers["Cache-Control"] == "no-store"
+        assert queries == []
+
+        created = client.post("/api/research/jobs", json={
+            "question": "Review the keyboard navigation guide", "depth": 1, "breadth": 2,
+        }, headers=headers)
+        job_path = f"/api/research/jobs/{created.json()['id']}"
+        monkeypatch.setattr(websearch.settings, "WEB_SEARCH_API_KEY", "fixture-key")
+        assert client.get(path, headers=headers).json() == {"provider": "brave", "enabled": True}
+        stale = client.post(f"{job_path}/run", json={"expected_search_provider": "duckduckgo"}, headers=headers)
+        assert stale.status_code == 409
+        assert queries == []
+        assert client.get(job_path, headers=headers).json()["status"] == "planned"
+
+        settings = "/api/user/settings"
+        assert client.put(settings, json={"settings": {"webSearchEnabled": False}}, headers=headers).status_code == 200
+        assert client.get(path, headers=headers).json() == {"provider": "brave", "enabled": False}
+        assert client.post(f"{job_path}/run", headers=headers).status_code == 403
+        assert queries == []
+        assert client.put(settings, json={"settings": {"webSearchEnabled": True}}, headers=headers).status_code == 200
+        async def failed_search(*_args, **_kwargs):
+            raise RuntimeError("Temporary search failure.")
+
+        with monkeypatch.context() as failure:
+            failure.setattr(websearch, "web_search", failed_search)
+            failed = client.post(f"{job_path}/run", json={"expected_search_provider": "brave"}, headers=headers)
+        assert failed.json()["status"] == "failed" and "Temporary search failure." == failed.json()["error"]
+        run = client.post(f"{job_path}/run", json={"expected_search_provider": "brave"}, headers=headers)
+        assert run.status_code == 200 and run.json()["status"] == "done"
+        assert run.json()["error"] is None
+        assert len(queries) == 2 and {provider for _, provider in queries} == {"brave"}
 
 
 # -------------------------------------------------------------------- pack

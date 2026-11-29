@@ -1,8 +1,8 @@
 """
-lesson_player.py — Wave-2 deep-knowledge: lesson player (OpenMAIC
+lesson_player.py — Wave-2 deep-knowledge: lesson player (the classroom
 port, script + player only).
 
-OpenMAIC's classroom is a scene script played by a state machine.
+the classroom's classroom is a scene script played by a state machine.
 Sangam's Learn previously produced one text blob; this module is
 the playable half:
 
@@ -11,7 +11,7 @@ the playable half:
   ``speech`` (TTS narration), ``spotlight`` (visual focus target)
   and ``question`` (pause point: quiz / discussion prompt).
 * Player state machine: idle -> playing -> paused -> live, mirroring
-  OpenMAIC's PlaybackEngine modes. The cursor is (scene_index,
+  the classroom's PlaybackEngine modes. The cursor is (scene_index,
   action_index) and is persisted on the player snapshot, so an
   interrupt (a learner question) or a question action pauses
   playback and ``resume()`` continues at exactly the same scene.
@@ -115,7 +115,7 @@ def lesson_from_outline(topic: str, outline: list[dict]) -> dict:
 class LessonPlayer:
     """Playback state machine over a scene list.
 
-    Cursor semantics (OpenMAIC's PlaybackSnapshot, reduced):
+    Cursor semantics (the classroom's PlaybackSnapshot, reduced):
     ``scene_index``/``action_index`` point at the NEXT action to
     execute. ``interrupt()`` (learner asks a question mid-lesson)
     saves the cursor and flips to ``live``; ``end_discussion()``

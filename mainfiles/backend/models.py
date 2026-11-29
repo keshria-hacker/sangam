@@ -5,7 +5,7 @@ in schemas.py; keep persistence and validation concerns separate.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, LargeBinary, String, Text, and_, false, func, or_, select, true
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,12 +17,76 @@ def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archive_retention_days: Mapped[int | None] = mapped_column(nullable=True)
+    default_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    allow_model_tools: Mapped[bool] = mapped_column(default=True)
+    memory: Mapped[str | None] = mapped_column(Text, nullable=True)
+    use_conversation_memory: Mapped[bool] = mapped_column(default=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ProjectSourceSettings:
+    source_priority: Mapped[str] = mapped_column(String(9), default="normal")
+    source_trusted: Mapped[bool] = mapped_column(default=False)
+
+
+class ProjectFile(ProjectSourceSettings, Base):
+    __tablename__ = "project_files"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ProjectDocument(ProjectSourceSettings, Base):
+    __tablename__ = "project_documents"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ProjectSavedReply(Base):
+    __tablename__ = "project_saved_replies"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"))
+
+
+class ProjectPlanItem(Base):
+    __tablename__ = "project_plan_items"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    milestone_id: Mapped[str | None] = mapped_column(ForeignKey("project_plan_items.id", ondelete="SET NULL"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    title: Mapped[str] = mapped_column(String(120))
+    state: Mapped[str] = mapped_column(String(12))
+    checkpoint: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class Chat(Base):
     __tablename__ = "chats"
 
     id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
     title: Mapped[str] = mapped_column(String(255), default="New chat")
     model: Mapped[str] = mapped_column(String(64), default="")
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    use_saved_memory: Mapped[bool] = mapped_column(default=True, server_default=true())
+    archive_retention_days: Mapped[int | None] = mapped_column(nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    group_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     # Phase 5: rolling conversation summary + topics for cross-session memory.
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     key_topics: Mapped[str | None] = mapped_column(String(500), nullable=True)  # comma-separated
@@ -33,6 +97,38 @@ class Chat(Base):
     messages: Mapped[list["Message"]] = relationship(
         back_populates="chat", cascade="all, delete-orphan", order_by="Message.created_at"
     )
+
+    @classmethod
+    def visible_to(cls, user_id: str):
+        return or_(
+            and_(cls.project_id.is_(None), or_(cls.owner_id.is_(None), cls.owner_id == user_id)),
+            and_(cls.project_id.is_not(None), cls.project_id.in_(select(Project.id).where(Project.user_id == user_id))),
+        )
+
+
+class ChatShare(Base):
+    """One independently revocable text snapshot per project conversation."""
+
+    __tablename__ = "chat_shares"
+
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    nonce: Mapped[str] = mapped_column(String(32), unique=True)
+    content: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class ChatMessageShare(Base):
+    """One independently revocable text snapshot of a saved project message."""
+
+    __tablename__ = "chat_message_shares"
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    nonce: Mapped[str] = mapped_column(String(32), unique=True)
+    content: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
 
 class Message(Base):
@@ -59,21 +155,81 @@ class Message(Base):
     tool_calls_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     citations_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     artifacts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    generation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    labels_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
 
     chat: Mapped["Chat"] = relationship(back_populates="messages")
+
+
+message_history_index = Index("ix_messages_chat_history", Message.chat_id, Message.created_at)
+
+
+class ChatReplyOrigin(Base):
+    """Source identity for a copied reply, preserved when the original is removed."""
+
+    __tablename__ = "chat_reply_origins"
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    origin_message_id: Mapped[str] = mapped_column(String(12), index=True)
+
+
+class ChatGeneratedMedia(Base):
+    """Bounded binary output shared by replies that reference it."""
+
+    __tablename__ = "chat_generated_media"
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(8))
+    filename: Mapped[str] = mapped_column(String(96))
+    mime_type: Mapped[str] = mapped_column(String(32))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class ChatMediaReference(Base):
+    __tablename__ = "chat_media_references"
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    media_id: Mapped[str] = mapped_column(
+        ForeignKey("chat_generated_media.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class ChatReplyFailure(Base):
+    """Latest failed replacement the account requested for this saved reply."""
+
+    __tablename__ = "chat_reply_failures"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True, index=True)
+    details_json: Mapped[str] = mapped_column(Text)
+
+
+class ChatTurnFailure(Base):
+    """Latest failed reply for one account and conversation, or a blank Chat."""
+
+    __tablename__ = "chat_turn_failures"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    slot: Mapped[str] = mapped_column(String(12), primary_key=True)
+    chat_id: Mapped[str | None] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    attempt_id: Mapped[str] = mapped_column(String(12))
+    details_json: Mapped[str] = mapped_column(Text)
 
 
 class UploadedFile(Base):
     __tablename__ = "uploaded_files"
 
     id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    deletion_pending: Mapped[bool] = mapped_column(default=False, server_default=false())
     filename: Mapped[str] = mapped_column(String(255))
     stored_path: Mapped[str] = mapped_column(String(500))
     extension: Mapped[str] = mapped_column(String(16))
     size_bytes: Mapped[int] = mapped_column(default=0)
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
+
+    @classmethod
+    def visible_to(cls, user_id: str | None, *, include_deleting: bool = False):
+        """Uploaded originals are account-owned. Existing records retain their installation scope."""
+        scope = cls.owner_id.is_(None) if user_id is None else cls.owner_id.is_(None) | (cls.owner_id == user_id)
+        return scope if include_deleting else scope & cls.deletion_pending.is_(False)
 
 
 class ProviderKey(Base):
@@ -194,6 +350,30 @@ class ArtifactVersion(Base):
 
     artifact: Mapped["Artifact"] = relationship(back_populates="versions")
 
+
+class SavedChatArtifact(Base):
+    """An account's saved revision of one generated artifact in a reply."""
+
+    __tablename__ = "saved_chat_artifacts"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True, index=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    revision_id: Mapped[str] = mapped_column(ForeignKey("artifact_versions.id", ondelete="CASCADE"), index=True)
+
+
+class SavedChatCode(Base):
+    """An account's document for one rendered code selection in a saved reply."""
+
+    __tablename__ = "saved_chat_code"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True, index=True)
+    source_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revision_id: Mapped[str] = mapped_column(ForeignKey("artifact_versions.id", ondelete="CASCADE"), index=True)
+
+
 class AuthSession(Base):
     __tablename__ = "auth_sessions"
 
@@ -221,7 +401,7 @@ class PasswordResetToken(Base):
 
 
 class AnalyticsEvent(Base):
-    """Local-first usage event (openpanel-style, opt-in via FEATURE_ANALYTICS).
+    """Local-first usage event (the analytics feed-style, opt-in via FEATURE_ANALYTICS).
 
     Only aggregate-friendly data is stored: event type + small JSON
     properties. No message content, no prompts — ever.

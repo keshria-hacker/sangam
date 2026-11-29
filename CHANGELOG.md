@@ -1,0 +1,103 @@
+# Sangam changelog
+
+## Unreleased
+
+### Release checks
+
+- The browser release command and CI job cover streaming, workspace restoration, tabs, attachments and provider switching. Failed or skipped checks fail the gate.
+- Chat has reviewed visual baselines at desktop, tablet and mobile widths in dark, light and high contrast.
+
+### Model discovery, Chat and History
+
+- OpenRouter uses advertised Tune controls. Ollama reads installed-model metadata and supports a native chart tool round.
+- DeepSeek Flash and Pro publish their thinking and generation limits in Tune. Chat reserves reply space for the selected thinking mode.
+- DeepSeek Flash can describe uploaded images. Earlier image attachments stay scoped to compatible conversations with the same provider.
+- Model lists retain earlier entries after an incomplete provider refresh and label them Last listed.
+- Local and hosted model lists refresh concurrently. Mistral uses published context limits and hides archived and non-chat entries.
+- Mistral Small 4, Medium 3.5 and Large 4 use their model-specific Tune controls and stream native thinking and reply text. At temperature zero, top-p uses 1 or Auto.
+- Groq GPT-OSS 20B and 120B use model-specific Tune controls and native text replies. Usage comes from the provider stream.
+- Chat explains when Think or Research is unavailable. Additional Chat supports keyboard commands for those modes and for opening Code while keeping its draft.
+- Chat distinguishes a provider rate limit from an API quota or billing limit and shows a supplied retry delay. Compare also keeps upstream account details out of these messages.
+- Chat previews the data categories sent to the selected provider. A model change during routing keeps the draft and attachment.
+- Tool selection uses the submitted message, and models can invoke only tools offered for the reply.
+- Both Chat composers can restrict the next reply to available calculator and chart tools with web search controlled separately. Draft recovery, retry and regeneration keep both choices.
+- History combines project, date, model, tag and source filters with retry for project choices.
+- Streaming code keeps its selection and horizontal reading position. Final formatting preserves focus and scroll.
+- Streamed chart controls, source previews and tool details keep their state when the reply finishes. Tool activity shows each call's input and outcome.
+- Inspector shows an interrupted reply’s status, keeps completed reply timing consistent after reload, and returns keyboard focus to the selected reply’s More button.
+- Opted-in Usage shows observed Chat stream gaps and counts visible reply updates that take at least 16 ms.
+- Usage counts delayed next-frame callbacks during visible Chat replies.
+- Prompt actions share a compact keyboard-accessible More control. The composer resizes when a draft wraps in a narrower pane.
+- Fenced Chat code opens as an editable Document with its original language. Conversation comparison moves keyboard focus to the first changed or added message.
+- History validates and serializes saved replies in batches, reducing the data held at once for large conversations.
+- Conversation comparison previews the first changed message's attachments and opens saved evidence in its own tab.
+- Chat opens saved files, images and audio in dedicated tabs that can sit beside Chat. Opted-in workspaces restore these tabs for the same account.
+- Generated charts and source artifacts keep their original saved revision when reopened from a conversation or branch.
+- Documents opens a saved revision read-only and compares its source with another saved revision.
+- Documents History supports keyboard navigation. A source restore can be staged, undone and saved as a new version.
+- The Inspector shows an account's last failed regeneration alongside the original saved reply.
+- The Inspector also retains the latest failed first turn or follow-up. The failed prompt stays out of the saved conversation.
+- Chat and Projects reopen the same saved reply document. Documents created from reply text or fenced code keep their edits and original revision across reloads and new conversation branches.
+- Supported image and audio output from Chat saves scoped attachments that reopen and download from their own tabs. Branches share the same stored media.
+- Chat offers image replies for eligible OpenRouter models and spoken WAV replies for OpenAI GPT Audio 1.5. Each reply requires an explicit format choice. Eligible OpenRouter models also accept pasted or uploaded reference images.
+- Inspector displays an OpenRouter media reply's reported cost when the provider supplies it.
+- Spoken replies can load a player beside their transcript. Chat also lets users correct an uploaded audio transcript before sending it.
+- OpenAI GPT Audio 1.5 can receive an original PCM WAV after explicit confirmation. Sangam saves the reply and transcript without storing the source recording.
+- Project conversation sharing previews the exact text-only snapshot before publication. Published links expire, and Privacy & Data lists active links and lets the owner revoke them.
+- A saved message in an owned project can also publish a text-only snapshot with its own link and revoke control.
+- Files and saved Chat attachments can download the original bytes of new owner-scoped uploads. Files can also delete an owned upload and retry incomplete storage or search cleanup.
+- Projects previews affected items before deletion and requires the current project name. The owner's conversations stay private in History, original files remain available, and project plan items, source links and public links are removed.
+- Settings imports preview the preferences that will change and require a fresh review when those preferences change elsewhere. Settings exports retain the existing JSON format.
+- New saved memories are scoped to the account. Rolling summaries use the latest 20 messages, preserve newer saved changes and honor the conversation’s saved-memory setting.
+- Closing a Chat tab during a submitted save asks whether to leave it running. A completed save keeps focus in the remaining workspace after close.
+- Large conversation responses stream in bounded JSON chunks.
+
+### Workspace reliability
+
+- Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.
+- Activity confirms bulk pruning and named artifact deletion. A failed prune keeps the open preview, and closing during a submitted delete warns that the request can continue.
+- Devices settings keep a pairing-name draft and live pairing code during Settings navigation, and warn before closing while a device request is pending.
+- Automations waits for the refreshed list before closing a saved form, preventing a fast reopen from showing the previous message.
+- Code protects pending spec builds and symbol lookups, retains the last result through a failed retry, and previews each task brief before staging it.
+- Research names the search service before submission and stops if its destination or the account's search setting changes. Search failures keep raw request URLs out of user-visible errors.
+- Settings identifies the recipient of a test search and keeps previous results when a new attempt fails or the query changes.
+- Doctor previews the exact diagnostic JSON before copy or download. The report contains version numbers, check results and provider counts.
+
+### Files and writing preview
+
+- Files can upload documents, filter by project, and add or remove project links. File search and extracted text previews offer keyboard retry.
+- Files keeps a selected upload pointed at its chosen destination while the file list is filtered. Projects preserves upload, new conversation and snapshot drafts until the user submits or discards them.
+- Settings writing preview keeps pasted text across workspace switches and shows results for the latest check.
+- Chat and Inspector distinguish files and other supplied context from numbered citations. Overlapping replies keep separate source records.
+- Model Fit retries the same Ollama download after a status error and asks before deleting a model. Local benchmark selections use the Ollama provider, while remote benchmarks need explicit consent.
+- Saved-content search retains available results and retries sources that timed out or failed.
+- Settings presets report submitted changes and show any failure beside the controls.
+
+### Study, Teams and Library
+
+- Study generates lessons from edited outlines. Topic, answer, outline and quiz drafts belong to their originating workspace. Suggested answers are available through an explicit reveal control.
+- Teams keeps a specialist retry tied to its original task and warns before closing while the request is pending. The account that started the run owns specialist cancellation.
+- Study and Teams render rich Markdown and let users scroll wide tables with the keyboard. Teams keeps partial specialist output through failures and replaces it when a retry succeeds.
+- Skill Import keeps text after a failed browser save and preserves newer edits when a URL or file finishes loading.
+- Library keeps unsaved skill and pack versions across section switches. Pack controls and skill details load independently of recommendations.
+
+### Routing, connected services and model comparison
+
+- Routing rules can be edited and reordered with the keyboard. The new priority applies immediately while Settings saves it.
+- Connected Services offers retryable loading and disconnect actions. Gateway configuration keeps later endpoint and key edits when a submitted save finishes.
+- Compare preserves the prompt after an interrupted stream and makes model provider labels visible in the pickers. A submitted Arena vote can retry as the same vote.
+- Compare lists which providers receive the prompt and retains earlier model entries after a partial refresh.
+- Documents and Compare show Markdown tables and code samples with keyboard scrolling. Markdown diagram previews can be retried, expanded and collapsed.
+- Conversation actions support arrow-key navigation. Restoring an archived conversation cancels the older history search before refreshing the list.
+
+### Upgrade notes
+
+- The existing Files API accepts an optional `project_id` filter for projects owned by the signed-in account.
+- Saved reply evidence can carry a `prompt_context` purpose in the existing citations field. Earlier saved file and memory evidence remains readable.
+- The canonical provider error event can include `retry_after_seconds` when the upstream response supplies a usable delay.
+- Model catalog records can include the provider's display name in `provider_label`.
+
+- The lesson API accepts an optional `outline` array. Existing lesson requests can continue to send the topic and an optional model.
+- The Arena vote API accepts an optional 32-character hexadecimal retry key. It scopes that key to the signed-in account and uses the existing vote ID column. Saved votes from older clients still appear in that account's leaderboard.
+- Routing priority uses the existing order of the saved `routingRules` array. The first enabled rule with a matching keyword selects the model.
+- Earlier implementation and schema notes are linked from the [checkpoint](docs/planning/CODEX_PROGRESS.md) and [architecture reference](ARCHITECTURE.md).

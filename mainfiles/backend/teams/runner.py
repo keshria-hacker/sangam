@@ -1,5 +1,5 @@
 """
-teams/runner.py — fan-out / fan-in team execution (orca fleet pattern).
+teams/runner.py — fan-out / fan-in team execution (the teams engine pattern).
 
 Each specialist runs as an independent LLM call with its role prompt;
 specialists run concurrently via asyncio.gather, then the coordinator
@@ -133,7 +133,7 @@ async def run_team(
         raise TeamError("No model selected.")
 
     started = time.monotonic()
-    # Fan-out: specialists run concurrently (orca fleet pattern).
+    # Fan-out: specialists run concurrently (the teams engine pattern).
     specialist_results = await asyncio.gather(
         *(_run_specialist(spec, task, model_id, db) for spec in team.specialists)
     )

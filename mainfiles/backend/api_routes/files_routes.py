@@ -2,20 +2,29 @@
 api_routes/files_routes.py — document upload endpoint (validation, storage,
 text extraction, RAG indexing).
 """
+import logging
 import re
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, Request, UploadFile
+from anyio import CancelScope
+from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
+from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
 from ..document import extract_text, truncate_preview
-from ..models import UploadedFile
-from ..rag import index_document
+from ..models import Project, ProjectFile, UploadedFile
+from ..rag import delete_document_chunks, index_document
 from ..schemas import FileUploadOut
 from .common import _get_magic, router
+from .projects_routes import lock_owned_project
+
+logger = logging.getLogger(__name__)
 
 # Magic byte validator for file uploads
 # Maps extension to expected MIME types (using python-magic)
@@ -43,9 +52,138 @@ ALLOWED_MIME_TYPES = {
     "r": ["text/plain"],
 }
 
+@router.get("/files")
+async def list_files(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+    q: str = Query(default="", max_length=150),
+    offset: int = Query(default=0, ge=0),
+    project_id: str | None = None,
+):
+    """List upload metadata, optionally limited to one of the user's projects."""
+    query = select(
+        UploadedFile.id, UploadedFile.filename, UploadedFile.extension,
+        UploadedFile.size_bytes, UploadedFile.created_at, UploadedFile.deletion_pending,
+        func.coalesce(UploadedFile.owner_id == user.id, False).label("can_delete"),
+    ).where(UploadedFile.visible_to(user.id, include_deleting=True))
+    if project_id is not None:
+        if await db.scalar(select(Project.id).where(
+            Project.id == project_id, Project.user_id == user.id,
+        )) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        query = query.join(ProjectFile, ProjectFile.file_id == UploadedFile.id).where(
+            ProjectFile.project_id == project_id,
+        )
+    if name := q.strip():
+        query = query.where(UploadedFile.filename.icontains(name, autoescape=True))
+    rows = (await db.execute(query.order_by(
+        UploadedFile.created_at.desc(), UploadedFile.id,
+    ).offset(offset).limit(51))).mappings().all()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"files": [dict(row) for row in rows[:50]], "has_more": len(rows) > 50}
+
+
+@router.get("/files/{file_id}/preview", response_model=FileUploadOut)
+async def preview_file(file_id: str, response: Response, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_file_preview(file_id, db, user.id)
+
+
+async def read_file_preview(file_id: str, db: AsyncSession, user_id: str) -> FileUploadOut:
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.visible_to(user_id),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    return FileUploadOut(
+        file_id=record.id, filename=record.filename, extension=record.extension,
+        size_bytes=record.size_bytes, preview=truncate_preview(record.extracted_text) if record.extracted_text else None,
+        original_download_available=record.owner_id == user_id and bool(record.stored_path),
+    )
+
+
+def _original_path(record: UploadedFile, *, allow_missing: bool = False) -> Path | None:
+    path = Path(record.stored_path)
+    if not re.fullmatch(r"[a-f0-9]{12}_" + re.escape(record.filename), path.name):
+        return None
+    try:
+        root = Path(settings.UPLOAD_DIR).resolve()
+        expected = root / path.name
+        if path.parent.resolve() != root or path.resolve() != expected or expected.is_symlink():
+            return None
+        if expected.is_file() or (allow_missing and not expected.exists()):
+            return expected
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+@router.get("/files/{file_id}/download", response_class=FileResponse)
+async def download_original_upload(
+    file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+) -> FileResponse:
+    """Download the original bytes of an owned upload."""
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.owner_id == user.id, UploadedFile.deletion_pending.is_(False),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Original file is unavailable")
+    path = await run_in_threadpool(_original_path, record)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Original file is unavailable")
+    return FileResponse(
+        path, media_type="application/octet-stream", filename=record.filename,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.delete("/files/{file_id}", status_code=204, response_class=Response)
+async def delete_owned_upload(
+    file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+) -> Response:
+    """Remove an owned upload and its search chunks. Incomplete cleanup can be retried."""
+    from .notebooks_routes import NotebookSource
+
+    ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)
+    record = (await db.execute(update(UploadedFile).where(*ownership).values(deletion_pending=True)
+                               .returning(UploadedFile))).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    # Publish the pending state before cleanup. Every attachment and retrieval
+    # path then excludes this file, even if cleanup needs a later retry.
+    with CancelScope(shield=True):
+        await db.commit()
+        if record.extracted_text and not await run_in_threadpool(delete_document_chunks, file_id):
+            raise HTTPException(status_code=503, detail={
+                "code": "file_cleanup_pending", "message": "Search data is unavailable. Retry deleting this file.",
+            })
+        try:
+            path = await run_in_threadpool(_original_path, record, allow_missing=True)
+            if path is None:
+                raise OSError("The saved location is outside the upload store or inaccessible")
+            await run_in_threadpool(path.unlink, missing_ok=True)
+        except OSError as error:
+            logger.warning("Could not remove original upload %s (%s)", file_id, type(error).__name__)
+            raise HTTPException(status_code=503, detail={
+                "code": "file_cleanup_pending", "message": "Could not remove the original file. Retry deleting this file.",
+            }) from None
+        await db.execute(delete(NotebookSource).where(
+            NotebookSource.user_id == user.id, NotebookSource.kind == "file", NotebookSource.ref == file_id,
+        ))
+        await db.execute(delete(UploadedFile).where(*ownership, UploadedFile.deletion_pending.is_(True)))
+        await db.commit()
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/files", response_model=FileUploadOut)
-async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Depends(get_db)):
+async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Depends(get_db),
+                      project_id: str | None = None, user=Depends(get_current_user)):
     """Upload a document, extract its text and index it for RAG."""
+    if project_id and await db.scalar(select(Project.id).where(
+        Project.id == project_id, Project.user_id == user.id,
+    )) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     filename = Path(file.filename or "upload").name
     if not filename or filename == ".":
         raise HTTPException(status_code=400, detail="A valid filename is required")
@@ -57,18 +195,17 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         raise HTTPException(status_code=415, detail=f"Unsupported file type: .{extension}")
 
     # Early size check via Content-Length — reject before reading into memory
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     content_length = request.headers.get("content-length")
     if content_length:
         try:
-            size_mb = int(content_length) / (1024 * 1024)
-            if size_mb > settings.MAX_UPLOAD_SIZE_MB:
+            if int(content_length) > max_bytes:
                 raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit")
         except ValueError:
             pass  # Malformed header — fall through to the read-based check below
 
-    contents = await file.read()
-    size_mb = len(contents) / (1024 * 1024)
-    if size_mb > settings.MAX_UPLOAD_SIZE_MB:
+    contents = await file.read(max_bytes + 1)
+    if len(contents) > max_bytes:
         raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit")
 
     # Magic byte validation — skipped gracefully when libmagic is unavailable.
@@ -87,33 +224,46 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
             )
 
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    stored_name = f"{uuid.uuid4().hex[:12]}_{filename}"
+    file_id = uuid.uuid4().hex[:12]
+    stored_name = f"{file_id}_{filename}"
     stored_path = settings.UPLOAD_DIR / stored_name
-    stored_path.write_bytes(contents)
-
-    extracted = extract_text(stored_path, extension)
-
-    record = UploadedFile(
-        filename=filename,
-        stored_path=str(stored_path),
-        extension=extension,
-        size_bytes=len(contents),
-        extracted_text=extracted,
-    )
-    db.add(record)
-    await db.commit()
-    await db.refresh(record)
-
-    # Index for RAG — non-blocking, a failure never breaks the upload
-    if extracted:
-        index_document(record.id, extracted, filename)
+    extracted = None
+    committed = False
+    try:
+        await run_in_threadpool(stored_path.write_bytes, contents)
+        extracted = await run_in_threadpool(extract_text, stored_path, extension)
+        if extracted:
+            # Index before exposing the row so a concurrent delete cannot race
+            # a still-running index write. No database write lock is held here.
+            await run_in_threadpool(index_document, file_id, extracted, filename)
+        if project_id:
+            await lock_owned_project(db, project_id, user.id)
+        record = UploadedFile(id=file_id, owner_id=user.id, filename=filename, stored_path=str(stored_path),
+                              extension=extension, size_bytes=len(contents), extracted_text=extracted)
+        db.add(record)
+        if project_id:
+            await db.flush()
+            db.add(ProjectFile(project_id=project_id, file_id=file_id))
+        with CancelScope(shield=True):
+            await db.commit()
+            committed = True
+    finally:
+        if not committed:
+            with CancelScope(shield=True):
+                try:
+                    await run_in_threadpool(stored_path.unlink, missing_ok=True)
+                except OSError as error:
+                    logger.warning("Could not discard uncommitted upload %s (%s)", file_id, type(error).__name__)
+                if extracted:
+                    await run_in_threadpool(delete_document_chunks, file_id)
 
     return FileUploadOut(
-        file_id=record.id,
+        file_id=file_id,
         filename=record.filename,
         extension=record.extension,
         size_bytes=record.size_bytes,
         preview=truncate_preview(extracted) if extracted else None,
+        original_download_available=True,
     )
 
 

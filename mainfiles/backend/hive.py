@@ -1,5 +1,5 @@
 """
-hive.py — Persistent Teams v2: the on-disk hive (munder-difflin core,
+hive.py — Persistent Teams v2: the on-disk hive (the teams design core,
 minus the office floor / PTY layer, which Sangam does not have).
 
 Layout under one hive root (default ``mainfiles/hive/``, overridable

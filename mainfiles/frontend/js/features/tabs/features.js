@@ -1,0 +1,123 @@
+/**
+ * Feature-tab registry — every tool section is its own independent tab.
+ *
+ * Before this, sub-sections (Work → Agents, Create → Image, …) could only be
+ * reached as internal sub-tab buttons buried inside a destination page. Now
+ * each one is a first-class tab: its own identity, icon, mount-once container,
+ * and its own entry in the "+" picker (grouped by destination).
+ *
+ * Each feature reuses the SAME leaf renderer the destination page uses, so
+ * there is exactly one implementation — this module only wires navigation.
+ *
+ * Renderer contract: load() resolves an async (container) => void that draws
+ * a full tab body. Renderers are mounted once per feature and hidden/shown on
+ * switch, so in-flight work survives tab switches.
+ */
+
+export const FEATURES = [
+  // --- Work ---
+  { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, compare models, schedule automations.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
+  { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'The code agent: describe a task, review the diff.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
+  { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    desc: 'Build and run step-by-step workflows; replay and inspect nodes.', load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
+  { id: 'work.activity',    dest: 'work',  title: 'Activity',    icon: 'fa-wave-square',        desc: 'Live runs, run history, media jobs, workflow runs, artifacts.', load: async () => (await import('../runs/runs.js')).renderRunsTab },
+  { id: 'work.artifacts',   dest: 'work',  title: 'Artifacts',   icon: 'fa-box-archive',        desc: 'Browse, preview and download saved outputs.', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
+  { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
+  { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
+  { id: 'work.devqa',       dest: 'work',  title: 'Dev & QA',    icon: 'fa-bug-slash',          desc: 'Workflow starters, writing checks, guarded security helpers, service health.', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
+
+  // --- Create ---
+  { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Paragraphs, notes, specs, code files and HTML pages with version history.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
+  { id: 'create.diagrams',  dest: 'create', title: 'Diagrams',   icon: 'fa-shapes',             desc: 'Catalogue, lint, brand profiles, import and export.', load: async () => (await import('../create/diagrams.js')).renderDiagramsSection },
+  { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
+  { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text studio.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
+  { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Design studio: generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
+  { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; track them in Activity.', load: async () => (await import('../media/media.js')).renderMediaTab },
+  { id: 'create.studio',    dest: 'create', title: 'Studio',     icon: 'fa-clapperboard',       desc: 'One pipeline panel for image/audio/diagram/design stages.', load: async () => (await import('../media/studio.js')).renderStudioSection },
+
+  // --- Knowledge ---
+  { id: 'knowledge.files',    dest: 'knowledge', title: 'Files', icon: 'fa-folder-open', desc: 'Search and inspect uploaded documents.', load: async () => (await import('../knowledge/files.js')).renderFilesWorkspace },
+  { id: 'knowledge.research', dest: 'knowledge', title: 'Research', icon: 'fa-magnifying-glass', desc: 'Browse research jobs, sources and cited notes.', load: async () => (await import('../knowledge/research.js')).renderResearchWorkspace },
+  { id: 'knowledge.projects', dest: 'knowledge', title: 'Projects', icon: 'fa-folder-tree', desc: 'Organize project instructions, conversations and files.', load: async () => (await import('../knowledge/projects.js')).renderProjectsWorkspace },
+
+  // --- Settings ---
+  { id: 'settings.models', dest: 'settings', title: 'Models', icon: 'fa-cubes', desc: 'Browse connected providers and model capabilities.', load: async () => (await import('../models/catalog.js')).renderModelsWorkspace },
+
+  // --- Library ---
+  { id: 'library.skills',      dest: 'library', title: 'Skills',     icon: 'fa-wand-magic-sparkles', desc: 'Skills browser: previews, risk scans, pins, recommendations.', load: () => loadLibrarySection('skills') },
+  { id: 'library.mcp',         dest: 'library', title: 'MCP Servers', icon: 'fa-plug',             desc: 'Connect tool servers exposed to agents.', load: () => loadLibrarySection('mcp') },
+  { id: 'library.extensions',  dest: 'library', title: 'Extensions',  icon: 'fa-puzzle-piece',     desc: 'Toggle registered capabilities, tools and providers.', load: () => loadLibrarySection('extensions') },
+  { id: 'library.templates',   dest: 'library', title: 'Prompts',     icon: 'fa-file-lines',        desc: 'Starter templates for artifacts and prompts.', load: () => loadLibrarySection('templates') },
+];
+
+async function loadLibrarySection(section) {
+  const { renderLibrarySection } = await import('../library/library.js');
+  return (container) => renderLibrarySection(container, section);
+}
+
+/** feature id -> entry. */
+const BY_ID = new Map(FEATURES.map((f) => [f.id, f]));
+/** old tab id -> feature id (legacy deep links keep resolving). */
+const LEGACY_MAP = new Map([
+  ['agents',  'work.agents'],
+  ['teams',   'work.agents'],
+  ['compare', 'work.agents'],
+  ['code',    'work.code'],
+  ['workflows', 'work.workflows'],
+  ['runs',    'work.activity'],
+  ['media',   'create.media'],
+  ['images',  'create.image'],
+  ['image',   'create.image'],
+  ['voice',   'create.voice'],
+  ['design',  'create.design'],
+  ['skills',  'library.skills'],
+  ['diagrams', 'create.diagrams'],
+  ['documents', 'create.documents'],
+]);
+
+/** Resolve any tool string (feature id, legacy id, or unknown) to a feature or null. */
+export function resolveFeature(tool) {
+  if (BY_ID.has(tool)) return BY_ID.get(tool);
+  const legacy = LEGACY_MAP.get(tool);
+  return legacy ? BY_ID.get(legacy) : null;
+}
+
+/** A resolved or in-flight renderer for each feature. */
+const rendererCache = new Map();
+
+/** Resolve a feature's renderer once per session. Returns null if unavailable. */
+export async function getFeatureRenderer(featureId) {
+  if (rendererCache.has(featureId)) return rendererCache.get(featureId);
+  const feat = BY_ID.get(featureId);
+  if (!feat) return null;
+  const loading = Promise.resolve().then(() => feat.load()).then((render) => {
+    if (typeof render !== 'function') throw new Error('The workspace module did not provide a renderer.');
+    return render;
+  });
+  rendererCache.set(featureId, loading);
+  try {
+    return await loading;
+  } catch (err) {
+    rendererCache.delete(featureId);
+    throw err;
+  }
+}
+
+/** Group features by destination, keeping registry order. Returns [{ dest, feats }]
+ *  in the order destinations are encountered, plus 'other' tail for strays. */
+export function featuresByGroup() {
+  const groups = new Map();
+  for (const f of FEATURES) {
+    if (!groups.has(f.dest)) groups.set(f.dest, []);
+    groups.get(f.dest).push(f);
+  }
+  return [...groups.entries()].map(([dest, feats]) => ({ dest, feats }));
+}
+
+/** Titles of destination groups, shown as picker headers. */
+export const GROUP_LABELS = {
+  work: 'Work · bring to life',
+  create: 'Create · make things',
+  knowledge: 'Knowledge',
+  settings: 'Settings',
+  library: 'Library · plug things in',
+};

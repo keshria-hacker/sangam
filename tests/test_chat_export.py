@@ -66,7 +66,20 @@ def test_export_chat_markdown(tmp_path, monkeypatch):
     assert "# Export me" in resp.text
 
 
-def test_export_chat_not_found(tmp_path, monkeypatch):
+def test_export_chat_with_unicode_title(tmp_path, monkeypatch):
+    client = _api_client(tmp_path, monkeypatch)
+    headers = _auth(client)
+    chat_id = _make_chat(client, headers)
+    title = "संगम चैट"
+    assert client.patch(f"/api/chats/{chat_id}", json={"title": title}, headers=headers).status_code == 200
+    response = client.get(f"/api/chats/{chat_id}/export", headers=headers)
+    assert response.status_code == 200
+    assert response.text.startswith(f"# {title}")
+    assert "filename*=UTF-8''" in response.headers["content-disposition"]
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_export_missing_chat(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.get("/api/chats/nope/export?format=markdown", headers=headers)

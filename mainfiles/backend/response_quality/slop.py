@@ -1,5 +1,5 @@
 """
-response_quality/slop.py — no-ai-slop style cleanup (petergyang/no-ai-slop).
+response_quality/slop.py — the slop lint style cleanup (petergyang/the slop lint).
 
 Two modes share one pattern catalogue:
 - detect: name each pattern found, quote the offending line, do NOT rewrite.

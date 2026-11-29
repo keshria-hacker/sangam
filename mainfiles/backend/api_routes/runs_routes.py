@@ -103,7 +103,7 @@ async def list_runs(db: AsyncSession = Depends(get_db),
 
 @router.get("/runs/live")
 async def list_live_runs(user=Depends(get_current_user),
-                         limit: int = 50):
+                         limit: int = 50, active_only: bool = False):
     """Phase 1 Runs centre: live run plane for the caller.
 
     Returns RunStore records (in-flight + mirrored completed runs)
@@ -111,8 +111,10 @@ async def list_live_runs(user=Depends(get_current_user),
     must stay above /runs/{run_id} or "live" would match as a run id.
     """
     params = PaginationParams(limit=limit, offset=0)
-    records = sorted(run_store.list_for_owner(user.id),
-                     key=lambda r: r.updated_at, reverse=True)
+    records = sorted(
+        (record for record in run_store.list_for_owner(user.id) if not active_only or not record.state.is_terminal),
+        key=lambda record: record.updated_at, reverse=True,
+    )
     items = [r.to_dict() for r in records[:params.limit]]
     return {"runs": items, "pagination": paginate(items, len(records), params)["pagination"]}
 

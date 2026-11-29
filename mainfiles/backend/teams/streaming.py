@@ -11,7 +11,7 @@ Yields per-specialist output as SSE events:
 - team_done: {elapsed_s}
 
 Supports per-agent stop via task cancellation and single-agent retry.
-Live producer tasks are tracked in _LIVE_TASKS keyed by (run_id, agent_id)
+Live producer tasks are tracked by signed-in user, run and specialist
 so /teams/stop-agent can cancel an individual specialist mid-stream.
 """
 from __future__ import annotations
@@ -26,18 +26,18 @@ from .definitions import AgentSpec, TeamDefinition, get_team
 from .runner import TeamError
 from ..feature_flags import is_enabled
 
-# (run_id, agent_id) -> asyncio.Task for live specialist producers.
+# (user_id, run_id, agent_id) -> asyncio.Task for live specialist producers.
 # Entries are removed when the producer finishes or the stream ends.
-_LIVE_TASKS: dict[tuple[str, str], asyncio.Task] = {}
+_LIVE_TASKS: dict[tuple[str, str, str], asyncio.Task] = {}
 
 
 def new_run_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-def stop_specialist(run_id: str, agent_id: str) -> bool:
+def stop_specialist(run_id: str, agent_id: str, *, user_id: str) -> bool:
     """Cancel a live specialist producer. Returns True if a task was cancelled."""
-    task = _LIVE_TASKS.pop((run_id, agent_id), None)
+    task = _LIVE_TASKS.pop((user_id, run_id, agent_id), None)
     if task is None or task.done():
         return False
     task.cancel()
@@ -98,6 +98,8 @@ async def stream_team_run(
     model_id: str,
     db: Any,
     run_id: str | None = None,
+    *,
+    user_id: str = "",
 ) -> AsyncIterator[dict]:
     """Stream a full team run as SSE events.
 
@@ -126,12 +128,6 @@ async def stream_team_run(
     # Fan-out: run specialists concurrently, streaming each
     specialist_outputs: dict[str, str] = {}
 
-    async def _collect(spec: AgentSpec):
-        async for event in _stream_specialist(spec, task, model_id, db):
-            if event["type"] == "specialist_done":
-                specialist_outputs[spec.id] = event["output"]
-            yield event
-
     # Run all specialists concurrently, yielding events as they arrive
     queues: dict[str, asyncio.Queue] = {s.id: asyncio.Queue() for s in team.specialists}
 
@@ -142,12 +138,13 @@ async def stream_team_run(
                 if event["type"] == "specialist_done":
                     specialist_outputs[spec.id] = event["output"]
         finally:
+            _LIVE_TASKS.pop((user_id, run_id, spec.id), None)
             await queues[spec.id].put(None)  # Sentinel
 
     producers = [asyncio.create_task(_producer(spec)) for spec in team.specialists]
     # Register live tasks so /teams/stop-agent can cancel individual specialists.
     for spec, p in zip(team.specialists, producers):
-        _LIVE_TASKS[(run_id, spec.id)] = p
+        _LIVE_TASKS[(user_id, run_id, spec.id)] = p
 
     try:
         # Yield events as they arrive from any specialist
@@ -169,7 +166,8 @@ async def stream_team_run(
             if not p.done():
                 p.cancel()
         for spec in team.specialists:
-            _LIVE_TASKS.pop((run_id, spec.id), None)
+            _LIVE_TASKS.pop((user_id, run_id, spec.id), None)
+        await asyncio.gather(*producers, return_exceptions=True)
 
     # Fan-in: coordinator synthesizes
     succeeded = [sid for sid, out in specialist_outputs.items() if out]

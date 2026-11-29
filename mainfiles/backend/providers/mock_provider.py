@@ -1,7 +1,7 @@
 """
 Mock LLM provider for smoke testing.
 
-Registered ONLY when ``SANGAM_MOCK_PROVIDER=1`` is set in the environment.
+Registered only when both ``TEST_MODE=1`` and ``SANGAM_MOCK_PROVIDER=1`` are set.
 This is test infrastructure, not a user-facing feature: it lets the Playwright
 smoke test send a real chat message through the real backend completion path
 (chat_stream_routes -> llm.stream_completion -> provider) without an LLM key.
@@ -21,7 +21,7 @@ MOCK_MODEL_NAME = "Mock (smoke test)"
 
 
 def mock_enabled() -> bool:
-    return os.environ.get("SANGAM_MOCK_PROVIDER") == "1"
+    return os.environ.get("TEST_MODE") == "1" and os.environ.get("SANGAM_MOCK_PROVIDER") == "1"
 
 
 def mock_model_info() -> ModelInfo:

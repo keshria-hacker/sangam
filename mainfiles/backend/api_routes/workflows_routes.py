@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..automations import parse_schedule
+from ..contracts import PaginationParams
 from ..database import get_db
 from ..models import Workflow, WorkflowRun
 from ..workflows import WorkflowError, run_workflow_row, validate_definition
@@ -58,6 +59,20 @@ class WorkflowIn(BaseModel):
 class RunIn(BaseModel):
     input: dict = {}
     idempotency_key: str | None = Field(default=None, max_length=128)
+
+class WorkflowPreviewIn(BaseModel):
+    definition: dict
+
+
+@router.post("/workflows/preview")
+async def preview_workflow(payload: WorkflowPreviewIn, user=Depends(get_current_user)):
+    """Validate and describe a workflow without saving or running it."""
+    try:
+        order = validate_definition(payload.definition)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    nodes = {node["id"]: node["type"] for node in payload.definition["nodes"]}
+    return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order]}
 
 
 @router.post("/workflows", status_code=201)
@@ -168,6 +183,25 @@ async def list_runs(workflow_id: str, db: AsyncSession = Depends(get_db),
         .order_by(desc(WorkflowRun.started_at))
     )).scalars().all()
     return {"runs": [_run_out(r) for r in rows]}
+
+
+@router.get("/workflow-runs")
+async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
+                                    user=Depends(get_current_user), limit: int = 20):
+    """Return recent run summaries for Activity without workflow inputs or outputs."""
+    params = PaginationParams(limit=limit)
+    rows = await db.execute(
+        select(WorkflowRun.id, Workflow.name, WorkflowRun.status, WorkflowRun.started_at)
+        .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
+        .where(WorkflowRun.user_id == user.id, Workflow.user_id == user.id)
+        .order_by(WorkflowRun.started_at.desc().nulls_last(), WorkflowRun.id.desc())
+        .limit(params.limit)
+    )
+    return {"runs": [
+        {"id": run_id, "workflow_name": name, "status": status,
+         "started_at": started_at.isoformat() if started_at else None}
+        for run_id, name, status, started_at in rows
+    ]}
 
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/replay", status_code=201)

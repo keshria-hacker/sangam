@@ -220,7 +220,7 @@ test('Message actions: Save, Workflow, Inspect with evidence in place', async ({
   });
   await expect(page.locator('#inspectorBody')).toContainText('Tool calls (1)');
   await expect(page.locator('#inspectorBody')).toContainText('code_map');
-  await expect(page.locator('#inspectorBody')).toContainText('Sources (1)');
+  await expect(page.locator('#inspectorBody')).toContainText('Citations (1)');
   assertClean();
 });
 

@@ -12,16 +12,28 @@ endpoint fall back to web search. The response always shows
 ``grade`` + ``fallback_used`` and each citation carries its grade,
 so a weak answer is visible, not silent.
 """
+import asyncio
+from itertools import zip_longest
+from typing import Literal
+
 from fastapi import Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..code_graph import build_graph as build_code_graph
+from ..code_graph import ensure_fresh_graph
 from ..database import get_db
 from ..knowledge_graph import build_knowledge_graph
+from ..memory import list_memories
 from ..models import Chat, UploadedFile as UserFile
-from .common import router
+from .common import chat_text_matches, router, visible_chat_scope
+from .memory_access import require_visible_memory, visible_memory_filters
+
+
+async def _visible_memories(db: AsyncSession, user_id: str, limit: int, query: str = ""):
+    scope = await visible_memory_filters(db, user_id)
+    return await list_memories(limit=limit, text_query=query, **scope)
 
 
 # ---------------------------------------------------------- corrective RAG
@@ -100,31 +112,22 @@ async def get_knowledge_graph(
     relations to those true at that instant; without it, relations
     true right now are shown."""
     # Documents (uploaded files)
-    files = (await db.execute(select(UserFile).limit(100))).scalars().all()
+    files = (await db.execute(select(UserFile).where(UserFile.visible_to(user.id)).limit(100))).scalars().all()
     documents = [
         {"id": f.id, "filename": f.filename, "mime_type": f.extension, "size": f.size_bytes}
         for f in files
     ]
 
-    # Chats (same query shape as chats_routes.list_chats — Chat has no user_id column)
+    # Chats visible to the same account in History.
     chats = (await db.execute(
-        select(Chat).order_by(Chat.updated_at.desc()).limit(50)
+        select(Chat).where(visible_chat_scope(user.id)).order_by(Chat.updated_at.desc()).limit(50)
     )).scalars().all()
     chat_dicts = [{"id": c.id, "title": c.title, "model": c.model} for c in chats]
 
-    # Memories (via the memory service)
-    memories = []
-    try:
-        from ..memory import get_memory_service
-        svc = get_memory_service()
-        records = svc.search("", limit=100, user_id=user.id) or []
-        memories = [
-            {"id": r.id, "content": r.content, "kind": r.kind,
-             "importance": getattr(r, "importance", 0)}
-            for r in records
-        ]
-    except Exception:
-        pass
+    memories = [
+        {"id": record.id, "content": record.content, "kind": record.kind, "importance": record.importance}
+        for record in await _visible_memories(db, user.id, 100)
+    ]
 
     # Memory-graph relations (as-of filtered; default = now).
     relations = []
@@ -150,9 +153,8 @@ async def get_knowledge_graph(
     code_g = None
     if include_code:
         try:
-            from ..config import settings
-            root = getattr(settings, "CODE_ROOT", ".")
-            code_g = build_code_graph(root)
+            # Probe and rebuild against the configured workspace off the event loop.
+            code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
         except Exception:
             pass
 
@@ -179,10 +181,8 @@ async def retrieve_knowledge(
 
     Vector + BM25 fusion with deterministic reranking and per-chunk
     citations (file_id, filename, chunk_index, excerpt, source).
-    ``file_ids`` is an optional comma-separated list; with none given,
-    it searches all uploaded files (uploads are single-user by design,
-    like the rest of the Sangam — see Phase 0 ownership audit). Empty
-    index -> empty results, never an error.
+    ``file_ids`` is an optional comma-separated list. Retrieval uses files
+    visible to the current account. An empty index yields empty results.
 
     Corrective loop: results are graded (top score vs
     ``grade_threshold``; ``llm_grade`` swaps in an LLM grade when a
@@ -196,9 +196,8 @@ async def retrieve_knowledge(
     from ..rag import retrieve_hybrid_chunks
 
     ids = [f.strip() for f in file_ids.split(",") if f.strip()]
-    if not ids:
-        rows = (await db.execute(select(UserFile).limit(200))).scalars().all()
-        ids = [f.id for f in rows]
+    visible_files = select(UserFile.id).where(UserFile.visible_to(user.id))
+    ids = list(await db.scalars(visible_files.where(UserFile.id.in_(ids)) if ids else visible_files.limit(200)))
     results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
     grade, top_score = grade_results(results, threshold=grade_threshold)
     if llm_grade and results:
@@ -279,7 +278,7 @@ async def ingest_url(
     url = (payload.get("url") or "").strip()
     filename = slug_from_url(url)
     existing = (await db.execute(
-        select(UserFile).where(UserFile.filename == filename)
+        select(UserFile).where(UserFile.filename == filename, UserFile.visible_to(user.id))
     )).scalars().first()
     if existing is not None and existing.extracted_text:
         return {
@@ -349,7 +348,7 @@ async def start_crawl(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """BFS deep crawl into Knowledge (crawl4ai pipeline shape).
+    """BFS deep crawl into Knowledge (the crawl toolkit pipeline shape).
 
     Approval-gated like the browser agent: ``approved: true`` is
     required, otherwise 422 — crawling executes fetches against
@@ -495,39 +494,46 @@ async def get_crawl(
 
 @router.get("/knowledge/search")
 async def search_knowledge(
-    q: str = Query(min_length=1),
+    q: str = Query(min_length=1, max_length=200),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
-    limit: int = Query(default=20, le=50),
+    limit: int = Query(default=20, ge=1, le=50),
+    types: list[Literal["memory", "document", "chat"]] | None = Query(default=None),
 ):
     """Full-text search across memories, documents, and chats."""
-    results = []
-    ql = q.lower()
+    q = q.strip()
+    if not q:
+        return {"query": q, "results": []}
+    selected = set(types or ("memory", "document", "chat"))
+    memories = []
+    documents = []
+    conversations = []
+    if "memory" in selected:
+        memories = [
+            {"type": "memory", "id": record.id, "label": record.content[:120], "score": 1.0}
+            for record in await _visible_memories(db, user.id, limit, q)
+        ]
+    if "document" in selected:
+        files = await db.scalars(
+            select(UserFile).where(UserFile.visible_to(user.id), UserFile.filename.icontains(q, autoescape=True))
+            .order_by(UserFile.filename, UserFile.id).limit(limit)
+        )
+        documents = [{"type": "document", "id": file.id, "label": file.filename, "score": 0.8} for file in files]
+    if "chat" in selected:
+        chats = await db.scalars(
+            select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
+            .order_by(Chat.updated_at.desc(), Chat.id).limit(limit)
+        )
+        conversations = [{"type": "chat", "id": chat.id, "label": chat.title, "score": 0.6} for chat in chats]
+    results = [item for group in zip_longest(memories, documents, conversations) for item in group if item]
+    return JSONResponse({"query": q, "results": results[:limit]}, headers={"Cache-Control": "no-store"})
 
-    # Memories
-    try:
-        from ..memory import get_memory_service
-        svc = get_memory_service()
-        for r in svc.search(q, limit=limit, user_id=user.id) or []:
-            results.append({"type": "memory", "id": r.id,
-                            "label": (r.content or "")[:120], "score": 1.0})
-    except Exception:
-        pass
 
-    # Documents by filename
-    files = (await db.execute(select(UserFile).limit(200))).scalars().all()
-    for f in files:
-        if ql in (f.filename or "").lower():
-            results.append({"type": "document", "id": f.id,
-                            "label": f.filename, "score": 0.8})
-
-    # Chats by title
-    chats = (await db.execute(
-        select(Chat).where(Chat.user_id == user.id).limit(200)
-    )).scalars().all()
-    for c in chats:
-        if ql in (c.title or "").lower():
-            results.append({"type": "chat", "id": c.id,
-                            "label": c.title, "score": 0.6})
-
-    return {"query": q, "results": results[:limit]}
+@router.get("/knowledge/memory/{memory_id}")
+async def preview_knowledge_memory(
+    memory_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    record = await require_visible_memory(db, user.id, memory_id)
+    return JSONResponse({"content": record.content}, headers={"Cache-Control": "no-store"})

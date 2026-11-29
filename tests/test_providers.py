@@ -27,6 +27,9 @@ import os
 import sys
 
 import unittest
+import json
+
+import httpx
 
 from pathlib import Path
 
@@ -70,6 +73,117 @@ def _make_ollama_config() -> ProviderConfig:
     )
 
 
+class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_chat_sends_supported_sampling_options_only(self):
+        def respond(request):
+            self.assertEqual(request.url.path, "/api/chat")
+            self.assertEqual(json.loads(request.content)["options"], {
+                "top_p": 0.8, "top_k": 17, "repeat_penalty": 1.2,
+            })
+            return httpx.Response(200, json={"message": {"content": "Reply"}, "done": True})
+
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(respond)
+        with patch("backend.providers.ollama._try_start_ollama", new_callable=AsyncMock), patch(
+            "backend.providers.ollama.httpx.AsyncClient",
+            side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+        ):
+            provider = OllamaProvider(_make_ollama_config())
+            reply = [chunk async for chunk in provider.stream_completion(
+                "ollama/fixture", [{"role": "user", "content": "Hello"}], temperature=None,
+                sampling={"top_p": 0.8, "top_k": 17, "repeat_penalty": 1.2, "frequency_penalty": 0},
+            )]
+        self.assertEqual([chunk.text for chunk in reply], ["Reply"])
+
+    async def test_discovery_uses_configured_runtime_without_starting_it(self):
+        from backend.config import settings
+        from backend.providers.model_discovery import reset_ollama_cooldown
+
+        def respond(request):
+            self.assertEqual(str(request.url), 'http://127.0.0.1:19382/api/tags')
+            raise httpx.ConnectError('Offline fixture', request=request)
+
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(respond)
+        reset_ollama_cooldown()
+        with patch.object(settings, 'OLLAMA_BASE_URL', 'http://127.0.0.1:19382'), patch.object(
+            settings, 'OLLAMA_AUTO_START', False,
+        ), patch('backend.providers.ollama._try_start_ollama', new_callable=AsyncMock) as start, patch(
+            'backend.providers.model_discovery.httpx.AsyncClient',
+            side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+        ):
+            self.assertEqual(await fetch_ollama_models(), [])
+        start.assert_not_called()
+
+    async def test_image_parts_become_native_ollama_images(self):
+        first = {'role': 'system', 'content': 'Image fixture'}
+        user = {'role': 'user', 'content': 'Describe', 'content_parts': [
+            {'type': 'text', 'text': 'Describe'},
+            {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,iVBORw0KGgo='}},
+            {'type': 'image_url', 'image_url': {'url': '/api/media/unavailable'}},
+        ]}
+
+        def respond(request):
+            self.assertEqual(request.url.path, '/api/chat')
+            body = json.loads(request.content)
+            self.assertNotIn('options', body)
+            self.assertEqual(body['messages'], [first, {
+                'role': 'user', 'content': 'Describe', 'images': ['iVBORw0KGgo='],
+            }])
+            return httpx.Response(200, json={'message': {'content': 'Fixture answer'}, 'done': True})
+
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(respond)
+        with patch('backend.providers.ollama._try_start_ollama', new_callable=AsyncMock), patch(
+            'backend.providers.ollama.httpx.AsyncClient',
+            side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+        ):
+            provider = OllamaProvider(_make_ollama_config())
+            chunks = [chunk async for chunk in provider.stream_completion('ollama/fixture', [first, user], temperature=None)]
+        self.assertEqual(chunks[0].text, 'Fixture answer')
+        self.assertIn('content_parts', user)
+
+    async def test_native_thinking_options_and_stream(self):
+        payloads = []
+        cases = [(['low', 'high'], 'high', 'high'), ([True, False], 'on', True),
+                 ([True, False], 'off', False), ([False], 'off', None),
+                 (['low', 'high'], 'medium', None), (None, 'high', None),
+                 (['low', 'high'], 'none', None)]
+        for advertised, selection, expected in cases:
+            with self.subTest(advertised=advertised, selection=selection):
+                def respond(request):
+                    body = json.loads(request.content)
+                    self.assertEqual(body['model'], 'fixture:latest')
+                    if request.url.path == '/api/show':
+                        return httpx.Response(200, json={'thinking': {'values': advertised}})
+                    self.assertEqual(request.url.path, '/api/chat')
+                    payloads.append(body)
+                    return httpx.Response(200, text='\n'.join([
+                        json.dumps({'message': {'thinking': 'Fixture thinking'}, 'done': False}),
+                        json.dumps({'message': {'content': 'Fixture answer'}, 'done': True}),
+                    ]))
+
+                client = httpx.AsyncClient
+                transport = httpx.MockTransport(respond)
+                with patch('backend.providers.ollama._try_start_ollama', new_callable=AsyncMock), patch(
+                    'backend.providers.ollama.httpx.AsyncClient',
+                    side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+                ):
+                    provider = OllamaProvider(_make_ollama_config())
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        'ollama/fixture:latest', [{'role': 'user', 'content': 'Hello'}],
+                        reasoning_effort=selection,
+                    )]
+                if expected is None:
+                    self.assertNotIn('think', payloads[-1])
+                else:
+                    self.assertEqual(payloads[-1]['think'], expected)
+                self.assertEqual(chunks[0].reasoning, 'Fixture thinking')
+                self.assertIsNone(chunks[0].text)
+                self.assertEqual(chunks[1].text, 'Fixture answer')
+                self.assertTrue(chunks[1].terminal)
+
+
 def _make_openai_config() -> ProviderConfig:
     """Create an OpenAI-compatible provider config for testing."""
     return ProviderConfig(
@@ -84,6 +198,380 @@ def _make_openai_config() -> ProviderConfig:
         id_field="id",
         litellm_prefix="test/",
     )
+
+
+class OllamaCatalogToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_installed_metadata_drives_a_native_chart_round_trip(self):
+        from backend import providers
+        from backend.response_events import ResponseEventType
+        from backend.tools.charts import CHART_TOOL_NAME
+
+        requests = []
+        details = {"capabilities": ["completion", "tools", "thinking"], "thinking": {"values": [True, False]}}
+        data = {"title": "Fixture", "rows": [{"label": "North", "value": 4}]}
+
+        def respond(request):
+            body = json.loads(request.content)
+            self.assertEqual(body["model"], "renamed-fixture:latest")
+            requests.append((request.url.path, body))
+            if request.url.path == "/api/show":
+                return httpx.Response(200, json=details)
+            self.assertEqual(request.url.path, "/api/chat")
+            self.assertEqual([tool["function"]["name"] for tool in body["tools"]], [CHART_TOOL_NAME])
+            self.assertIs(body["think"], False)
+            if body["messages"][-1]["role"] == "tool":
+                self.assertEqual(body["messages"][-1]["tool_name"], CHART_TOOL_NAME)
+                self.assertEqual(body["messages"][-2]["tool_calls"][0]["function"]["arguments"], data)
+                return httpx.Response(200, json={"message": {"content": "Chart ready."}, "done": True, "done_reason": "stop"})
+            return httpx.Response(200, text="\n".join([
+                json.dumps({"message": {"tool_calls": [{"function": {"name": CHART_TOOL_NAME, "arguments": data}}]},
+                            "done": False}),
+                json.dumps({"message": {}, "done": True, "done_reason": "stop", "eval_count": 9}),
+            ]))
+
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(respond)
+        with (patch("backend.providers.ollama._try_start_ollama", new_callable=AsyncMock),
+              patch("backend.providers.ollama.httpx.AsyncClient",
+                    side_effect=lambda **kwargs: client(transport=transport, **kwargs)),
+              patch.object(providers, "resolve_api_key", new_callable=AsyncMock, return_value=None),
+              patch.object(providers, "list_models", new_callable=AsyncMock) as unrelated):
+            events = [event async for event in providers.stream_response_events(
+                "ollama::ollama/renamed-fixture:latest", [{"role": "user", "content": "Create a bar chart."}],
+                None, reasoning_effort="off",
+            )]
+            unrelated.assert_not_awaited()
+        self.assertEqual([path for path, _ in requests], ["/api/show", "/api/chat", "/api/chat"])
+        self.assertTrue(any(event.type == ResponseEventType.USAGE for event in events))
+        self.assertTrue(any(event.type == ResponseEventType.ARTIFACT_START for event in events))
+        self.assertEqual(events[-1].type, ResponseEventType.MESSAGE_END)
+
+
+class NVIDIAThinkingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hosted_nemotron_controls_and_separate_reasoning(self):
+        from backend.providers.nvidia import NVIDIAProvider, nvidia_reasoning_options
+
+        model = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+        hosted = 'https://integrate.api.nvidia.com/v1'
+        local = 'http://127.0.0.1:8080/v1'
+        cases = [
+            (model, hosted, 'low', 'low'), (model, hosted, 'high', 'high'),
+            (model, hosted, 'off', 'none'), (model, hosted, None, None),
+            (model, hosted, 'medium', None), (model, local, 'high', None),
+            ('stepfun-ai/step-5-preview', hosted, 'high', None),
+        ]
+        self.assertEqual(list(nvidia_reasoning_options(f'nvidia::nvidia_nim/{model}', hosted)), ['low', 'high', 'off'])
+        client = httpx.AsyncClient
+        provider = NVIDIAProvider(_make_ollama_config())
+        for name, base_url, effort, wire_effort in cases:
+            with self.subTest(name=name, base_url=base_url, effort=effort):
+                def respond(request):
+                    self.assertEqual(str(request.url), f'{base_url}/chat/completions')
+                    body = json.loads(request.content)
+                    self.assertEqual(body['model'], name)
+                    if wire_effort is None:
+                        self.assertNotIn('reasoning_effort', body)
+                    else:
+                        self.assertEqual(body['reasoning_effort'], wire_effort)
+                    self.assertNotIn('temperature', body)
+                    self.assertNotIn('max_tokens', body)
+                    chunks = [
+                        {'choices': [{'delta': {'reasoning_content': 'Thinking'}}]},
+                        {'choices': [{'delta': {'content': 'Answer'}, 'finish_reason': 'stop'}]},
+                    ]
+                    return httpx.Response(200, text=''.join(f'data: {json.dumps(chunk)}\n\n' for chunk in chunks)
+                                          + 'data: [DONE]\n\n')
+
+                transport = httpx.MockTransport(respond)
+                with patch('backend.providers.nvidia.settings') as settings, patch(
+                    'backend.providers.nvidia.httpx.AsyncClient',
+                    side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+                ):
+                    settings.NVIDIA_NIM_BASE_URL = base_url
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        f'nvidia::nvidia_nim/{name}', [{'role': 'user', 'content': 'Hello'}],
+                        temperature=None, reasoning_effort=effort, api_key='fixture', include_metadata=True,
+                    )]
+                self.assertEqual(chunks[0].reasoning, 'Thinking')
+                self.assertIsNone(chunks[0].text)
+                self.assertEqual(chunks[1].text, 'Answer')
+                self.assertTrue(chunks[-1].terminal)
+
+
+class ProviderTemperatureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_openai_filters_sampling_against_the_effective_reasoning_effort(self):
+        from dataclasses import replace
+
+        from openai import AsyncOpenAI
+
+        from backend.providers.openai_compatible import OpenAIProvider
+
+        requests = []
+
+        def respond(request):
+            self.assertEqual(request.url.path, "/v1/chat/completions")
+            self.assertEqual(request.headers["Authorization"], "Bearer fixture")
+            body = json.loads(request.content)
+            requests.append(body)
+            chunk = {
+                "id": "fixture", "object": "chat.completion.chunk", "created": 0, "model": body["model"],
+                "choices": [{"index": 0, "delta": {"content": "Reply"}, "finish_reason": "stop"}],
+            }
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+
+        config = replace(_make_ollama_config(), provider_id="openai", api_base="https://openai.example.test/v1")
+        provider = OpenAIProvider(config)
+        transport = httpx.MockTransport(respond)
+        cases = [
+            ("gpt-6-astra", "off", None, {}),
+            ("gpt-6.1-sol", "extra_high", "xhigh", {}),
+            ("gpt-6-luna", None, None, {}),
+            ("gpt-6-luna", "off", "none", {"temperature": 0, "top_p": 0.8}),
+            ("gpt-5.4-2026-03-05", None, None, {"temperature": 0, "top_p": 0.8}),
+            ("gpt-4.1-mini", "high", None, {"temperature": 0, "top_p": 0.8, "presence_penalty": 0}),
+        ]
+        with patch("backend.providers.openai_compatible.AsyncOpenAI", side_effect=lambda **kwargs: AsyncOpenAI(
+            http_client=httpx.AsyncClient(transport=transport), **kwargs,
+        )):
+            for model, effort, wire_effort, sampling in cases:
+                with self.subTest(model=model, effort=effort):
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        f"openai/{model}", [{"role": "user", "content": "Hello"}], temperature=0,
+                        max_tokens=4096, reasoning_effort=effort, api_key="fixture",
+                        sampling={"top_p": 0.8, "top_k": 15, "presence_penalty": 0},
+                    )]
+                    self.assertTrue(any(chunk.text == "Reply" for chunk in chunks))
+                    body = requests[-1]
+                    self.assertEqual(body["model"], model)
+                    self.assertEqual(body.get("reasoning_effort"), wire_effort)
+                    self.assertEqual(body["max_completion_tokens"], 4096)
+                    self.assertNotIn("max_tokens", body)
+                    actual = {key: body[key] for key in ("temperature", "top_p", "top_k", "presence_penalty") if key in body}
+                    self.assertEqual(actual, sampling)
+
+    async def test_openrouter_uses_the_completion_token_parameter(self):
+        from dataclasses import replace
+
+        from backend.providers.openai_compatible import OpenRouterProvider
+
+        requests = []
+
+        def respond(request):
+            self.assertEqual(str(request.url), "https://openrouter.example.test/api/v1/chat/completions")
+            requests.append(json.loads(request.content))
+            return httpx.Response(
+                200, headers={"Content-Type": "text/event-stream"},
+                text='data: {"id":"fixture","object":"chat.completion.chunk","created":0,'
+                     '"model":"openai/gpt-4","choices":[{"index":0,"delta":{"content":"Reply"},'
+                     '"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            )
+
+        config = replace(
+            _make_ollama_config(), provider_id="openrouter", api_base="https://openrouter.example.test/api/v1",
+        )
+        provider = OpenRouterProvider(config)
+        messages = [{"role": "user", "content": "Hello"}]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with patch("litellm.aclient_session", client):
+                for model, limit in (("openrouter/openai/gpt-4", 512), ("openrouter/auto", None), ("openai/gpt-4", None)):
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        model, messages, max_tokens=limit, api_key="openrouter-limit-fixture",
+                        sampling={"top_k": 17, "top_p": 0.8, "frequency_penalty": -0.5, "presence_penalty": 0}
+                        if limit else None,
+                    )]
+                    self.assertTrue(any(chunk.text == "Reply" for chunk in chunks))
+        self.assertEqual([body["model"] for body in requests], ["openai/gpt-4", "openrouter/auto", "openai/gpt-4"])
+        self.assertEqual(requests[0]["max_completion_tokens"], 512)
+        self.assertNotIn("max_completion_tokens", requests[1])
+        self.assertTrue(all("max_tokens" not in request for request in requests))
+        self.assertTrue(all(request.get("stream_options") == {"include_usage": True} for request in requests))
+        sampling = {"top_k": 17, "top_p": 0.8, "frequency_penalty": -0.5, "presence_penalty": 0}
+        self.assertEqual({key: requests[0].get(key) for key in sampling}, sampling)
+        self.assertTrue(all(key not in requests[1] for key in sampling))
+
+    async def test_litellm_adapters_omit_auto_temperature_and_keep_zero(self):
+        from backend.providers.anthropic import AnthropicProvider
+        from backend.providers.gemini import GeminiProvider
+        from backend.providers.litellm_fallback import LiteLLMProvider
+
+        async def empty_stream():
+            for chunk in ():
+                yield chunk
+
+        for provider_class in (OpenAICompatibleProvider, AnthropicProvider, GeminiProvider, LiteLLMProvider):
+            provider = provider_class(_make_ollama_config())
+            for temperature in (None, 0.0):
+                with self.subTest(provider=provider_class.__name__, temperature=temperature):
+                    with patch('litellm.acompletion', return_value=empty_stream()) as completion:
+                        async for _ in provider.stream_completion('fixture', [], temperature=temperature):
+                            self.fail('Empty fixture stream should not produce chunks')
+                    sent = completion.call_args.kwargs
+                    if temperature is None:
+                        self.assertNotIn('temperature', sent)
+                    else:
+                        self.assertEqual(sent['temperature'], 0.0)
+
+    async def test_anthropic_preserves_older_temperature_controls(self):
+        from backend.providers.anthropic import AnthropicProvider
+
+        async def empty_stream():
+            for chunk in ():
+                yield chunk
+
+        provider = AnthropicProvider(_make_ollama_config())
+        cases = (
+            ('anthropic/claude-sonnet-4-6', True),
+            ('anthropic/claude-opus-4-7', False),
+            ('anthropic::anthropic/claude-sonnet-5', False),
+            ('anthropic/claude-fable-5-2-20261021', False),
+        )
+        for model_id, supports_temperature in cases:
+            with self.subTest(model=model_id):
+                with patch('litellm.acompletion', return_value=empty_stream()) as completion:
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        model_id, [], temperature=0, sampling={'top_p': 0.9},
+                    )]
+                self.assertEqual(chunks, [])
+                sent = completion.call_args.kwargs
+                if supports_temperature:
+                    self.assertEqual(sent['temperature'], 0)
+                else:
+                    self.assertNotIn('temperature', sent)
+                self.assertNotIn('top_p', sent)
+
+
+class ClaudeAdaptiveStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_failures_can_be_normalized_without_reading_provider_body(self):
+        from backend.providers.anthropic import AnthropicProvider
+        from backend.response_events import normalize_error
+
+        cases = (
+            (429, "rate limit body", httpx.HTTPStatusError, True),
+            (200, 'data: {"type":"error","error":{"type":"overloaded_error"}}\n\n', httpx.HTTPStatusError, True),
+            (200, 'data: {"type":"message_stop"}\n\n', httpx.RemoteProtocolError, True),
+        )
+        client_type = httpx.AsyncClient
+        for status, body, error_type, retryable in cases:
+            with self.subTest(status=status, error=error_type.__name__):
+                transport = httpx.MockTransport(lambda _request: httpx.Response(status, text=body))
+                provider = AnthropicProvider(_make_ollama_config())
+                with patch("backend.providers.anthropic.httpx.AsyncClient", side_effect=lambda **options: client_type(
+                    transport=transport, **options,
+                )), self.assertRaises(error_type) as raised:
+                    async for _ in provider.stream_completion(
+                        "anthropic/claude-haiku-5-5", [{"role": "user", "content": "A short note"}],
+                        api_key="fixture-key", include_metadata=True,
+                    ):
+                        self.fail("A failed stream must not emit a terminal chunk")
+                self.assertEqual(normalize_error(raised.exception).retryable, retryable)
+                self.assertNotIn(body, str(raised.exception))
+
+
+class GeminiThinkingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_auto_image_request_uses_google_compatibility_endpoint(self):
+        from openai import AsyncOpenAI
+        from backend.providers.gemini import GeminiProvider
+
+        model = 'gemini-2.5-flash'
+        parts = [
+            {'type': 'text', 'text': 'Describe the image'},
+            {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,iVBORw0KGgo='}},
+        ]
+
+        def respond(request):
+            self.assertEqual(str(request.url),
+                             'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions')
+            body = json.loads(request.content)
+            self.assertEqual(body['model'], model)
+            self.assertEqual(body['messages'], [{'role': 'user', 'content': parts}])
+            self.assertNotIn('reasoning_effort', body)
+            return httpx.Response(200, headers={'Content-Type': 'text/event-stream'}, text='data: [DONE]\n\n')
+
+        provider = GeminiProvider(_make_ollama_config())
+        transport = httpx.MockTransport(respond)
+        with patch('backend.providers.gemini.AsyncOpenAI', side_effect=lambda **kwargs: AsyncOpenAI(
+            http_client=httpx.AsyncClient(transport=transport), **kwargs,
+        )):
+            self.assertEqual([chunk async for chunk in provider.stream_completion(
+                f'gemini/{model}', [{'role': 'user', 'content': 'Describe the image', 'content_parts': parts}],
+                temperature=None, api_key='gemini-fixture',
+            )], [])
+
+    async def test_supported_effort_reaches_google_compatibility_endpoint(self):
+        from openai import AsyncOpenAI
+        from backend.providers.gemini import GeminiProvider, gemini_reasoning_options
+
+        cases = [
+            ('gemini-2.5-flash', 'off', 'none'),
+            ('gemini-2.5-pro', 'medium', 'medium'),
+            ('gemini-3.1-flash-lite', 'minimal', 'minimal'),
+            ('gemini-3.8-flash', 'high', 'high'),
+            ('gemini-4-carbon', 'low', 'low'),
+            ('gemini-4-argon', 'extra_high', None),
+            ('gemini-4-hydrogen', 'extra_high', 'xhigh'),
+            ('gemini-4-hydrogen', None, None),
+        ]
+        provider = GeminiProvider(_make_ollama_config())
+        for model, choice, wire_choice in cases:
+            with self.subTest(model=model, choice=choice):
+                self.assertEqual(gemini_reasoning_options(f'gemini::gemini/{model}').get(choice), wire_choice)
+
+                def respond(request):
+                    self.assertEqual(str(request.url),
+                                     'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions')
+                    self.assertEqual(request.headers['Authorization'], 'Bearer gemini-fixture')
+                    body = json.loads(request.content)
+                    self.assertEqual(body['model'], model)
+                    if wire_choice is None:
+                        self.assertNotIn('reasoning_effort', body)
+                    else:
+                        self.assertEqual(body['reasoning_effort'], wire_choice)
+                    if model.startswith(('gemini-3.', 'gemini-4-')):
+                        self.assertNotIn('temperature', body)
+                    else:
+                        self.assertEqual(body['temperature'], 0)
+                    self.assertEqual(body['messages'], [{'role': 'user', 'content': 'Explain'}])
+                    chunk = {'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0, 'model': model,
+                             'choices': [{'index': 0, 'delta': {'reasoning_content': 'Reason', 'content': 'Answer'},
+                                          'finish_reason': 'stop'}]}
+                    return httpx.Response(200, headers={'Content-Type': 'text/event-stream'},
+                                          text=f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n')
+
+                transport = httpx.MockTransport(respond)
+                with patch('backend.providers.gemini.AsyncOpenAI', side_effect=lambda **kwargs: AsyncOpenAI(
+                    http_client=httpx.AsyncClient(transport=transport), **kwargs,
+                )):
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        f'gemini/{model}', [{'role': 'user', 'content': 'Explain', 'parts': None}],
+                        temperature=0, reasoning_effort=choice, api_key='gemini-fixture', include_metadata=True,
+                    )]
+                self.assertEqual(chunks[0].reasoning, 'Reason')
+                self.assertEqual(chunks[0].text, 'Answer')
+                self.assertTrue(chunks[0].terminal)
+
+    async def test_unknown_and_unsupported_effort_keep_native_gemini_request(self):
+        from backend.providers.gemini import GeminiProvider
+
+        async def empty_stream():
+            for chunk in ():
+                yield chunk
+
+        provider = GeminiProvider(_make_ollama_config())
+        for model, choice in [('gemini-2.5-pro', 'off'), ('gemini-2.0-flash', 'high'), ('gemini-3.8-flash', None)]:
+            with self.subTest(model=model, choice=choice):
+                with patch('backend.providers.gemini.AsyncOpenAI') as compat, patch(
+                    'litellm.acompletion', return_value=empty_stream(),
+                ) as completion:
+                    async for _ in provider.stream_completion(f'gemini/{model}', [], reasoning_effort=choice):
+                        self.fail('Empty fixture stream should not produce chunks')
+                compat.assert_not_called()
+                self.assertEqual(completion.call_args.kwargs['model'], f'gemini/{model}')
+                self.assertNotIn('reasoning_effort', completion.call_args.kwargs)
+                if model.startswith('gemini-3.'):
+                    self.assertNotIn('temperature', completion.call_args.kwargs)
+                else:
+                    self.assertEqual(completion.call_args.kwargs['temperature'], 0.7)
 
 
 class TestBaseProvider(unittest.TestCase):
@@ -345,6 +833,28 @@ class TestModelDiscovery(unittest.IsolatedAsyncioTestCase):
         models = await fetch_models_from_provider("test-key", config)
 
         self.assertEqual(models, [])
+
+
+def test_mock_provider_requires_explicit_test_mode(monkeypatch):
+    from pytest import raises
+
+    from backend import llm, providers
+    from backend.providers.mock_provider import MOCK_MODEL_ID, mock_enabled
+
+    monkeypatch.setenv("SANGAM_MOCK_PROVIDER", "1")
+    monkeypatch.delenv("TEST_MODE", raising=False)
+    assert not mock_enabled()
+    assert llm._resolve_model(MOCK_MODEL_ID) is None
+    with raises(ValueError, match="requires explicit test mode"):
+        providers._resolve_model(MOCK_MODEL_ID)
+    assert "mock" not in providers.list_providers_static()
+    monkeypatch.setenv("TEST_MODE", "1")
+    assert mock_enabled()
+    assert llm._resolve_model(MOCK_MODEL_ID).provider_id == "mock"
+    assert providers._resolve_model(MOCK_MODEL_ID) == ("mock", "smoke-test")
+    monkeypatch.delenv("SANGAM_MOCK_PROVIDER")
+    assert not mock_enabled()
+    assert llm._resolve_model(MOCK_MODEL_ID) is None
 
 
 class TestProviderInit(unittest.TestCase):
@@ -731,6 +1241,37 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
                             self.assertEqual(result, [])
 
                         asyncio.run(test())
+
+
+    def test_connection_checks_run_concurrently_and_keep_healthy_results(self):
+        import asyncio
+        from backend.providers import list_provider_status
+
+        async def check():
+            both_started = asyncio.Event()
+            started = set()
+
+            async def probe(config, _key):
+                started.add(config.provider_id)
+                if len(started) == 2:
+                    both_started.set()
+                await both_started.wait()
+                if config.provider_id == "openai":
+                    raise httpx.ConnectError("fixture provider unavailable")
+                return True
+
+            with (
+                patch("backend.providers.get_db_keys", new_callable=AsyncMock,
+                      return_value={"openai": "fixture", "anthropic": "fixture"}),
+                patch("backend.providers.get_static_env_key", return_value=None),
+                patch("backend.providers.model_discovery._ollama_reachable", new_callable=AsyncMock, return_value=True),
+                patch("backend.providers._provider_reachable", side_effect=probe),
+            ):
+                return await asyncio.wait_for(list_provider_status(AsyncMock()), timeout=2)
+
+        statuses = asyncio.run(check())
+        self.assertEqual([(status["id"], status["state"]) for status in statuses],
+                         [("ollama", "local"), ("anthropic", "online")])
 
 
 class StreamCompletionCoverageTests(unittest.TestCase):

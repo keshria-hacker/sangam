@@ -1,5 +1,5 @@
 """
-memory/ops.py — Batch 9: mem0-style record-level op loop (ADD / UPDATE /
+memory/ops.py — Batch 9: memory-op record-level op loop (ADD / UPDATE /
 DELETE / NONE) over recalled memories.
 
 Sangam previously only ADDED memories and superseded graph relations;
@@ -79,7 +79,7 @@ def preview_ops(new_content: str, existing: list[MemoryRecord]) -> list[dict]:
 
 
 async def apply_ops(decisions: list[dict], known_ids: set[str],
-                    confirm: bool = False) -> dict:
+                    confirm: bool = False, *, user_id: str = "") -> dict:
     """Apply previewed decisions. Raises unless confirm=True; raises
     on any target id outside ``known_ids`` (ids are never invented).
     Returns {added, updated, deleted, skipped} ids."""
@@ -87,14 +87,16 @@ async def apply_ops(decisions: list[dict], known_ids: set[str],
         raise ValueError("apply requires confirm=True (no silent overwrites)")
     from .store import delete_memory, save_memory, update_memory
 
+    for decision in decisions:
+        target = decision.get("target_id")
+        if decision.get("op") in ("UPDATE", "DELETE") and (not isinstance(target, str) or target not in known_ids):
+            raise ValueError("An update or deletion target is unavailable. Review the memory changes again.")
     result: dict[str, list] = {"added": [], "updated": [], "deleted": [], "skipped": []}
     for decision in decisions:
         op = decision.get("op")
         target = decision.get("target_id")
-        if op in ("UPDATE", "DELETE") and target not in known_ids:
-            raise ValueError(f"unknown target memory id: {target}")
         if op == "ADD":
-            record = await save_memory(decision.get("new_content") or "")
+            record = await save_memory(decision.get("new_content") or "", user_id=user_id)
             if record is not None:
                 result["added"].append(record.id)
         elif op == "UPDATE":

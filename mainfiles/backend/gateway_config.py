@@ -1,14 +1,15 @@
 """
-OmniRoute configuration — user-set endpoint + key, stored outside git.
+gateway_config.py — user-configured model-gateway endpoint, stored outside git.
 
-OmniRoute is a self-hosted AI gateway (or cloud at api.omniroute.online)
-that aggregates 290+ providers behind one OpenAI-compatible endpoint.
-Sangam uses it to auto-discover LLMs: once configured, its models appear
-in the model selector automatically.
+Sangam can auto-discover LLMs from any OpenAI-compatible aggregation
+endpoint: once configured, its models appear in the model selector
+automatically. The user supplies the endpoint (a local gateway or any
+cloud host); Sangam ships no default cloud host.
 
-Config lives in ``mainfiles/omniroute.json`` (gitignored). The API key
-itself is stored encrypted in the ProviderKey table via the normal key
-flow; only the endpoint URL lives here.
+Config lives in ``mainfiles/gateway.json`` (gitignored; legacy installs
+may still have ``mainfiles/omniroute.json``, which is read as a
+fallback). The API key itself is stored encrypted in the ProviderKey
+table via the normal key flow; only the endpoint URL lives here.
 """
 from __future__ import annotations
 
@@ -17,22 +18,27 @@ import threading
 from pathlib import Path
 
 DEFAULT_LOCAL_ENDPOINT = "http://localhost:20128/v1"
-DEFAULT_CLOUD_ENDPOINT = "https://api.omniroute.online/v1"
+DEFAULT_CLOUD_ENDPOINT = ""
 
-_CONFIG_PATH = Path(__file__).resolve().parent.parent / "omniroute.json"
+_BASE_DIR = Path(__file__).resolve().parent.parent          # <root>/mainfiles
+_CONFIG_PATH = _BASE_DIR / "gateway.json"
+# Legacy installs wrote the endpoint to the old-named file; keep it readable.
+_LEGACY_CONFIG_PATH = _BASE_DIR / "omniroute.json"
 
 _lock = threading.RLock()
 
 
 def _read() -> dict:
-    try:
-        return json.loads(_CONFIG_PATH.read_text())
-    except (OSError, ValueError):
-        return {}
+    for path in (_CONFIG_PATH, _LEGACY_CONFIG_PATH):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+    return {}
 
 
 def get_endpoint() -> str:
-    """Return the configured OmniRoute base URL (no trailing /models)."""
+    """Return the configured gateway base URL (no trailing /models)."""
     with _lock:
         ep = _read().get("endpoint", DEFAULT_LOCAL_ENDPOINT)
     return (ep or DEFAULT_LOCAL_ENDPOINT).rstrip("/")

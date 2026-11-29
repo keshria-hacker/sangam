@@ -1,6 +1,6 @@
 """
-research/code_memory.py — Batch 9: code memory (codebase-memory-mcp +
-graphify patterns, Sangam-native, over the existing code graph).
+research/code_memory.py — Batch 9: code memory (persistent code index +
+the code graph patterns, Sangam-native, over the existing code graph).
 
 Three genuinely-missing pieces, nothing else:
 
@@ -8,7 +8,7 @@ Three genuinely-missing pieces, nothing else:
    fingerprint (``code_graph.probe_fingerprint``) against the live
    tree and rebuilds ONLY when something changed. The UI can show
    the returned ``stale`` flag instead of silently serving an old
-   map (Understand-Anything's staleness-as-signal, without a React
+   map (code-map staleness signals's staleness-as-signal, without a React
    dashboard).
 2. Change impact — ``change_impact`` maps a symbol (or a changed
    file) to its callers, its tests (files whose path or imports
@@ -16,7 +16,7 @@ Three genuinely-missing pieces, nothing else:
    directory of each touched file). This is the
    ``review_change_impact`` question, answered from the graph Sangam
    already builds.
-3. Graph analysis — ``detect_hubs`` (graphify god-nodes: symbols
+3. Graph analysis — ``detect_hubs`` (the code graph god-nodes: symbols
    with the most incoming calls) and ``surprising_links`` (call
    edges that cross top-level layers, i.e. bridges between parts of
    the codebase that rarely talk). Both cite their endpoints.

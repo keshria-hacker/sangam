@@ -4,59 +4,210 @@
  * Shows: current model, context usage, active run details, selected message.
  * Toggle with the inspector button or Ctrl+Shift+I.
  */
-import { getSelectedModel } from '../../core/state.js';
+import { getSelectedModel, subscribeSelectedModel } from '../../core/state.js';
 import { getActiveJobs } from '../../core/jobs.js';
-import { escapeHtml } from '../../shared/utils.js';
-import { apiGet } from '../../shared/http.js';
+import { escapeHtml, webLink } from '../../shared/utils.js';
+import { apiFetch, apiGet } from '../../shared/http.js';
 import { showGlobalHttpBanner } from '../settings/http-banner.js';
+import { isPromptSource, promptSourceLabel } from '../chat/message_view.js';
 
 console.log('[Module] inspector.js loaded');
 
 let visible = false;
-let selectedMessage = null;
-let lastProvenance = null; // {used_nodes: [...], count} from the latest answer
+let selection = null;
+let returnFocus = null;
 
-export function isInspectorVisible() { return visible; }
-
-export function setSelectedMessage(msg) {
-  selectedMessage = msg;
-  if (visible) render();
+function releaseSelection() {
+  selection?.failureRequest?.abort();
+  selection?.unsubscribe();
+  selection = null;
 }
 
-/** Phase 7: store provenance from the latest answer for the "Used in this answer" panel. */
-export function setProvenance(prov) {
-  lastProvenance = prov;
-  if (visible) render();
+function clearSelection() {
+  releaseSelection();
+  renderMessage();
 }
 
-export function getProvenance() { return lastProvenance; }
+export function inspectMessage(message, { origin, subscribeMessages, chatId }) {
+  if (!document.getElementById('inspectorPanel') || !origin.getClientRects().length) return;
+  releaseSelection();
+  const unsubscribe = subscribeMessages((messages) => {
+    if (!messages.includes(message)) clearSelection();
+  });
+  selection = { message, origin, unsubscribe, chatId };
+  showMessageSelection(origin);
+  void loadReplyFailure(selection);
+}
 
-export function toggleInspector() {
-  visible = !visible;
+export function inspectFailedTurn(attempt, { origin, signal, firstTurn }) {
+  if (!document.getElementById('inspectorPanel') || signal.aborted || !origin.getClientRects().length) return;
+  releaseSelection();
+  const close = () => {
+    if (selection === current) clearSelection();
+  };
+  const current = { attempt, origin, firstTurn, unsubscribe: () => signal.removeEventListener('abort', close) };
+  selection = current;
+  signal.addEventListener('abort', close, { once: true });
+  showMessageSelection(origin);
+}
+
+function showMessageSelection(origin) {
+  returnFocus = origin;
+  if (!visible) toggleInspector(origin, 'inspectorMessageTitle');
+  else {
+    renderMessage();
+    document.getElementById('inspectorMessageTitle')?.focus();
+  }
+}
+
+function messageRow(label, value) {
+  return `<div class="insp-row"><dt>${label}</dt><dd><strong>${escapeHtml(String(value))}</strong></dd></div>`;
+}
+
+function generationRows(details) {
+  if (!details || typeof details !== 'object') return '';
+  const rows = [
+    ['Temperature', details.temperature ?? 'Provider default'],
+    ['Reply limit', details.max_tokens ?? 'Provider default'],
+    ['Requested reasoning effort', details.reasoning_effort ?? 'Provider default'],
+    ['Output style', details.output_style],
+    ['Reply format', { image: 'Image', audio: 'Audio' }[details.reply_media]],
+    ['Task mode', details.task_mode],
+    ['Web search', details.web_search === true ? 'On' : 'Off'],
+    ['Model tools', details.allow_tools === false ? 'Skipped' : 'Provider and application defaults'],
+  ];
+  const labels = {
+    top_p: 'Top-p', top_k: 'Top-k', frequency_penalty: 'Frequency penalty',
+    presence_penalty: 'Presence penalty', repeat_penalty: 'Repetition penalty',
+  };
+  for (const [key, label] of Object.entries(labels)) {
+    if (Number.isFinite(details.sampling?.[key])) rows.push([label, details.sampling[key]]);
+  }
+  for (const [key, label] of [['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens']]) {
+    if (Number.isFinite(details.usage?.[key])) rows.push([label, details.usage[key].toLocaleString()]);
+  }
+  if (Number.isFinite(details.first_text_ms) && details.first_text_ms >= 0) {
+    rows.push(['First reply text from stream start', `${details.first_text_ms.toLocaleString()} ms`]);
+  }
+  if (Number.isFinite(details.estimated_cost_usd)) {
+    rows.push(['Estimated token cost', details.estimated_cost_usd.toLocaleString('en-US', {
+      style: 'currency', currency: 'USD', maximumFractionDigits: 6,
+    })]);
+  }
+  if (Number.isFinite(details.provider_cost_usd)) {
+    rows.push(['Provider-reported cost', details.provider_cost_usd.toLocaleString('en-US', {
+      style: 'currency', currency: 'USD', maximumFractionDigits: 6,
+    })]);
+  }
+  return rows.filter(([, value]) => value !== undefined).map(([label, value]) => messageRow(label, value)).join('');
+}
+
+const FAILURE_LABELS = {
+  authentication_error: 'Provider authentication failed',
+  content_filter: 'The provider filtered the reply',
+  context_length: 'The request exceeded the model context',
+  invalid_request: 'The provider rejected the request',
+  model_not_found: 'The model was unavailable',
+  network_error: 'Provider connection failed',
+  provider_unavailable: 'The provider was unavailable',
+  quota_exceeded: 'Provider usage or billing limit reached',
+  rate_limit: 'Provider request limit reached',
+  stream_error: 'The response stream ended before completion',
+  timeout: 'The provider timed out',
+};
+
+function failureRows(attempt) {
+  const category = Object.hasOwn(FAILURE_LABELS, attempt.category)
+    ? FAILURE_LABELS[attempt.category] : 'The provider could not complete the reply';
+  const when = Date.parse(attempt.attempted_at);
+  const attempted = Number.isFinite(when)
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(when) : '';
+  return `
+    ${messageRow('Error', category)}
+    ${messageRow('Attempted model', attempt.model)}
+    ${attempted ? messageRow('Attempted', attempted) : ''}
+    ${Number.isFinite(attempt.generation?.duration_ms)
+      ? messageRow('Elapsed time', `${attempt.generation.duration_ms.toLocaleString()} ms`) : ''}
+    ${generationRows(attempt.generation)}`;
+}
+
+function renderReplyFailure() {
+  const section = document.querySelector('#inspectorMessage [data-reply-failure]');
+  if (!section) return;
+  const attempt = selection?.failure;
+  section.hidden = !attempt && !selection?.failureRequest && !selection?.failureUnavailable;
+  if (attempt) {
+    section.innerHTML = `
+      <h5>Last failed regeneration</h5>
+      <dl class="insp-details">${failureRows(attempt)}</dl>`;
+  } else if (selection?.failureUnavailable) {
+    section.innerHTML = '<p role="status">Could not load failed regeneration details.</p>'
+      + '<button type="button" class="btn-secondary btn-sm">Retry failure details</button>';
+    section.querySelector('button').addEventListener('click', () => {
+      document.getElementById('inspectorMessageTitle')?.focus();
+      void loadReplyFailure(selection);
+    });
+  } else {
+    section.innerHTML = selection?.failureRequest ? '<p role="status">Checking for a failed regeneration…</p>' : '';
+  }
+}
+
+async function loadReplyFailure(current) {
+  const savedId = (id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id);
+  if (!current || current.message.role !== 'assistant' || !savedId(current.chatId) || !savedId(current.message.id)) return;
+  const request = new AbortController();
+  current.failureRequest = request;
+  current.failureUnavailable = false;
+  renderReplyFailure();
+  try {
+    const path = `/chats/${current.chatId}/messages/${current.message.id}/last-failure`;
+    const { attempt } = await (await apiFetch(path, { signal: request.signal })).json();
+    if (selection === current) current.failure = attempt;
+  } catch (error) {
+    if (selection === current && !request.signal.aborted && error?.status !== 404) current.failureUnavailable = true;
+  } finally {
+    if (selection === current) {
+      current.failureRequest = null;
+      renderReplyFailure();
+    }
+  }
+}
+
+function toggleInspector(origin = document.activeElement, focusId = 'inspectorTitle') {
   const panel = document.getElementById('inspectorPanel');
-  panel?.classList.toggle('hidden', !visible);
-  panel?.classList.toggle('open', visible);
-  if (visible) render();
+  if (!panel) return;
+  visible = !visible;
+  panel.classList.toggle('hidden', !visible);
+  panel.classList.toggle('open', visible);
   document.dispatchEvent(new CustomEvent('sangam:inspector-toggled', { detail: { visible } }));
-  if (visible) loadLiveRuns();
+  if (visible) {
+    returnFocus = origin;
+    renderOverview();
+    renderMessage();
+    (document.getElementById(focusId) || document.getElementById('inspectorTitle')).focus();
+    void loadLiveRuns();
+  } else {
+    const target = returnFocus?.getClientRects().length ? returnFocus
+      : document.querySelector('#tabStrip [role="tab"][aria-selected="true"]');
+    returnFocus = null;
+    target?.focus({ preventScroll: true });
+  }
 }
 
 /** Live runs from the server, shown in the Inspector on open (UX-refine
  *  wave): review evidence without opening the Work tab. Failures render
  *  as a one-line note, never a toast — the Inspector is a side view. */
 async function loadLiveRuns() {
-  const body = document.getElementById('inspectorBody');
-  if (!body) return;
-  let section = body.querySelector('[data-insp-live-runs]');
-  if (!section) {
-    section = document.createElement('section');
-    section.className = 'insp-section';
-    section.setAttribute('data-insp-live-runs', '');
-    body.appendChild(section);
-  }
-  section.innerHTML = '<h4>Live runs</h4><p class="settings-hint">Loading…</p>';
+  const section = document.getElementById('inspectorLiveRuns');
+  const request = document.createElement('p');
+  request.className = 'settings-hint';
+  request.setAttribute('role', 'status');
+  request.textContent = 'Loading live runs…';
+  section.innerHTML = '<h4>Live runs</h4>';
+  section.append(request);
   try {
     const data = await (await apiGet('/runs/live')).json();
+    if (!request.isConnected) return;
     const runs = data.runs || [];
     section.innerHTML = `<h4>Live runs</h4>` + (runs.length
       ? runs.slice(0, 5).map((r) => `
@@ -69,13 +220,12 @@ async function loadLiveRuns() {
       showToolSection('work', 'activity');
     });
   } catch {
-    section.innerHTML = '<h4>Live runs</h4><p class="settings-hint">Could not load live runs.</p>';
+    request.textContent = 'Could not load live runs.';
   }
 }
 
-function render() {
-  const body = document.getElementById('inspectorBody');
-  if (!body) return;
+function renderOverview() {
+  const overview = document.getElementById('inspectorOverview');
   const model = getSelectedModel();
   const jobs = getActiveJobs();
 
@@ -87,10 +237,9 @@ function render() {
       <h4>Model</h4>
       <div class="insp-row"><span>Name</span><strong>${escapeHtml(model.name || model.id)}</strong></div>
       <div class="insp-row"><span>Provider</span><strong>${escapeHtml(model.provider || '')}</strong></div>
-      ${model.capabilities ? `<div class="insp-row"><span>Capabilities</span><strong>${Object.keys(model.capabilities).filter((k) => model.capabilities[k]).join(', ') || '—'}</strong></div>` : ''}
+      ${model.capabilities ? `<div class="insp-row"><span>Capabilities</span><strong>${escapeHtml(Object.keys(model.capabilities).filter((k) => model.capabilities[k] === true).join(', ') || '—')}</strong></div>` : ''}
     </section>`;
   }
-
   // Active runs
   if (jobs.length) {
     html += `<section class="insp-section"><h4>Active runs (${jobs.length})</h4>` +
@@ -104,56 +253,66 @@ function render() {
         </div>`).join('') + `</section>`;
   }
 
-  // Selected message — evidence lives here, not behind a tab hop.
-  // Tool calls, citations, and artifacts are rendered in full: this is
-  // the review surface for agent/code work (UX-refine wave). Previously
-  // only a 300-char preview was shown, and nothing ever called
-  // setSelectedMessage, so the section was dead.
-  if (selectedMessage) {
-    const m = selectedMessage;
-    const toolHtml = (m.tool_calls && m.tool_calls.length)
-      ? `<div class="insp-evidence"><h5>Tool calls (${m.tool_calls.length})</h5>` + m.tool_calls.map((t) => `
-        <div class="insp-ev-item"><strong>${escapeHtml(t.name || 'tool')}</strong>
-          <span>${escapeHtml(t.status || 'done')}</span>
-          ${t.result ? `<pre>${escapeHtml(String(t.result).slice(0, 500))}</pre>` : ''}
-        </div>`).join('') + `</div>` : '';
-    const citeHtml = (m.citations && m.citations.length)
-      ? `<div class="insp-evidence"><h5>Sources (${m.citations.length})</h5>` + m.citations.map((c) => `
-        <div class="insp-ev-item">${escapeHtml(c.title || 'Source')}
-          ${c.url ? `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">open</a>` : ''}</div>`).join('') + `</div>` : '';
-    const artHtml = (m.artifacts && m.artifacts.length)
-      ? `<div class="insp-evidence"><h5>Artifacts (${m.artifacts.length})</h5>` + m.artifacts.map((a) => `
-        <div class="insp-ev-item"><strong>${escapeHtml(a.title || 'Untitled')}</strong>
-          <span>${escapeHtml(a.type || '')}</span></div>`).join('') + `</div>` : '';
-    html += `<section class="insp-section"><h4>Message</h4>
-      <div class="insp-row"><span>Role</span><strong>${escapeHtml(m.role || '')}</strong></div>
-      <div class="insp-row"><span>Model</span><strong>${escapeHtml(m.model || '')}</strong></div>
-      ${m.response_time ? `<div class="insp-row"><span>Time</span><strong>${m.response_time}s</strong></div>` : ''}
-      ${m.tokens ? `<div class="insp-row"><span>Tokens</span><strong>${m.tokens}</strong></div>` : ''}
-      <div class="insp-msg-preview">${escapeHtml((m.content || '').slice(0, 300))}</div>
-      ${toolHtml}${citeHtml}${artHtml}
-      ${(!toolHtml && !citeHtml && !artHtml) ? '<p class="settings-hint">No tool calls, sources, or artifacts on this message.</p>' : ''}
-    </section>`;
-  }
+  overview.innerHTML = html;
+}
 
-  // Phase 7: Used in this answer (provenance)
-  if (lastProvenance && lastProvenance.used_nodes && lastProvenance.used_nodes.length) {
-    const typeIcon = { document: 'fa-file', memory: 'fa-brain', graph: 'fa-diagram-project' };
-    html += `<section class="insp-section"><h4>Used in this answer (${lastProvenance.count})</h4>` +
-      lastProvenance.used_nodes.map((n) => `
-        <div class="insp-prov">
-          <i class="fa-solid ${typeIcon[n.type] || 'fa-circle'}"></i>
-          <div class="insp-prov-body">
-            <div class="insp-prov-label">${escapeHtml(n.label || n.id)}</div>
-            <div class="insp-prov-meta">${escapeHtml(n.type)}${n.reason ? ` — ${escapeHtml(n.reason)}` : ''}</div>
-          </div>
-        </div>`).join('') + `</section>`;
+function renderMessage() {
+  const body = document.getElementById('inspectorMessage');
+  if (!body) return;
+  const focused = body.contains(document.activeElement);
+  if (selection && !selection.origin.getClientRects().length) {
+    releaseSelection();
   }
-
-  if (!html) {
-    html = '<p class="settings-hint">Nothing to inspect. Select a message or start a run.</p>';
+  if (!selection) {
+    body.innerHTML = '<p class="settings-hint">Choose Inspect from a reply’s More menu.</p>';
+    if (visible && focused) document.getElementById('inspectorTitle').focus({ preventScroll: true });
+    return;
   }
-  body.innerHTML = html;
+  if (selection.attempt) {
+    body.innerHTML = `<h4 id="inspectorMessageTitle" tabindex="-1">${selection.firstTurn ? 'Failed first turn' : 'Failed follow-up'}</h4>
+      <dl class="insp-details">${failureRows(selection.attempt)}</dl>`;
+    return;
+  }
+  const m = selection.message;
+  const toolHtml = (m.tool_calls && m.tool_calls.length)
+    ? `<div class="insp-evidence"><h5>Tool calls (${m.tool_calls.length})</h5>` + m.tool_calls.map((t) => `
+      <div class="insp-ev-item"><strong>${escapeHtml(t.name || 'tool')}</strong>
+        <span>${escapeHtml(t.status || 'done')}</span>
+        ${t.result ? `<pre>${escapeHtml(String(t.result).slice(0, 500))}</pre>` : ''}
+      </div>`).join('') + `</div>` : '';
+  const sources = (m.citations || []).filter((source) => source && typeof source === 'object');
+  const citations = sources.filter((source) => !isPromptSource(source));
+  const context = sources.filter(isPromptSource);
+  const sourceRows = (entries, heading, label) => entries.length
+    ? `<div class="insp-evidence"><h5>${heading} (${entries.length})</h5>` + entries.map((source) => {
+      const title = escapeHtml(source.title || source.label || 'Source');
+      const url = webLink(source.url);
+      return `<div class="insp-ev-item"><strong>${title}</strong>
+        ${label ? `<span>${label(source)}</span>` : ''}
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
+      </div>`;
+    }).join('') + '</div>' : '';
+  const citeHtml = sourceRows(citations, 'Citations');
+  const contextHtml = sourceRows(context, 'Context supplied to the model', promptSourceLabel);
+  const artHtml = (m.artifacts && m.artifacts.length)
+    ? `<div class="insp-evidence"><h5>Artifacts (${m.artifacts.length})</h5>` + m.artifacts.map((a) => `
+      <div class="insp-ev-item"><strong>${escapeHtml(a.title || 'Untitled')}</strong>
+        <span>${escapeHtml(a.type || '')}</span></div>`).join('') + `</div>` : '';
+  body.innerHTML = `<h4 id="inspectorMessageTitle" tabindex="-1">Message</h4>
+    <dl class="insp-details">
+      ${messageRow('Role', m.role || '')}
+      ${messageRow('Model', m.model || '')}
+      ${m.interrupted ? messageRow('Status', m.incompleteStream ? 'Response interrupted' : 'Stopped') : ''}
+      ${Number.isFinite(m.response_time)
+        ? messageRow(m.interrupted ? 'Elapsed time' : 'Reply time', `${m.response_time.toFixed(1)} s`) : ''}
+      ${Number.isFinite(m.tokens) ? messageRow('Tokens', m.tokens.toLocaleString()) : ''}
+      ${generationRows(m.generation)}
+    </dl>
+    <section class="insp-evidence" data-reply-failure hidden></section>
+    <div class="insp-msg-preview">${escapeHtml((m.content || '').slice(0, 300))}</div>
+    ${toolHtml}${citeHtml}${contextHtml}${artHtml}
+    ${(!toolHtml && !citeHtml && !contextHtml && !artHtml) ? '<p class="settings-hint">No tool calls, sources, or artifacts on this message.</p>' : ''}`;
+  renderReplyFailure();
 }
 
 export function initInspector() {
@@ -166,24 +325,37 @@ export function initInspector() {
   const panel = document.createElement('aside');
   panel.id = 'inspectorPanel';
   panel.className = 'inspector-panel hidden';
+  panel.setAttribute('aria-labelledby', 'inspectorTitle');
   panel.innerHTML = `
     <div class="inspector-header">
-      <h3><i class="fa-solid fa-circle-info"></i> Inspector</h3>
-      <button class="icon-btn" id="inspectorClose" aria-label="Close inspector"><i class="fa-solid fa-xmark"></i></button>
+      <h3 id="inspectorTitle" tabindex="-1"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Inspector</h3>
+      <button type="button" class="icon-btn" id="inspectorClose" aria-label="Close inspector"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
-    <div class="inspector-body" id="inspectorBody"></div>`;
-  // The app shell's main element is .main-panel (there is no .app-main
-  // in index.html — the old selector silently dropped the panel, so
-  // the Inspector could never open and toggleInspector no-opped).
-  const main = document.querySelector('.main-panel') || document.body;
-  main.appendChild(panel);
-  panel.querySelector('#inspectorClose')?.addEventListener('click', toggleInspector);
+    <div class="inspector-body" id="inspectorBody">
+      <div id="inspectorOverview"></div>
+      <section class="insp-section" id="inspectorMessage"></section>
+      <section class="insp-section" id="inspectorLiveRuns"></section>
+    </div>`;
+  const workspace = document.querySelector('.workspace-content');
+  if (!workspace) return;
+  workspace.appendChild(panel);
+  panel.querySelector('#inspectorClose').addEventListener('click', () => toggleInspector());
+  panel.addEventListener('keydown', (event) => {
+    if (!visible || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggleInspector();
+  });
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'i') {
       e.preventDefault();
       toggleInspector();
     }
   });
-  // Refresh on job changes
-  document.addEventListener('sangam:jobs-changed', () => { if (visible) render(); });
+  document.addEventListener('sangam:workspace-visibility-changed', () => {
+    if (selection && !selection.origin.getClientRects().length) clearSelection();
+  });
+  const refreshOverview = () => { if (visible) renderOverview(); };
+  document.addEventListener('sangam:jobs-changed', refreshOverview);
+  subscribeSelectedModel(refreshOverview);
 }

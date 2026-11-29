@@ -1,5 +1,5 @@
 /**
- * Learning mode UI — interactive classroom (OpenMAIC pattern).
+ * Learning mode UI — interactive classroom (the classroom pattern).
  *
  * Flow: topic -> teacher lesson -> learner answers the check question ->
  * tutor gives Socratic feedback -> repeat. Shown only when the backend
@@ -8,12 +8,12 @@
 
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
-import { renderMarkdown } from '../../shared/markdown.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { renderRichMarkdown } from '../../shared/markdown.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 console.log('[Module] learn.js loaded');
 
-let currentLesson = '';
+const studyStates = new WeakMap();
 
 export async function initLearn() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.
@@ -36,213 +36,296 @@ export function renderLearnTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="learn-tab">
       <div class="learn-controls">
-        <input id="learnTopic" class="provider-key-input" placeholder="What do you want to learn?" aria-label="Topic">
-        <button class="btn-primary" id="learnStart" type="button">Start lesson</button>
-        <button class="btn-secondary" id="learnOutline" type="button" title="Generate editable outline">
+        <input id="learnTopic" class="provider-key-input" maxlength="500" placeholder="What do you want to learn?" aria-label="Topic">
+        <button class="btn-primary" id="learnStart" type="button" data-study-action>Start lesson</button>
+        <button class="btn-secondary" id="learnOutline" type="button" data-study-action title="Generate editable outline">
           <i class="fa-solid fa-list"></i> Outline
         </button>
         <button class="btn-secondary" id="learnImportSkill" type="button" title="Import a SKILL.md">
           <i class="fa-solid fa-file-import"></i> Import skill
         </button>
       </div>
+      <p class="settings-hint" data-study-status role="status"></p>
       <div class="learn-outline hidden" id="learnOutlineWrap"></div>
       <div class="learn-lesson hidden" id="learnLesson"></div>
       <div class="learn-scenes hidden" id="learnScenes"></div>
       <div class="learn-answer hidden" id="learnAnswerWrap">
-        <textarea id="learnAnswer" rows="3" placeholder="Your answer to the check question…" aria-label="Your answer"></textarea>
-        <button class="btn-secondary" id="learnCheck" type="button">Check my answer</button>
-        <button class="btn-secondary" id="learnQuiz" type="button">Take quiz</button>
+        <textarea id="learnAnswer" rows="3" maxlength="5000" placeholder="Your answer to the check question…" aria-label="Your answer"></textarea>
+        <button class="btn-secondary" id="learnCheck" type="button" data-study-action>Check my answer</button>
+        <button class="btn-secondary" id="learnQuiz" type="button" data-study-action>Take quiz</button>
       </div>
       <div class="learn-feedback hidden" id="learnFeedback"></div>
       <div class="learn-quiz hidden" id="learnQuizWrap"></div>
     </div>`;
-  bodyEl.querySelector('#learnStart').addEventListener('click', () => startLesson(bodyEl));
-  bodyEl.querySelector('#learnTopic').addEventListener('keydown', (e) => { if (e.key === 'Enter') startLesson(bodyEl); });
-  bodyEl.querySelector('#learnCheck').addEventListener('click', () => checkAnswer(bodyEl));
-  bodyEl.querySelector('#learnOutline').addEventListener('click', () => generateOutline(bodyEl));
-  bodyEl.querySelector('#learnQuiz').addEventListener('click', () => generateQuiz(bodyEl));
-  bodyEl.querySelector('#learnImportSkill').addEventListener('click', () => openSkillImporter(bodyEl));
-  setTimeout(() => bodyEl.querySelector('#learnTopic')?.focus(), 0);
+  const root = bodyEl.querySelector('.learn-tab');
+  studyStates.set(root, {
+    topic: '', lesson: '', fullLesson: '', submittedTopic: '', submittedAnswer: '',
+    outlineTopic: '', outlineBaseline: '[]', gradedAnswers: '', pending: false,
+  });
+  root.addEventListener('input', () => syncStudyDraft(root));
+  root.querySelector('#learnStart').addEventListener('click', () => startLesson(root));
+  root.querySelector('#learnTopic').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      startLesson(root);
+    }
+  });
+  root.querySelector('#learnCheck').addEventListener('click', () => checkAnswer(root));
+  root.querySelector('#learnOutline').addEventListener('click', () => generateOutline(root));
+  root.querySelector('#learnQuiz').addEventListener('click', () => generateQuiz(root));
+  root.querySelector('#learnImportSkill').addEventListener('click', () => openSkillImporter(bodyEl));
 }
 
-// Back-compat: old modal entry point now opens the tab
-function setBusy(busy, label, root) {
-  const scope = root || document;
-  const btn = scope.querySelector('#learnStart');
-  if (btn) { btn.disabled = busy; if (label) btn.textContent = label; }
-  const check = scope.querySelector('#learnCheck');
-  if (check) check.disabled = busy;
+function outlineSections(root) {
+  return [...root.querySelectorAll('.learn-outline-sec')].map((section) => ({
+    title: section.querySelector('[data-title]').value.trim(),
+    points: section.querySelector('[data-points]').value.split('\n').map((point) => point.trim()).filter(Boolean),
+    duration_min: section.querySelector('[data-duration]').valueAsNumber || 5,
+  }));
 }
 
-async function startLesson(container) {
-  const overlay = container || document.getElementById('toolViewBody') || document;
-  const topic = overlay.querySelector('#learnTopic').value.trim();
-  if (!topic) return;
-  const lessonEl = overlay.querySelector('#learnLesson');
-  const answerWrap = overlay.querySelector('#learnAnswerWrap');
-  const feedbackEl = overlay.querySelector('#learnFeedback');
-  setBusy(true, 'Teaching…', overlay);
-  lessonEl.classList.add('hidden');
-  answerWrap.classList.add('hidden');
-  feedbackEl.classList.add('hidden');
-  overlay.querySelector('#learnScenes')?.classList.add('hidden');
+function quizAnswers(root) {
+  return [...root.querySelectorAll('.learn-quiz-q')].map((row) => row.querySelector(':checked')?.value || '');
+}
+
+function hasAnswerDraft(root, state) {
+  const answer = root.querySelector('#learnAnswer').value.trim();
+  const answers = quizAnswers(root);
+  return (Boolean(answer) && answer !== state.submittedAnswer)
+    || (answers.some(Boolean) && JSON.stringify(answers) !== state.gradedAnswers);
+}
+
+function syncStudyDraft(root) {
+  const state = studyStates.get(root);
+  const topic = root.querySelector('#learnTopic').value.trim();
+  setWorkspaceDraftStatus(root, (Boolean(topic) && topic !== state.submittedTopic)
+    || hasAnswerDraft(root, state)
+    || JSON.stringify(outlineSections(root)) !== state.outlineBaseline);
+}
+
+async function runStudyRequest(root, pending, failure, action) {
+  const state = studyStates.get(root);
+  if (state.pending || !root.isConnected) return;
+  const status = root.querySelector('[data-study-status]');
+  state.pending = true;
+  root.setAttribute('data-workspace-pending-action', '');
+  root.querySelectorAll('[data-study-action]').forEach((button) => { button.disabled = true; });
+  status.textContent = pending;
   try {
-    const data = await (await apiPost('/learn/lesson', { topic })).json();
-    currentLesson = data.lesson || '';
-    lessonEl.innerHTML = renderMarkdown(currentLesson)
-      + `<div class="learn-lesson-actions">
-           <button class="btn-secondary btn-sm" id="learnScenesBtn" type="button">
-             <i class="fa-solid fa-scissors"></i> Break into scenes
-           </button>
-         </div>`;
-    lessonEl.classList.remove('hidden');
-    overlay.querySelector('#learnScenes').classList.add('hidden');
-    overlay.querySelector('#learnScenes').innerHTML = '';
-    lessonEl.querySelector('#learnScenesBtn')?.addEventListener('click', () => breakIntoScenes(overlay));
-    answerWrap.classList.remove('hidden');
-    overlay.querySelector('#learnAnswer').value = '';
-    setTimeout(() => overlay.querySelector('#learnAnswer')?.focus(), 0);
+    status.textContent = await action(state) || '';
   } catch (err) {
-    showToast({ type: 'error', title: 'Lesson failed', message: err?.message || String(err) });
+    if (root.isConnected) status.textContent = `${failure}. ${err?.message || String(err)}`;
   } finally {
-    setBusy(false, 'Start lesson', overlay);
+    state.pending = false;
+    root.removeAttribute('data-workspace-pending-action');
+    root.querySelectorAll('[data-study-action]').forEach((button) => { button.disabled = false; });
+    if (root.isConnected) syncStudyDraft(root);
   }
 }
 
-async function checkAnswer(container) {
-  const overlay = container || document.getElementById('toolViewBody') || document;
-  const topic = overlay.querySelector('#learnTopic').value.trim();
-  const answer = overlay.querySelector('#learnAnswer').value.trim();
-  if (!answer || !currentLesson) return;
-  const feedbackEl = overlay.querySelector('#learnFeedback');
-  setBusy(true, null, overlay);
+function showLesson(root, lesson) {
+  const state = studyStates.get(root);
+  const lessonEl = root.querySelector('#learnLesson');
+  state.lesson = lesson;
+  state.submittedAnswer = '';
+  state.gradedAnswers = '';
+  const { content, answer } = lessonDisplay(lesson);
+  lessonEl.innerHTML = '<div class="study-markdown" data-lesson-content></div>'
+    + (answer ? '<details class="advanced-section"><summary>Show suggested answer</summary><div class="study-markdown" data-suggested-answer></div></details>' : '')
+    + `<div class="learn-lesson-actions">
+    <button class="btn-secondary btn-sm" id="learnScenesBtn" type="button">Break into scenes</button>
+  </div>`;
+  renderRichMarkdown(lessonEl.querySelector('[data-lesson-content]'), content);
+  if (answer) renderRichMarkdown(lessonEl.querySelector('[data-suggested-answer]'), answer);
+  lessonEl.querySelector('#learnScenesBtn').addEventListener('click', () => breakIntoScenes(root));
+  lessonEl.classList.remove('hidden');
+  root.querySelector('#learnAnswerWrap').classList.remove('hidden');
+  root.querySelector('#learnAnswer').value = '';
+  for (const id of ['learnFeedback', 'learnQuizWrap']) {
+    const panel = root.querySelector(`#${id}`);
+    panel.replaceChildren();
+    panel.classList.add('hidden');
+  }
+  syncStudyDraft(root);
+}
+
+function lessonDisplay(lesson) {
+  const check = lesson.search(/^#{2,3}\s+check yourself\s*$/im);
+  if (check < 0) return { content: lesson, answer: '' };
+  const marker = /^\s*(?:\*\*)?ANSWER:(?:\*\*)?\s*/im.exec(lesson.slice(check));
+  if (!marker) return { content: lesson, answer: '' };
+  const end = check + marker.index;
+  return { content: lesson.slice(0, end), answer: lesson.slice(end + marker[0].length).trim() };
+}
+
+async function startLesson(root, outline) {
+  const state = studyStates.get(root);
+  const topic = outline ? state.outlineTopic : root.querySelector('#learnTopic').value.trim();
+  if (state.pending || !topic) return;
+  if (hasAnswerDraft(root, state) && !confirm('Discard your unfinished answers and start another lesson?')) return;
+  const answer = root.querySelector('#learnAnswer');
+  const quiz = [...root.querySelectorAll('#learnQuizWrap input')];
+  answer.readOnly = true;
+  quiz.forEach((input) => { input.disabled = true; });
   try {
-    const data = await (await apiPost('/learn/feedback', { topic, lesson: currentLesson, answer })).json();
-    feedbackEl.innerHTML = `<h4>Tutor</h4>${renderMarkdown(data.feedback || '')}`;
+    await runStudyRequest(root, 'Teaching…', 'Lesson failed', async () => {
+      const data = await (await apiPost('/learn/lesson', outline ? { topic, outline } : { topic })).json();
+      if (!root.isConnected) return;
+      state.topic = data.topic || topic;
+      state.submittedTopic = topic;
+      state.fullLesson = data.lesson || '';
+      if (outline) state.outlineBaseline = JSON.stringify(outline);
+      root.querySelector('#learnScenes').classList.add('hidden');
+      root.querySelector('#learnScenes').replaceChildren();
+      showLesson(root, state.fullLesson);
+      return 'Lesson ready.';
+    });
+  } finally {
+    answer.readOnly = false;
+    quiz.forEach((input) => { input.disabled = false; });
+  }
+}
+
+async function checkAnswer(root) {
+  const { topic, lesson } = studyStates.get(root);
+  const answer = root.querySelector('#learnAnswer').value.trim();
+  if (!answer || !lesson) return;
+  const feedbackEl = root.querySelector('#learnFeedback');
+  await runStudyRequest(root, 'Checking your answer…', 'Feedback failed', async (state) => {
+    const data = await (await apiPost('/learn/feedback', { topic, lesson, answer })).json();
+    if (!root.isConnected) return;
+    state.submittedAnswer = answer;
+    feedbackEl.innerHTML = '<h4>Tutor</h4><div class="study-markdown"></div>';
+    renderRichMarkdown(feedbackEl.querySelector('.study-markdown'), data.feedback || '');
     feedbackEl.classList.remove('hidden');
-    feedbackEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  } catch (err) {
-    showToast({ type: 'error', title: 'Feedback failed', message: err?.message || String(err) });
-  } finally {
-    setBusy(false);
-  }
+    return 'Tutor feedback ready.';
+  });
 }
 
 /** Phase 7: Generate an editable outline from the backend. */
-async function generateOutline(container) {
-  const root = container || document.getElementById('toolViewBody') || document;
+async function generateOutline(root) {
+  const state = studyStates.get(root);
   const topic = root.querySelector('#learnTopic').value.trim();
   if (!topic) {
     showToast({ type: 'info', title: 'Enter a topic first' });
     return;
   }
   const wrap = root.querySelector('#learnOutlineWrap');
-  wrap.classList.remove('hidden');
-  wrap.innerHTML = '<p class="settings-hint">Generating outline…</p>';
-  try {
+  const previous = JSON.stringify(outlineSections(root));
+  if (state.pending || (previous !== state.outlineBaseline && !confirm('Replace your edited outline?'))) return;
+  await runStudyRequest(root, 'Generating outline…', 'Outline failed', async () => {
     const data = await (await apiPost('/learn/outline', { topic })).json();
-    const outline = data.outline || [];
+    if (!root.isConnected) return;
+    if (JSON.stringify(outlineSections(root)) !== previous) return 'Your newer outline edits were kept.';
+    if (!Array.isArray(data.outline) || !data.outline.length) return 'No outline was generated.';
+    const outline = data.outline.slice(0, 12);
+    wrap.classList.remove('hidden');
     wrap.innerHTML = `
-      <h4>Outline: ${escapeHtml(data.topic)}</h4>
+      <h4>Outline for ${escapeHtml(topic)}</h4>
       <div class="learn-outline-list">
-        ${outline.map((s, i) => `
-          <div class="learn-outline-sec" data-idx="${i}">
-            <input class="provider-key-input" data-title value="${escapeHtml(s.title || '')}" aria-label="Section title">
-            <textarea rows="3" data-points aria-label="Key points">${escapeHtml((s.points || []).join('\n'))}</textarea>
-            <div class="learn-outline-meta">
-              <label>Minutes: <input type="number" data-duration value="${s.duration_min || 5}" min="1" max="60" style="width:60px"></label>
-              <button class="icon-btn" data-del aria-label="Remove section"><i class="fa-solid fa-trash"></i></button>
-            </div>
-          </div>`).join('')}
+        ${outline.map((section) => outlineRow(section)).join('')}
       </div>
       <div class="learn-outline-actions">
         <button class="btn-secondary btn-sm" id="learnOutlineAdd" type="button">+ Add section</button>
-        <button class="btn-primary btn-sm" id="learnOutlineUse" type="button">Use this outline</button>
+        <button class="btn-primary btn-sm" id="learnOutlineUse" type="button" data-study-action>Use this outline</button>
       </div>`;
-    // Wire delete buttons
-    wrap.querySelectorAll('[data-del]').forEach((btn) => {
-      btn.addEventListener('click', () => btn.closest('.learn-outline-sec').remove());
+    const list = wrap.querySelector('.learn-outline-list');
+    list.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-del]');
+      if (!button) return;
+      button.closest('.learn-outline-sec').remove();
+      syncStudyDraft(root);
+      wrap.querySelector('#learnOutlineAdd').focus();
     });
-    // Add section
     wrap.querySelector('#learnOutlineAdd').addEventListener('click', () => {
-      const list = wrap.querySelector('.learn-outline-list');
-      const div = document.createElement('div');
-      div.className = 'learn-outline-sec';
-      div.innerHTML = `
-        <input class="provider-key-input" data-title placeholder="Section title" aria-label="Section title">
-        <textarea rows="3" data-points placeholder="Key points (one per line)" aria-label="Key points"></textarea>
-        <div class="learn-outline-meta">
-          <label>Minutes: <input type="number" data-duration value="5" min="1" max="60" style="width:60px"></label>
-          <button class="icon-btn" data-del aria-label="Remove section"><i class="fa-solid fa-trash"></i></button>
-        </div>`;
-      div.querySelector('[data-del]').addEventListener('click', () => div.remove());
-      list.appendChild(div);
-    });
-    // Use outline → start lesson with outline context
-    wrap.querySelector('#learnOutlineUse').addEventListener('click', () => {
-      const sections = [...wrap.querySelectorAll('.learn-outline-sec')].map((sec) => ({
-        title: sec.querySelector('[data-title]').value,
-        points: sec.querySelector('[data-points]').value.split('\n').filter((p) => p.trim()),
-        duration_min: parseInt(sec.querySelector('[data-duration]').value, 10) || 5,
-      })).filter((s) => s.title.trim());
-      if (!sections.length) {
-        showToast({ type: 'info', title: 'Add at least one section' });
+      if (list.children.length >= 12) {
+        showToast({ type: 'info', title: 'An outline can have up to 12 sections' });
         return;
       }
-      // Store outline and start lesson
-      window.__learnOutline = sections;
-      showToast({ type: 'success', title: `Outline saved (${sections.length} sections)` });
-      startLesson(root);
+      list.insertAdjacentHTML('beforeend', outlineRow());
+      syncStudyDraft(root);
+      list.lastElementChild.querySelector('[data-title]').focus();
     });
-  } catch (err) {
-    wrap.innerHTML = `<p class="team-error">Outline failed: ${escapeHtml(err?.message || String(err))}</p>`;
-  }
+    wrap.querySelector('#learnOutlineUse').addEventListener('click', () => {
+      const sections = outlineSections(root);
+      if (!sections.length || sections.some((section) => !section.title)) {
+        showToast({ type: 'info', title: 'Add at least one section and give each section a title' });
+      } else if (sections.some((section) => section.points.length > 6 || section.points.some((point) => point.length > 250)
+        || !Number.isInteger(section.duration_min) || section.duration_min < 1 || section.duration_min > 60)) {
+        showToast({ type: 'info', title: 'Use 1–60 minutes and up to 6 points of 250 characters per section' });
+      } else {
+        startLesson(root, sections);
+      }
+    });
+    state.submittedTopic = topic;
+    state.outlineTopic = topic;
+    state.outlineBaseline = JSON.stringify(outlineSections(root));
+    return 'Outline ready.';
+  });
+}
+
+function outlineRow(section = {}) {
+  const title = String(section?.title || '').slice(0, 160);
+  const points = Array.isArray(section?.points) ? section.points.slice(0, 6).map((point) => String(point).slice(0, 250)) : [];
+  const minutes = Math.min(60, Math.max(1, Math.round(Number(section?.duration_min) || 5)));
+  return `<div class="learn-outline-sec">
+    <input class="provider-key-input" data-title maxlength="160" value="${escapeHtml(title)}" aria-label="Section title">
+    <textarea rows="3" data-points aria-label="Key points">${escapeHtml(points.join('\n'))}</textarea>
+    <div class="learn-outline-meta">
+      <label>Minutes <input type="number" data-duration value="${minutes}" min="1" max="60" style="width:60px"></label>
+      <button class="icon-btn" type="button" data-del aria-label="Remove section"><i class="fa-solid fa-trash"></i></button>
+    </div>
+  </div>`;
 }
 
 /** Phase 7: Generate a quiz and grade answers. */
-async function generateQuiz(container) {
-  const root = container || document.getElementById('toolViewBody') || document;
-  const topic = root.querySelector('#learnTopic').value.trim();
-  if (!topic || !currentLesson) {
+async function generateQuiz(root) {
+  const state = studyStates.get(root);
+  const { topic, lesson } = state;
+  if (!lesson) {
     showToast({ type: 'info', title: 'Start a lesson first' });
     return;
   }
+  const previousAnswers = quizAnswers(root);
+  if (state.pending || (previousAnswers.some(Boolean) && JSON.stringify(previousAnswers) !== state.gradedAnswers
+    && !confirm('Discard your unfinished quiz and generate another?'))) return;
   const wrap = root.querySelector('#learnQuizWrap');
-  wrap.classList.remove('hidden');
-  wrap.innerHTML = '<p class="settings-hint">Generating quiz…</p>';
-  try {
-    const data = await (await apiPost('/learn/quiz', { topic, lesson: currentLesson, num_questions: 5 })).json();
+  await runStudyRequest(root, 'Generating quiz…', 'Quiz failed', async () => {
+    const data = await (await apiPost('/learn/quiz', { topic, lesson, num_questions: 5 })).json();
+    if (!root.isConnected) return;
+    if (JSON.stringify(quizAnswers(root)) !== JSON.stringify(previousAnswers)) return 'Your newer quiz answers were kept.';
     const questions = data.questions || [];
-    if (!questions.length) {
-      wrap.innerHTML = '<p class="settings-hint">No questions generated.</p>';
-      return;
-    }
+    if (!questions.length) return 'No questions generated.';
+    state.gradedAnswers = '';
+    wrap.classList.remove('hidden');
     wrap.innerHTML = `
-      <h4>Quiz: ${escapeHtml(topic)}</h4>
+      <h4>Quiz on ${escapeHtml(topic)}</h4>
+      <form>
       <div class="learn-quiz-list">
         ${questions.map((q, i) => `
-          <div class="learn-quiz-q" data-idx="${i}">
-            <p><strong>Q${i + 1}.</strong> ${escapeHtml(q.question)}</p>
+          <fieldset class="learn-quiz-q">
+            <legend>${escapeHtml(q.question)}</legend>
             <div class="learn-quiz-opts">
               ${(q.options || []).map((opt) => `
                 <label><input type="radio" name="q${i}" value="${escapeHtml(opt)}"> ${escapeHtml(opt)}</label>
               `).join('')}
             </div>
-          </div>`).join('')}
+          </fieldset>`).join('')}
       </div>
-      <button class="btn-primary" id="learnQuizSubmit" type="button">Submit answers</button>
+      <button class="btn-primary" id="learnQuizSubmit" type="submit" data-study-action>Submit answers</button>
+      </form>
       <div id="learnQuizResult" class="hidden"></div>`;
-    wrap.querySelector('#learnQuizSubmit').addEventListener('click', async () => {
-      const answers = questions.map((_, i) => {
-        const sel = wrap.querySelector(`input[name="q${i}"]:checked`);
-        return sel ? sel.value : '';
-      });
+    wrap.querySelector('form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const answers = quizAnswers(root);
       if (answers.some((a) => !a)) {
         showToast({ type: 'info', title: 'Answer all questions first' });
         return;
       }
-      try {
+      await runStudyRequest(root, 'Grading quiz…', 'Grading failed', async () => {
         const result = await (await apiPost('/learn/grade', { topic, questions, answers })).json();
+        if (!root.isConnected) return;
+        state.gradedAnswers = JSON.stringify(answers);
         const resEl = wrap.querySelector('#learnQuizResult');
         resEl.classList.remove('hidden');
         resEl.innerHTML = `
@@ -254,15 +337,11 @@ async function generateQuiz(container) {
               ${!r.correct ? `<p>Correct: ${escapeHtml(r.correct_answer)}</p>` : ''}
               ${r.explanation ? `<p class="settings-hint">${escapeHtml(r.explanation)}</p>` : ''}
             </div>`).join('')}`;
-        resEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      } catch (err) {
-        showToast({ type: 'error', title: 'Grading failed', message: String(err?.message || err) });
-      }
+        return 'Quiz graded.';
+      });
     });
-    wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  } catch (err) {
-    wrap.innerHTML = `<p class="team-error">Quiz failed: ${escapeHtml(err?.message || String(err))}</p>`;
-  }
+    return 'Quiz ready.';
+  });
 }
 
 // --- Outline → scenes --------------------------------------------------------
@@ -298,11 +377,9 @@ function splitScenes(markdown) {
   return scenes.slice(0, 6);
 }
 
-function breakIntoScenes(container) {
-  const overlay = container || document.getElementById('toolViewBody') || document;
-  const wrap = overlay.querySelector('#learnScenes');
-  if (!wrap || !currentLesson) return;
-  const scenes = splitScenes(currentLesson);
+function breakIntoScenes(root) {
+  const wrap = root.querySelector('#learnScenes');
+  const scenes = splitScenes(studyStates.get(root).fullLesson);
   if (!scenes.length) {
     showToast({ type: 'info', title: 'No scenes found', message: 'The lesson has no clear sections to split.' });
     return;
@@ -313,34 +390,25 @@ function breakIntoScenes(container) {
     <div class="learn-scene-grid">` + scenes.map((s, i) => `
       <div class="learn-scene-card" data-scene="${i}">
         <div class="learn-scene-title">${escapeHtml(s.title)}</div>
-        <div class="learn-scene-excerpt">${escapeHtml(s.body.replace(/[#*`_>\-]/g, '').slice(0, 180).trim())}…</div>
+        <div class="learn-scene-excerpt">${escapeHtml(lessonDisplay(`## ${s.title}\n\n${s.body}`).content
+          .split('\n').slice(1).join('\n').replace(/[#*`_>\-]/g, '').slice(0, 180).trim())}…</div>
         <button class="btn-secondary btn-sm" type="button" data-teach="${i}">
           <i class="fa-solid fa-person-chalkboard"></i> Teach me
         </button>
       </div>`).join('') + `</div>`;
   wrap.classList.remove('hidden');
   wrap.querySelectorAll('[data-teach]').forEach((btn) => {
-    btn.addEventListener('click', () => teachScene(overlay, scenes[Number(btn.dataset.teach)]));
+    btn.addEventListener('click', () => teachScene(root, scenes[Number(btn.dataset.teach)]));
   });
   wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-function teachScene(container, scene) {
-  const overlay = container || document.getElementById('toolViewBody') || document;
-  if (!scene) return;
-  currentLesson = `## ${scene.title}\n\n${scene.body}`;
-  const lessonEl = overlay.querySelector('#learnLesson');
-  lessonEl.innerHTML = renderMarkdown(currentLesson)
-    + `<div class="learn-lesson-actions">
-         <button class="btn-secondary btn-sm" id="learnScenesBtn" type="button">
-           <i class="fa-solid fa-scissors"></i> Break into scenes
-         </button>
-       </div>`;
-  lessonEl.querySelector('#learnScenesBtn')?.addEventListener('click', () => breakIntoScenes(overlay));
-  const answerEl = overlay.querySelector('#learnAnswer');
-  if (answerEl) answerEl.value = '';
-  overlay.querySelector('#learnAnswerWrap')?.classList.remove('hidden');
-  lessonEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+function teachScene(root, scene) {
+  const state = studyStates.get(root);
+  if (!scene || state.pending) return;
+  if (hasAnswerDraft(root, state) && !confirm('Discard your unfinished answers and open this scene?')) return;
+  showLesson(root, `## ${scene.title}\n\n${scene.body}`);
+  root.querySelector('#learnLesson').scrollIntoView({ behavior: 'smooth', block: 'start' });
   showToast({ type: 'info', title: `Scene: ${scene.title}`, message: 'Answer the check question when ready.' });
 }
 
@@ -352,14 +420,18 @@ function teachScene(container, scene) {
 const SKILL_DRAFTS_KEY = 'sangam:skill-drafts';
 
 export function getSkillDrafts() {
-  try { return JSON.parse(localStorage.getItem(SKILL_DRAFTS_KEY) || '[]'); }
+  try {
+    const drafts = JSON.parse(localStorage.getItem(SKILL_DRAFTS_KEY) || '[]');
+    return Array.isArray(drafts) ? drafts.filter((draft) => typeof draft?.name === 'string'
+      && typeof draft?.content === 'string') : [];
+  }
   catch { return []; }
 }
 
 function saveSkillDraft(draft) {
   const drafts = getSkillDrafts().filter((d) => d.name !== draft.name);
   drafts.unshift({ ...draft, savedAt: new Date().toISOString() });
-  try { localStorage.setItem(SKILL_DRAFTS_KEY, JSON.stringify(drafts.slice(0, 50))); } catch {}
+  localStorage.setItem(SKILL_DRAFTS_KEY, JSON.stringify(drafts.slice(0, 50)));
 }
 
 function parseSkillName(content) {
@@ -375,13 +447,16 @@ function parseSkillName(content) {
 
 export function openSkillImporter(hostEl) {
   const host = hostEl || document.body;
-  const old = document.getElementById('skillImportModal');
-  if (old) old.remove();
+  const existing = host.querySelector(':scope > #skillImportModal');
+  if (existing) {
+    existing.querySelector('#skillContent').focus();
+    return;
+  }
   const modal = document.createElement('div');
   modal.id = 'skillImportModal';
   modal.className = 'modal-overlay';
   modal.innerHTML = `
-    <div class="modal skill-import-modal" role="dialog" aria-label="Import skill">
+    <div class="modal skill-import-modal" role="dialog" aria-label="Import skill" aria-modal="true">
       <div class="modal-header">
         <h3><i class="fa-solid fa-file-import"></i> Import skill</h3>
         <button class="icon-btn" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
@@ -389,21 +464,21 @@ export function openSkillImporter(hostEl) {
       <div class="modal-body">
         <label class="settings-label">From URL <span class="settings-hint">(best effort — some sites block cross-origin fetch)</span></label>
         <div class="skill-import-urlrow">
-          <input id="skillUrl" class="provider-key-input" placeholder="https://…/SKILL.md" aria-label="Skill URL">
+          <input id="skillUrl" type="url" class="provider-key-input" placeholder="https://…/SKILL.md" aria-label="Skill URL">
           <button class="btn-secondary" id="skillFetch" type="button">Fetch</button>
         </div>
         <label class="settings-label">Or pick a file</label>
-        <input type="file" id="skillFile" accept=".md,.markdown,text/markdown" class="skill-file-input">
+        <input type="file" id="skillFile" accept=".md,.markdown,text/markdown" class="skill-file-input" aria-label="Skill file">
         <label class="settings-label">Or pick a skill folder <span class="settings-hint">(looks for SKILL.md inside)</span></label>
         <input type="file" id="skillFolder" webkitdirectory directory class="skill-file-input" aria-label="Skill folder">
         <label class="settings-label">Or paste SKILL.md content</label>
-        <textarea id="skillContent" rows="10" class="provider-key-input skill-textarea"
+        <textarea id="skillContent" rows="10" class="provider-key-input skill-textarea" aria-label="Skill content"
           placeholder="# my-skill&#10;&#10;Instructions for the agent…"></textarea>
         <div class="skill-preview hidden" id="skillPreview"></div>
         <div class="skill-risk hidden" id="skillRisk"></div>
         <div class="skill-version hidden" id="skillVersion"></div>
-        <p class="settings-hint">No backend install endpoint exists yet — imports are saved as
-          <strong>local drafts</strong> on this device until then.</p>
+        <p class="settings-hint">Saved drafts appear under Imported drafts in Library → Skills.</p>
+        <p class="settings-hint" data-import-status role="status"></p>
       </div>
       <div class="modal-footer">
         <button class="btn-secondary" data-close type="button">Cancel</button>
@@ -411,16 +486,31 @@ export function openSkillImporter(hostEl) {
       </div>
     </div>`;
   host.appendChild(modal);
-  let releaseTrap = null;
-  const close = () => { releaseTrap?.(); modal.remove(); };
-  modal.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
-  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-  modal.setAttribute('aria-modal', 'true');
-  releaseTrap = trapFocus(modal);
-
+  const releaseTrap = trapFocus(modal);
   const contentEl = modal.querySelector('#skillContent');
   const previewEl = modal.querySelector('#skillPreview');
   const installBtn = modal.querySelector('#skillInstall');
+  const urlInput = modal.querySelector('#skillUrl');
+  const fetchButton = modal.querySelector('#skillFetch');
+  const status = modal.querySelector('[data-import-status]');
+  let pending;
+  let edits = 0;
+  const syncDraft = () => setWorkspaceDraftStatus(modal,
+    Boolean(contentEl.value.trim() || urlInput.value.trim() || pending));
+  const close = (saved = false) => {
+    if (!saved && modal.dataset.workspaceDraft === 'true' && !confirm('Discard this skill draft?')) return;
+    pending?.abort();
+    releaseTrap();
+    modal.remove();
+  };
+  modal.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => close()));
+  modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+  modal.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  });
 
   const refreshPreview = () => {
     const content = contentEl.value.trim();
@@ -437,47 +527,6 @@ export function openSkillImporter(hostEl) {
     previewEl.classList.remove('hidden');
     installBtn.disabled = false;
   };
-  contentEl.addEventListener('input', refreshPreview);
-
-  modal.querySelector('#skillFetch').addEventListener('click', async () => {
-    const url = modal.querySelector('#skillUrl').value.trim();
-    if (!url) return;
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      contentEl.value = await res.text();
-      refreshPreview();
-      showToast({ type: 'success', title: 'Fetched skill' });
-    } catch (err) {
-      showToast({ type: 'error', title: 'Fetch failed', message: `${err?.message || err} — paste the content instead.` });
-    }
-  });
-
-  modal.querySelector('#skillFile').addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { contentEl.value = String(reader.result || ''); refreshPreview(); };
-    reader.readAsText(file);
-  });
-
-  // Folder import: find SKILL.md in selected folder
-  modal.querySelector('#skillFolder').addEventListener('change', (e) => {
-    const files = Array.from(e.target.files || []);
-    const skillFile = files.find((f) => f.name.toLowerCase() === 'skill.md');
-    if (!skillFile) {
-      showToast({ type: 'error', title: 'No SKILL.md found', message: 'The selected folder does not contain a SKILL.md file.' });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      contentEl.value = String(reader.result || '');
-      refreshPreview();
-      showToast({ type: 'success', title: 'Folder imported', message: `Found ${skillFile.name} (${files.length} files total).` });
-    };
-    reader.readAsText(skillFile);
-  });
-
   // Risk scan: check for dangerous patterns
   const scanRisks = (content) => {
     const risks = [];
@@ -506,16 +555,11 @@ export function openSkillImporter(hostEl) {
     return null;
   };
 
-  // Enhanced refreshPreview with risk scan + version
-  const origRefresh = refreshPreview;
-  const enhancedRefresh = () => {
-    origRefresh();
+  const updatePreview = () => {
+    refreshPreview();
     const content = contentEl.value.trim();
-    if (content.length < 20) return;
-
-    // Risk scan
     const riskEl = modal.querySelector('#skillRisk');
-    const risks = scanRisks(content);
+    const risks = content.length >= 20 ? scanRisks(content) : [];
     if (risks.length) {
       riskEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i>
         <strong>Security risks detected:</strong>
@@ -525,9 +569,8 @@ export function openSkillImporter(hostEl) {
       riskEl.classList.add('hidden');
     }
 
-    // Version pin
     const verEl = modal.querySelector('#skillVersion');
-    const version = parseVersion(content);
+    const version = content.length >= 20 ? parseVersion(content) : null;
     if (version) {
       verEl.innerHTML = `<i class="fa-solid fa-tag"></i> Version <strong>${escapeHtml(version)}</strong> detected — will be pinned.`;
       verEl.classList.remove('hidden');
@@ -535,16 +578,84 @@ export function openSkillImporter(hostEl) {
       verEl.classList.add('hidden');
     }
   };
-  contentEl.removeEventListener('input', refreshPreview);
-  contentEl.addEventListener('input', enhancedRefresh);
+  contentEl.addEventListener('input', () => {
+    ++edits;
+    updatePreview();
+    syncDraft();
+  });
+  urlInput.addEventListener('input', syncDraft);
+
+  async function loadContent(read, loadedMessage, stillSelected = () => true) {
+    pending?.abort();
+    const request = new AbortController();
+    pending = request;
+    const startEdits = edits;
+    const isCurrent = () => modal.isConnected && pending === request;
+    fetchButton.disabled = true;
+    status.textContent = 'Reading skill…';
+    syncDraft();
+    try {
+      const text = await read(request.signal);
+      if (!isCurrent()) return;
+      if (edits !== startEdits || !stillSelected()) {
+        status.textContent = 'Your newer input was kept.';
+        return;
+      }
+      contentEl.value = text;
+      updatePreview();
+      status.textContent = loadedMessage;
+    } catch (err) {
+      if (isCurrent()) status.textContent = `Could not read skill. ${err?.message || String(err)}`;
+    } finally {
+      if (isCurrent()) {
+        pending = null;
+        fetchButton.disabled = false;
+        syncDraft();
+      }
+    }
+  }
+
+  fetchButton.addEventListener('click', () => {
+    const value = urlInput.value.trim();
+    if (!value || fetchButton.disabled) return;
+    let url;
+    try {
+      url = new URL(value, window.location.href);
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+    } catch {
+      status.textContent = 'Enter an HTTP or HTTPS address.';
+      return;
+    }
+    loadContent(async (signal) => {
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    }, 'Skill loaded from URL.', () => urlInput.value.trim() === value);
+  });
+  modal.querySelector('#skillFile').addEventListener('change', (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) loadContent(() => file.text(), `Loaded ${file.name}.`);
+  });
+  modal.querySelector('#skillFolder').addEventListener('change', (event) => {
+    const file = [...(event.target.files || [])].find((item) => item.name.toLowerCase() === 'skill.md');
+    event.target.value = '';
+    if (file) loadContent(() => file.text(), `Loaded ${file.name}.`);
+    else status.textContent = 'The selected folder does not contain a SKILL.md file.';
+  });
 
   installBtn.addEventListener('click', () => {
     const content = contentEl.value.trim();
+    if (content.length < 20) return;
     const name = parseSkillName(content) || `skill-${Date.now().toString(36)}`;
     const version = parseVersion(content);
     const risks = scanRisks(content);
-    saveSkillDraft({ name, content, version, risks, pinnedAt: new Date().toISOString() });
-    showToast({ type: 'success', title: 'Skill draft saved', message: `${name}${version ? ` v${version}` : ''} — stored locally.` });
-    close();
+    try {
+      saveSkillDraft({ name, content, version, risks, pinnedAt: new Date().toISOString() });
+      showToast({ type: 'success', title: 'Skill draft saved', message: name });
+      close(true);
+    } catch {
+      status.textContent = 'Could not save the draft in this browser. Your text is still here.';
+    }
   });
 }

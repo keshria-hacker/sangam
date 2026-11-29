@@ -63,8 +63,8 @@ class ReportIn(BaseModel):
     next_action: str | None = None
 
 
-def _ponytail_findings(text: str) -> tuple[list[dict], dict]:
-    """Ponytail report shape for a quality check: ranked findings
+def _ranked_findings(text: str) -> tuple[list[dict], dict]:
+    """ranked findings report shape for a quality check: ranked findings
     (must-fix first), each with a concrete case + fix + what happens
     if skipped, plus a footer of what was NOT checked and risks.
 
@@ -164,11 +164,11 @@ async def preview_quality(payload: QualityIn, user=Depends(get_current_user)):
 
 @router.post("/quality/check")
 async def check_quality(payload: CheckIn, user=Depends(get_current_user)):
-    """Ponytail-shaped quality check: ranked findings (must-fix
+    """ranked findings-shaped quality check: ranked findings (must-fix
     first, each with a concrete case + fix + if-skipped) plus a
     footer of what was not checked and known risks. Detect-only:
     the text is never rewritten here."""
-    findings, footer = _ponytail_findings(payload.text)
+    findings, footer = _ranked_findings(payload.text)
     return {"text": payload.text, "findings": findings,
             "counts": {sev: sum(1 for f in findings if f["severity"] == sev)
                        for sev in ("must-fix", "suggestion", "nit")},
@@ -192,7 +192,7 @@ async def report_quality(payload: ReportIn, user=Depends(get_current_user)):
     figures, slop hits, structural hits, lint count, ADHD pre-send
     check, and optional per-turn state restatement. Plain language
     throughout; figures are labelled estimates where they are."""
-    findings, _footer = _ponytail_findings(payload.text)
+    findings, _footer = _ranked_findings(payload.text)
     report: dict = {
         "readability": readability_report(payload.text),
         "slop": detect_slop(payload.text),

@@ -1,5 +1,5 @@
 """
-Agent engine — autonomous tool-using loop (OpenHands-style, Sangam-native).
+Agent engine — autonomous tool-using loop (the worktree sandbox-style, Sangam-native).
 
 Generalized loop used by:
 - Code Agent tab (`/api/code-agent/run`): code tools + CODE_AGENT_SYSTEM
@@ -406,7 +406,8 @@ async def run_agent(task: str, model_id: str, db: Any,
     from .instincts import get_relevant_instincts
     from .permission_policy import DEFAULT_POLICY
 
-    tools = _tools_schema(tool_names or CHAT_AGENT_TOOLS)
+    allowed_tools = CHAT_AGENT_TOOLS if tool_names is None else tool_names
+    tools = _tools_schema(allowed_tools)
     system = system_prompt
     instincts = get_relevant_instincts(task)
     if instincts:
@@ -560,6 +561,14 @@ async def run_agent(task: str, model_id: str, db: Any,
                 return
             fn = _field(tc, "function", {}) or {}
             fname = _field(fn, "name", "")
+            if fname not in allowed_tools:
+                detail = "This tool is unavailable for the current Agent run."
+                yield AgentStep(kind="tool_result", content=detail, tool_name=fname)
+                messages.append({
+                    "role": "tool", "tool_call_id": _field(tc, "id", ""),
+                    "name": fname, "content": json.dumps({"error": detail}),
+                })
+                continue
             raw_args = _field(fn, "arguments") or "{}"
             try:
                 fargs = parse_tool_arguments(raw_args)

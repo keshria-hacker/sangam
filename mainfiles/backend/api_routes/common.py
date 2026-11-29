@@ -3,12 +3,16 @@ api_routes/common.py — SSE framing and upload-content validation helpers
 shared by the route modules.
 """
 import asyncio
+import json
 import logging
 
 from fastapi import (
     APIRouter,  # All route modules register onto this shared router pair. The package
 )
+from sqlalchemy import or_
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..models import Chat, Message, UserPreference
 from ..response_events import ResponseEvent
 
 # ``__init__`` exposes them; api.py (the facade) mounts them.
@@ -20,6 +24,27 @@ logger = logging.getLogger(__name__)
 # Phase 5: strong references to fire-and-forget tasks so the event loop
 # doesn't garbage-collect them mid-flight.
 _background_tasks: set[asyncio.Task] = set()
+
+
+def visible_chat_scope(user_id: str):
+    """Installation chats and the signed-in account's private chats and projects."""
+    return Chat.visible_to(user_id)
+
+
+async def account_allows_web_search(db: AsyncSession, user_id: str) -> bool:
+    preference = await db.get(UserPreference, user_id)
+    if preference and preference.settings_json:
+        try:
+            values = json.loads(preference.settings_json)
+        except (TypeError, ValueError):
+            return True
+        return not isinstance(values, dict) or values.get("webSearchEnabled") is not False
+    return True
+
+
+def chat_text_matches(term: str):
+    return or_(Chat.title.icontains(term, autoescape=True),
+               Chat.messages.any(Message.content.icontains(term, autoescape=True)))
 
 
 def sse_event(data: str, event: str | None = None) -> str:

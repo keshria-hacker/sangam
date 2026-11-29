@@ -12,7 +12,7 @@ last_reviewed: 2026-10-26
 
 # Smallest Change Review
 
-Sangam-native review discipline (inspired by the ponytail "lazy senior
+Sangam-native review discipline (inspired by the ranked findings "lazy senior
 dev" pattern, written here in Sangam's own words — no upstream text
 is copied). It pairs with `review-checklist` (severity tiers): this
 skill decides WHAT counts as a finding; that skill decides how

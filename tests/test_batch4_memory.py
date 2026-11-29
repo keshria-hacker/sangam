@@ -128,10 +128,18 @@ def test_relation_supersede_closes_old_window_and_timeline_order(client, monkeyp
         assert client.get("/api/memory/entities/Nobody/timeline", headers=h).status_code == 404
 
 
-def test_entities_extract_heuristic_fallback_without_model(client):
-    # Unpatched: no provider keys in the fresh DB, so no model is
-    # configured. The fallback must say so and only yield Capitalized
-    # phrases — never fake LLM output.
+def test_entities_extract_heuristic_fallback_without_model(client, monkeypatch):
+    # No provider keys in the fresh DB, so no REMOTE model is configured:
+    # the fallback must say so and only yield Capitalized phrases — never
+    # fake LLM output. Local model probing (Ollama) is stubbed out: it
+    # depends on what happens to be listening on the test machine, which
+    # must not flip the heuristic-fallback contract either way.
+    import backend.providers as providers_mod
+
+    async def _no_local_models(**_kwargs):
+        return []
+
+    monkeypatch.setattr(providers_mod, "fetch_ollama_models", _no_local_models)
     with client:
         h = _auth_headers(client)
         r = client.post("/api/memory/entities/extract",

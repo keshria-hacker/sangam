@@ -12,6 +12,29 @@ from .base import BaseProvider, ModelInfo, ProviderStreamChunk
 from .inaccessible import track_inaccessible
 
 
+_HOSTED_NIM = "https://integrate.api.nvidia.com/v1"
+_HOSTED_REASONING_OPTIONS = {
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": {"low": "low", "high": "high", "off": "none"},
+}
+
+
+def _nim_model_name(model_id: str) -> str:
+    litellm_id = model_id.split("::", 1)[-1]
+    if litellm_id in _HOSTED_REASONING_OPTIONS:
+        return litellm_id
+    for prefix in ("nvidia_nim/", "nvidia/"):
+        if litellm_id.startswith(prefix):
+            return litellm_id.removeprefix(prefix)
+    return litellm_id
+
+
+def nvidia_reasoning_options(model_id: str, base_url: str) -> dict[str, str]:
+    """Return the controls documented for this hosted model and endpoint."""
+    if base_url.rstrip("/") != _HOSTED_NIM:
+        return {}
+    return _HOSTED_REASONING_OPTIONS.get(_nim_model_name(model_id), {})
+
+
 class NVIDIAProvider(BaseProvider):
     """NVIDIA NIM provider - direct OpenAI-compatible streaming."""
 
@@ -66,23 +89,15 @@ class NVIDIAProvider(BaseProvider):
         self,
         model_id: str,
         messages: list[dict],
-        temperature: float = 0.7,
+        temperature: float | None = 0.7,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         api_key: str | None = None,
         **kwargs: Any,
     ) -> Any:
         """Direct NVIDIA NIM streaming (OpenAI-compatible)."""
-        litellm_id = model_id
-        if "::" in model_id:
-            litellm_id = model_id.split("::", 1)[1]
-
-        # Strip nvidia_nim/ prefix for the actual model name sent to NIM
-        model_name = litellm_id
-        for prefix in ("nvidia_nim/", "nvidia/"):
-            if model_name.startswith(prefix):
-                model_name = model_name[len(prefix):]
-                break
+        litellm_id = model_id.split("::", 1)[-1]
+        model_name = _nim_model_name(litellm_id)
 
         base_url = settings.NVIDIA_NIM_BASE_URL.rstrip("/")
         endpoint = f"{base_url}/chat/completions"
@@ -91,9 +106,14 @@ class NVIDIAProvider(BaseProvider):
             "model": model_name,
             "messages": messages,
             "stream": True,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
         }
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        options = nvidia_reasoning_options(litellm_id, base_url)
+        if reasoning_effort is not None and reasoning_effort in options:
+            payload["reasoning_effort"] = options[reasoning_effort]
         if kwargs.get("tools"):
             payload["tools"] = kwargs["tools"]
 
@@ -130,15 +150,19 @@ class NVIDIAProvider(BaseProvider):
                                     raise RuntimeError(str(chunk["error"]))
                                 choices = chunk.get("choices") or []
                                 choice = choices[0] if choices else {}
-                                content = choice.get("delta", {}).get("content", "")
+                                delta = choice.get("delta") or {}
+                                content = delta.get("content")
+                                reasoning = delta.get("reasoning_content")
+                                reasoning = reasoning if isinstance(reasoning, str) else None
                                 raw_finish = choice.get("finish_reason")
                                 usage = normalize_usage(chunk.get("usage"))
                                 if content:
                                     yielded_content = True
                                 if include_metadata:
-                                    if content or raw_finish or usage:
+                                    if content or reasoning or raw_finish or usage:
                                         yield ProviderStreamChunk(
                                             text=content or None,
+                                            reasoning=reasoning,
                                             finish_reason=normalize_finish_reason(raw_finish) if raw_finish else None,
                                             usage=usage,
                                             metadata={"provider_finish_reason": str(raw_finish)} if raw_finish else None,

@@ -1,8 +1,8 @@
 """
-worktrees.py — Orca portable residue: git worktrees + diff-line
+worktrees.py — teams portable residue: git worktrees + diff-line
 annotation back to the agent.
 
-What is built here (the portable part of Orca):
+What is built here (the portable part of teams):
 - git worktree create / list / remove, via the git CLI only (no new
   dependency, no server-side git library);
 - a per-worktree agent run: run a command with its cwd pinned to the

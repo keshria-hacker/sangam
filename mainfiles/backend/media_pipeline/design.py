@@ -1,4 +1,4 @@
-"""Design depth (open-design + impeccable salvage).
+"""Design depth (design systems + design-language rules).
 
 * Design-system contract: tokens (colour/type/spacing/radius/motion)
   + source evidence (each token traced to where it came from) + a
@@ -114,7 +114,7 @@ def contrast_ratio(fg: str, bg: str) -> float:
 
 
 def _is_gold(hex_color: str) -> bool:
-    """Kinpaku rule (impeccable's bundled language): gold accents are
+    """Kinpaku rule (design-language guideline): gold accents are
     for large display only — small gold text on paper fails contrast
     and must swap to a darker tone."""
     h = hex_color.strip().lstrip("#")

@@ -1,8 +1,8 @@
 """
-Code map — multi-language codebase knowledge graph (Graphify-shaped,
-Sangam-native; Graft's resolver rule + fingerprint gate).
+Code map — multi-language codebase knowledge graph (graph-shaped,
+Sangam-native; symbol-search layer's resolver rule + fingerprint gate).
 
-Pipeline (Graphify's shape, not its code — no NetworkX):
+Pipeline (the graph's shape, not its code — no NetworkX):
 ``extract -> validate -> build``, with a cache namespaced by
 extractor version + schema version + grammar fingerprint.
 
@@ -11,7 +11,7 @@ scanner in :mod:`code_extract_js` (tree-sitter wheels are unavailable
 in this environment — see that module's header; the cache namespace
 records the extractor id so a future grammar swap invalidates).
 
-Build-time resolution (Graft's rule, never guessed):
+Build-time resolution (symbol-search layer's rule, never guessed):
   same-file unique match  -> EXTRACTED
   cross-file unique match -> INFERRED
   ambiguous (2+ candidates) or unresolvable -> DROPPED + counted
@@ -24,8 +24,8 @@ definition text), and ``calls`` (resolved target symbol ids — this is
 what the unified graph consumes; the old dead branch read
 ``sym["calls"]``/``sym["name"]`` that the old extractor never emitted).
 
-Freshness (Graft's fingerprint gate): ``fingerprint_for`` records
-``{file: [size, mtime, sha256]}``. ``ensure_fresh_graph`` probes on
+Freshness (symbol-search layer's fingerprint gate): ``fingerprint_for`` records
+``{file: [size, mtime_ns, sha256]}``. ``ensure_fresh_graph`` probes on
 every call (stat only; only changed files are re-hashed) and rebuilds
 on drift. A rebuild failure NEVER fails a query: the stale graph is
 served with a warning string.
@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import os
 from pathlib import Path
 
 from .code_extract_js import JS_EXTRACTOR_ID, extract_js_file
@@ -187,16 +188,39 @@ def _extract_python(rel: str, text: str) -> dict:
 
 # ------------------------------------------------------------------ discovery
 def discover_files(root: Path) -> list[Path]:
-    """Source files under root, sorted, skipping vendored/build dirs."""
+    """Find source files in deterministic order, pruning excluded trees."""
+    if any(part in SKIP_DIRS for part in root.parts):
+        return []
+    resolved_root = root.resolve()
     found: list[Path] = []
-    for p in sorted(root.rglob("*")):
-        if not p.is_file():
-            continue
-        if any(part in SKIP_DIRS for part in p.parts):
-            continue
-        if p.suffix in PY_SUFFIXES or p.suffix in JS_SUFFIXES:
-            found.append(p)
-    return found
+    for folder, dirs, names in os.walk(root):
+        current = Path(folder)
+        descend = []
+        for name in dirs:
+            child = current / name
+            if name in SKIP_DIRS:
+                continue
+            try:
+                # Skip aliases (including junctions) before entering the tree.
+                if child.resolve() != resolved_root / child.relative_to(root):
+                    continue
+                if (child / "pyvenv.cfg").is_file():
+                    continue
+            except (OSError, RuntimeError):
+                continue
+            descend.append(name)
+        dirs[:] = descend
+
+        for name in names:
+            path = current / name
+            if path.suffix not in PY_SUFFIXES and path.suffix not in JS_SUFFIXES:
+                continue
+            try:
+                if path.is_file() and path.resolve().is_relative_to(resolved_root):
+                    found.append(path)
+            except (OSError, RuntimeError):
+                continue
+    return sorted(found)
 
 
 def _extract_file(path: Path, rel: str) -> dict | None:
@@ -215,7 +239,7 @@ def _extract_file(path: Path, rel: str) -> dict | None:
 # ------------------------------------------------------------------ resolution
 def _resolve_call(caller_file: str, callee: str, by_short: dict, by_qual: dict,
                   file_symbols: dict) -> tuple[str | None, str | None]:
-    """Graft's rule. Returns (target_id, confidence) or (None, reason).
+    """symbol-search layer's rule. Returns (target_id, confidence) or (None, reason).
 
     Owner-qualified exact match in the same file wins first; then
     same-file unique short-name (EXTRACTED); then cross-file unique
@@ -296,10 +320,14 @@ def build_graph(root: Path | str | None = None, max_files: int = 500) -> dict:
     all_files = discover_files(root)
     capped = len(all_files) > max_files
     files = all_files[:max_files]
+    fingerprint = fingerprint_for(root, files)
 
     raw: dict[str, dict] = {}  # rel -> extraction
     for p in files:
-        rel = str(p.relative_to(root))
+        # POSIX separators: graph ids, fingerprints, and layer prefixes
+        # (e.g. "app/") are compared as forward-slash strings, so the
+        # rel path must be identical on every OS.
+        rel = p.relative_to(root).as_posix()
         ext = _extract_file(p, rel)
         if ext is not None:
             raw[rel] = ext
@@ -333,7 +361,7 @@ def build_graph(root: Path | str | None = None, max_files: int = 500) -> dict:
         for d in ext["defs"]:
             edges.append({"from": _file_id(rel), "to": _symbol_id(rel, d["qualname"]),
                           "type": "contains", "confidence": "EXTRACTED", "file": rel})
-            # Batch 13: extends edges (Graft's implements/extends family,
+            # Batch 13: extends edges (symbol-search layer's implements/extends family,
             # Python classes only — the JS scanner does not record bases).
             # Same no-guessing rule as calls: unique resolution only.
             for base in d.get("bases", []):
@@ -386,8 +414,9 @@ def build_graph(root: Path | str | None = None, max_files: int = 500) -> dict:
         "schema_version": SCHEMA_VERSION,
         "extractor_version": EXTRACTOR_VERSION,
         "cache_namespace": CACHE_NAMESPACE,
-        "fingerprint": fingerprint_for(root, files),
+        "fingerprint": fingerprint,
         "stats": {
+            "max_files": max_files,
             "files_scanned": len(all_files),
             "files_capped": capped,
             "symbols": len(symbols),
@@ -405,7 +434,7 @@ def build_graph(root: Path | str | None = None, max_files: int = 500) -> dict:
 
 # ------------------------------------------------------------------ validate
 def validate_graph(graph: dict) -> None:
-    """Graphify-style schema gate. Raises ValueError listing every
+    """the code graph-style schema gate. Raises ValueError listing every
     violation; an invalid confidence is an error, not a warning."""
     errors: list[str] = []
     for sid, sym in (graph.get("symbols") or {}).items():
@@ -436,37 +465,39 @@ def validate_graph(graph: dict) -> None:
 def _file_fingerprint(path: Path) -> list:
     st = path.stat()
     h = hashlib.sha256(path.read_bytes()).hexdigest()
-    return [st.st_size, int(st.st_mtime), h]
+    return [st.st_size, st.st_mtime_ns, h]
 
 
 def fingerprint_for(root: Path, files: list[Path] | None = None) -> dict:
-    """{rel: [size, mtime, sha256]} for every discovered source file."""
+    """{rel: [size, mtime_ns, sha256]} for every selected source file."""
     root = Path(root)
     fp: dict[str, list] = {}
     for p in files if files is not None else discover_files(root):
         try:
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()
             fp[rel] = _file_fingerprint(p)
         except OSError:
             continue
     return fp
 
 
-def probe_fingerprint(root: Path, old_fp: dict | None = None) -> tuple[dict, dict]:
+def probe_fingerprint(
+    root: Path, old_fp: dict | None = None, *, max_files: int | None = None,
+) -> tuple[dict, dict]:
     """Stat-only probe; only size/mtime-moved files are re-hashed
-    (Graft's ~3ms probe shape). Returns (new_fp, drift)."""
+    (symbol-search layer's ~3ms probe shape). Returns (new_fp, drift)."""
     root = Path(root)
     old_fp = old_fp or {}
     new_fp: dict[str, list] = {}
     added, removed, changed = [], [], []
-    for p in discover_files(root):
-        rel = str(p.relative_to(root))
+    for p in discover_files(root)[:max_files]:
+        rel = p.relative_to(root).as_posix()
         try:
             st = p.stat()
         except OSError:
             continue
         old = old_fp.get(rel)
-        if old and old[0] == st.st_size and old[1] == int(st.st_mtime):
+        if old and old[0] == st.st_size and old[1] == st.st_mtime_ns:
             new_fp[rel] = old
         else:
             try:
@@ -493,7 +524,8 @@ def check_freshness(root: Path | str | None, graph: dict | None) -> dict:
                 "error": "no graph to check against"}
     try:
         root = Path(root) if root is not None else _workspace()
-        _new_fp, drift = probe_fingerprint(root, graph.get("fingerprint") or {})
+        max_files = (graph.get("stats") or {}).get("max_files")
+        _new_fp, drift = probe_fingerprint(root, graph.get("fingerprint") or {}, max_files=max_files)
     except Exception as exc:  # noqa: BLE001 — freshness must never crash callers
         return {"fresh": False, "added": [], "removed": [], "changed": [],
                 "error": str(exc)}
@@ -513,11 +545,11 @@ def _cache_key(root: Path) -> str:
 def ensure_fresh_graph(root: Path | str | None = None, max_files: int = 500):
     """(graph, warning|None). Rebuilds on fingerprint drift; on ANY
     rebuild failure the stale graph is served with a warning — a
-    rebuild failure must never fail a query (Graft's 'never fatal')."""
+    rebuild failure must never fail a query (symbol-search layer's 'never fatal')."""
     root = Path(root) if root is not None else _workspace()
     key = _cache_key(root)
     cached = _CACHE.get(key)
-    if cached is None:
+    if cached is None or (cached.get("stats") or {}).get("max_files") != max_files:
         try:
             graph = build_graph(root, max_files=max_files)
         except Exception as exc:  # noqa: BLE001

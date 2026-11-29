@@ -89,12 +89,14 @@ export function createResponseController(handlers = {}, options = {}) {
   let textBuffer = "";
   let reasoningBuffer = "";
   let toolInputBuffer = "";
+  let replaceToolInput = false;
   let textBufferScheduled = false;
   let reasoningBufferScheduled = false;
   let toolInputBufferScheduled = false;
 
   // Lifecycle state
   let lastSequence = -1;
+  let missingEventCount = 0;
   let terminal = false;
   let sawCanonical = false;
   let messageId = null;
@@ -148,12 +150,21 @@ export function createResponseController(handlers = {}, options = {}) {
     toolInputBufferScheduled = true;
     raf(() => {
       toolInputBufferScheduled = false;
-      if (toolInputBuffer.length > 0 && currentToolId) {
-        emit("toolInputDelta", { toolId: currentToolId, content: toolInputBuffer });
-        toolInputBuffer = "";
-      }
+      flushToolInput();
       onFlush("tool_input");
     });
+  }
+
+  function flushToolInput() {
+    if (currentToolId && (toolInputBuffer.length > 0 || replaceToolInput)) {
+      emit("toolInputDelta", {
+        toolId: currentToolId,
+        content: toolInputBuffer,
+        ...(replaceToolInput ? { replace: true } : {}),
+      });
+    }
+    toolInputBuffer = "";
+    replaceToolInput = false;
   }
 
   /**
@@ -178,10 +189,7 @@ export function createResponseController(handlers = {}, options = {}) {
     if (toolInputBufferScheduled) {
       toolInputBufferScheduled = false;
     }
-    if (toolInputBuffer.length > 0 && currentToolId) {
-      emit("toolInputDelta", { toolId: currentToolId, content: toolInputBuffer });
-      toolInputBuffer = "";
-    }
+    flushToolInput();
     onFlush("forced");
     finalized = true;
   }
@@ -233,9 +241,21 @@ export function createResponseController(handlers = {}, options = {}) {
       requestId = event.request_id;
     }
 
-    if (typeof event.sequence === "number") {
+    if (Number.isInteger(event.sequence)) {
       if (event.sequence <= lastSequence) {
         emit("warning", `Ignored out-of-order response event: ${event.type}.`);
+        return;
+      }
+      if (lastSequence >= 0 && event.sequence > lastSequence + 1) {
+        missingEventCount = Math.min(1_000_000, event.sequence - lastSequence - 1);
+        terminal = true;
+        flush();
+        emit("error", {
+          category: "stream_error",
+          code: "missing_response_event",
+          message: "Part of the streamed reply was missing.",
+          retryable: true,
+        });
         return;
       }
       lastSequence = event.sequence;
@@ -321,7 +341,12 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored tool_input_delta outside a tool block.");
           return;
         }
-        if (event.content) {
+        if (event.metadata?.arguments != null) {
+          const args = event.metadata.arguments;
+          toolInputBuffer = typeof args === 'string' ? args : JSON.stringify(args, null, 2);
+          replaceToolInput = true;
+          scheduleToolInputFlush();
+        } else if (event.content) {
           toolInputBuffer += event.content;
           scheduleToolInputFlush();
         }
@@ -331,7 +356,7 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored tool_end without tool_start.");
           return;
         }
-        flush();
+        flushToolInput();
         toolOpen = false;
         currentToolId = null;
         emit("toolEnd", event);
@@ -444,6 +469,8 @@ export function createResponseController(handlers = {}, options = {}) {
     // Exposed for callers that need to force-flush on abort/cancel
     flush,
     get sawCanonical() { return sawCanonical; },
+    get sawNumberedEvent() { return lastSequence >= 0; },
+    get missingEventCount() { return missingEventCount; },
     get terminal() { return terminal; },
     get messageId() { return messageId; },
     get requestId() { return requestId; },

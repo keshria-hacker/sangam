@@ -8,7 +8,8 @@
  */
 import { apiFetch, apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] library.js loaded');
 
@@ -19,55 +20,181 @@ const TABS = [
   { id: 'templates', label: 'Prompts', icon: 'fa-file-lines' },
 ];
 
-let activeTab = 'skills';
-let extensions = [];
-let kindFilter = 'all';
+// DOM-owned state stays collectible when a workspace closes. Only mutation
+// coordination is shared; selection, filters and previews remain local.
+const libraryStates = new WeakMap();
+const pendingChanges = new Map();
+const confirmedChanges = new Map();
+let changeRevision = 0;
+
+function createLibraryState(activeTab) {
+  return {
+    activeTab, extensions: [], kindFilter: 'all',
+    versionDrafts: new Map(), confirmedVersions: new Map(), pendingWrites: new Set(),
+  };
+}
+
+function beginLibraryWrite(host, key) {
+  const state = libraryStates.get(host);
+  if (!host?.isConnected || state.pendingWrites.has(key)) return;
+  state.pendingWrites.add(key);
+  host.setAttribute('data-workspace-pending-action', '');
+  return () => {
+    state.pendingWrites.delete(key);
+    host.toggleAttribute('data-workspace-pending-action', state.pendingWrites.size > 0);
+  };
+}
+
+function forEachLibrary(callback) {
+  document.querySelectorAll('[data-library-state]').forEach((host) => {
+    const state = libraryStates.get(host);
+    if (state) callback(host, state);
+  });
+}
+
+function syncExtensionControls() {
+  forEachLibrary((host, state) => {
+    host.querySelectorAll('[data-toggle-ext], [data-mcp]').forEach((control) => {
+      const name = control.dataset.toggleExt || control.dataset.mcp;
+      const ext = state.extensions.find((item) => item.name === name);
+      if (!ext) return;
+      const pending = pendingChanges.has(name);
+      const enabled = pending ? pendingChanges.get(name) : Boolean(ext.enabled);
+      control.disabled = pending;
+      if (control.matches('[data-toggle-ext]')) {
+        control.checked = enabled;
+        control.closest('label').title = enabled ? 'Disable' : 'Enable';
+      } else {
+        control.dataset.on = enabled ? '0' : '1';
+        control.textContent = enabled ? 'Disconnect' : 'Connect';
+        const status = control.closest('.lib-row').querySelector('.lib-status');
+        status.textContent = pending ? 'Updating…' : enabled ? 'Connected' : 'Off';
+        status.classList.toggle('on', enabled);
+        status.classList.toggle('off', !enabled);
+      }
+    });
+  });
+}
+
+async function changeExtension(host, name, enabled) {
+  if (pendingChanges.has(name)) return;
+  const finish = beginLibraryWrite(host, `extension:${name}`);
+  if (!finish) return;
+  pendingChanges.set(name, enabled);
+  syncExtensionControls();
+  try {
+    await apiPost(`/extensions/${encodeURIComponent(name)}/${enabled ? 'enable' : 'disable'}`, {});
+    confirmedChanges.set(name, { enabled, revision: ++changeRevision });
+    forEachLibrary((_host, state) => {
+      const ext = state.extensions.find((item) => item.name === name);
+      if (ext) ext.enabled = enabled;
+    });
+    showToast({ type: 'success', title: `${name} ${enabled ? 'enabled' : 'disabled'}` });
+  } catch (err) {
+    showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
+  } finally {
+    pendingChanges.delete(name);
+    syncExtensionControls();
+    finish();
+  }
+}
 
 export function renderLibrary(bodyEl) {
-  activeTab = 'skills';
+  const state = createLibraryState('skills');
   bodyEl.innerHTML = `
     <div class="library">
-      <div class="library-tabs" role="tablist">
+      <div class="library-tabs" role="tablist" aria-label="Library sections">
         ${TABS.map((t) => `
-          <button class="library-tab${t.id === activeTab ? ' active' : ''}" role="tab"
-            data-libtab="${t.id}" aria-selected="${t.id === activeTab}">
+          <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
+            data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
             <i class="fa-solid ${t.icon}"></i> ${t.label}
           </button>`).join('')}
       </div>
-      <div class="library-body" id="libraryBody"></div>
+      <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
     </div>`;
-  bodyEl.querySelectorAll('[data-libtab]').forEach((b) => {
-    b.addEventListener('click', () => {
-      activeTab = b.dataset.libtab;
-      bodyEl.querySelectorAll('[data-libtab]').forEach((x) => {
-        x.classList.toggle('active', x === b);
-        x.setAttribute('aria-selected', String(x === b));
-      });
-      renderTab(bodyEl);
-    });
+  const panelHost = bodyEl.querySelector('[data-library-panels]');
+  const content = bodyEl.querySelector('#libraryBody');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), panelHost, 'libtab', (section) => {
+    tabs.select(section);
+    if (state.activeTab === section) return;
+    state.activeTab = section;
+    tabs.panel(section).append(content);
+    renderTab(bodyEl, state);
   });
-  loadExtensions(bodyEl);
+  tabs.panel(state.activeTab).append(content);
+  return loadExtensions(bodyEl, state);
 }
 
-async function loadExtensions(bodyEl) {
-  const wrap = bodyEl.querySelector('#libraryBody');
-  wrap.innerHTML = '<p class="settings-hint">Loading…</p>';
-  try {
-    const data = await (await apiFetch('/extensions')).json();
-    extensions = data.extensions || [];
-  } catch (err) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load extensions: ${escapeHtml(err?.message || err)}</p>`;
-    return;
-  }
-  renderTab(bodyEl);
-}
-
-function renderTab(bodyEl) {
+async function loadExtensions(bodyEl, state) {
+  if (state.loading) return;
   const wrap = bodyEl.querySelector('#libraryBody');
   if (!wrap) return;
-  if (activeTab === 'skills') renderSkills(wrap);
-  else if (activeTab === 'mcp') renderMcp(wrap);
-  else if (activeTab === 'extensions') renderExtensions(wrap);
+  wrap.dataset.libraryState = '';
+  libraryStates.set(wrap, state);
+  state.loading = true;
+  state.loadError = null;
+  const startedRevision = changeRevision;
+  const ownsHost = () => wrap.isConnected && bodyEl.querySelector('#libraryBody') === wrap
+    && libraryStates.get(wrap) === state;
+  renderTab(bodyEl, state);
+  try {
+    const data = await (await apiFetch('/extensions')).json();
+    if (!ownsHost()) return;
+    if (!Array.isArray(data?.extensions)) throw new Error('Invalid extensions response');
+    state.extensions = data.extensions;
+    // A snapshot requested before a confirmed toggle must not undo that toggle.
+    for (const ext of state.extensions) {
+      const change = confirmedChanges.get(ext.name);
+      if (change && change.revision > startedRevision) ext.enabled = change.enabled;
+    }
+  } catch (err) {
+    if (ownsHost()) state.loadError = String(err?.message || err);
+  } finally {
+    state.loading = false;
+    // Prompts has no dependency on this request. Keep its existing DOM intact.
+    if (ownsHost() && state.activeTab !== 'templates') renderTab(bodyEl, state);
+  }
+}
+
+/** Feature-tab entry point: render a single Library section as its own tab.
+ *  Used by tabs/features.js so Skills / MCP / Extensions / Prompts are
+ *  independently openable tabs — same renderers, no duplicate logic. */
+export async function renderLibrarySection(bodyEl, tabId) {
+  if (!bodyEl) return;
+  const allowed = new Set(TABS.map((t) => t.id));
+  const section = allowed.has(tabId) ? tabId : 'skills';
+  const state = createLibraryState(section);
+  bodyEl.innerHTML = `
+    <div class="library">
+      <div class="library-body" id="libraryBody"></div>
+    </div>`;
+  await loadExtensions(bodyEl, state);
+}
+
+function renderTab(bodyEl, state) {
+  const host = bodyEl.querySelector('#libraryBody');
+  if (!host || libraryStates.get(host) !== state) return;
+  const needsExtensions = state.activeTab !== 'templates';
+  host.setAttribute('aria-busy', String(needsExtensions && Boolean(state.loading)));
+  // Async actions retain their own section target after the user navigates.
+  const wrap = document.createElement('div');
+  host.replaceChildren(wrap);
+  if (needsExtensions && state.loading) {
+    wrap.innerHTML = '<p class="settings-hint">Loading…</p>';
+  } else if (needsExtensions && state.loadError) {
+    const error = document.createElement('p');
+    error.className = 'settings-hint';
+    error.setAttribute('role', 'alert');
+    error.textContent = `Could not load extensions: ${state.loadError}`;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-secondary btn-sm';
+    retry.textContent = 'Retry loading extensions';
+    retry.addEventListener('click', () => loadExtensions(bodyEl, state));
+    wrap.append(error, retry);
+  } else if (state.activeTab === 'skills') renderSkills(wrap, state);
+  else if (state.activeTab === 'mcp') renderMcp(wrap, state);
+  else if (state.activeTab === 'extensions') renderExtensions(wrap, state);
   else renderTemplates(wrap);
 }
 
@@ -84,17 +211,59 @@ function toggleSwitch(ext) {
 
 function wireToggles(wrap) {
   wrap.querySelectorAll('[data-toggle-ext]').forEach((cb) => {
-    cb.addEventListener('change', async () => {
-      const name = cb.dataset.toggleExt;
-      const action = cb.checked ? 'enable' : 'disable';
+    cb.addEventListener('change', () => changeExtension(wrap.closest('[data-library-state]'), cb.dataset.toggleExt, cb.checked));
+  });
+  syncExtensionControls();
+}
+
+function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true }) {
+  const host = edit.closest('[data-library-state]');
+  const state = libraryStates.get(host);
+  edit.dataset.versionEditor = key;
+  const input = edit.querySelector('[data-version-input]');
+  const baseline = () => state.confirmedVersions.get(key) ?? saved;
+  const updateDraft = () => {
+    if (input.value.trim() === baseline()) state.versionDrafts.delete(key);
+    else state.versionDrafts.set(key, input.value);
+    setWorkspaceDraftStatus(host, state.versionDrafts.size > 0);
+  };
+  const updateControls = () => {
+    const current = host.querySelector(`[data-version-editor="${CSS.escape(key)}"]`);
+    if (!current) return;
+    const savedLabel = current.querySelector('[data-saved-version]');
+    if (savedLabel) savedLabel.textContent = baseline() || 'none';
+    current.querySelector('[data-version-input]').value = state.versionDrafts.get(key) ?? baseline();
+    current.querySelectorAll('[data-version-action]').forEach((button) => {
+      button.disabled = state.pendingWrites.has(key);
+    });
+    return current.querySelector('[data-version-status]');
+  };
+  updateControls();
+  input.addEventListener('input', updateDraft);
+  edit.querySelectorAll('[data-version-action]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const clear = button.dataset.versionAction === 'clear';
+      const version = clear ? '' : input.value.trim();
+      if (!clear && !version && !allowEmpty) return;
+      const finish = beginLibraryWrite(host, key);
+      if (!finish) return;
+      const status = updateControls();
+      status.textContent = 'Saving version…';
+      let message;
       try {
-        await apiPost(`/extensions/${encodeURIComponent(name)}/${action}`, {});
-        const ext = extensions.find((e) => e.name === name);
-        if (ext) ext.enabled = cb.checked;
-        showToast({ type: 'success', title: `${name} ${action}d` });
+        await submit(version, clear);
+        state.confirmedVersions.set(key, version);
+        if (state.versionDrafts.get(key)?.trim() === version) state.versionDrafts.delete(key);
+        message = version ? `Pinned ${label} to v${version}.` : `Unpinned ${label}.`;
+        showToast({ type: 'success', title: message });
       } catch (err) {
-        cb.checked = !cb.checked;
-        showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
+        message = `Could not save ${label}. ${err?.message || String(err)}`;
+        showToast({ type: 'error', title: message });
+      } finally {
+        finish();
+        const current = updateControls();
+        if (current) current.textContent = message;
+        if (host.isConnected) setWorkspaceDraftStatus(host, state.versionDrafts.size > 0);
       }
     });
   });
@@ -102,8 +271,8 @@ function wireToggles(wrap) {
 
 // --- Skills ---
 
-function renderSkills(wrap) {
-  const skills = extensions.filter((e) => e.kind === 'skill');
+function renderSkills(wrap, state) {
+  const skills = state.extensions.filter((e) => e.kind === 'skill');
   wrap.innerHTML = `
     <div class="lib-grid">
       ${skills.map((s) => `
@@ -115,7 +284,7 @@ function renderSkills(wrap) {
           <p class="lib-desc">${escapeHtml(s.description || 'No description.')}</p>
           <div class="lib-card-foot">
             <span class="settings-hint">v${escapeHtml(s.version || '?')}</span>
-            <button class="btn-secondary btn-sm" data-preview type="button">Preview</button>
+            <button class="btn-secondary btn-sm" data-preview type="button" aria-expanded="false">Preview</button>
             ${toggleSwitch(s)}
           </div>
           <div class="lib-skill-detail hidden" data-detail></div>
@@ -164,18 +333,24 @@ async function previewSkill(wrap, btn) {
   if (!detail.classList.contains('hidden')) {
     detail.classList.add('hidden');
     btn.textContent = 'Preview';
+    btn.setAttribute('aria-expanded', 'false');
     return;
   }
   btn.textContent = 'Hide';
+  btn.setAttribute('aria-expanded', 'true');
   detail.classList.remove('hidden');
+  if (detail.dataset.loaded || detail.getAttribute('aria-busy') === 'true') return;
+  detail.setAttribute('aria-busy', 'true');
   detail.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     const data = await (await apiFetch(`/skills/${encodeURIComponent(skillId)}`)).json();
+    if (!detail.isConnected) return;
     const skillMd = data.skill_md || data.content || 'No SKILL.md available.';
     // Simple risk scan: look for dangerous patterns
     const risks = scanSkillRisks(skillMd);
     detail.innerHTML = `
       <div class="lib-preview">
+        ${skillMetadata(data)}
         <h5>SKILL.md</h5>
         <pre class="lib-skill-md">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
         <h5>Risk scan (client-side, kept as-is)</h5>
@@ -187,36 +362,28 @@ async function previewSkill(wrap, btn) {
         <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
         <h5>Version pin</h5>
         <div class="lib-version-pin">
-          <input class="provider-key-input" data-pin-version placeholder="Pin version (e.g. 1.2.0)" value="${escapeHtml(data.pinned_version || '')}">
-          <button class="btn-secondary btn-sm" data-pin-save type="button">Pin</button>
+          <input class="provider-key-input" data-pin-version data-version-input placeholder="Pin version (e.g. 1.2.0)" aria-label="Skill pin version">
+          <button class="btn-secondary btn-sm" data-pin-save data-version-action="save" type="button">Pin</button>
         </div>
+        <p class="settings-hint" role="status" data-version-status></p>
       </div>`;
-    // Batch 5: server-side scan surfaces here too; failures are silent
-    // (pack cards have no single-skill directory to scan).
+    detail.dataset.loaded = '';
+    wireVersionEditor(detail, {
+      key: `skill:${skillId}`, saved: data.pinned_version || '', label: skillId,
+      submit: (version) => apiPost(`/skills/${encodeURIComponent(skillId)}/pin`, { version: version || null }),
+    });
+    const scanEl = detail.querySelector('[data-server-scan]');
     try {
       const scan = await (await apiPost(`/skills/${encodeURIComponent(skillId)}/scan`, {})).json();
-      const scanEl = detail.querySelector('[data-server-scan]');
-      if (scanEl) {
-        scanEl.innerHTML = scan.findings.length
-          ? `<ul class="lib-risks">${scan.findings.map((f) => `<li class="lib-risk-${f.severity}">${escapeHtml(f.severity)} · ${escapeHtml(f.file)}: ${escapeHtml(f.message)}</li>`).join('')}</ul>`
-          : '<p class="settings-hint">Server scan: no findings.</p>';
-      }
-    } catch { /* no server scan for this card */ }
-    detail.querySelector('[data-pin-save]').addEventListener('click', async () => {
-      const version = detail.querySelector('[data-pin-version]').value.trim();
-      try {
-        await apiFetch(`/skills/${encodeURIComponent(skillId)}/pin`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ version: version || null }),
-        });
-        showToast({ type: 'success', title: version ? `Pinned to v${version}` : 'Unpinned' });
-      } catch (err) {
-        showToast({ type: 'error', title: 'Pin failed', message: String(err?.message || err) });
-      }
-    });
+      if (!scanEl.isConnected) return;
+      scanEl.innerHTML = renderScan(scan);
+    } catch (err) {
+      if (scanEl.isConnected) scanEl.textContent = `Server scan unavailable. ${err?.message || String(err)}`;
+    }
   } catch (err) {
-    detail.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (detail.isConnected) detail.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
+  } finally {
+    detail.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -257,14 +424,21 @@ function wireImportLinks(el) {
 /** Batch 5: server-side scan findings, lockfile status, per-skill checks,
  * pack pins, stack-aware recommendations, and a dry-run install preview.
  * The client-side risk scan in previewSkill is kept as-is. */
-async function loadSkillsV2(wrap) {
+function loadSkillsV2(wrap) {
   const recEl = wrap.querySelector('#libRecommend');
   const packsEl = wrap.querySelector('#libPacksV2');
   const skillsEl = wrap.querySelector('#libIndividualSkills');
   if (!recEl || !packsEl || !skillsEl) return;
+  loadSkillRecommendations(recEl);
+  loadPackPins(packsEl);
+  loadIndividualSkills(skillsEl);
+  wireDryRunPreview(wrap);
+}
 
+async function loadSkillRecommendations(recEl) {
   try {
     const rec = await (await apiPost('/skills/recommend', {})).json();
+    if (!recEl.isConnected) return;
     recEl.innerHTML = `
       <h5>Stack-aware recommendations</h5>
       <p class="settings-hint">Detected stack: ${escapeHtml((rec.detected_stack || []).join(', ') || 'none')}</p>
@@ -273,17 +447,14 @@ async function loadSkillsV2(wrap) {
       </ul>`;
     wireImportLinks(recEl);
   } catch (err) {
-    recEl.innerHTML = `<p class="settings-hint">Recommendations unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (recEl.isConnected) recEl.textContent = `Recommendations unavailable. ${err?.message || String(err)}`;
   }
+}
 
-  let lockMap = {};
-  try {
-    const lock = await (await apiGet('/skills/lock')).json();
-    (lock.skills || []).forEach((s) => { lockMap[s.name] = s.status; });
-  } catch { /* lockfile optional */ }
-
+async function loadPackPins(packsEl) {
   try {
     const packs = await (await apiGet('/skills/packs')).json();
+    if (!packsEl.isConnected) return;
     packsEl.innerHTML = `
       <h5>Skill packs</h5>
       <div class="lib-grid">
@@ -291,98 +462,120 @@ async function loadSkillsV2(wrap) {
           <div class="lib-card" data-pack="${escapeHtml(p.name)}">
             <div class="lib-card-head"><strong>${escapeHtml(p.name)}</strong><span class="lib-kind">pack</span></div>
             <p class="lib-desc">${escapeHtml(p.description || '')}</p>
-            <p class="settings-hint">available v${escapeHtml(p.available_version || p.version || '?')} · pinned: ${escapeHtml(p.pinned_version || 'none')} · ${(p.skills || []).join(', ')}</p>
+            <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span> · ${escapeHtml((p.skills || []).join(', '))}</p>
             <div class="lib-version-pin">
-              <input class="provider-key-input" data-pack-pin placeholder="Pin version" value="${escapeHtml(p.pinned_version || '')}" aria-label="Pack pin version">
-              <button class="btn-secondary btn-sm" data-pack-pin-save type="button">Pin</button>
-              <button class="btn-secondary btn-sm" data-pack-unpin type="button">Unpin</button>
+              <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pack pin version">
+              <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button">Pin</button>
+              <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button">Unpin</button>
             </div>
+            <p class="settings-hint" role="status" data-version-status></p>
           </div>`).join('') || '<p class="settings-hint">No packs.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></p>'}
       </div>`;
     wireImportLinks(packsEl);
-    packsEl.querySelectorAll('[data-pack-pin-save]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const card = btn.closest('[data-pack]');
-        const version = card.querySelector('[data-pack-pin]').value.trim();
-        if (!version) return;
-        try {
-          await apiPost(`/skills/packs/${encodeURIComponent(card.dataset.pack)}/pin`, { version });
-          showToast({ type: 'success', title: `Pinned ${card.dataset.pack} to v${version}` });
-          loadSkillsV2(wrap);
-        } catch (err) {
-          showToast({ type: 'error', title: 'Pin failed', message: err?.message || String(err) });
-        }
+    const packByName = new Map(packs.map((pack) => [pack.name, pack]));
+    for (const card of packsEl.querySelectorAll('[data-pack]')) {
+      const pack = packByName.get(card.dataset.pack);
+      const path = `/skills/packs/${encodeURIComponent(pack.name)}/pin`;
+      wireVersionEditor(card, {
+        key: `pack:${pack.name}`, label: pack.name, saved: pack.pinned_version || '', allowEmpty: false,
+        submit: (version, clear) => clear ? apiDelete(path) : apiPost(path, { version }),
       });
-    });
-    packsEl.querySelectorAll('[data-pack-unpin]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const card = btn.closest('[data-pack]');
-        try {
-          await apiDelete(`/skills/packs/${encodeURIComponent(card.dataset.pack)}/pin`);
-          showToast({ type: 'success', title: `Unpinned ${card.dataset.pack}` });
-          loadSkillsV2(wrap);
-        } catch (err) {
-          showToast({ type: 'error', title: 'Unpin failed', message: err?.message || String(err) });
-        }
-      });
-    });
+    }
   } catch (err) {
-    packsEl.innerHTML = `<p class="settings-hint">Packs unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (packsEl.isConnected) packsEl.textContent = `Packs unavailable. ${err?.message || String(err)}`;
   }
+}
 
+async function loadIndividualSkills(skillsEl) {
+  const locks = apiGet('/skills/lock').then((response) => response.json())
+    .then((lock) => new Map((lock.skills || []).map((item) => [item.name, item.status])))
+    .catch(() => null);
   try {
     const skills = await (await apiGet('/skills')).json();
+    if (!skillsEl.isConnected) return;
     skillsEl.innerHTML = `
       <h5>Individual skills</h5>
+      <label>Search individual skills <input type="search" class="provider-key-input" data-search-skills></label>
+      <p class="settings-hint" role="status"></p>
       <div class="lib-grid">
         ${skills.map((s) => `
-          <div class="lib-card" data-ind-skill="${escapeHtml(s.id)}">
+          <div class="lib-card" data-ind-skill="${escapeHtml(s.id)}" data-lock-name="${escapeHtml(s.name)}"
+            data-skill-search="${escapeHtml([s.name, s.desc, ...(s.tags || [])].filter(Boolean).join(' ').toLowerCase())}">
             <div class="lib-card-head"><strong>${escapeHtml(s.name)}</strong>${kindBadge(s.cat)}</div>
             <p class="lib-desc">${escapeHtml(s.desc || '')}</p>
-            <p class="settings-hint">lock: ${escapeHtml(lockMap[s.id] || lockMap[s.name] || 'unlocked')}</p>
+            <p class="settings-hint" data-lock-status>Loading lock status…</p>
             <div class="lib-card-foot">
+              <button class="btn-secondary btn-sm" data-skill-metadata type="button">Skill details</button>
               <button class="btn-secondary btn-sm" data-skill-scan type="button">Server scan</button>
               <button class="btn-secondary btn-sm" data-skill-checks type="button">Run checks</button>
             </div>
             <div class="lib-skill-detail hidden" data-ind-detail></div>
           </div>`).join('') || '<p class="settings-hint">No individual skills.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></p>'}
       </div>`;
+    const search = skillsEl.querySelector('[data-search-skills]');
+    if (!search) return;
+    search.addEventListener('input', () => {
+      const term = search.value.trim().toLowerCase();
+      const cards = [...skillsEl.querySelectorAll('[data-ind-skill]')];
+      for (const card of cards) card.hidden = !card.dataset.skillSearch.includes(term);
+      const count = cards.filter((card) => !card.hidden).length;
+      skillsEl.querySelector('[role="status"]').textContent = term ? `${count} matching skills` : '';
+    });
     wireImportLinks(skillsEl);
-    skillsEl.querySelectorAll('[data-skill-scan]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const card = btn.closest('[data-ind-skill]');
-        const detail = card.querySelector('[data-ind-detail]');
-        detail.classList.remove('hidden');
-        detail.innerHTML = '<p class="settings-hint">Scanning…</p>';
-        try {
-          const data = await (await apiPost(`/skills/${encodeURIComponent(card.dataset.indSkill)}/scan`, {})).json();
-          detail.innerHTML = data.findings.length
-            ? `<ul class="lib-risks">${data.findings.map((f) => `<li class="lib-risk-${f.severity}">${escapeHtml(f.severity)} · ${escapeHtml(f.file)}: ${escapeHtml(f.message)}</li>`).join('')}</ul>`
-            : '<p class="settings-hint">Server scan: no findings.</p>';
-        } catch (err) {
-          detail.innerHTML = `<p class="team-error">Scan failed: ${escapeHtml(err?.message || String(err))}</p>`;
-        }
-      });
-    });
-    skillsEl.querySelectorAll('[data-skill-checks]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const card = btn.closest('[data-ind-skill]');
-        const detail = card.querySelector('[data-ind-detail]');
-        detail.classList.remove('hidden');
-        detail.innerHTML = '<p class="settings-hint">Checking…</p>';
-        try {
-          const data = await (await apiGet(`/skills/${encodeURIComponent(card.dataset.indSkill)}/checks`)).json();
-          detail.innerHTML = `<p class="settings-hint">passed ${data.passed} · failed ${data.failed} · skipped ${data.skipped}</p>
-            <ul class="lib-risks">${data.checks.map((c) => `<li>${escapeHtml(c.check)}: ${escapeHtml(c.status)}${c.detail ? ` — ${escapeHtml(c.detail)}` : ''}</li>`).join('')}</ul>`;
-        } catch (err) {
-          detail.innerHTML = `<p class="team-error">Checks failed: ${escapeHtml(err?.message || String(err))}</p>`;
-        }
-      });
-    });
+    const cards = [...skillsEl.querySelectorAll('[data-ind-skill]')];
+    cards.forEach(wireIndividualSkillActions);
+    const lockMap = await locks;
+    if (!skillsEl.isConnected) return;
+    for (const card of cards) {
+      const value = lockMap?.get(card.dataset.indSkill) || lockMap?.get(card.dataset.lockName) || 'unlocked';
+      card.querySelector('[data-lock-status]').textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
+    }
   } catch (err) {
-    skillsEl.innerHTML = `<p class="settings-hint">Skills unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (skillsEl.isConnected) skillsEl.textContent = `Skills unavailable. ${err?.message || String(err)}`;
   }
+}
 
+function wireIndividualSkillActions(card) {
+  const detail = card.querySelector('[data-ind-detail]');
+  const path = `/skills/${encodeURIComponent(card.dataset.indSkill)}`;
+  let revision = 0;
+  function wire(selector, loading, error, request, render) {
+    const button = card.querySelector(selector);
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      const selected = ++revision;
+      const isCurrent = () => detail.isConnected && selected === revision;
+      button.disabled = true;
+      detail.classList.remove('hidden');
+      detail.setAttribute('aria-busy', 'true');
+      detail.textContent = loading;
+      try {
+        const data = await (await request()).json();
+        if (isCurrent()) detail.innerHTML = render(data);
+      } catch (err) {
+        if (isCurrent()) detail.textContent = `${error}. ${err?.message || String(err)}`;
+      } finally {
+        button.disabled = false;
+        if (isCurrent()) detail.setAttribute('aria-busy', 'false');
+      }
+    });
+  }
+  wire('[data-skill-metadata]', 'Loading skill details…', 'Skill details unavailable', () => apiGet(path), skillMetadata);
+  wire('[data-skill-scan]', 'Scanning…', 'Scan failed', () => apiPost(`${path}/scan`, {}), renderScan);
+  wire('[data-skill-checks]', 'Checking…', 'Checks failed', () => apiGet(`${path}/checks`), (data) => `
+    <p class="settings-hint">Passed ${Number(data.passed)} · Failed ${Number(data.failed)} · Skipped ${Number(data.skipped)}</p>
+    <ul class="lib-risks">${data.checks.map((check) => `<li>${escapeHtml(check.check)} · ${escapeHtml(check.status)}
+      ${check.detail ? ` — ${escapeHtml(check.detail)}` : ''}</li>`).join('')}</ul>`);
+}
+
+function renderScan(scan) {
+  return scan.findings.length
+    ? `<ul class="lib-risks">${scan.findings.map((finding) => `<li class="lib-risk-${escapeHtml(finding.severity)}">
+      ${escapeHtml(finding.severity)} · ${escapeHtml(finding.file)} · ${escapeHtml(finding.message)}</li>`).join('')}</ul>`
+    : '<p class="settings-hint">Server scan found no issues.</p>';
+}
+
+function wireDryRunPreview(wrap) {
   wrap.querySelector('#libDryRunBtn')?.addEventListener('click', async () => {
     const source = wrap.querySelector('#libDryRunSource').value.trim();
     const out = wrap.querySelector('#libDryRunResult');
@@ -429,8 +622,8 @@ async function renderDrafts(wrap) {
 
 // --- MCP Servers ---
 
-function renderMcp(wrap) {
-  const servers = extensions.filter((e) => e.kind === 'mcp_server');
+function renderMcp(wrap, state) {
+  const servers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
     <p class="settings-hint">MCP servers expose tools to agents automatically once connected.</p>
     <div class="lib-list">
@@ -448,26 +641,17 @@ function renderMcp(wrap) {
         </div>`).join('') || '<p class="settings-hint">No MCP servers configured.</p>'}
     </div>`;
   wrap.querySelectorAll('[data-mcp]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const action = b.dataset.on === '1' ? 'enable' : 'disable';
-      try {
-        await apiPost(`/extensions/${encodeURIComponent(b.dataset.mcp)}/${action}`, {});
-        const ext = extensions.find((e) => e.name === b.dataset.mcp);
-        if (ext) ext.enabled = action === 'enable';
-        showToast({ type: 'success', title: `MCP server ${action}d` });
-        renderMcp(wrap);
-      } catch (err) {
-        showToast({ type: 'error', title: 'Failed', message: err?.message || String(err) });
-      }
-    });
+    b.addEventListener('click', () => changeExtension(wrap.closest('[data-library-state]'), b.dataset.mcp, b.dataset.on === '1'));
   });
+  syncExtensionControls();
 }
 
 // --- Extensions ---
 
 const KIND_OPTIONS = ['all', 'tool', 'skill', 'provider', 'capability', 'mcp_server'];
 
-function renderExtensions(wrap) {
+function renderExtensions(wrap, state) {
+  const { extensions, kindFilter } = state;
   const kinds = [...new Set(extensions.map((e) => e.kind).filter(Boolean))];
   const shown = extensions.filter((e) => kindFilter === 'all' || e.kind === kindFilter);
   wrap.innerHTML = `
@@ -491,8 +675,8 @@ function renderExtensions(wrap) {
         </div>`).join('') || '<p class="settings-hint">No extensions.</p>'}
     </div>`;
   wrap.querySelector('#libKindFilter')?.addEventListener('change', (ev) => {
-    kindFilter = ev.target.value;
-    renderExtensions(wrap);
+    state.kindFilter = ev.target.value;
+    renderExtensions(wrap, state);
   });
   wireToggles(wrap);
 }
@@ -512,6 +696,20 @@ const PROMPT_TEMPLATES = [
   { name: 'Test plan', body: 'Write a test plan for:\n\n{{feature}}\n\nCover happy path, edge cases, and failure modes.' },
   { name: 'Commit message', body: 'Write a conventional commit message for these changes:\n\n{{diff}}' },
 ];
+
+function skillMetadata(skill) {
+  const values = [
+    ['Version', skill.version],
+    ['Source', skill.src],
+    ['Compatibility', skill.compatibility || 'Undeclared'],
+    ['Model invocation', skill.model_invocation === false ? 'Disabled' : 'Follows the skill and application policy'],
+    ['Declared tools', (skill.allowed_tools || []).join(', ') || 'None declared'],
+    ['Dependencies', (skill.deps || []).join(', ') || 'None declared'],
+    ['Inputs', (skill.params || []).map((param) => `${param.n} (${param.t}${param.r ? ', required' : ''})`).join(', ') || 'None declared'],
+  ];
+  return '<dl>' + values.filter(([, value]) => value).map(([label, value]) =>
+    `<dt>${label}</dt><dd>${escapeHtml(String(value))}</dd>`).join('') + '</dl>';
+}
 
 function renderTemplates(wrap) {
   // UI-simplify: "Use in chat" reuses chat.js startNewChatWithText

@@ -239,3 +239,41 @@ def test_agent_run_streams_sse(tmp_path, monkeypatch):
     assert "text/event-stream" in r.headers["content-type"]
     assert '"kind": "thought"' in r.text
     assert '"kind": "end"' in r.text
+
+
+def test_agent_run_explicit_empty_tool_list(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend import code_agent
+
+    calls = []
+    blocked_tool = {
+        "id": "unexpected", "function": {"name": "web_search", "arguments": "{}"},
+    }
+
+    async def fake_llm(model_id, messages, tools, db):
+        calls.append(tools)
+        if len(calls) == 1:
+            message = {"tool_calls": [blocked_tool]}
+        else:
+            assert messages[-1]["tool_call_id"] == "unexpected"
+            assert "unavailable" in messages[-1]["content"]
+            message = {"content": "Draft complete."}
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    async def unexpected_tool(name, args):
+        pytest.fail(f"Tool-free run executed {name}")
+
+    monkeypatch.setattr(code_agent, "_llm_with_tools", fake_llm)
+    monkeypatch.setattr(code_agent, "_execute_tool", unexpected_tool)
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task: [])
+    client = _api_client(tmp_path, monkeypatch)
+    response = client.post("/api/agent/run", headers=_auth_headers(client), json={
+        "message": "Draft a note.",
+        "model": "openai::gpt-4o",
+        "tools": [],
+    })
+    assert response.status_code == 200
+    assert calls == [[], []]
+    assert "unavailable for the current Agent run" in response.text
+    assert '"kind": "answer", "content": "Draft complete."' in response.text

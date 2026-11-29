@@ -1,0 +1,326 @@
+import { apiFetch } from '../../shared/http.js';
+import { getDraftRecoveryPreference, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
+import { getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
+import { showTool, showToolSection } from '../tabs/tabs.js';
+import { readConnectorStatuses } from './sections.js';
+
+function readJson(path, signal) {
+  return apiFetch(path, { signal }).then((response) => response.json());
+}
+
+function listNames(target, names) {
+  const list = document.createElement('ul');
+  for (const name of names.slice(0, 6)) {
+    const item = document.createElement('li');
+    item.textContent = name;
+    list.append(item);
+  }
+  if (list.childElementCount) target.append(list);
+  if (names.length > 6) {
+    const remaining = document.createElement('p');
+    remaining.textContent = `Plus ${names.length - 6} more.`;
+    target.append(remaining);
+  }
+}
+
+function wireArchiveReview(details) {
+  const list = details.querySelector('[data-archive-review-list]');
+  const status = details.querySelector('[data-archive-review-status]');
+  let current;
+  async function load() {
+    current?.abort();
+    current = new AbortController();
+    const { signal } = current;
+    status.textContent = 'Checking archived conversations…';
+    list.replaceChildren();
+    try {
+      const data = await readJson('/privacy/archive-review', signal);
+      if (signal.aborted || !details.isConnected) return;
+      if (!Array.isArray(data.conversations)) throw new Error('Invalid archive review response.');
+      const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+      for (const conversation of data.conversations) {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        button.textContent = conversation.title || 'Untitled conversation';
+        button.addEventListener('click', async () => {
+          const { openChat } = await import('../sidebar/sidebar.js');
+          if (button.isConnected) openChat(conversation.id);
+        });
+        const date = new Date(conversation.review_at);
+        const labels = [];
+        if (conversation.project_name) labels.push(conversation.project_name);
+        if (Number.isFinite(date.getTime())) labels.push(`Review since ${dateFormat.format(date)}`);
+        const note = document.createElement('small');
+        note.textContent = labels.join(' · ');
+        row.append(button, note);
+        list.append(row);
+      }
+      status.textContent = data.conversations.length
+        ? data.more ? 'Showing the 50 oldest archives due for review.' : `${data.conversations.length} due for review.`
+        : 'No archived conversations are due for review.';
+    } catch {
+      if (!signal.aborted && details.isConnected) status.textContent = 'Could not load archive review.';
+    }
+  }
+  details.addEventListener('toggle', () => {
+    if (details.open) void load();
+    else current?.abort();
+  });
+  details.querySelector('[data-refresh-archive-review]').addEventListener('click', load);
+}
+
+function wireChatShareReview(details) {
+  const list = details.querySelector('[data-chat-share-list]');
+  const status = details.querySelector('[data-chat-share-status]');
+  const refresh = details.querySelector('[data-refresh-chat-shares]');
+  const previous = details.querySelector('[data-chat-shares-previous]');
+  const next = details.querySelector('[data-chat-shares-next]');
+  let offset = 0;
+  let requestedOffset = 0;
+  let nextOffset = null;
+  let read;
+  let revoking = false;
+
+  function syncControls() {
+    refresh.disabled = previous.disabled = next.disabled = Boolean(read) || revoking;
+    for (const button of list.querySelectorAll('button')) button.disabled = Boolean(read) || revoking;
+  }
+
+  async function revoke(share, button) {
+    if (read || revoking) return;
+    const hadFocus = document.activeElement === button;
+    revoking = true;
+    details.setAttribute('data-workspace-pending-action', '');
+    syncControls();
+    status.textContent = 'Revoking the public link…';
+    try {
+      const query = new URLSearchParams({ expected: share.id });
+      if (share.message_id) query.set('message_id', share.message_id);
+      await apiFetch(`/chats/${encodeURIComponent(share.chat_id)}/share?${query}`, { method: 'DELETE' });
+      if (!details.isConnected) return;
+      button.closest('li').remove();
+      await load(offset, 'Public link revoked.');
+    } catch (error) {
+      if (details.isConnected) status.textContent = error.message || 'Could not revoke the public link.';
+    } finally {
+      revoking = false;
+      details.removeAttribute('data-workspace-pending-action');
+      syncControls();
+      if (hadFocus && details.open && details.getClientRects().length && document.activeElement === document.body) {
+        (button.isConnected ? button : refresh).focus();
+      }
+    }
+  }
+
+  async function load(requested, notice = '') {
+    read?.abort();
+    const controller = new AbortController();
+    read = controller;
+    requestedOffset = requested;
+    syncControls();
+    status.textContent = 'Checking public links…';
+    list.setAttribute('aria-busy', 'true');
+    try {
+      const data = await readJson(`/privacy/chat-shares?offset=${requested}`, controller.signal);
+      if (controller.signal.aborted || !details.isConnected) return;
+      if (!Array.isArray(data.shares)) throw new Error('Invalid public link list.');
+      if (!data.shares.length && requested > 0) {
+        await load(Math.max(0, requested - 50), notice);
+        return;
+      }
+      offset = requested;
+      nextOffset = data.next_offset;
+      previous.hidden = offset === 0;
+      next.hidden = nextOffset == null;
+      list.replaceChildren();
+      for (const share of data.shares) {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        button.textContent = 'Revoke';
+        const conversation = share.title || 'Untitled conversation';
+        const messageDate = share.message_id ? new Date(share.message_at).toLocaleString() : '';
+        const speaker = share.message_role === 'assistant' ? 'Assistant' : 'User';
+        button.setAttribute('aria-label', share.message_id
+          ? `Revoke link for ${speaker.toLowerCase()} message in ${conversation}, ${messageDate}`
+          : `Revoke link for ${conversation}`);
+        button.addEventListener('click', () => revoke(share, button));
+        const title = document.createElement('strong');
+        title.textContent = share.message_id ? `${speaker} message in ${conversation}` : conversation;
+        const note = document.createElement('small');
+        note.textContent = [share.project_name, messageDate, `Expires ${new Date(share.expires_at).toLocaleString()}`]
+          .filter(Boolean).join(' · ');
+        row.append(title, note, button);
+        list.append(row);
+      }
+      const summary = data.shares.length ? `${data.shares.length} active links shown.` : 'No public links are active.';
+      status.textContent = [notice, summary].filter(Boolean).join(' ');
+    } catch {
+      if (!controller.signal.aborted && details.isConnected) {
+        status.textContent = [notice, 'Could not load public links. Refresh to try again.'].filter(Boolean).join(' ');
+      }
+    } finally {
+      if (read === controller) {
+        read = null;
+        list.removeAttribute('aria-busy');
+        syncControls();
+      }
+    }
+  }
+
+  async function navigate(requested) {
+    const hadFocus = details.contains(document.activeElement);
+    await load(requested);
+    if (hadFocus && details.open && details.getClientRects().length && document.activeElement === document.body) {
+      refresh.focus();
+    }
+  }
+
+  details.addEventListener('toggle', () => {
+    if (details.open && !revoking) void load(offset);
+    else if (!details.open) read?.abort();
+  });
+  refresh.addEventListener('click', () => navigate(requestedOffset));
+  previous.addEventListener('click', () => navigate(Math.max(0, offset - 50)));
+  next.addEventListener('click', () => navigate(nextOffset));
+}
+
+export function renderPrivacySection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title">Data overview</h3>
+    <button type="button" class="btn-secondary" data-privacy-refresh>Refresh overview</button>
+    <div class="privacy-overview-grid">
+      <section aria-label="Stored memories">
+        <h4>Stored memories</h4>
+        <div data-privacy-memories role="status"></div>
+        <button type="button" class="btn-secondary" data-privacy-open="memory">Manage memories</button>
+      </section>
+      <section aria-label="Project data">
+        <h4>Project data</h4>
+        <div data-privacy-current role="status"></div>
+        <div data-privacy-archived role="status"></div>
+        <button type="button" class="btn-secondary" data-privacy-open="projects">Open Projects</button>
+      </section>
+      <section aria-label="Service connections">
+        <h4>Service connections</h4>
+        <div data-privacy-connectors role="status"></div>
+        <div data-privacy-providers role="status"></div>
+        <div class="privacy-actions">
+          <button type="button" class="btn-secondary" data-privacy-open="connectors">Manage services</button>
+          <button type="button" class="btn-secondary" data-privacy-open="provider-keys">Manage provider keys</button>
+        </div>
+      </section>
+      <section aria-label="Data retention">
+        <h4>Data retention</h4>
+        <p class="settings-hint">Draft recovery stores text in this browser tab for the signed-in account. Extra Chat tabs also need workspace memory.</p>
+        <label><input type="checkbox" data-privacy-draft="chat"> Recover Chat drafts on reload</label>
+        <label><input type="checkbox" data-privacy-draft="documents"> Recover Documents drafts on reload</label>
+        <p class="settings-hint" data-privacy-storage role="status"></p>
+        <p class="settings-hint">Artifact pruning runs when you request it from Activity.</p>
+        <button type="button" class="btn-secondary" data-privacy-open="activity">Review artifact retention</button>
+        <details class="privacy-archive-review">
+          <summary>Review archived conversations</summary>
+          <p class="settings-hint">Open a conversation to review its history. Delete it from Chat history when you choose.</p>
+          <button type="button" class="btn-secondary" data-refresh-archive-review>Refresh archive review</button>
+          <p role="status" data-archive-review-status></p>
+          <ul data-archive-review-list></ul>
+        </details>
+        <details class="privacy-archive-review" data-chat-shares>
+          <summary>Review public conversation links</summary>
+          <p class="settings-hint">Revoking a link stops new visits to the snapshot.</p>
+          <button type="button" class="btn-secondary" data-refresh-chat-shares>Refresh public links</button>
+          <p role="status" data-chat-share-status></p>
+          <ul data-chat-share-list></ul>
+          <div class="privacy-actions">
+            <button type="button" class="btn-secondary" data-chat-shares-previous hidden>Previous public links</button>
+            <button type="button" class="btn-secondary" data-chat-shares-next hidden>Next public links</button>
+          </div>
+        </details>
+      </section>
+    </div>`;
+  container.append(wrap);
+  wireArchiveReview(wrap.querySelector('.privacy-archive-review'));
+  wireChatShareReview(wrap.querySelector('[data-chat-shares]'));
+
+  const drafts = [
+    { field: wrap.querySelector('[data-privacy-draft="chat"]'), read: getDraftRecoveryPreference, write: setDraftRecoveryEnabled },
+    { field: wrap.querySelector('[data-privacy-draft="documents"]'), read: getDocumentDraftRecoveryPreference,
+      write: setDocumentDraftRecoveryEnabled },
+  ];
+  const storageNote = wrap.querySelector('[data-privacy-storage]');
+  function syncDrafts() {
+    for (const { field, read } of drafts) {
+      const { available, enabled } = read();
+      field.disabled = !available;
+      field.checked = enabled;
+    }
+  }
+  for (const { field, write } of drafts) {
+    field.addEventListener('change', () => {
+      storageNote.textContent = write(field.checked)
+        ? 'Draft recovery preference updated.' : 'Could not update browser draft recovery.';
+      syncDrafts();
+    });
+  }
+  wrap.addEventListener('focusin', syncDrafts);
+  wrap.addEventListener('click', (event) => {
+    const destination = event.target.closest('[data-privacy-open]')?.dataset.privacyOpen;
+    if (destination === 'projects') showTool('knowledge.projects');
+    else if (destination === 'activity') showToolSection('work', 'activity');
+    else if (destination) showToolSection('settings', destination);
+  });
+
+  let current;
+  async function refresh() {
+    current?.abort();
+    current = new AbortController();
+    const { signal } = current;
+    syncDrafts();
+    const read = async (selector, label, get, render) => {
+      const target = wrap.querySelector(selector);
+      target.textContent = `Loading ${label}…`;
+      try {
+        const data = await get();
+        if (!signal.aborted && wrap.isConnected) render(target, data);
+      } catch {
+        if (!signal.aborted && wrap.isConnected) target.textContent = `Could not load ${label}.`;
+      }
+    };
+    const projects = (archived) => read(
+      archived ? '[data-privacy-archived]' : '[data-privacy-current]', archived ? 'archived projects' : 'active projects',
+      () => readJson(`/projects?archived=${archived}`, signal), (target, data) => {
+        if (!Array.isArray(data.projects)) throw new Error('Invalid projects response');
+        target.textContent = `${data.projects.length} ${archived ? 'archived' : 'active'} projects`;
+        listNames(target, data.projects.map(({ name }) => name).filter(Boolean));
+      },
+    );
+    await Promise.all([
+      read('[data-privacy-memories]', 'memory summary', () => readJson('/memory/stats', signal), (target, data) => {
+        if (!Number.isSafeInteger(data.total) || data.total < 0) throw new Error('Invalid memory summary');
+        target.textContent = `${data.total.toLocaleString()} saved memories on this installation`;
+        listNames(target, Object.entries(data.by_kind || {}).filter(([, count]) => Number.isSafeInteger(count) && count > 0)
+          .map(([kind, count]) => `${kind} · ${count.toLocaleString()}`));
+      }),
+      projects(false),
+      projects(true),
+      read('[data-privacy-connectors]', 'connected accounts', () => readConnectorStatuses({ signal }), (target, services) => {
+        const connected = services.filter(({ connected }) => connected === true).map(({ label }) => label);
+        target.textContent = connected.length ? 'Connected accounts' : 'No connected accounts.';
+        listNames(target, connected);
+      }),
+      read('[data-privacy-providers]', 'provider key status', () => readJson('/settings/providers', signal), (target, providers) => {
+        if (!Array.isArray(providers)) throw new Error('Invalid provider status');
+        const linked = providers.filter(({ linked }) => linked === true).map(({ label }) => label).filter(Boolean);
+        target.textContent = linked.length ? 'Model providers with configured keys' : 'No model provider keys configured.';
+        listNames(target, linked);
+      }),
+    ]);
+  }
+  wrap.querySelector('[data-privacy-refresh]').addEventListener('click', refresh);
+  return refresh();
+}

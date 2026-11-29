@@ -429,7 +429,8 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         await self.session.close()
 
     @patch("backend.api.websearch.web_search")
-    async def test_get_websearch_valid_query(self, mock_web_search):
+    @patch("backend.api.websearch.configured_search_provider", return_value="brave")
+    async def test_get_websearch_valid_query(self, mock_provider, mock_web_search):
         """Valid query calls websearch and returns formatted results."""
         mock_web_search.return_value = [
             MagicMock(title="Test", url="http://test.com", snippet="Test snippet")
@@ -437,9 +438,17 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
 
         from backend.api import get_websearch
 
-        # We can't easily test FastAPI route without TestClient,
-        # but we verify the function exists
-        self.assertTrue(callable(get_websearch))
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as stale:
+            await get_websearch("fixture query", 5, expected_search_provider="duckduckgo")
+        self.assertEqual(stale.exception.status_code, 409)
+        mock_web_search.assert_not_awaited()
+
+        result = await get_websearch("fixture query", 5, expected_search_provider="brave")
+        self.assertEqual(result["provider"], "brave")
+        self.assertEqual(result["results"], [{"title": "Test", "url": "http://test.com", "snippet": "Test snippet"}])
+        mock_web_search.assert_awaited_once_with("fixture query", max_results=5, provider="brave")
 
     @patch("backend.api.websearch.web_search")
     async def test_get_websearch_empty_query_422(self, mock_web_search):
@@ -735,7 +744,7 @@ class ChatManagementTests(unittest.TestCase):
 
         async def test():
             with self.assertRaises(HTTPException) as ctx:
-                await get_chat("nonexistent", mock_db)
+                await get_chat("nonexistent", mock_db, current_user=MagicMock(id="fixture-owner"))
             self.assertEqual(ctx.exception.status_code, 404)
             self.assertIn("Chat not found", ctx.exception.detail)
 
@@ -754,7 +763,7 @@ class ChatManagementTests(unittest.TestCase):
 
         async def test():
             with self.assertRaises(HTTPException) as ctx:
-                await delete_chat("nonexistent", mock_db)
+                await delete_chat("nonexistent", mock_db, current_user=MagicMock(id="fixture-owner"))
             self.assertEqual(ctx.exception.status_code, 404)
             self.assertIn("Chat not found", ctx.exception.detail)
 
@@ -770,9 +779,11 @@ class ChatManagementTests(unittest.TestCase):
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=mock_chat)
         mock_db.execute.return_value = mock_result
+        mock_db.scalars.return_value = MagicMock()
+        mock_db.scalars.return_value.all.return_value = []
 
         async def test():
-            await delete_chat("existing", mock_db)
+            await delete_chat("existing", mock_db, current_user=MagicMock(id="fixture-owner"))
             mock_db.delete.assert_called_once_with(mock_chat)
             mock_db.commit.assert_called_once()
 
@@ -781,6 +792,23 @@ class ChatManagementTests(unittest.TestCase):
 
 class FileUploadTestsCoverage(unittest.TestCase):
     """Tests for file upload validation (lines 322, 361-367)."""
+
+    def test_upload_file_caps_read_without_content_length(self):
+        import asyncio
+        from fastapi import HTTPException
+        from backend.api import upload_file
+
+        request = MagicMock(headers={})
+        file = MagicMock()
+        file.filename = "test.txt"
+        file.read = AsyncMock(return_value=b"x" * (1024 * 1024 + 1))
+        db = _make_mock_db()
+        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1):
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(upload_file(request, file, db))
+        self.assertEqual(error.exception.status_code, 413)
+        file.read.assert_awaited_once_with(1024 * 1024 + 1)
+        db.add.assert_not_called()
 
     def test_upload_file_malformed_content_length_header(self):
         """Malformed Content-Length header falls through to read-based check (line 322)."""
@@ -796,20 +824,17 @@ class FileUploadTestsCoverage(unittest.TestCase):
 
         mock_db = _make_mock_db()
 
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
-            with patch("backend.api.settings.UPLOAD_DIR", Path("/tmp/test_uploads")):
-                with patch("backend.api.truncate_preview", return_value="preview"):
-                    with patch("backend.api.extract_text", return_value="extracted"):
-                        with patch("backend.api.index_document"):
-                            # Need to mock the UUID and file writing
-                            with patch("backend.api.uuid.uuid4") as mock_uuid:
-                                mock_uuid.return_value.hex = "abc123"
-                                with patch("builtins.open", MagicMock()):
-                                    async def test():
-                                        result = await upload_file(mock_request, mock_file, mock_db)
-                                        self.assertIsNotNone(result.file_id)
-
-                                    asyncio.run(test())
+        with (
+            tempfile.TemporaryDirectory() as upload_dir,
+            patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
+            patch("backend.api_routes.files_routes._get_magic", return_value=None),
+            patch("backend.api_routes.files_routes.extract_text", return_value="extracted"),
+            patch("backend.api_routes.files_routes.index_document", return_value=1),
+        ):
+            with patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)):
+                result = asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
+            self.assertTrue(result.original_download_available)
+            self.assertEqual((Path(upload_dir) / f"{result.file_id}_test.txt").read_bytes(), b"small content")
 
     def test_upload_file_index_document_failure(self):
         """File indexing failure doesn't break upload - returns -1 (lines 364-365)."""
@@ -825,19 +850,18 @@ class FileUploadTestsCoverage(unittest.TestCase):
 
         mock_db = _make_mock_db()
 
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
-            with patch("backend.api.settings.UPLOAD_DIR", Path("/tmp/test_uploads")):
-                with patch("backend.api.truncate_preview", return_value="preview"):
-                    with patch("backend.api.extract_text", return_value="extracted"):
-                        with patch("backend.api.index_document", return_value=-1):
-                            with patch("backend.api.uuid.uuid4") as mock_uuid:
-                                mock_uuid.return_value.hex = "abc123"
-                                with patch("builtins.open", MagicMock()):
-                                    async def test():
-                                        result = await upload_file(mock_request, mock_file, mock_db)
-                                        self.assertIsNotNone(result.file_id)
-
-                                    asyncio.run(test())
+        with (
+            tempfile.TemporaryDirectory() as upload_dir,
+            patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
+            patch("backend.api_routes.files_routes._get_magic", return_value=None),
+            patch("backend.api_routes.files_routes.extract_text", return_value="extracted"),
+            patch("backend.api_routes.files_routes.index_document", return_value=-1) as indexer,
+        ):
+            with patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)):
+                result = asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
+            self.assertEqual(result.preview, "extracted")
+            self.assertTrue(result.original_download_available)
+            indexer.assert_called_once_with(result.file_id, "extracted", "test.txt")
 
 
 class RefreshModelsTestsCoverage(unittest.TestCase):

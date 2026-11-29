@@ -1,5 +1,5 @@
 """Wave-2 deep-read tests: Teams v2 + security execution + council +
-hook monitor + phone approval + Orca residue (worktrees).
+hook monitor + phone approval + teams residue (worktrees).
 
 All LLM-dependent engines run on injected fake completers — no model,
 no network, no Docker. The one live-API test patches the sandboxed

@@ -8,23 +8,23 @@ which stays the API-compatible loop. New code here is the portable
 mechanism only, ported from source-level reading, never a second engine:
 
 * ``loop`` — pi: steering queue + abort, parallel-vs-sequential tool
-  planning, structured compaction with branch resume; odysseus: a frozen
+  planning, structured compaction with branch resume; the turn contract: a frozen
   per-turn contract (required <= offered <= executable, no substitution).
-* ``approval`` — claw-code / coucou: async approval — a risky call waits
+* ``approval`` — the async approvals / the approvals tray: async approval — a risky call waits
   in the tray while the run continues with independent work; decisions
   arrive from chat or a paired LAN device through the same tray. The
   existing per-run approval policy + audit log are untouched.
-* ``sandbox`` — OpenHands portable idea: a per-run sandbox/worktree as
+* ``sandbox`` — the worktree sandbox portable idea: a per-run sandbox/worktree as
   the DEFAULT code-agent context, plus a verify-style exit gate that
   runs the project's own test command. Docker isolation is NOT claimed
   as verified here: where Docker is absent the workspace fallback from
   ``security_guardrails`` runs and its warning is always recorded.
-* ``orchestration`` — superpowers + mattpocock (subagent-per-task flow
+* ``orchestration`` — the task graph + mattpocock (subagent-per-task flow
   with blocking edges, fresh context per task, per-task + branch review),
-  munder-difflin hive mode (inbox-drain, critical-only escalation,
-  single-committer path), orca ask/gate nodes + worktree ownership
-  handoff, overmind "propose from evals" (propose, never silently apply).
-* ``drivers`` — PersonalJarvis dodaios: a RuntimeDriver protocol for
+  the teams design hive mode (inbox-drain, critical-only escalation,
+  single-committer path), teams ask/gate nodes + worktree ownership
+  handoff, the eval proposer "propose from evals" (propose, never silently apply).
+* ``drivers`` — the runtime driver the runtime driver: a RuntimeDriver protocol for
   supervised external agents (detect / start / health / kill / log-tail).
   Spawning is a library capability, deliberately NOT exposed as an
   arbitrary-command API endpoint (that would be unrestricted execution).

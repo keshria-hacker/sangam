@@ -15,7 +15,7 @@ export const PROVIDER_COLORS = {
   mistral: '#FF7000',
   gemini: '#4285F4',
   ollama: '#9A9A9A',
-  omniroute: '#22C55E',
+  gateway: '#22C55E',
 };
 
 // File extension to icon/color mapping
@@ -48,11 +48,11 @@ export const SUPPORTED_FILE_EXTENSIONS = Object.keys(FILE_ICON_MAP);
 
 // Code highlighting themes
 export const CODE_THEME_URLS = {
-  'github-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css',
+  'github-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/github-dark.min.css',
   'atom-one-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css',
   'nord': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/nord.min.css',
   'dracula': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/dracula.min.css',
-  'github': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css',
+  'github': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/github.min.css',
 };
 
 // Toast types

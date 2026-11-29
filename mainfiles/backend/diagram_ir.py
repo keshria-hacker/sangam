@@ -1,11 +1,11 @@
-"""Diagram JSON-Schema IR (archify's pattern, not its product).
+"""Diagram JSON-Schema IR (typed diagram IR's pattern, not its product).
 
 One IR — ``architecture`` only — with strict validation, annotated
 fixable errors (never silent failures), a canonical diff, and
 measured-vs-illustrative evidence pinned to a git revision, generated
 FROM the code graph so Sangam diagrams are measured by default.
 
-Deliberately out of scope (say so, don't approximate): archify's
+Deliberately out of scope (say so, don't approximate): typed diagram IR's
 11 renderers, brand system, and locale system. Rendering stays in
 Sangam's existing Mermaid frontend; this module owns the IR contract.
 
@@ -192,7 +192,7 @@ def _canonical(doc: dict) -> str:
 
 
 def diagram_diff(old: dict, new: dict) -> dict:
-    """Canonical diff (archify's delta pattern, comparator v1):
+    """Canonical diff (typed diagram IR's delta pattern, comparator v1):
     added/removed/changed components and connections by id."""
     def _by_id(items: list) -> dict:
         return {c["id"]: c for c in items if isinstance(c, dict) and "id" in c}
@@ -212,6 +212,19 @@ def diagram_diff(old: dict, new: dict) -> dict:
                             "changed": sorted(changed_e)}}
 
 
+def _files_tracked(repo_root: Path, rels: list[str]) -> bool:
+    """True when at least one of ``rels`` (paths relative to repo_root)
+    is tracked in the git repo containing repo_root."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo_root), "ls-files", "--", *rels],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(out.stdout.strip())
+
+
 def _git_revision(repo_root: Path) -> str | None:
     try:
         out = subprocess.run(["git", "--no-replace-objects", "rev-parse", "HEAD"],
@@ -225,7 +238,7 @@ def _git_revision(repo_root: Path) -> str | None:
 
 def _git_blob_lines(repo_root: Path, revision: str, path: str) -> int | None:
     """Line count of a path at a pinned revision, via local git blobs
-    only (no network — archify's repository-evidence idea)."""
+    only (no network — typed diagram IR's repository-evidence idea)."""
     try:
         out = subprocess.run(
             ["git", "--no-replace-objects", "cat-file", "-p", f"{revision}:{path}"],
@@ -323,6 +336,15 @@ def diagram_from_code_graph(graph: dict, repo_root: Path | str | None = None,
                                 "to": tgt, "label": variant, "variant": variant}
     # Connection ids must match the id pattern: conn_0 is fine ([A-Za-z] start).
     revision = _git_revision(Path(repo_root)) if repo_root else None
+    if revision and repo_root:
+        # A git revision only pins evidence when the repo is THIS code's
+        # repo: at least one graphed file must be tracked in it. Without
+        # this guard, any enclosing repository (e.g. a repo-initialized
+        # home directory above a temp workspace) would falsely upgrade
+        # untracked scaffolds to "measured".
+        rels = [n["path"] for n in graph.get("file_nodes") or []][:20]
+        if rels and not _files_tracked(Path(repo_root), rels):
+            revision = None
     evidence = "measured" if revision else "illustrative"
     doc = {
         "schema_version": SCHEMA_VERSION, "diagram_type": DIAGRAM_TYPE,
@@ -338,11 +360,11 @@ def diagram_from_code_graph(graph: dict, repo_root: Path | str | None = None,
 
 
 # ================================================================ Batch 11
-# Typed IR family (archify salvage: 11 schema types -> Sangam's small
+# Typed IR family (typed diagram IR salvage: 11 schema types -> Sangam's small
 # family). Architecture above is unchanged; these types share the same
 # contract shape: schema_version, diagram_type, meta (title + evidence),
 # then type-specific collections. Every type enforces the evidence rule
-# archify states: a diagram claiming "measured" without a pinned 40-hex
+# typed diagram IR states: a diagram claiming "measured" without a pinned 40-hex
 # revision fails validation (fixable: pin it or relabel illustrative).
 # ================================================================
 
@@ -550,7 +572,7 @@ def _validate_typed(doc: dict) -> list[dict]:
 
 
 def erd_junctions(doc: dict) -> list[str]:
-    """Tables that are junctions (archify rule): every column carries
+    """Tables that are junctions (typed diagram IR rule): every column carries
     pk/fk and at least two columns are fk."""
     out = []
     for table in (doc.get("tables") or []):

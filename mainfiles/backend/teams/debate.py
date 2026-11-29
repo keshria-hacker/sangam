@@ -1,8 +1,8 @@
 """
-teams/debate.py — Capped persona debate (MiroFish substitute, NOT the
+teams/debate.py — Capped persona debate (the debate engine substitute, NOT the
 swarm).
 
-MiroFish's whole product — OASIS + Zep Cloud social simulation with
+the debate engine's whole product — OASIS + Zep Cloud social simulation with
 per-agent-per-round LLM calls, thousands of agents — does NOT belong
 in Sangam. What is portable is the small idea underneath it: personas
 with persistent identity driving multi-round exchanges, then a
@@ -81,7 +81,7 @@ MAX_SCENARIO_VARIABLES = 3
 
 
 def position_ledger(transcript: list[dict[str, Any]]) -> dict[str, Any]:
-    """Per-persona position ledger (MiroFish portable idea, capped).
+    """Per-persona position ledger (the debate engine portable idea, capped).
 
     A persona's stated positions are carried as a compact ledger so a
     later round cannot silently contradict an earlier one: each entry

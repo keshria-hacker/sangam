@@ -1,5 +1,5 @@
 """
-memory/graph.py — Batch 4: entity + temporal graph (MemPalace-style),
+memory/graph.py — Batch 4: entity + temporal graph (Sangam-native),
 plus Wave-2 deep-knowledge hardening.
 
 Validity windows, not overwrites: adding a relation with the same
@@ -9,7 +9,7 @@ NULL means the relation is currently true. Timelines therefore show
 open + closed rows ordered by valid_from — "what changed" queries
 work without losing history.
 
-Wave-2 hardening (MemPalace + Hindsight ports, algorithms only):
+Wave-2 hardening (observation-ledger algorithms, Sangam-native):
 
 * Predicate normalization (``"Lives In"`` -> ``"lives_in"``) so the
   same relation spelled differently does not fork into parallel rows.
@@ -142,7 +142,7 @@ def relation_out(row: MemoryRelation) -> dict:
 
 def decayed_confidence(confidence: float, age_days: float,
                        half_life_days: float = 90.0) -> float:
-    """Batch 9 (graphify/shannon narrow gap): edge confidence decay.
+    """Batch 9 (the code graph/the no-evidence-no-claim rule narrow gap): edge confidence decay.
     A relation's confidence halves every ``half_life_days`` of age
     (exponential decay, floored at 0.05 so old edges fade but never
     vanish silently). Pure function — callers decide whether the
@@ -335,7 +335,7 @@ async def supersede(
     db: AsyncSession, user_id: str, subject: str, predicate: str, object_: str,
     confidence: float | None = None, source_ref: str = "",
 ) -> tuple[MemoryRelation | None, MemoryRelation]:
-    """Atomic close-and-reopen at one shared instant (MemPalace
+    """Atomic close-and-reopen at one shared instant (shared-instant
     ``supersede()``): the old open triple is closed and the new one
     opened at the same ``now``, so as-of queries return only the
     successor at and after that instant. Returns (old, new)."""

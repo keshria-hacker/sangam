@@ -1,5 +1,5 @@
 """
-backend.analytics — opt-in local-first usage analytics (openpanel-style).
+backend.analytics — opt-in local-first usage analytics (the analytics feed-style).
 
 Events stay in the local SQLite DB; the dashboard shows aggregates only.
 Gated by FEATURE_ANALYTICS (default off).

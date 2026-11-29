@@ -95,6 +95,28 @@ async def test_record_event_no_user_noop(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_record_event_requires_boolean_opt_in(tmp_path):
+    import json
+
+    from backend.models import UserPreference
+
+    maker = await _db_session(tmp_path)
+    async with maker() as db:
+        uid = await _make_user(db, "analytics_consent")
+        await db.commit()
+        assert not await record_event(db, uid, ae.MESSAGE_SENT, {})
+        pref = UserPreference(user_id=uid, settings_json="{}")
+        db.add(pref)
+        for value in ("false", "true", 1, False, None):
+            pref.settings_json = json.dumps({"analyticsOptIn": value})
+            await db.commit()
+            assert not await record_event(db, uid, ae.MESSAGE_SENT, {})
+        pref.settings_json = json.dumps({"analyticsOptIn": True})
+        await db.commit()
+        assert await record_event(db, uid, ae.MESSAGE_SENT, {})
+
+
+@pytest.mark.asyncio
 async def test_get_stats_aggregates(tmp_path):
     maker = await _db_session(tmp_path)
     async with maker() as db:

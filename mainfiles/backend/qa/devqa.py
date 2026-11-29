@@ -7,7 +7,7 @@ live model run, a container, a VM, or an external push service.
 Design rule from the brief: combine overlapping repos into single
 surfaces, never one button per repo, and never fake data. Where a
 source repo's headline feature is excluded by the standing guardrails
-(exploit payloads, autonomous pentesting, model decensoring, a PaaS
+(exploit payloads, autonomous security-testinging, model decensoring, a PaaS
 clone, QEMU guests, Windows registry mutation), the exclusion is
 recorded in EXCLUDED_CATEGORIES / docs/REPO_COVERAGE.md, not silently
 dropped.
@@ -27,7 +27,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 # ---------------------------------------------------------------------------
-# 1. Workflow node catalogue + Dify-style app templates (langflow + dify)
+# 1. Workflow node catalogue + workflow depth-style app templates (node catalogue + workflow depth)
 # ---------------------------------------------------------------------------
 # The catalogue describes the CLOSED node set the engine actually runs
 # (workflows.NODE_TYPES, plus the Batch 12 human_input node). It does not
@@ -64,9 +64,9 @@ NODE_CATALOGUE: dict[str, dict] = {
     "extract": {"inputs": ["pattern? or json_path", "source?"], "outputs": ["matches"],
                 "desc": "Regex named groups or a JSON path over a previous output."},
     "prompt_transform": {"inputs": ["system?", "user?", "template?"], "outputs": ["prompt parts"],
-                         "desc": "Render system/user prompt parts (open-webui pipe shape, Sangam-native)."},
+                         "desc": "Render system/user prompt parts (open chat platform patterns pipe shape, Sangam-native)."},
     "human_input": {"inputs": ["prompt", "fields?"], "outputs": ["submitted value"],
-                    "desc": "Dify-style human-in-the-loop: the run pauses with status "
+                    "desc": "workflow depth-style human-in-the-loop: the run pauses with status "
                            "awaiting_input until the user submits, then resumes. "
                            "Resume replays the workflow from its original input "
                            "(documented limitation: non-idempotent nodes re-run)."},
@@ -136,7 +136,7 @@ def workflow_template(name: str) -> dict | None:
             "definition": json.loads(json.dumps(tpl["definition"]))}
 
 
-# Variable-pool validation (dify variable scoping, Sangam-native).
+# Variable-pool validation (workflow depth variable scoping, Sangam-native).
 # Allowed template roots: input.*, nodes.<known-id>.*, system.*, env.*,
 # and (inside loop nodes) item / item_index. Anything else is an error
 # at validation time, not a silent "" at runtime.
@@ -198,7 +198,7 @@ def validate_template_variables(definition: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# 2. Spec depth (spec-kit): constitution + story priority / MVP mode
+# 2. Spec depth (the spec chain): constitution + story priority / MVP mode
 # ---------------------------------------------------------------------------
 
 def parse_constitution(text: str) -> dict:
@@ -234,7 +234,7 @@ def constitution_check(plan: str, constitution_text: str) -> dict:
     A principle counts as addressed when the plan shares at least one
     content word (5+ letters) with it. This is NOT a semantic proof —
     it catches plans that never mention a principle at all, which is
-    the failure spec-kit's constitution check exists to prevent.
+    the failure the spec chain's constitution check exists to prevent.
     """
     parsed = parse_constitution(constitution_text)
     if parsed["errors"]:
@@ -281,11 +281,11 @@ def mvp_order(items: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# 3. Crawl depth (crawl4ai): strategies, scorers, filters, chunking, graph
+# 3. Crawl depth (the crawl toolkit): strategies, scorers, filters, chunking, graph
 # ---------------------------------------------------------------------------
 
 def order_frontier(scored: list[dict], strategy: str) -> list[dict]:
-    """Order a crawl frontier crawl4ai-style.
+    """Order a crawl frontier the crawl toolkit-style.
 
     scored: [{url, score}]. bfs keeps discovery order, dfs reverses it
     (depth-first visits the most recently discovered link first),
@@ -323,7 +323,7 @@ _CONTENT_EXTS = (".pdf", ".zip", ".exe", ".dmg", ".mp4", ".mp3", ".bin")
 
 
 def apply_filters(urls: list[str], filters: list[dict], seed_host: str) -> list[str]:
-    """FilterChain (crawl4ai filters.py shape): content_type excludes
+    """FilterChain (the crawl toolkit filters.py shape): content_type excludes
     binary extensions before fetch; domain keeps same-host only;
     keyword keeps URLs containing any listed keyword. Unknown filter
     kinds are rejected, not ignored."""
@@ -391,7 +391,7 @@ def link_graph(pages: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 4. Guarded security depth (pentest-agents + hackingtool + strix + ECC)
+# 4. Guarded security depth (the security workflow + hackingtool + the sandbox gate + ECC)
 # ---------------------------------------------------------------------------
 
 EXCLUDED_CATEGORIES = {
@@ -415,7 +415,7 @@ def reject_excluded_categories(categories: list[str]) -> list[str]:
 
 
 def validate_scope_file(scope: dict) -> dict:
-    """Validate a pentest-agents-style scope file.
+    """Validate a the security workflow-style scope file.
 
     Shape: {domains: ["*.example.com", "example.com"], cidrs: ["10.0.0.0/8"],
     excluded: ["admin.example.com"], reason: str}. At least one domain
@@ -500,7 +500,7 @@ def cvss_guard(finding: dict) -> list[str]:
 
 
 def coverage(discovered: int, probed: int) -> dict:
-    """Coverage ledger (strix): probed vs discovered, computed — never
+    """Coverage ledger (the sandbox gate): probed vs discovered, computed — never
     asserted. Zero discovered means undefined, not 100%."""
     if discovered <= 0:
         return {"discovered": 0, "probed": probed, "percent": None,
@@ -510,7 +510,7 @@ def coverage(discovered: int, probed: int) -> dict:
 
 
 def sandbox_gates(docker_available: bool, allow_fallback: bool) -> dict:
-    """Quickemu-style pre-flight gates, failing closed (quickemu §15):
+    """pre-flight gates-style pre-flight gates, failing closed (pre-flight gates §15):
     with Docker unavailable and fallback disallowed, an active run
     fails with docker_unavailable instead of silently running in the
     workspace. Passive recon never needs the sandbox."""
@@ -562,15 +562,15 @@ def tool_availability(entries: list[dict], probe) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# 5. Testing/QA depth (keploy + tester-army-e2e + js-best-practices + harper)
+# 5. Testing/QA depth (cassette tests + tagged e2e + JS testing discipline + deterministic lint)
 # ---------------------------------------------------------------------------
 
 SENSITIVE_HEADERS = {"authorization", "cookie", "x-api-key", "x-csrf-token"}
 
 
 def cassette_to_pytest(cassette: dict) -> dict:
-    """Keploy-inspired test generation from a recorded cassette — but
-    with the safety keploy's product surface lacks in Sangam: the
+    """cassette tests-inspired test generation from a recorded cassette — but
+    with the safety cassette tests's product surface lacks in Sangam: the
     generated case is RETURNED FOR REVIEW, never written to tests/
     automatically, and any cassette carrying a sensitive header is
     rejected at generation time, not redacted after the fact.
@@ -658,7 +658,7 @@ def lint_js_source(source: str, filename: str = "") -> list[dict]:
     return findings
 
 
-# Harper-style additions to writing_lint (wired into the existing
+# deterministic lint-style additions to writing_lint (wired into the existing
 # /quality/lint route by extending lint_text, not a second linter).
 _A_AN_EXCEPTIONS = {"hour", "honest", "honour", "honor", "heir", "herb"}
 _COMMON_TYPOS = {
@@ -671,7 +671,7 @@ _DOUBLE_COMPARATIVES = re.compile(r"\b(more|most)\s+(better|best|worse|worst|fas
 
 
 def extra_writing_issues(text: str, word_iter) -> list[dict]:
-    """Harper-shaped deterministic rules missing from writing_lint:
+    """deterministic-rule deterministic rules missing from writing_lint:
     a/an agreement, double comparatives, common typos. Each returns a
     span + suggestion, exactly like the existing rules."""
     issues = []
@@ -725,7 +725,7 @@ def suite_report(counts: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 6. Platform/health (coolify hygiene + openpanel + winutil safe half)
+# 6. Platform/health (the service-health dashboard hygiene + the analytics feed + platform checks safe half)
 # ---------------------------------------------------------------------------
 
 HEALTH_ACTIONS = {
@@ -745,7 +745,7 @@ HEALTH_ACTIONS = {
 
 
 def health_action_catalog() -> list[dict]:
-    """Winutil catalogue shape, Sangam-safe half only: every action
+    """platform checks catalogue shape, Sangam-safe half only: every action
     declares risk + reversibility up front. An action without a declared
     undo is refused by the route (see devqa_routes). No OS registry,
     debloat, AppX, or winget action exists here, by design."""
@@ -775,7 +775,7 @@ def uptime_summary(checks: list[dict]) -> dict:
             "percent": round(100.0 * up / len(checks), 1)}
 
 
-# OpenPanel-style event taxonomy: declared events only.
+# the analytics feed-style event taxonomy: declared events only.
 EVENT_TAXONOMY: dict[str, list[str]] = {
     "chat_started": ["destination"],
     "workflow_run": ["workflow_id", "status"],
@@ -819,7 +819,7 @@ def funnel(events: list[dict], steps: list[str]) -> list[dict]:
     return out
 
 
-# Gotify-shaped notification centre: webhook-in + in-app inbox only.
+# webhook inbox-shaped notification centre: webhook-in + in-app inbox only.
 # No external push service is claimed (no FCM/APNs/WebPush here).
 def webhook_notification(payload: dict, expected_secret: str | None) -> dict:
     """Accept a webhook notification. A configured secret must match;
@@ -837,18 +837,18 @@ def webhook_notification(payload: dict, expected_secret: str | None) -> dict:
             "source": payload.get("source") or "webhook", "read": False}
 
 
-# Quickemu-style VM launch PROFILES: documented external-tool configs
+# pre-flight gates-style VM launch PROFILES: documented external-tool configs
 # only. Sangam never launches a VM, never claims a hypervisor, and the
 # profile states its own prerequisite in plain language.
 VM_PROFILES = [
     {"id": "ubuntu-desktop", "os": "Ubuntu Desktop",
-     "tool": "quickemu (installed separately, not by Sangam)",
-     "notes": "Run `quickget ubuntu` then `quickemu --vm ubuntu.conf` on a machine "
+     "tool": "pre-flight gates (installed separately, not by Sangam)",
+     "notes": "Run `quickget ubuntu` then `pre-flight gates --vm ubuntu.conf` on a machine "
               "with QEMU installed. Sangam only stores this profile text.",
      "preflight": ["QEMU installed", "KVM available or software emulation accepted",
                    "enough disk for the guest image"]},
     {"id": "windows-11", "os": "Windows 11",
-     "tool": "quickemu (installed separately, not by Sangam)",
+     "tool": "pre-flight gates (installed separately, not by Sangam)",
      "notes": "Windows guests need TPM/secure-boot support in QEMU and a licensed "
               "Windows image you provide yourself. Sangam never launches a VM "
               "and never downloads or licenses an OS image for you.",
@@ -861,11 +861,11 @@ def vm_profiles() -> list[dict]:
     return json.loads(json.dumps(VM_PROFILES))
 
 
-# Winutil safe half: READ-ONLY system checks + documented tweaks.
+# platform checks safe half: READ-ONLY system checks + documented tweaks.
 # Nothing here is executed by the Sangam server. The user runs a check
 # on their own Windows machine; a tweak is documentation until the user
 # applies it themselves, with a snapshot/undo note attached.
-WINUTIL_CATALOG = [
+PLATFORM_CHECKS_CATALOG = [
     {"id": "win-disk-space", "kind": "check", "os": "windows",
      "desc": "Report free disk space per drive (read-only).",
      "run_by": "user on their Windows machine",
@@ -884,7 +884,7 @@ WINUTIL_CATALOG = [
 
 
 # ---------------------------------------------------------------------------
-# 7. Chat parity (anything-llm / LibreChat / open-webui, generic shapes)
+# 7. Chat parity (shared chat shapes / chat decorations / open chat platform patterns, generic shapes)
 # ---------------------------------------------------------------------------
 # Deliberately generic: chat folders, a prompt-template library, and
 # shareable model presets. Multi-user, teams, SSO, shared chats, and

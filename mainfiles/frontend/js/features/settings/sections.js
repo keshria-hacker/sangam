@@ -2,17 +2,18 @@
  * Settings custom sections — migrated from the deleted legacy settings modal
  * (Phase 8 B2). These render below the schema-driven rows in their category:
  *
- * - 'models'    → provider keys manager + OmniRoute gateway + routes UI
+ * - 'models'    → provider keys manager + smart gateway + routes UI
  * - 'knowledge' → memory list (delegates to memory-ui.js)
  * - 'voice'     → voice settings (delegates to voice.js)
  * - 'workspace' → feature toggles
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 import { loadProvidersAndModels } from '../models/models.js';
 import { getSetting } from '../../shared/settings_store.js';
+import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from '../knowledge/research.js';
 
 console.log('[Module] settings/sections.js loaded');
 
@@ -20,27 +21,24 @@ console.log('[Module] settings/sections.js loaded');
 // Provider keys (was: settings.js loadAndRenderProviderKeys)
 // ---------------------------------------------------------------------------
 
-const FALLBACK_PROVIDERS = [
-  'anthropic', 'openai', 'nvidia', 'together', 'groq',
-  'openrouter', 'deepseek', 'mistral', 'gemini', 'omniroute',
-];
+export const PROVIDER_KEY_LABELS = {
+  anthropic: 'Anthropic', openai: 'OpenAI', nvidia: 'NVIDIA NIM',
+  together: 'Together AI', groq: 'Groq', openrouter: 'OpenRouter',
+  deepseek: 'DeepSeek', mistral: 'Mistral', gemini: 'Gemini',
+  gateway: 'Smart gateway',
+};
 
 function providerLabel(pid) {
-  const labels = {
-    anthropic: 'Anthropic', openai: 'OpenAI', nvidia: 'NVIDIA NIM',
-    together: 'Together AI', groq: 'Groq', openrouter: 'OpenRouter',
-    deepseek: 'DeepSeek', mistral: 'Mistral', gemini: 'Gemini',
-    omniroute: 'OmniRoute',
-  };
-  return labels[pid] || pid;
+  return Object.hasOwn(PROVIDER_KEY_LABELS, pid) ? PROVIDER_KEY_LABELS[pid] : pid;
 }
 
-export async function renderProviderKeysSection(container) {
+export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key"></i> Provider API keys</h3>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
+  if (drafts.size) setWorkspaceDraftStatus(wrap, true);
   const list = wrap.querySelector('[data-pk-list]');
 
   let keys = [];
@@ -51,9 +49,10 @@ export async function renderProviderKeysSection(container) {
     keys = [];
     showToast({ type: 'info', title: 'Provider keys', message: 'Backend unavailable — showing manual entry boxes.' });
   }
+  if (!wrap.isConnected) return;
 
-  const entries = keys.length ? keys : FALLBACK_PROVIDERS.map((pid) => ({
-    provider_id: pid, label: providerLabel(pid), linked: false, masked_key: null,
+  const entries = keys.length ? keys : Object.entries(PROVIDER_KEY_LABELS).map(([pid, label]) => ({
+    provider_id: pid, label, linked: false, masked_key: null,
   }));
 
   list.innerHTML = entries.map((k) => {
@@ -66,7 +65,7 @@ export async function renderProviderKeysSection(container) {
         <span class="provider-dot" style="--dot-color:${color}"></span>
         <span class="provider-label">${escapeHtml(k.label || providerLabel(pid))}</span>
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
-        <input type="password" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
+        <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
         <button class="icon-btn save-key-btn" title="${linked ? 'Replace key' : 'Save key'}" aria-label="${linked ? 'Replace key' : 'Save key'}" data-provider="${escapeHtml(pid)}">
           <i class="fa-solid ${linked ? 'fa-pen' : 'fa-check'}"></i>
@@ -75,42 +74,69 @@ export async function renderProviderKeysSection(container) {
         ${linked ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
       </div>`;
   }).join('');
+  for (const input of list.querySelectorAll('input[data-provider]')) {
+    if (drafts.has(input.dataset.provider)) input.value = drafts.get(input.dataset.provider);
+  }
+  drafts.clear();
+  const currentDrafts = () => new Map([...list.querySelectorAll('input[data-provider]')]
+    .filter((input) => input.value.trim()).map((input) => [input.dataset.provider, input.value]));
+  const updateDraftMarker = () => setWorkspaceDraftStatus(wrap,
+    [...list.querySelectorAll('input[data-provider]')].some((input) => input.value.trim()));
+  list.addEventListener('input', updateDraftMarker);
+  updateDraftMarker();
+  const setPending = (pending) => {
+    wrap.toggleAttribute('data-workspace-pending-action', pending);
+    for (const button of list.querySelectorAll('.save-key-btn, .remove-key-btn')) button.disabled = pending;
+  };
+  const refreshRows = async () => {
+    loadProvidersAndModels().catch(() => {});
+    if (!wrap.isConnected) return;
+    const remaining = currentDrafts();
+    wrap.remove();
+    await renderProviderKeysSection(container, remaining);
+  };
 
   list.querySelectorAll('.save-key-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
       const pid = btn.dataset.provider;
-      const input = list.querySelector(`.provider-key-input[data-provider="${pid}"]`);
+      const input = btn.closest('.provider-status-row').querySelector('input[data-provider]');
       const value = input.value.trim();
       if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      setPending(true);
       try {
         await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ api_key: value }),
         });
+        if (input.value.trim() === value) input.value = '';
+        updateDraftMarker();
         showToast({ type: 'success', title: 'Provider linked', message: `${providerLabel(pid)} is ready to use.` });
-        await loadProvidersAndModels();
-        wrap.remove();
-        renderProviderKeysSection(container);
+        await refreshRows();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not save key', message: err?.message || String(err) });
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+      } finally {
+        setPending(false);
       }
     });
   });
 
   list.querySelectorAll('.remove-key-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      setPending(true);
       const pid = btn.dataset.provider;
       try {
         await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, { method: 'DELETE' });
         showToast({ type: 'info', message: `${providerLabel(pid)} key removed.` });
-        await loadProvidersAndModels();
-        wrap.remove();
-        renderProviderKeysSection(container);
+        await refreshRows();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not remove key', message: err?.message || String(err) });
+      } finally {
+        setPending(false);
       }
     });
   });
@@ -133,47 +159,105 @@ export async function renderProviderKeysSection(container) {
   });
 }
 
+export async function readConnectorStatuses({ signal } = {}) {
+  const data = await (await apiFetch('/connectors', { signal })).json();
+  if (!Array.isArray(data.connectors)) throw new Error('Invalid connected services response');
+  return data.connectors.filter((item) =>
+    typeof item?.name === 'string' && item.name && typeof item.label === 'string' && item.label);
+}
+
 /** Phase 5: OAuth connectors list (Settings > Models, under provider keys). */
 export async function renderConnectorsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-plug"></i> OAuth connectors</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-plug" aria-hidden="true"></i> Connected services</h3>
+    <p class="settings-hint" data-conn-status role="status" tabindex="-1"></p>
+    <button class="btn-secondary btn-sm" type="button" data-conn-retry hidden>Retry loading services</button>
     <div class="sp-section-body" data-conn-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   const list = wrap.querySelector('[data-conn-list]');
-  try {
-    const data = await (await apiFetch('/connectors')).json();
-    const items = data.connectors || [];
-    if (!items.length) {
-      list.innerHTML = '<p class="settings-hint">No connectors defined.</p>';
-      return;
+  const status = wrap.querySelector('[data-conn-status]');
+  const retry = wrap.querySelector('[data-conn-retry]');
+  const pending = new Set();
+  let revision = 0;
+  const syncActions = () => {
+    wrap.toggleAttribute('data-workspace-pending-action', pending.size > 0);
+    for (const button of list.querySelectorAll('button[data-name]')) button.disabled = pending.has(button.dataset.name);
+  };
+  async function load() {
+    const request = ++revision;
+    retry.hidden = true;
+    list.setAttribute('aria-busy', 'true');
+    const isCurrent = () => wrap.isConnected && request === revision;
+    try {
+      const items = await readConnectorStatuses();
+      if (!isCurrent()) return;
+      list.innerHTML = items.map((c) => `
+        <div class="provider-status-row" data-connector="${escapeHtml(c.name)}" tabindex="-1"
+             role="group" aria-label="${escapeHtml(c.label)}">
+          <span class="provider-label">${escapeHtml(c.label)}</span>
+          <span class="provider-state ${c.connected ? 'online' : 'offline'}">${c.connected ? 'Connected' : (c.configured ? 'Ready to connect' : 'Needs client credentials')}</span>
+          ${c.connected
+            ? `<button type="button" class="btn-secondary conn-disconnect" data-name="${escapeHtml(c.name)}"
+                       aria-label="Disconnect ${escapeHtml(c.label)}">Disconnect</button>`
+            : (c.configured
+              ? `<button type="button" class="btn-secondary conn-connect" data-name="${escapeHtml(c.name)}"
+                         aria-label="Connect ${escapeHtml(c.label)}">Connect</button>`
+              : '')}
+        </div>`).join('') || '<p class="settings-hint">No connected services configured.</p>';
+      syncActions();
+    } catch {
+      if (!isCurrent()) return;
+      if (!list.querySelector('[data-connector]')) list.replaceChildren();
+      status.textContent = 'Could not load connected services.';
+      retry.hidden = false;
+    } finally {
+      if (isCurrent()) list.setAttribute('aria-busy', 'false');
     }
-    list.innerHTML = items.map((c) => `
-      <div class="provider-status-row">
-        <span class="provider-label">${escapeHtml(c.label)}</span>
-        <span class="provider-state ${c.connected ? 'online' : 'offline'}">${c.connected ? 'Connected' : (c.configured ? 'Ready to connect' : 'Needs client credentials')}</span>
-        ${c.connected
-          ? `<button class="btn-secondary conn-disconnect" data-name="${escapeHtml(c.name)}">Disconnect</button>`
-          : (c.configured
-            ? `<button class="btn-secondary conn-connect" data-name="${escapeHtml(c.name)}">Connect</button>`
-            : '')}
-      </div>`).join('');
-    list.querySelectorAll('.conn-connect').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const data2 = await (await apiFetch(`/connectors/${encodeURIComponent(btn.dataset.name)}/authorize`)).json();
-        if (data2.authorize_url) window.location.href = data2.authorize_url;
-      });
-    });
-    list.querySelectorAll('.conn-disconnect').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await apiFetch(`/connectors/${encodeURIComponent(btn.dataset.name)}`, { method: 'DELETE' });
-        wrap.remove();
-        renderConnectorsSection(container);
-      });
-    });
-  } catch {
-    list.innerHTML = '<p class="settings-hint">Could not load connectors.</p>';
   }
+  retry.addEventListener('click', async () => {
+    status.textContent = 'Loading connected services…';
+    status.focus();
+    await load();
+    if (retry.hidden && status.textContent === 'Loading connected services…') status.textContent = 'Connected services loaded.';
+  });
+  list.addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-name]');
+    const name = button?.dataset.name;
+    if (!name || pending.has(name)) return;
+    const disconnect = button.classList.contains('conn-disconnect');
+    const label = button.closest('[data-connector]').getAttribute('aria-label');
+    const restoreFocus = document.activeElement === button;
+    const path = `/connectors/${encodeURIComponent(name)}`;
+    pending.add(name);
+    syncActions();
+    status.textContent = disconnect ? `Disconnecting ${label}…` : `Opening ${label}…`;
+    try {
+      if (disconnect) {
+        await apiFetch(path, { method: 'DELETE' });
+        if (!wrap.isConnected) return;
+        status.textContent = `${label} disconnected.`;
+        await load();
+        if (restoreFocus && document.activeElement === document.body && wrap.getClientRects().length) {
+          const row = list.querySelector(`[data-connector="${CSS.escape(name)}"]`);
+          (row || status).focus();
+        }
+      } else {
+        const response = await (await apiFetch(`${path}/authorize`)).json();
+        if (!wrap.isConnected) return;
+        const link = webLink(response.authorize_url);
+        if (!link) throw new Error('Authorization link unavailable.');
+        if (wrap.getClientRects().length) window.location.assign(link);
+        else status.textContent = `Select Connect to continue with ${label}.`;
+      }
+    } catch (err) {
+      if (wrap.isConnected) status.textContent = `Could not ${disconnect ? 'disconnect' : 'connect'} ${label}. ${err?.message || String(err)}`;
+    } finally {
+      pending.delete(name);
+      syncActions();
+    }
+  });
+  await load();
 }
 
 export function renderWebSearchSection(container) {
@@ -183,21 +267,34 @@ export function renderWebSearchSection(container) {
     <h3 class="sp-section-title"><i class="fa-solid fa-globe"></i> Test web search</h3>
     <div class="sp-section-body">
       <p class="settings-hint">Try the live search connection without leaving Settings. Results are not saved.</p>
-      <form class="settings-search-test" data-search-form>
-        <input class="provider-key-input" data-search-query type="search"
-          placeholder="Try a current topic…" aria-label="Web search test query">
-        <button class="btn-secondary btn-sm" type="submit" data-search-submit>
-          <i class="fa-solid fa-arrow-up-right-from-square"></i> Search
-        </button>
+      <form data-search-form>
+        ${RESEARCH_RECIPIENT_DISCLOSURE}
+        <div class="settings-search-test">
+          <input class="provider-key-input" data-search-query type="search"
+            placeholder="Try a current topic…" aria-label="Web search test query" maxlength="2000" required>
+          <button class="btn-secondary btn-sm" type="submit" disabled>Search</button>
+        </div>
       </form>
-      <div class="settings-search-results" data-search-results aria-live="polite"></div>
+      <p class="settings-hint" data-search-status role="status"></p>
+      <p class="settings-hint" data-search-result-label></p>
+      <div class="settings-search-results" data-search-results></div>
     </div>`;
   container.appendChild(wrap);
 
   const form = wrap.querySelector('[data-search-form]');
   const input = wrap.querySelector('[data-search-query]');
-  const submit = wrap.querySelector('[data-search-submit]');
+  const status = wrap.querySelector('[data-search-status]');
+  const resultLabel = wrap.querySelector('[data-search-result-label]');
   const results = wrap.querySelector('[data-search-results]');
+  const recipient = wireResearchRecipient(form, { manualTest: true });
+  let lastQuery = '';
+  let pending = false;
+  const syncDraft = () => {
+    const query = input.value.trim();
+    setWorkspaceDraftStatus(wrap, Boolean(query && query !== lastQuery));
+    wrap.toggleAttribute('data-workspace-pending-action', pending);
+  };
+  input.addEventListener('input', syncDraft);
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -206,49 +303,72 @@ export function renderWebSearchSection(container) {
       input.focus();
       return;
     }
-    submit.disabled = true;
-    submit.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Searching';
-    results.innerHTML = '<p class="settings-hint">Searching…</p>';
+    const expectedProvider = recipient.read();
+    if (pending || !expectedProvider) return;
+    pending = true;
+    recipient.setPending(true);
+    status.textContent = 'Searching…';
+    syncDraft();
     try {
-      const response = await apiFetch(`/websearch?q=${encodeURIComponent(query)}&max_results=${getSetting('webSearchMaxResults')}`);
-      const data = await response.json();
-      results.innerHTML = (data.results || []).map((result) => `
-        <a class="settings-search-result" href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer">
-          <strong>${escapeHtml(result.title)}</strong>
-          <span>${escapeHtml(result.snippet || result.url)}</span>
-        </a>`).join('') || '<p class="settings-hint">No results found.</p>';
+      const params = new URLSearchParams({
+        q: query,
+        max_results: getSetting('webSearchMaxResults'),
+        expected_search_provider: expectedProvider,
+      });
+      const data = await (await apiFetch(`/websearch?${params}`)).json();
+      if (!wrap.isConnected) return;
+      if (input.value.trim() !== query) {
+        status.textContent = 'The query changed. Search again to see results for the current text.';
+        return;
+      }
+      if (!Array.isArray(data.results)) throw new Error('Search returned an invalid result.');
+      const entries = data.results.map((result) => {
+        const content = `<strong>${escapeHtml(result.title)}</strong><span>${escapeHtml(result.snippet || result.url)}</span>`;
+        const url = webLink(result.url);
+        return url
+          ? `<a class="settings-search-result" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${content}</a>`
+          : `<div class="settings-search-result">${content}</div>`;
+      }).join('');
+      lastQuery = query;
+      resultLabel.textContent = `Results for “${query}”`;
+      results.innerHTML = entries;
+      status.textContent = results.childElementCount ? 'Search complete.' : 'No results found.';
     } catch (error) {
-      results.innerHTML = `<p class="settings-hint settings-error-hint">${escapeHtml(error?.message || 'Search failed.')}</p>`;
+      if (!wrap.isConnected) return;
+      status.textContent = error.message || 'Search failed. Try again.';
+      if (error.status === 409) await recipient.refresh();
     } finally {
-      submit.disabled = false;
-      submit.innerHTML = '<i class="fa-solid fa-arrow-up-right-from-square"></i> Search';
+      pending = false;
+      recipient.setPending(false);
+      syncDraft();
     }
   });
+  return recipient.refresh();
 }
 
 // ---------------------------------------------------------------------------
-// OmniRoute gateway (was: settings.js initOmnirouteSection)
+// smart gateway (was: settings.js initGatewaySection)
 // ---------------------------------------------------------------------------
 
-export function renderOmnirouteSection(container) {
+export function renderGatewaySection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (OmniRoute)</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
-      <div class="omniroute-presets" style="display:flex;gap:8px;margin-bottom:8px">
+      <div class="gateway-presets" style="display:flex;gap:8px;margin-bottom:8px">
         <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1">Local</button>
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input class="provider-key-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="OmniRoute endpoint" style="flex:2;min-width:220px">
-        <input class="provider-key-input" data-or-key type="password" placeholder="API key" aria-label="OmniRoute API key" style="flex:1;min-width:140px">
+        <input class="provider-key-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint" style="flex:2;min-width:220px">
+        <input class="provider-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key" style="flex:1;min-width:140px">
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
         <button class="btn-primary btn-sm" type="button" data-or-save>Save</button>
         <button class="btn-secondary btn-sm" type="button" data-or-sync>Sync models</button>
-        <span class="settings-hint" data-or-status></span>
+        <span class="settings-hint" data-or-status role="status"></span>
       </div>
     </div>`;
   container.appendChild(wrap);
@@ -256,55 +376,82 @@ export function renderOmnirouteSection(container) {
   const endpointInput = wrap.querySelector('[data-or-endpoint]');
   const keyInput = wrap.querySelector('[data-or-key]');
   const statusLine = wrap.querySelector('[data-or-status]');
+  const save = wrap.querySelector('[data-or-save]');
+  const sync = wrap.querySelector('[data-or-sync]');
+  let savedEndpoint = '';
+  let request = 0;
+  const updateDraftMarker = () => setWorkspaceDraftStatus(wrap,
+    endpointInput.value.trim() !== savedEndpoint || Boolean(keyInput.value.trim()));
+  const setPending = (pending) => {
+    wrap.toggleAttribute('data-workspace-pending-action', pending);
+    save.disabled = sync.disabled = pending;
+  };
 
   async function loadStatus() {
+    const current = ++request;
     try {
-      const res = await (await apiFetch('/omniroute/status')).json();
-      if (!endpointInput.dataset.touched) endpointInput.value = res.endpoint || '';
+      const res = await (await apiFetch('/gateway/status')).json();
+      if (current !== request || !wrap.isConnected) return;
+      const editingEndpoint = endpointInput.value.trim() !== savedEndpoint;
+      savedEndpoint = res.endpoint || '';
+      if (!editingEndpoint) endpointInput.value = savedEndpoint;
+      updateDraftMarker();
       if (!res.has_key) statusLine.textContent = 'No API key saved.';
       else if (!res.reachable) statusLine.textContent = `Key saved, gateway not reachable at ${res.endpoint}.`;
-      else statusLine.textContent = `${res.model_count} models available via OmniRoute.`;
+      else statusLine.textContent = `${res.model_count} models available via Smart gateway.`;
     } catch {
-      statusLine.textContent = 'Could not reach backend.';
+      if (current === request && wrap.isConnected) statusLine.textContent = 'Could not reach backend.';
     }
   }
 
-  endpointInput.addEventListener('input', () => { endpointInput.dataset.touched = '1'; });
-  wrap.querySelectorAll('.omniroute-presets button').forEach((b) => {
+  endpointInput.addEventListener('input', updateDraftMarker);
+  keyInput.addEventListener('input', updateDraftMarker);
+  wrap.querySelectorAll('.gateway-presets button').forEach((b) => {
     b.addEventListener('click', () => {
       endpointInput.value = b.dataset.endpoint;
-      endpointInput.dataset.touched = '1';
+      updateDraftMarker();
     });
   });
-  wrap.querySelector('[data-or-save]').addEventListener('click', async () => {
+  save.addEventListener('click', async () => {
+    if (save.disabled) return;
     const endpoint = endpointInput.value.trim();
     const apiKey = keyInput.value.trim();
     if (!endpoint && !apiKey) {
       showToast({ type: 'info', message: 'Enter an endpoint or API key first.' });
       return;
     }
+    setPending(true);
+    ++request;
+    statusLine.textContent = 'Saving gateway…';
     try {
-      await apiPost('/omniroute/config', { endpoint: endpoint || null, api_key: apiKey || null });
-      keyInput.value = '';
-      showToast({ type: 'success', title: 'OmniRoute saved' });
+      await apiPost('/gateway/config', { endpoint: endpoint || null, api_key: apiKey || null });
+      if (!wrap.isConnected) return;
+      if (keyInput.value.trim() === apiKey) keyInput.value = '';
+      if (endpoint) savedEndpoint = endpoint;
+      updateDraftMarker();
+      showToast({ type: 'success', title: 'Smart gateway saved' });
       loadStatus();
     } catch (err) {
-      showToast({ type: 'error', title: 'Save failed', message: err?.message || String(err) });
+      if (wrap.isConnected) statusLine.textContent = `Could not save gateway. ${err?.message || String(err)}`;
+    } finally {
+      setPending(false);
     }
   });
-  wrap.querySelector('[data-or-sync]').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
+  sync.addEventListener('click', async () => {
+    if (sync.disabled) return;
+    setPending(true);
+    ++request;
+    statusLine.textContent = 'Syncing gateway models…';
     try {
-      const res = await (await apiPost('/omniroute/sync', {})).json();
+      const res = await (await apiPost('/gateway/sync', {})).json();
       showToast({ type: 'success', title: `${res.count} models synced`,
         message: 'They now appear in the model selector.' });
-      loadStatus();
+      if (wrap.isConnected) loadStatus();
       window.dispatchEvent(new CustomEvent('sangam:models-changed'));
     } catch (err) {
-      showToast({ type: 'error', title: 'Sync failed', message: err?.message || String(err) });
+      if (wrap.isConnected) statusLine.textContent = `Could not sync models. ${err?.message || String(err)}`;
     } finally {
-      btn.disabled = false;
+      setPending(false);
     }
   });
 
@@ -314,6 +461,14 @@ export function renderOmnirouteSection(container) {
 // ---------------------------------------------------------------------------
 // Feature toggles (was: settings.js loadFeatureToggles — the old "Features" tab)
 // ---------------------------------------------------------------------------
+
+export const FEATURE_TOGGLES = [
+  ['voice', 'Voice', 'Dictate messages and listen to replies.'],
+  ['image_gen', 'Image generation', 'Create and edit images in Image Studio.'],
+  ['multi_agent', 'Multi-agent teams', 'Use several assistants on one task.'],
+  ['learning', 'Learning mode', 'Open interactive lessons and a tutor.'],
+  ['analytics', 'Analytics', 'Collect usage totals on this Sangam server.'],
+];
 
 export async function renderFeatureTogglesSection(container) {
   const wrap = document.createElement('div');
@@ -328,21 +483,15 @@ export async function renderFeatureTogglesSection(container) {
     features = (await (await apiFetch('/features')).json()).features || {};
   } catch { /* offline */ }
 
-  const defs = [
-    ['voice', 'Voice', 'Microphone dictation and text-to-speech'],
-    ['image_gen', 'Image generation', 'Image Studio and generation tools'],
-    ['multi_agent', 'Multi-agent teams', 'Agent teams with fan-out/fan-in'],
-    ['learning', 'Learning mode', 'Interactive lessons and tutor'],
-    ['analytics', 'Analytics', 'Local-first usage insights (opt-in)'],
-  ];
-  list.innerHTML = defs.map(([name, label, desc]) => `
+  list.innerHTML = FEATURE_TOGGLES.map(([name, label, desc]) => `
     <div class="sp-setting-row">
       <div class="sp-setting-info">
-        <div class="sp-setting-label">${escapeHtml(label)}</div>
-        <div class="sp-setting-desc">${escapeHtml(desc)}</div>
+        <div class="sp-setting-label" id="feature-label-${name}">${escapeHtml(label)}</div>
+        <div class="sp-setting-desc" id="feature-desc-${name}">${escapeHtml(desc)}</div>
       </div>
       <div class="sp-setting-right">
         <button class="btn-secondary btn-sm" type="button" data-feature="${name}"
+                aria-labelledby="feature-label-${name}" aria-describedby="feature-desc-${name}"
                 aria-pressed="${!!features[name]}">${features[name] ? 'On' : 'Off'}</button>
       </div>
     </div>`).join('');
@@ -429,10 +578,10 @@ export function renderVoiceSection(container) {
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-microphone"></i> Voice</h3>
     <div class="sp-section-body" data-voice-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
-  import('../voice/voice.js').then((m) => {
+  return import('../voice/voice.js').then((m) => {
     const body = wrap.querySelector('[data-voice-body]');
     body.innerHTML = '';
-    if (m.isVoiceEnabled()) m.renderVoiceSettings(body);
+    if (m.isVoiceEnabled()) return m.renderVoiceSettings(body);
     else body.innerHTML = '<p class="settings-hint">Enable the Voice feature (Agents & Safety → Features) to configure voice.</p>';
   }).catch(() => {
     wrap.querySelector('[data-voice-body]').innerHTML =
@@ -451,10 +600,10 @@ export function renderRoutesSection(container) {
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route"></i> Routing rules</h3>
     <div class="sp-section-body" data-routes-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
-  import('../routing/routes.js').then((m) => {
+  return import('../routing/routes.js').then((m) => {
     const body = wrap.querySelector('[data-routes-body]');
     body.innerHTML = '';
-    if (m.renderRoutesTab) m.renderRoutesTab(body);
+    if (m.renderRoutesTab) return m.renderRoutesTab(body);
     else body.innerHTML = '<p class="settings-hint">Routes UI unavailable.</p>';
   }).catch(() => {
     wrap.querySelector('[data-routes-body]').innerHTML =
@@ -470,10 +619,10 @@ export function renderDoctorSection(container) {
     <p class="settings-hint">Checks your setup and shows fixes.</p>
     <div class="sp-section-body" data-doctor-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
-  import('../home/home.js').then((m) => {
+  return import('../home/home.js').then((m) => {
     const body = wrap.querySelector('[data-doctor-body]');
     body.innerHTML = '';
-    if (m.renderDoctor) m.renderDoctor(body);
+    if (m.renderDoctor) return m.renderDoctor(body);
     else body.innerHTML = '<p class="settings-hint">Doctor unavailable.</p>';
   }).catch(() => {
     wrap.querySelector('[data-doctor-body]').innerHTML =
@@ -504,10 +653,10 @@ export function renderInsightsSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<div class="sp-section-body" data-insights-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
-  import('../analytics/analytics.js').then((m) => {
+  return import('../analytics/analytics.js').then((m) => {
     const body = wrap.querySelector('[data-insights-body]');
     body.innerHTML = '';
-    if (m.renderAnalyticsTab) m.renderAnalyticsTab(body);
+    if (m.renderAnalyticsTab) return m.renderAnalyticsTab(body);
     else body.innerHTML = '<p class="settings-hint">Analytics unavailable.</p>';
   }).catch(() => {
     wrap.querySelector('[data-insights-body]').innerHTML =
@@ -523,67 +672,112 @@ export function renderQualityPreview(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> Clean up AI clichés — preview</h3>
-    <p class="settings-hint">Paste text to see what the no-slop cleanup would change — before it ever touches your chats.</p>
+    <h3 class="sp-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Writing cleanup preview</h3>
     <div class="sp-section-body">
       <textarea class="provider-key-input" data-qp-input rows="5" style="width:100%;box-sizing:border-box"
         placeholder="Paste AI-generated text here…" aria-label="Text to preview"></textarea>
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
         <select class="provider-key-input" data-qp-mode aria-label="Preview mode">
-          <option value="edit">Edit (rewrite + what changed)</option>
-          <option value="detect">Detect (audit only, text unchanged)</option>
+          <option value="edit">Preview edits</option>
+          <option value="detect">Find repeated phrases</option>
         </select>
         <button class="btn-primary btn-sm" type="button" data-qp-run>Preview cleanup</button>
         <button class="btn-secondary btn-sm" type="button" data-qp-lint>Lint text</button>
       </div>
+      <p role="status" data-qp-status></p>
+      <button class="btn-secondary btn-sm" type="button" data-qp-retry hidden>Retry check</button>
       <div data-qp-out style="margin-top:8px"></div>
     </div>`;
   container.appendChild(wrap);
   const input = wrap.querySelector('[data-qp-input]');
+  const modeControl = wrap.querySelector('[data-qp-mode]');
+  const preview = wrap.querySelector('[data-qp-run]');
+  const lint = wrap.querySelector('[data-qp-lint]');
+  const status = wrap.querySelector('[data-qp-status]');
+  const retry = wrap.querySelector('[data-qp-retry]');
   const out = wrap.querySelector('[data-qp-out]');
-  wrap.querySelector('[data-qp-run]').addEventListener('click', async () => {
-    const text = input.value.trim();
-    if (!text) { showToast({ type: 'info', title: 'Paste some text first' }); return; }
-    const mode = wrap.querySelector('[data-qp-mode]')?.value || 'edit';
-    out.innerHTML = '<p class="settings-hint">Cleaning…</p>';
+  let request = null;
+  let retryKind = '';
+
+  function invalidate() {
+    request?.controller.abort();
+    request = null;
+    setWorkspaceDraftStatus(wrap, Boolean(input.value || modeControl.value !== 'edit'));
+    retry.hidden = true;
+    retry.removeAttribute('aria-disabled');
+    status.textContent = '';
+    out.removeAttribute('aria-busy');
+    out.replaceChildren();
+  }
+
+  async function check(kind) {
+    if (request?.kind === kind) return;
+    const text = input.value;
+    if (!text.trim()) {
+      status.textContent = 'Enter text to check.';
+      input.focus();
+      return;
+    }
+    request?.controller.abort();
+    const active = { controller: new AbortController(), kind };
+    const { signal } = active.controller;
+    request = active;
+    const mode = modeControl.value;
+    const linting = kind === 'lint';
+    status.textContent = linting ? 'Checking text…' : 'Preparing preview…';
+    retry.setAttribute('aria-disabled', 'true');
+    out.setAttribute('aria-busy', 'true');
+    out.replaceChildren();
     try {
-      const data = await (await apiFetch('/quality/preview', {
+      const data = await (await apiFetch(`/quality/${kind}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, mode }),
+        body: JSON.stringify(linting ? { text } : { text, mode }), signal,
       })).json();
-      if (mode === 'detect') {
+      if (signal.aborted || !wrap.isConnected) return;
+      if (linting) {
+        const issues = data.issues || [];
+        out.innerHTML = issues.length
+          ? `<ul>${issues.map((i) => `<li>${escapeHtml(i.rule)} (line ${escapeHtml(String(i.line))}) “${escapeHtml(i.quote)}”${i.suggestion ? ` — ${escapeHtml(i.suggestion)}` : ''}</li>`).join('')}</ul>`
+          : '';
+        status.textContent = issues.length === 1 ? 'One possible lint issue found.'
+          : issues.length ? `${issues.length} possible lint issues found.` : 'No lint issues found.';
+      } else if (mode === 'detect') {
         const dets = data.detections || [];
         out.innerHTML = dets.length
-          ? `<p class="settings-hint">Detect mode — text unchanged. Patterns found:</p><ul>${dets.map((d) => `<li>${escapeHtml(d.pattern)} (line ${escapeHtml(String(d.line))}): “${escapeHtml(d.quote)}”</li>`).join('')}</ul><h4>Unchanged</h4><pre class="lib-skill-md">${escapeHtml(data.original || text)}</pre>`
-          : '<p class="settings-hint">No slop detected — text is already clean.</p>';
-        return;
+          ? `<ul>${dets.map((d) => `<li>${escapeHtml(d.pattern)} (line ${escapeHtml(String(d.line))}) “${escapeHtml(d.quote)}”</li>`).join('')}</ul>`
+          : '';
+        status.textContent = dets.length === 1 ? 'One pattern found.'
+          : dets.length ? `${dets.length} patterns found.` : 'No repeated phrases found.';
+      } else {
+        const cleaned = data.cleaned ?? text;
+        const what = (data.what_changed || []).map((change) => `<li>${escapeHtml(change.pattern)} “${escapeHtml(change.before)}” → “${escapeHtml(change.after || '(removed)')}”</li>`).join('');
+        const changed = cleaned !== text;
+        out.innerHTML = changed
+          ? `<h4>Preview</h4><pre class="lib-skill-md" tabindex="0" aria-label="Preview text">${escapeHtml(cleaned)}</pre>${what ? `<h4>Suggested changes</h4><ul>${what}</ul>` : ''}`
+          : '';
+        status.textContent = changed ? 'Preview ready.' : 'No edits suggested.';
       }
-      const cleaned = data.cleaned ?? data.preview ?? '';
-      const changed = data.changed ?? (cleaned !== text);
-      const what = (data.what_changed || []).map((c) => `<li>${escapeHtml(c.pattern)}: “${escapeHtml(c.before)}” → “${escapeHtml(c.after || '(removed)')}”</li>`).join('');
-      out.innerHTML = changed
-        ? `<h4>Cleaned</h4><pre class="lib-skill-md">${escapeHtml(cleaned)}</pre>${what ? `<h4>What changed</h4><ul>${what}</ul>` : ''}`
-        : '<p class="settings-hint">No slop detected — text is already clean.</p>';
-    } catch (err) {
-      out.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (document.activeElement === retry) (linting ? lint : preview).focus();
+      retry.hidden = true;
+    } catch (error) {
+      if (signal.aborted || !wrap.isConnected) return;
+      status.textContent = `Could not check text. ${error.message}`;
+      retryKind = kind;
+      retry.hidden = false;
+    } finally {
+      if (request === active) {
+        request = null;
+        out.removeAttribute('aria-busy');
+        retry.removeAttribute('aria-disabled');
+      }
     }
-  });
-  wrap.querySelector('[data-qp-lint]').addEventListener('click', async () => {
-    const text = input.value.trim();
-    if (!text) { showToast({ type: 'info', title: 'Paste some text first' }); return; }
-    out.innerHTML = '<p class="settings-hint">Linting…</p>';
-    try {
-      const data = await (await apiFetch('/quality/lint', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-      })).json();
-      const issues = data.issues || [];
-      out.innerHTML = issues.length
-        ? `<p class="settings-hint">Lint is candidate-only — it never rewrites.</p><ul>${issues.map((i) => `<li>${escapeHtml(i.rule)} (line ${escapeHtml(String(i.line))}): “${escapeHtml(i.quote)}”${i.suggestion ? ` — ${escapeHtml(i.suggestion)}` : ''}</li>`).join('')}</ul>`
-        : '<p class="settings-hint">No lint issues found.</p>';
-    } catch (err) {
-      out.innerHTML = `<p class="team-error">Lint failed: ${escapeHtml(err?.message || String(err))}</p>`;
-    }
+  }
+  input.addEventListener('input', invalidate);
+  modeControl.addEventListener('change', invalidate);
+  preview.addEventListener('click', () => check('preview'));
+  lint.addEventListener('click', () => check('lint'));
+  retry.addEventListener('click', () => {
+    if (!request && retryKind) check(retryKind);
   });
 }
 
@@ -595,35 +789,55 @@ export function renderPresetsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-layer-group"></i> Workspace presets</h3>
-    <p class="settings-hint">One-click configurations for settings and features.</p>
+    <h3 class="sp-section-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Workspace presets</h3>
+    <p role="status" data-preset-status></p>
     <div class="sp-section-body" data-presets-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
-  import('../presets/presets.js').then((m) => {
+  return import('../presets/presets.js').then((m) => {
     const body = wrap.querySelector('[data-presets-body]');
-    const active = m.getActivePreset?.() || 'standard';
+    const status = wrap.querySelector('[data-preset-status]');
+    const lastApplied = m.getLastAppliedPreset();
     body.innerHTML = `<div class="lib-grid">${Object.entries(m.PRESETS).map(([id, p]) => `
       <div class="lib-card">
         <div class="lib-card-head">
           <i class="fa-solid ${escapeHtml(p.icon)}"></i>
           <strong>${escapeHtml(p.label)}</strong>
-          ${id === active ? '<span class="sp-cat-badge">active</span>' : ''}
+          <span class="sp-cat-badge" data-current-preset="${id}" ${id === lastApplied ? '' : 'hidden'}>${id === lastApplied ? 'Last applied' : ''}</span>
         </div>
         <p class="lib-desc">${escapeHtml(p.desc)}</p>
         <div class="lib-card-foot">
-          <button class="btn-secondary btn-sm" type="button" data-preset="${id}">Apply</button>
+          <button class="btn-secondary btn-sm" type="button" data-preset="${id}"
+                  aria-label="Apply ${escapeHtml(p.label)} preset">Apply</button>
         </div>
       </div>`).join('')}</div>`;
-    body.querySelectorAll('[data-preset]').forEach((btn) => {
+    const buttons = [...body.querySelectorAll('[data-preset]')];
+    let applying = false;
+    buttons.forEach((btn) => {
       btn.addEventListener('click', async () => {
-        btn.disabled = true;
+        if (applying) return;
+        const id = btn.dataset.preset;
+        const { label } = m.PRESETS[id];
+        applying = true;
+        wrap.setAttribute('data-workspace-pending-action', '');
+        for (const button of buttons) button.setAttribute('aria-disabled', 'true');
+        status.textContent = `Applying ${label}…`;
         try {
-          await m.applyPreset(btn.dataset.preset);
-          // Re-render to update the "active" badge
-          wrap.remove();
-          renderPresetsSection(container);
+          let error = '';
+          const applied = await m.applyPreset(id, { reportError: (message) => { error = message; } });
+          if (!wrap.isConnected) return;
+          if (applied) {
+            for (const badge of body.querySelectorAll('[data-current-preset]')) {
+              badge.hidden = badge.dataset.currentPreset !== id;
+              badge.textContent = badge.hidden ? '' : 'Last applied';
+            }
+            status.textContent = `${label} preset applied.`;
+          } else {
+            status.textContent = error ? `Could not apply ${label}. ${error}` : `Could not apply ${label}. Sign in and try again.`;
+          }
         } finally {
-          btn.disabled = false;
+          applying = false;
+          wrap.removeAttribute('data-workspace-pending-action');
+          for (const button of buttons) button.removeAttribute('aria-disabled');
         }
       });
     });

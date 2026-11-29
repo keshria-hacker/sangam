@@ -56,7 +56,7 @@ ALLOWED_FRONTMATTER_KEYS = {
     "model_invocation", "disable_model_invocation",
     "parameters", "tags", "triggers", "dependencies",
     "source_repo", "version", "license", "compatibility", "argument-hint",
-    # Batch 10: scientific-agent-skills frontmatter contract + ego-lite
+    # Batch 10: science pack frontmatter contract + the bootstrap command
     # bootstrap. ``allowed_tools`` must be a list of tool names;
     # ``bootstrap_command`` must be a single shell-free command.
     "allowed_tools", "bootstrap_command", "last_reviewed",
@@ -478,7 +478,7 @@ def run_skill_checks(skill_dir: Path) -> dict:
     # -- Batch 10 authoring checks -------------------------------------
     # allowed-tools: when declared it must be a list of tool-name strings
     # (a skill declaring tools the runtime cannot offer fails here, not
-    # silently at run time — scientific-agent-skills contract).
+    # silently at run time — science pack contract).
     allowed = data.get("allowed_tools")
     if allowed is None:
         add("allowed-tools", "skipped", "not declared")

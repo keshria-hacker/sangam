@@ -2,11 +2,11 @@
  * Models feature - Model selection, provider listing, and live model fetching.
  */
 
-import { getApiBaseUrl, apiFetch, streamChatCompletion } from '../../shared/http.js';
+import { ApiError, getApiBaseUrl, apiFetch, streamChatCompletion } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import {
-  getProviders, setProviders, getModels, setModels, getSelectedModel, setSelectedModel,
+  getProviders, setProviders, subscribeProviders, getModels, setModels, getSelectedModel, setSelectedModel,
   getActiveProviderFilter, setActiveProviderFilter
 } from '../../core/state.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -14,6 +14,34 @@ import { PROVIDER_COLORS } from '../../shared/constants.js';
 console.log('[Module] models.js loaded');
 
 let elements = {};
+let catalogRequest;
+let catalogState = 'loading';
+let providerState = 'loading';
+let selectionRequired = false;
+const PARTIAL_CATALOG_NOTICE = 'Some providers could not refresh. Earlier results remain available.';
+
+export async function readModelCatalog(previous, options) {
+  const response = await apiFetch('/models', options);
+  const document = await response.json();
+  const entries = Array.isArray(document) ? document : document?.models;
+  if (!Array.isArray(entries)) throw new Error('Invalid model catalog response.');
+  const listed = entries.filter((model) => typeof model?.id === 'string' && model.id);
+  const incomplete = new Set((response.headers.get('X-Sangam-Incomplete-Providers') || '').split(',').filter(Boolean));
+  const listedIds = new Set(listed.map((model) => model.id));
+  const retained = previous.filter((model) => incomplete.has(model.provider) && !listedIds.has(model.id))
+    .map((model) => ({ ...model, catalogStale: true }));
+  const models = [...listed, ...retained];
+  // Ollama is optional. Report an outage when this catalog has Ollama entries to recover.
+  const partial = [...incomplete].some((provider) => provider !== 'ollama')
+    || (incomplete.has('ollama') && models.some((model) => model.provider === 'ollama'));
+  return { models, partial };
+}
+
+function setCatalogState(state) {
+  if (catalogState === state) return;
+  catalogState = state;
+  window.dispatchEvent(new Event('sangam:model-catalog-state'));
+}
 
 /**
  * Initialize DOM element references.
@@ -38,42 +66,74 @@ export function initElements() {
  * This is the main entry point called on app start.
  */
 export async function loadProvidersAndModels() {
-  try {
-    const [provRes, modelRes] = await Promise.all([
-      apiFetch('/providers'),
-      apiFetch('/models'),
-    ]);
+  catalogRequest?.abort();
+  const request = new AbortController();
+  catalogRequest = request;
+  const options = { signal: request.signal };
+  setCatalogState('loading');
+  providerState = 'loading';
+  if (!getModels().length || elements.modelSelector?.classList.contains('open')) {
+    renderModelList(elements.modelSearch?.value);
+  }
+  renderConnPulse();
 
-    const providers = await provRes.json();
-    const models = await modelRes.json();
-
+  // Model selection can proceed while the independent reachability checks run.
+  async function loadProviderStatus() {
+    let providers;
+    try {
+      providers = await (await apiFetch('/providers', options)).json();
+      if (!Array.isArray(providers)) throw new Error('Invalid provider status response.');
+    } catch (error) {
+      if (request.signal.aborted) return;
+      providerState = error instanceof ApiError && error.status === 0 ? 'unreachable' : 'error';
+      setProviders([]);
+      renderProviderStatusList();
+      renderConnPulse();
+      return;
+    }
+    if (request.signal.aborted) return;
+    providerState = 'ready';
     setProviders(providers);
+    renderProviderStatusList();
+    renderConnPulse();
+  }
+  void loadProviderStatus();
+
+  try {
+    const { models, partial } = await readModelCatalog(getModels(), options);
+    if (request.signal.aborted) return;
+    setCatalogState(partial ? 'partial' : 'ready');
     setModels(models);
 
     if (!models.length) {
-      handleNoModels();
+      if (partial) {
+        if (getSelectedModel()) selectionRequired = true;
+        clearSelectedModel('Choose a model', 'Some provider catalogs are unavailable');
+        renderProviderFilters();
+        renderModelList(elements.modelSearch?.value);
+      } else {
+        handleNoModels();
+      }
       return;
     }
 
     elements.onboardingHint?.classList.add('hidden');
 
-    // Re-enable send button in case it was disabled by handleNoModels()
-    const sendBtnEl = document.getElementById('sendBtn');
-    if (sendBtnEl) sendBtnEl.disabled = false;
-
     // Select first available model or previously selected
     const selected = getSelectedModel();
-    let model = models.find((m) => m.id === selected?.id) || models[0];
-    selectModel(model, { silent: true });
+    const model = selected ? models.find((m) => m.id === selected.id) : selectionRequired ? null : models[0];
+    if (model) selectModel(model, { silent: true });
+    else {
+      selectionRequired = true;
+      clearSelectedModel('Choose a model', 'The previous model is no longer listed');
+    }
 
-    renderModelList();
     renderProviderFilters();
-    renderProviderStatusList();
-    renderConnPulse();
+    renderModelList(elements.modelSearch?.value);
 
     // Chat list is loaded by app.js via sidebarLoadChatList()
   } catch (err) {
-    handleLoadError(err);
+    if (!request.signal.aborted) handleLoadError(err);
   }
 }
 
@@ -81,12 +141,8 @@ export async function loadProvidersAndModels() {
  * Handle case when no models are available.
  */
 function handleNoModels() {
-  setSelectedModel(null);
-  elements.modelSelectorBtn.querySelector('.model-name').textContent = 'No model available';
-  elements.modelSelectorBtn.querySelector('.model-provider').textContent = 'Link a provider or start Ollama';
-  const sendBtn = document.getElementById('sendBtn');
-  if (sendBtn) sendBtn.disabled = true;
-  if (elements.modelSelectorBtn) elements.modelSelectorBtn.disabled = true;
+  if (getSelectedModel()) selectionRequired = true;
+  clearSelectedModel('No model available', 'Link a provider or start Ollama');
   renderProviderFilters();
   renderModelList();
   renderProviderStatusList();
@@ -107,41 +163,73 @@ function handleNoModels() {
  * Handle provider/model load error.
  */
 function handleLoadError(err) {
-  setProviders([]);
-  setModels([]);
-  elements.modelSelectorBtn.querySelector('.model-name').textContent = 'Connection error';
-  elements.modelSelectorBtn.querySelector('.model-provider').textContent = err.message;
+  setCatalogState(getModels().length ? 'stale' : 'error');
+  if (catalogState === 'error') clearSelectedModel('Connection error', 'Model catalog unavailable');
+  renderProviderFilters();
+  renderModelList(elements.modelSearch?.value);
+  showToast({ type: 'error', title: 'Could not load models', message: err.message });
+}
+
+function clearSelectedModel(name, description) {
+  setSelectedModel(null);
+  elements.modelSelectorBtn.querySelector('.model-name').textContent = name;
+  elements.modelSelectorBtn.querySelector('.model-provider').textContent = description;
+  updateSelectedProvider();
   const sendBtn = document.getElementById('sendBtn');
   if (sendBtn) sendBtn.disabled = true;
-  renderProviderFilters();
-  renderModelList();
-  renderProviderStatusList();
-  renderConnPulse();
 }
 
 /**
  * Get provider display info.
  */
-function getProviderInfo(providerId) {
+export function getProviderInfo(providerId) {
   const status = getProviders().find((p) => p.id === providerId);
+  const state = status?.state || 'unknown';
   return {
-    label: status?.label || providerId,
-    state: status?.state || 'offline',
+    label: status?.label || providerId || 'Other models',
+    state,
+    statusLabel: { online: 'Connected', local: 'Local runtime', offline: 'Not linked' }[state]
+      || (providerState === 'loading' ? 'Checking connection' : 'Status unavailable'),
     color: PROVIDER_COLORS[providerId] || '#9AA1AC',
   };
 }
 
-/**
- * Render model dropdown list.
- */
+export function getModelCapabilityLabels(model) {
+  const caps = model.capabilities || {};
+  return [
+    modelSupportsReasoning(model) && 'Reasoning',
+    caps.vision && 'Vision',
+    caps.tools && 'Tool calling',
+    caps.chart_tools && !caps.tools && 'Chart generation',
+  ].filter(Boolean);
+}
 
-// Determine speed class for a model (placeholder logic)
-function getModelSpeedClass(model) {
-  const name = (model.name || "").toLowerCase();
-  const ctx = model.context_window || model.max_tokens || 0;
-  if (name.includes("haiku") || name.includes("mini") || name.includes("3.5") || ctx <= 8192) return "fast";
-  if (name.includes("opus") || name.includes("4o") || name.includes("sonnet") || ctx > 32768) return "slow";
-  return "medium";
+export function modelSupportsReasoning(model) {
+  return Boolean(model?.capabilities?.reasoning ?? model?.supports_reasoning);
+}
+
+export function modelReasoningIsOff(model, effort) {
+  if (getModelReasoningEfforts(model).includes(effort)) return effort === 'off';
+  return model?.capabilities?.reasoning_off_by_default === true;
+}
+
+export function modelSupportsChatTools(model, effort) {
+  const capabilities = model?.capabilities;
+  return (capabilities?.tools === true || capabilities?.chart_tools === true)
+    && (!capabilities.chat_tools_requires_reasoning_off || modelReasoningIsOff(model, effort));
+}
+
+export const REASONING_EFFORT_LABELS = new Map([
+  ['minimal', 'Minimal'],
+  ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['extra_high', 'Extra High'],
+  ['max', 'Maximum'], ['on', 'On'], ['off', 'Off'],
+]);
+
+export function getModelReasoningEfforts(model) {
+  const advertised = model?.capabilities?.reasoning_efforts;
+  if (Array.isArray(advertised)) return advertised.filter((effort) => REASONING_EFFORT_LABELS.has(effort));
+  if (model?.provider === 'openrouter' || model?.provider === 'mistral') return [];
+  return modelSupportsReasoning(model) ? ['low', 'medium', 'high', 'extra_high'] : [];
 }
 
 // Format context window nicely
@@ -153,65 +241,238 @@ function formatContextSize(model) {
 }
 
 export function renderModelList(filter = '') {
-  const q = filter.trim().toLowerCase();
   const list = elements.modelList;
   if (!list) return;
 
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
+  const focusedId = focused?.dataset.modelId;
+  const restoreFocus = () => {
+    if (!focused || !elements.modelSelector?.classList.contains('open')) return;
+    const target = focusedId && [...list.querySelectorAll('[data-model-id]')]
+      .find((option) => option.dataset.modelId === focusedId);
+    (target || elements.modelSearch).focus({ preventScroll: true });
+  };
   list.innerHTML = '';
+  if (catalogState === 'stale' || catalogState === 'error' || catalogState === 'partial') {
+    const notice = catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
+      : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.' : 'The model catalog could not load.';
+    list.innerHTML = `<p role="status" class="no-results">${notice}</p>
+      <button type="button" class="btn-secondary" data-retry-models>Retry model catalog</button>`;
+    list.querySelector('[data-retry-models]').addEventListener('click', () => {
+      elements.modelSearch.focus();
+      void loadProvidersAndModels();
+    });
+  }
 
   const models = getModels();
+  if (models.length && catalogState === 'loading') {
+    list.insertAdjacentHTML('afterbegin', '<p role="status" class="no-results">Refreshing model catalog…</p>');
+  }
   if (!models.length) {
+    restoreFocus();
+    if (catalogState === 'loading') {
+      list.innerHTML = '<p role="status" class="no-results">Loading models…</p>';
+      return;
+    }
+    if (catalogState === 'error' || catalogState === 'partial') {
+      return;
+    }
     list.innerHTML = `<div class="no-results">No selectable models yet.<br><button class="btn-secondary" type="button" id="openProviderSettingsBtn">Link a provider key or start Ollama</button></div>`;
     $('#openProviderSettingsBtn')?.addEventListener('click', () => {
       closeModelDropdown();
-      import('../features/settings/open.js').then((m) => m.openSettings());
+      import('../settings/open.js').then((m) => m.openSettings());
     });
     return;
   }
 
-  const grouped = {};
-  models
+  appendModelChoices(list, filter, {
+    selectedId: getSelectedModel()?.id, providerFilter: getActiveProviderFilter(),
+    choose: (model) => {
+      selectModel(model, { silent: true });
+      closeModelDropdown();
+      elements.modelSelectorBtn.focus();
+    },
+  });
+  restoreFocus();
+}
+
+function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose }) {
+  const terms = filter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const grouped = new Map();
+  getModels()
     .filter((m) => {
       const info = getProviderInfo(m.provider);
-      return (getActiveProviderFilter() === 'all' || m.provider === getActiveProviderFilter())
-        && (m.name.toLowerCase().includes(q) || info.label.toLowerCase().includes(q));
+      const fields = [m.name, m.id, m.litellm_id, info.label, ...getModelCapabilityLabels(m)]
+        .filter((value) => typeof value === 'string').map((value) => value.toLocaleLowerCase());
+      return (providerFilter === 'all' || m.provider === providerFilter)
+        && terms.every((term) => fields.some((value) => value.includes(term)));
     })
-    .forEach((m) => { (grouped[m.provider] ||= []).push(m); });
+    .forEach((m) => {
+      if (!grouped.has(m.provider)) grouped.set(m.provider, []);
+      grouped.get(m.provider).push(m);
+    });
 
-  const providerIds = Object.keys(grouped);
-  if (!providerIds.length) {
-    list.innerHTML = `<div class="no-results">No models match "${filter}"</div>`;
+  if (!grouped.size) {
+    const empty = document.createElement('div');
+    empty.className = 'no-results';
+    empty.setAttribute('role', 'status');
+    empty.textContent = `No models match “${filter.trim()}”`;
+    list.appendChild(empty);
     return;
   }
 
-  providerIds.forEach((pid) => {
+  for (const [pid, models] of grouped) {
     const info = getProviderInfo(pid);
     const label = document.createElement('div');
     label.className = 'model-group-label';
-    label.textContent = `${info.label}${info.state !== 'online' ? (info.state === 'local' ? ' · local' : ' · not linked') : ''}`;
+    label.dataset.modelGroup = pid;
+    label.textContent = `${info.label} · ${info.statusLabel}`;
     list.appendChild(label);
 
-    grouped[pid].forEach((m) => {
+    for (const m of models) {
       const opt = document.createElement('button');
-      opt.className = 'model-option' + (m.id === getSelectedModel()?.id ? ' selected' : '');
-      opt.setAttribute('role', 'option');
-      opt.setAttribute('aria-selected', String(m.id === getSelectedModel()?.id));
-      var speedClass = getModelSpeedClass(m);
-      var ctxStr = formatContextSize(m);
+      opt.type = 'button';
+      opt.className = 'model-option' + (m.id === selectedId ? ' selected' : '');
+      opt.setAttribute('aria-pressed', String(m.id === selectedId));
+      opt.dataset.modelProvider = pid;
+      opt.dataset.modelId = m.id;
+      const capabilities = getModelCapabilityLabels(m);
+      const ctxStr = formatContextSize(m);
       opt.innerHTML = `
         <span class="provider-dot" style="--dot-color:${info.color}"></span>
         <span class="model-option-meta">
-          <span class="model-option-name">${escapeHtml(m.name)}</span>
-          <small>${escapeHtml(info.label)}${m.litellm_id ? ` · <code>${escapeHtml(m.litellm_id)}</code>` : ''}</small>
+          <span class="model-option-name">${escapeHtml(m.name || m.id)}</span>
+          <small><span data-model-provider-name>${escapeHtml(info.label)}</span>${m.litellm_id ? ` · <code>${escapeHtml(m.litellm_id)}</code>` : ''}${m.catalogStale ? ' · Last listed' : ''}</small>
+          ${capabilities.length ? `<small>${capabilities.join(' · ')}</small>` : ''}
         </span>
         <span class="model-option-context">${ctxStr}</span>
-        <span class="model-option-speed ${speedClass}"></span>
-        <span class="status-dot ${info.state}" title="${info.state === 'online' ? 'Connected' : info.state === 'local' ? 'Local runtime' : 'Not linked'}"></span>
+        <span class="status-dot ${escapeHtml(info.state)}" role="img" aria-label="${info.statusLabel}" title="${info.statusLabel}"></span>
       `;
-      opt.addEventListener('click', () => { selectModel(m); closeModelDropdown(); });
+      opt.addEventListener('click', () => choose(m));
       list.appendChild(opt);
+    }
+  }
+}
+
+function navigateModelChoices(event, search, list) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+  const fromSearch = event.target === search;
+  const option = event.target.closest('[data-model-id]');
+  if (!fromSearch && !option) return;
+  const options = [...list.querySelectorAll('[data-model-id]')];
+  if (!options.length) return;
+  const current = options.indexOf(option);
+  let next;
+  if (event.key === 'ArrowDown') next = Math.min(current + 1, options.length - 1);
+  else if (event.key === 'ArrowUp') next = current < 0 ? options.length - 1 : Math.max(0, current - 1);
+  else if (event.key === 'Home' && option) next = 0;
+  else if (event.key === 'End' && option) next = options.length - 1;
+  else if (event.key === 'Enter' && fromSearch) {
+    event.preventDefault();
+    if (options.length === 1) options[0].click();
+    else options[0].focus();
+    return;
+  } else return;
+  event.preventDefault();
+  options[next].focus();
+}
+
+export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }) {
+  let dialog;
+  let search;
+  let list;
+
+  function update() {
+    const id = selectedId();
+    const model = getModels().find((item) => item.id === id);
+    const label = model ? model.name || model.id : id ? `Unavailable: ${id}` : 'Choose a model';
+    trigger.dataset.modelId = id || '';
+    trigger.textContent = label;
+    trigger.setAttribute('aria-label', `Model: ${label}`);
+    if (dialog?.open) render();
+  }
+
+  function render() {
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const focusedId = focused?.dataset.modelId;
+    const choices = getModels();
+    list.replaceChildren();
+    const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
+      : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.'
+        : catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
+          : catalogState === 'error' ? 'The model catalog could not load.'
+          : choices.length ? '' : 'No selectable models. Link a provider in Settings or start Ollama.';
+    if (status) {
+      const note = document.createElement('p');
+      note.className = 'settings-hint';
+      note.setAttribute('role', 'status');
+      note.textContent = status;
+      list.append(note);
+    }
+    if (catalogState !== 'loading' && (catalogState !== 'ready' || !choices.length)) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary';
+      retry.textContent = 'Retry model catalog';
+      retry.addEventListener('click', () => {
+        search.focus();
+        void loadProvidersAndModels();
+      });
+      list.append(retry);
+    }
+    if (choices.length) {
+      appendModelChoices(list, search.value, {
+        selectedId: selectedId(),
+        choose(model) {
+          choose(model.id);
+          dialog?.close();
+        },
+      });
+    }
+    if (focused) {
+      const option = focusedId && [...list.querySelectorAll('[data-model-id]')]
+        .find((item) => item.dataset.modelId === focusedId);
+      (option || search).focus({ preventScroll: true });
+    }
+  }
+
+  trigger.addEventListener('click', () => {
+    if (dialog) return;
+    dialog = document.createElement('dialog');
+    const mounted = dialog;
+    dialog.className = 'file-preview-dialog workspace-model-dialog';
+    dialog.setAttribute('aria-label', 'Choose a model');
+    dialog.innerHTML = `
+      <div class="workspace-model-dialog-heading">
+        <h2>Choose a model</h2>
+        <button class="btn-secondary" type="button">Close</button>
+      </div>
+      <label>Search models<input type="search" class="provider-key-input" autofocus autocomplete="off"></label>
+      <div class="model-list"></div>`;
+    search = dialog.querySelector('input');
+    list = dialog.querySelector('.model-list');
+    dialog.querySelector('button').addEventListener('click', () => dialog?.close());
+    search.addEventListener('input', render);
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.stopPropagation();
+      else navigateModelChoices(event, search, list);
     });
-  });
+    dialog.addEventListener('close', () => {
+      mounted.remove();
+      if (dialog !== mounted) return;
+      dialog = null;
+      if (trigger.isConnected) trigger.focus();
+    }, { once: true });
+    trigger.parentElement.append(dialog);
+    render();
+    dialog.showModal();
+  }, { signal });
+  signal.addEventListener('abort', () => {
+    dialog?.remove();
+    dialog = null;
+  }, { once: true });
+  window.addEventListener('sangam:model-catalog-state', update, { signal });
+  return update;
 }
 
 /**
@@ -221,18 +482,24 @@ export function renderProviderFilters() {
   const container = elements.modelProviderFilters;
   if (!container) return;
 
+  const focusedProvider = container.contains(document.activeElement) ? document.activeElement.dataset.providerFilter : undefined;
   const providerIds = [...new Set(getModels().map((m) => m.provider))];
   if (!providerIds.includes(getActiveProviderFilter())) setActiveProviderFilter('all');
 
   container.innerHTML = ['all', ...providerIds].map((providerId) => {
     const label = providerId === 'all' ? 'All providers' : getProviderInfo(providerId).label;
-    return `<button type="button" class="${getActiveProviderFilter() === providerId ? 'active' : ''}" data-provider-filter="${escapeHtml(providerId)}">${escapeHtml(label)}</button>`;
+    const active = getActiveProviderFilter() === providerId;
+    return `<button type="button" class="${active ? 'active' : ''}" aria-pressed="${active}" data-provider-filter="${escapeHtml(providerId)}">${escapeHtml(label)}</button>`;
   }).join('');
 
   container.querySelectorAll('[data-provider-filter]').forEach((button) => {
+    if (button.dataset.providerFilter === focusedProvider) button.focus({ preventScroll: true });
     button.addEventListener('click', () => {
       setActiveProviderFilter(button.dataset.providerFilter);
-      renderProviderFilters();
+      container.querySelectorAll('[data-provider-filter]').forEach((item) => {
+        item.classList.toggle('active', item === button);
+        item.setAttribute('aria-pressed', String(item === button));
+      });
       renderModelList(elements.modelSearch.value);
     });
   });
@@ -243,30 +510,52 @@ export function renderProviderFilters() {
  */
 export function selectModel(model, opts = {}) {
   if (!model) return;
+  selectionRequired = false;
   setSelectedModel(model);
   // Notify listeners (e.g. Think mode gating on reasoning capability)
   window.dispatchEvent(new CustomEvent('sangam:model-changed', { detail: { model } }));
-  const info = getProviderInfo(model.provider);
-  elements.modelSelectorBtn.querySelector('.provider-dot').style.setProperty('--dot-color', info.color);
   elements.modelSelectorBtn.querySelector('.model-name').textContent = model.name;
-  elements.modelSelectorBtn.querySelector('.model-provider').textContent = info.label;
-
-  // Update status indicator on model selector button
-  let statusEl = elements.modelSelectorBtn.querySelector('.status-dot');
-  if (!statusEl) {
-    statusEl = document.createElement('span');
-    statusEl.className = 'status-dot';
-    elements.modelSelectorBtn.appendChild(statusEl);
-  }
-  statusEl.className = `status-dot ${info.state}`;
-  statusEl.title = info.state === 'online' ? 'Connected' : info.state === 'local' ? 'Local runtime' : 'Not linked';
-
-  // Phase 8 B4: model-selector reasoning badge removed — reasoning effort
-  // lives in Tune only.
+  updateSelectedProvider();
 
   const sendBtn = document.getElementById('sendBtn');
   if (sendBtn) sendBtn.disabled = false;
   if (!opts.silent) renderModelList(elements.modelSearch.value);
+}
+
+function updateSelectedProvider() {
+  const model = getSelectedModel();
+  const button = elements.modelSelectorBtn;
+  const dot = button?.querySelector('.status-dot');
+  if (!dot) return;
+  dot.hidden = !model;
+  if (!model) return;
+  const info = getProviderInfo(model.provider);
+  button.querySelector('.provider-dot').style.setProperty('--dot-color', info.color);
+  button.querySelector('.model-provider').textContent = info.label;
+  dot.className = `status-dot ${info.state}`;
+  dot.title = info.statusLabel;
+  dot.setAttribute('aria-label', info.statusLabel);
+}
+
+function updateProviderLabels() {
+  updateSelectedProvider();
+  const query = elements.modelSearch?.value.trim();
+  if (query && !elements.modelList?.contains(document.activeElement)) renderModelList(query);
+  for (const group of elements.modelList?.querySelectorAll('[data-model-group]') || []) {
+    const info = getProviderInfo(group.dataset.modelGroup);
+    group.textContent = `${info.label} · ${info.statusLabel}`;
+  }
+  for (const option of elements.modelList?.querySelectorAll('[data-model-provider]') || []) {
+    const info = getProviderInfo(option.dataset.modelProvider);
+    option.querySelector('[data-model-provider-name]').textContent = info.label;
+    const dot = option.querySelector('.status-dot');
+    dot.className = `status-dot ${info.state}`;
+    dot.title = info.statusLabel;
+    dot.setAttribute('aria-label', info.statusLabel);
+  }
+  for (const filter of elements.modelProviderFilters?.querySelectorAll('[data-provider-filter]') || []) {
+    if (filter.dataset.providerFilter !== 'all') filter.textContent = getProviderInfo(filter.dataset.providerFilter).label;
+  }
 }
 
 /**
@@ -278,7 +567,7 @@ export function openModelDropdown() {
   elements.modelSearch.value = '';
   elements.modelSearchClear?.classList.add('hidden');
   renderModelList();
-  setTimeout(() => elements.modelSearch.focus(), 50);
+  elements.modelSearch.focus();
   document.addEventListener('click', outsideModelDropdown, true);
 }
 
@@ -286,6 +575,7 @@ export function openModelDropdown() {
  * Close model dropdown.
  */
 export function closeModelDropdown() {
+  if (!elements.modelSelector) return;
   elements.modelSelector.classList.remove('open');
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'false');
   document.removeEventListener('click', outsideModelDropdown, true);
@@ -306,9 +596,13 @@ export function renderConnPulse() {
   // Fully replace connPulse content — clears the stale "Checking providers"
   // text node from the HTML so we don't get duplicate text.
   if (elements.connPulse) {
-    const statusText = online + local > 0 ? `${online} online · ${local} local` : 'No providers linked';
-    const dotColor = online > 0 ? 'var(--success)' : 'var(--text-tertiary)';
-    elements.connPulse.innerHTML = `<span class="pulse-dot" style="background:${dotColor}"></span> ${statusText}`;
+    const statusText = providerState === 'loading' ? 'Checking providers…'
+      : providerState === 'unreachable' ? 'Backend connection failed'
+      : providerState === 'error' ? 'Provider status unavailable'
+      : online ? `${online} online · ${local} local`
+      : local ? 'Local providers only' : 'No reachable providers';
+    const dotColor = providerState === 'ready' && online + local ? 'var(--success)' : 'var(--text-tertiary)';
+    elements.connPulse.innerHTML = `<span class="pulse-dot" aria-hidden="true" style="background:${dotColor}"></span> ${statusText}`;
   }
 }
 
@@ -321,7 +615,9 @@ export async function renderProviderStatusList() {
 
   const providers = getProviders();
   if (!providers.length) {
-    list.innerHTML = `<div class="no-results">No providers linked yet. Open Settings to add provider API keys.</div>`;
+    const text = providerState === 'unreachable' ? 'Could not reach the backend.'
+      : providerState === 'error' ? 'Could not check provider status.' : 'No reachable providers.';
+    list.innerHTML = `<div class="no-results">${text}</div>`;
     return;
   }
 
@@ -331,6 +627,7 @@ export async function renderProviderStatusList() {
     const data = await (await apiFetch('/providers/status')).json();
     chainStates = data.providers || {};
   } catch { /* ignore */ }
+  if (providers !== getProviders() || !list.isConnected) return;
 
   list.innerHTML = providers.map((p) => {
     const cs = chainStates[p.id];
@@ -349,7 +646,7 @@ export async function renderProviderStatusList() {
     <div class="provider-status-row">
       <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS[p.id] || '#9AA1AC'}"></span>
       <span class="provider-label">${escapeHtml(p.label)}</span>
-      <span class="provider-state ${p.state}">${p.state === 'online' ? 'Connected' : p.state === 'local' ? 'Local runtime' : ''}</span>
+      <span class="provider-state ${escapeHtml(p.state)}">${getProviderInfo(p.id).statusLabel}</span>
       ${healthBadge}
     </div>`;
   }).join('');
@@ -360,13 +657,23 @@ export async function renderProviderStatusList() {
  */
 export function initModelSelector() {
   initElements();
+  subscribeProviders(updateProviderLabels);
 
-  // Refresh model list when OmniRoute (or another source) syncs new models
+  // Refresh model list when Smart gateway (or another source) syncs new models
   window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(); });
 
   elements.modelSelectorBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     elements.modelSelector.classList.contains('open') ? closeModelDropdown() : openModelDropdown();
+  });
+  elements.modelDropdown?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeModelDropdown();
+      elements.modelSelectorBtn.focus();
+      return;
+    }
+    navigateModelChoices(event, elements.modelSearch, elements.modelList);
   });
 
   elements.modelSearch?.addEventListener('input', () => {

@@ -19,7 +19,7 @@ class LiteLLMProvider(BaseProvider):
         self,
         model_id: str,
         messages: list[dict],
-        temperature: float = 0.7,
+        temperature: float | None = 0.7,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         api_key: str | None = None,
@@ -33,10 +33,11 @@ class LiteLLMProvider(BaseProvider):
         completion_kwargs = {
             "model": litellm_id,
             "messages": messages,
-            "temperature": temperature,
             "stream": True,
             "timeout": 60,
         }
+        if temperature is not None:
+            completion_kwargs["temperature"] = temperature
         if max_tokens:
             completion_kwargs["max_tokens"] = max_tokens
         if api_key:

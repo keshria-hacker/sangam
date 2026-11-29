@@ -25,7 +25,7 @@ from backend.image_gen import (  # noqa: E402
     reset_image_gen_for_testing,
 )
 from backend.image_gen.engines import (  # noqa: E402
-    FooocusEngine,
+    LocalDiffusionEngine,
     GeneratedImage,
     OpenAIImagesEngine,
     resolve_image_engine,
@@ -82,9 +82,9 @@ def test_openai_engine_local_server_needs_no_key(monkeypatch):
     assert OpenAIImagesEngine().is_available() is True
 
 
-def test_fooocus_engine_unavailable_without_server():
-    # Nothing listening on FOOOCUS_URL in tests.
-    assert FooocusEngine().is_available() is False
+def test_local_diffusion_engine_unavailable_without_server():
+    # Nothing listening on DIFFUSION_URL in tests.
+    assert LocalDiffusionEngine().is_available() is False
 
 
 def test_resolve_none_when_nothing_available(monkeypatch):
@@ -230,3 +230,172 @@ def test_image_api_generate_roundtrip(tmp_path, monkeypatch):
     media_id = images[0]["id"]
     got = client.get(f"/api/media/{media_id}", headers=headers)
     assert got.status_code == 200
+
+
+@pytest.fixture
+def openrouter_image_fixture(monkeypatch, real_pil):
+    import base64
+    import io
+
+    import httpx
+    import backend.image_gen.openrouter as hosted_images
+    monkeypatch.setattr(hosted_images, "Image", real_pil)
+
+    class Provider:
+        image_format = "PNG"
+        model = "fixture/text-image:free"
+        key = "fixture-image-key"
+        catalog = [
+            {"id": "fixture/text-image", "name": "Fixture image", "architecture": {
+                "input_modalities": ["text"], "output_modalities": ["image"]}},
+            {"id": "fixture/text-image:free", "name": "Fixture image", "architecture": {
+                "input_modalities": ["text"], "output_modalities": ["image"]}},
+            {"id": "fixture/edit-only", "name": "Fixture edit", "architecture": {
+                "input_modalities": ["text", "image"], "output_modalities": ["image"]},
+             "supported_parameters": {"input_references": {"min": 1}}},
+            {"id": "fixture/text-only", "architecture": {
+                "input_modalities": ["text"], "output_modalities": ["text"]}},
+        ]
+
+        def __init__(self):
+            self.requests = []
+            self.result = None
+            self.raw = io.BytesIO()
+            real_pil.new("RGB", (4, 4), (15, 21, 34)).save(self.raw, format=self.image_format)
+
+        def handle(self, request):
+            self.requests.append(request)
+            assert request.url.host == "openrouter.ai"
+            assert request.headers["authorization"] == f"Bearer {self.key}"
+            assert request.headers["accept-encoding"] == "identity"
+            if request.method == "GET":
+                assert request.url.path == "/api/v1/images/models"
+                return httpx.Response(200, json={"data": self.catalog})
+            assert request.method == "POST" and request.url.path == "/api/v1/images"
+            if self.result is not None:
+                return self.result
+            encoded = base64.b64encode(self.raw.getvalue()).decode("ascii")
+            return httpx.Response(200, json={"data": [{"b64_json": encoded}], "usage": {"cost": 0.0012}})
+
+    provider = Provider()
+    monkeypatch.setattr(hosted_images, "AsyncClient", lambda **options: httpx.AsyncClient(
+        transport=httpx.MockTransport(provider.handle), **options,
+    ))
+    return provider
+
+
+def test_openrouter_image_catalog_and_saved_output(tmp_path, monkeypatch, openrouter_image_fixture):
+    import asyncio
+    import json
+    import secrets
+
+    from backend.api_routes.media_routes import media_content_parts, resolve_media_json
+    from backend.auth import _hash_password
+    from backend.database import AsyncSessionLocal
+    from backend.models import User
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+
+    provider = openrouter_image_fixture
+    monkeypatch.setattr(svc, "resolve_image_engine", lambda _cfg: None)
+    client = _api_client(tmp_path, monkeypatch, image_on=True)
+    headers = _auth(client)
+    assert "openrouter_image_models" not in client.get("/api/image/status", headers=headers).json()
+    assert not provider.requests
+    headers["X-OpenRouter-API-Key"] = provider.key
+    catalog = client.get("/api/image/status", headers=headers)
+    assert catalog.status_code == 200
+    assert catalog.headers["cache-control"] == "no-store"
+    assert catalog.json()["openrouter_image_models"] == [
+        {"id": "fixture/text-image", "name": "Fixture image"},
+        {"id": provider.model, "name": "Fixture image"},
+    ]
+
+    response = client.post("/api/image/generate", json={"openrouter_model": provider.model, "prompt": " Blue trees "},
+                           headers=headers)
+    assert response.status_code == 200, response.text
+    assert [request.method for request in provider.requests] == ["GET", "GET", "POST"]
+    assert json.loads(provider.requests[-1].content) == {
+        "model": provider.model, "prompt": "Blue trees", "response_format": "b64_json",
+    }
+    body = response.json()
+    image = body["images"][0]
+    assert image["filename"] == "openrouter.png" and image["mime_type"] == "image/png"
+    assert body["sidecar"] == {"engine": "openrouter", "model": provider.model, "cost_usd": 0.0012}
+    assert provider.key not in response.text and provider.key not in catalog.text
+    downloaded = client.get(image["url"], headers=headers)
+    assert downloaded.status_code == 200 and downloaded.content == provider.raw.getvalue()
+    assert downloaded.headers["cache-control"] == "private, no-store"
+    assert "owner_id" not in image
+
+    other_creds = {"username": "other_image_account", "password": "BrightTrees123!"}
+
+    async def seed_other_account():
+        salt = secrets.token_hex(16)
+        async with AsyncSessionLocal() as db:
+            owner = await db.scalar(select(User.id).where(User.username == "img_test_user"))
+            assert owner is not None
+            other = User(
+                username=other_creds["username"], password_salt=salt,
+                password_hash=_hash_password(other_creds["password"], salt),
+            )
+            db.add(other)
+            await db.commit()
+            return owner, other.id
+
+    owner, other_id = asyncio.run(seed_other_account())
+    other_client = TestClient(client.app)
+    other_login = other_client.post("/api/auth/login", json=other_creds)
+    assert other_login.status_code == 200, other_login.text
+    other_headers = {"Authorization": f"Bearer {other_login.json()['access_token']}"}
+    assert other_client.get(image["url"], headers=other_headers).status_code == 404
+    assert resolve_media_json([image["id"]], user_id=other_id) is None
+    assert resolve_media_json([image["id"]]) is None
+    saved_attachment = resolve_media_json([image["id"]], user_id=owner)
+    assert saved_attachment is not None and "owner_id" not in saved_attachment
+    assert media_content_parts(saved_attachment, "Inspect this", user_id=owner)
+    assert media_content_parts(saved_attachment, "Inspect this", user_id=other_id) is None
+
+
+def test_openrouter_submission_requires_the_tab_key_and_catalog_model(tmp_path, monkeypatch, openrouter_image_fixture):
+    provider = openrouter_image_fixture
+    client = _api_client(tmp_path, monkeypatch, image_on=True)
+    headers = _auth(client)
+    body = {"openrouter_model": provider.model, "prompt": "Blue trees"}
+    response = client.post("/api/image/generate", headers=headers, json=body)
+    assert response.status_code == 422
+    headers["X-OpenRouter-API-Key"] = provider.key
+    for extras in ({"n": 2}, {"steps": 1}, {"size": "1024x1024"}, {"prompt": "  "}):
+        response = client.post("/api/image/generate", headers=headers, json=body | extras)
+        assert response.status_code == 422
+    assert not provider.requests
+    response = client.post("/api/image/generate", headers=headers, json=body | {"openrouter_model": "fixture/edit-only"})
+    assert response.status_code == 422
+    assert [request.method for request in provider.requests] == ["GET"]
+
+
+@pytest.mark.parametrize("failure", ["remote-url", "redirect", "large-response", "invalid-image"])
+def test_openrouter_rejects_unusable_output_without_an_extra_submission(
+    tmp_path, monkeypatch, openrouter_image_fixture, failure,
+):
+    import httpx
+
+    import backend.image_gen.openrouter as hosted_images
+
+    provider = openrouter_image_fixture
+    if failure == "redirect":
+        provider.result = httpx.Response(307, headers={"location": "https://example.test/redirect"})
+    elif failure == "remote-url":
+        provider.result = httpx.Response(200, json={"data": [{"url": "https://example.test/image.png"}]})
+    elif failure == "large-response":
+        monkeypatch.setattr(hosted_images, "_MAX_ENCODED_IMAGE_BYTES", 4)
+        provider.result = httpx.Response(200, content=b" " * 65541)
+    else:
+        provider.result = httpx.Response(200, json={"data": [{"b64_json": "bm90IGFuIGltYWdl"}]})
+    client = _api_client(tmp_path, monkeypatch, image_on=True)
+    headers = _auth(client) | {"X-OpenRouter-API-Key": provider.key}
+    response = client.post("/api/image/generate", headers=headers,
+                           json={"openrouter_model": provider.model, "prompt": "Blue trees"})
+    assert response.status_code == 502
+    assert [request.method for request in provider.requests] == ["GET", "POST"]
+    assert not list((tmp_path / "uploads" / "media").glob("*.json"))

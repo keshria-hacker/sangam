@@ -1,4 +1,4 @@
-"""Staged media pipeline definitions (OpenMontage salvage, non-video).
+"""Staged media pipeline definitions (the media stage pipeline salvage, non-video).
 
 A pipeline is a small JSON stage list attached to a MediaJob::
 
@@ -33,7 +33,7 @@ MAX_STAGES = 12
 
 
 def content_hash(payload: object) -> str:
-    """Deterministic content hash for job dedup (VoiceStudio's
+    """Deterministic content hash for job dedup (the voice studio's
     ``find_cached_job`` pattern): same canonical input -> same hash."""
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                            default=str)

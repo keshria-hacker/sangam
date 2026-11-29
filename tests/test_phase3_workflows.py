@@ -21,7 +21,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from backend.workflows import WorkflowError, execute_definition, validate_definition
 
@@ -151,6 +151,13 @@ _WORKFLOW = {
 def test_workflows_api_end_to_end(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
+    preview = client.post("/api/workflows/preview", json={"definition": _WORKFLOW["definition"]}, headers=h)
+    assert preview.status_code == 200
+    assert preview.json()["nodes"] == [{"id": "greet", "type": "text"}, {"id": "shout", "type": "transform"}]
+    assert client.get("/api/workflows", headers=h).json() == {"workflows": []}
+    for node in ({"id": [], "type": "text"}, {"id": "x", "type": ["text"]}, {"id": "x", "type": "text", "config": []}):
+        invalid = client.post("/api/workflows/preview", json={"definition": {"nodes": [node]}}, headers=h)
+        assert invalid.status_code == 422
     r = client.post("/api/workflows", json=_WORKFLOW, headers=h)
     assert r.status_code == 201, r.text
     wf = r.json()
@@ -162,6 +169,7 @@ def test_workflows_api_end_to_end(tmp_path, monkeypatch):
     bad["definition"] = {"nodes": [{"id": "a", "type": "text"}, {"id": "b", "type": "text"}],
                          "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "a"}]}
     assert client.post("/api/workflows", json=bad, headers=h).status_code == 422
+    assert client.post("/api/workflows/preview", json={"definition": bad["definition"]}, headers=h).status_code == 422
 
     # Manual run.
     r = client.post(f"/api/workflows/{wid}/run", json={"input": {"name": "Ada"}}, headers=h)
@@ -209,3 +217,46 @@ def test_workflows_api_end_to_end(tmp_path, monkeypatch):
     upd["definition"]["nodes"][0]["config"]["template"] = "Hi {{input.name}}"
     r = client.put(f"/api/workflows/{wid}", json=upd, headers=h)
     assert r.status_code == 200 and r.json()["version"] == 2
+
+
+def test_activity_workflow_runs_are_scoped_and_sorted(tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from backend.database import AsyncSessionLocal
+    from backend.models import User, Workflow, WorkflowRun
+    from sqlalchemy import select
+
+    client = _api_client(tmp_path, monkeypatch)
+    headers = _auth(client)
+
+    async def seed_runs():
+        async with AsyncSessionLocal() as db:
+            owner = await db.scalar(select(User.id).where(User.username == "phase3_user"))
+            other = User(username="workflow_other", password_salt="00", password_hash="fixture")
+            db.add(other)
+            await db.flush()
+            db.add_all([
+                Workflow(id="wf-own-old", name="Older workflow", user_id=owner),
+                Workflow(id="wf-own-new", name="Recent workflow", user_id=owner),
+                Workflow(id="wf-other", name="Other account workflow", user_id=other.id),
+            ])
+            await db.flush()
+            now = datetime.now(UTC)
+            db.add_all([
+                WorkflowRun(id="run-old", workflow_id="wf-own-old", user_id=owner,
+                            status="failed", started_at=now - timedelta(days=1)),
+                WorkflowRun(id="run-new", workflow_id="wf-own-new", user_id=owner,
+                            status="succeeded", started_at=now, input_json='{"name":"private input"}'),
+                WorkflowRun(id="run-other", workflow_id="wf-other", user_id=other.id,
+                            status="succeeded", started_at=now + timedelta(seconds=1)),
+            ])
+            await db.commit()
+
+    asyncio.run(seed_runs())
+    result = client.get("/api/workflow-runs?limit=10", headers=headers)
+    assert result.status_code == 200, result.text
+    rows = result.json()["runs"]
+    assert [row["id"] for row in rows] == ["run-new", "run-old"]
+    assert rows[0]["workflow_name"] == "Recent workflow"
+    assert set(rows[0]) == {"id", "workflow_name", "status", "started_at"}
+    assert client.get("/api/workflow-runs?limit=1", headers=headers).json()["runs"] == rows[:1]

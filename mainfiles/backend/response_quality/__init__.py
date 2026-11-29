@@ -1,6 +1,6 @@
 """
-backend.response_quality — output quality: no-ai-slop cleanup + ADHD-friendly
-formatting (petergyang/no-ai-slop, ayghri/i-have-adhd).
+backend.response_quality — output quality: the slop lint cleanup + ADHD-friendly
+formatting (petergyang/the slop lint, ayghri/the ADHD formatter).
 
 Runs at persistence time on the fully-collected text (never the live stream),
 alongside the confidence hedge in response_postprocessor.

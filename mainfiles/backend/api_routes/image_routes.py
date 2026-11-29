@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import base64
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from .. import llm
-from ..config import settings
-from ..feature_flags import is_enabled
+from ..auth import get_current_user
 from ..database import get_db
+from ..feature_flags import is_enabled
 from ..image_gen import ImageGenError, generate_images, image_status
-from ..image_gen.engines import FooocusControls, LoRARef, UnsupportedImageControl
+from ..image_gen import openrouter as hosted_images
+from ..image_gen.engines import PromptControls, LoRARef, UnsupportedImageControl
 from ..image_ops import UnsupportedOp, image_prompt, inpaint, outpaint, upscale, vary
 from .common import router
 from .media_routes import save_media_file
@@ -31,7 +33,7 @@ def _require_image_gen() -> None:
 
 class LoRAIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    weight: float = Field(default=1.0, ge=-2.0, le=2.0)  # Fooocus LoRA clamp
+    weight: float = Field(default=1.0, ge=-2.0, le=2.0)  # local diffusion LoRA clamp
 
 
 class ImageGenIn(BaseModel):
@@ -39,7 +41,8 @@ class ImageGenIn(BaseModel):
     style: str | None = None
     size: str | None = Field(default=None, pattern=r"^\d+x\d+$")
     n: int = Field(default=1, ge=1, le=4)
-    # Fooocus diffusion controls — honoured only by the fooocus engine;
+    openrouter_model: str | None = Field(default=None, max_length=200, pattern=hosted_images.MODEL_SLUG_PATTERN)
+    # local diffusion diffusion controls — honoured only by the local diffusion engine;
     # any requested control on another engine returns 422, never a fake.
     sampler: str | None = None
     scheduler: str | None = None
@@ -63,10 +66,45 @@ class ImageGenIn(BaseModel):
 
 
 @router.get("/image/status")
-async def get_image_status():
-    """Engine availability + style presets."""
+async def get_image_status(
+    response: Response,
+    openrouter_key: str | None = Header(default=None, alias="X-OpenRouter-API-Key"),
+):
+    """Engine availability, style presets and the requested hosted image catalog."""
     _require_image_gen()
-    return image_status()
+    status = image_status()
+    if openrouter_key is not None:
+        try:
+            status["openrouter_image_models"] = await hosted_images.list_image_models(
+                hosted_images.validate_key(openrouter_key)
+            )
+        except hosted_images.OpenRouterImageError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+        response.headers["Cache-Control"] = "no-store"
+    return status
+
+
+async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id: str):
+    if not payload.openrouter_model:
+        raise HTTPException(status_code=422, detail="Choose an OpenRouter image model.")
+    if not payload.prompt.strip():
+        raise HTTPException(status_code=422, detail="Describe the image first.")
+    extra = payload.model_dump(exclude_defaults=True, exclude={"prompt", "openrouter_model"})
+    if extra:
+        raise HTTPException(status_code=422, detail="OpenRouter Image Studio requests accept a prompt and one image.")
+    try:
+        image, extension, cost = await hosted_images.generate_image(
+            hosted_images.validate_key(key), payload.openrouter_model, payload.prompt.strip()
+        )
+    except hosted_images.OpenRouterImageError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    attachment = await run_in_threadpool(
+        save_media_file, image.data, f"openrouter.{extension}", image.mime_type, owner_id=owner_id,
+    )
+    sidecar = {"engine": "openrouter", "model": payload.openrouter_model}
+    if cost is not None:
+        sidecar["cost_usd"] = cost
+    return [attachment], sidecar
 
 
 @router.post("/image/generate")
@@ -74,15 +112,32 @@ async def generate_image_endpoint(
     payload: ImageGenIn,
     request: Request,
     db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+    openrouter_key: str | None = Header(default=None, alias="X-OpenRouter-API-Key"),
 ):
     """Generate images; returns saved media attachments."""
     _require_image_gen()
+    if payload.openrouter_model is not None or openrouter_key is not None:
+        attachments, sidecar = await _generate_hosted_image(payload, openrouter_key, current_user.id)
+    else:
+        attachments, sidecar = _generate_configured_images(payload)
+    from ..analytics import events as _ae, optional_user_id, record_event as _record
+
+    await _record(db, await optional_user_id(request, db), _ae.IMAGE_GENERATED,
+                  {"n": payload.n})
+    out: dict = {"images": [a.model_dump(mode="json") for a in attachments]}
+    if sidecar is not None:
+        out["sidecar"] = sidecar
+    return out
+
+
+def _generate_configured_images(payload: ImageGenIn):
     controls = None
     if (payload.sampler or payload.scheduler or payload.steps is not None
             or payload.cfg is not None or payload.seed is not None
             or payload.sharpness is not None or payload.clip_skip is not None
             or payload.loras or payload.embeddings):
-        controls = FooocusControls(
+        controls = PromptControls(
             sampler=payload.sampler, scheduler=payload.scheduler,
             steps=payload.steps, cfg=payload.cfg, seed=payload.seed,
             sharpness=payload.sharpness, clip_skip=payload.clip_skip,
@@ -111,18 +166,11 @@ async def generate_image_endpoint(
     except UnsupportedImageControl as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
-        # FooocusControls.validate() failures (bad sampler/scheduler/range)
+        # PromptControls.validate() failures (bad sampler/scheduler/range)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ImageGenError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    from ..analytics import events as _ae, optional_user_id, record_event as _record
-
-    await _record(db, await optional_user_id(request, db), _ae.IMAGE_GENERATED,
-                  {"n": payload.n})
-    out: dict = {"images": [a.model_dump(mode="json") for a in attachments]}
-    if sidecar is not None:
-        out["sidecar"] = sidecar
-    return out
+    return attachments, sidecar
 
 
 class MaskIn(BaseModel):

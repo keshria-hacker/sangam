@@ -14,7 +14,7 @@ parameters:
     description: Which phase to run — constitution, specify, plan, tasks, implement, or all
     required: false
     default: all
-tags: [sdd, spec-kit, planning, workflow]
+tags: [sdd, the spec chain, planning, workflow]
 ---
 
 # Spec-Driven Development

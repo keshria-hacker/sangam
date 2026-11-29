@@ -541,7 +541,7 @@ def build_conversation_profile(
 async def analyze_request(
     messages: list[dict],
     model_id: str,
-    temperature: float,
+    temperature: float | None,
     chat_id: str | None,
     db: any,  # AsyncSession - typed as any to avoid circular import
     user_override: ResponseGuidance | None = None,

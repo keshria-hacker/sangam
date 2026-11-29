@@ -9,6 +9,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
+from sqlalchemy.schema import CreateIndex
 
 from .config import settings
 
@@ -90,6 +91,27 @@ async def _add_missing_columns(conn: Any) -> None:
     from sqlalchemy import text
 
     needed: dict[str, dict[str, str]] = {
+        "uploaded_files": {
+            "owner_id": "ALTER TABLE uploaded_files ADD COLUMN owner_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+            "deletion_pending": "ALTER TABLE uploaded_files ADD COLUMN deletion_pending BOOLEAN NOT NULL DEFAULT 0",
+        },
+        "projects": {
+            "archived_at": "ALTER TABLE projects ADD COLUMN archived_at DATETIME",
+            "archive_retention_days": "ALTER TABLE projects ADD COLUMN archive_retention_days INTEGER",
+            "default_model": "ALTER TABLE projects ADD COLUMN default_model VARCHAR(200)",
+            "allow_model_tools": "ALTER TABLE projects ADD COLUMN allow_model_tools BOOLEAN NOT NULL DEFAULT 1",
+            "memory": "ALTER TABLE projects ADD COLUMN memory TEXT",
+            "use_conversation_memory": "ALTER TABLE projects ADD COLUMN use_conversation_memory BOOLEAN NOT NULL DEFAULT 0",
+        },
+        "chats": {
+            "instructions": "ALTER TABLE chats ADD COLUMN instructions TEXT",
+            "use_saved_memory": "ALTER TABLE chats ADD COLUMN use_saved_memory BOOLEAN NOT NULL DEFAULT 1",
+            "archive_retention_days": "ALTER TABLE chats ADD COLUMN archive_retention_days INTEGER",
+            "archived_at": "ALTER TABLE chats ADD COLUMN archived_at DATETIME",
+            "group_name": "ALTER TABLE chats ADD COLUMN group_name VARCHAR(80)",
+            "project_id": "ALTER TABLE chats ADD COLUMN project_id VARCHAR(12) REFERENCES projects(id) ON DELETE SET NULL",
+            "owner_id": "ALTER TABLE chats ADD COLUMN owner_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+        },
         "custom_agents": {
             "approval_policy":
                 "ALTER TABLE custom_agents ADD COLUMN approval_policy VARCHAR(20) DEFAULT 'default'",
@@ -107,6 +129,8 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE messages ADD COLUMN citations_json TEXT",
             "artifacts_json":
                 "ALTER TABLE messages ADD COLUMN artifacts_json TEXT",
+            "generation_json": "ALTER TABLE messages ADD COLUMN generation_json TEXT",
+            "labels_json": "ALTER TABLE messages ADD COLUMN labels_json TEXT",
         },
         "memory_relations": {
             "confidence":
@@ -115,6 +139,11 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE memory_relations ADD COLUMN source_ref VARCHAR(512) DEFAULT ''",
         },
     }
+    for link_table in ("project_files", "project_documents", "project_notes", "project_webpages"):
+        needed[link_table] = {
+            "source_priority": f"ALTER TABLE {link_table} ADD COLUMN source_priority VARCHAR(9) NOT NULL DEFAULT 'normal'",
+            "source_trusted": f"ALTER TABLE {link_table} ADD COLUMN source_trusted BOOLEAN NOT NULL DEFAULT 0",
+        }
     for table, cols in needed.items():
         try:
             result = await conn.execute(text(f"PRAGMA table_info({table})"))
@@ -133,10 +162,11 @@ async def init_db() -> None:
     """Create tables on startup. For anything beyond SQLite-for-a-resume-project,
     replace this with Alembic migrations."""
     # Import models to register them with Base.metadata
-    from . import models  # noqa: F401
+    from .models import message_history_index
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _add_missing_columns(conn)
+        await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
 
 
 async def reset_db() -> None:

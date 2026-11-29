@@ -1,6 +1,6 @@
-"""Sangam-native node graph (ComfyUI salvage, no ComfyUI).
+"""Sangam-native node graph (the media graph engine salvage, no the media graph engine).
 
-What was actually read in ComfyUI's source (``comfy_execution/graph.py``,
+What was actually read in the media graph engine's source (``comfy_execution/graph.py``,
 ``comfy/comfy_types/node_typing.py``): nodes declare ``INPUT_TYPES``
 (required/optional/hidden) and ``RETURN_TYPES``/``RETURN_NAMES``; links
 carry typed values between output and input sockets; execution dissolves

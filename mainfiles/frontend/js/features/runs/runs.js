@@ -15,8 +15,16 @@
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
+import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
+import { renderDataChart } from '../chat/data_chart.js';
+import { getActiveJobs, onJobsChange } from '../../core/jobs.js';
 
 console.log('[Module] runs.js loaded');
+
+const liveSnapshots = new WeakMap();
+const historyViews = new WeakMap();
+const activeServerStates = new Set(['pending', 'running']);
 
 function stateBadge(state) {
   const s = (state || 'unknown').toLowerCase();
@@ -29,18 +37,74 @@ function signedDownloadUrl(path) {
   return `${getApiBaseUrl().replace(/\/api$/, '')}${path}`;
 }
 
+export async function renderArtifactsTab(bodyEl) {
+  bodyEl.innerHTML = `
+    <section class="library">
+      <h2>Artifacts</h2>
+      <form class="artifact-filters" aria-label="Filter artifacts">
+        <label>Search artifacts
+          <input class="provider-key-input" type="search" name="query" maxlength="150">
+        </label>
+        <label>Artifact type
+          <select class="provider-key-input" name="type">
+            <option value="">All types</option>
+            <option value="doc">Documents</option>
+            <option value="diagram">Diagrams</option>
+            <option value="chart">Charts</option>
+            <option value="code">Code files</option>
+            <option value="html">HTML pages</option>
+            <option value="design">Design systems</option>
+          </select>
+        </label>
+        <label><input type="checkbox" name="content"> Include saved content</label>
+        <button type="submit" class="btn-secondary">Search</button>
+        <button type="reset" class="btn-secondary">Clear filters</button>
+      </form>
+      <button type="button" class="btn" data-refresh>Refresh artifacts</button>
+      <div data-artifact-panel role="region" aria-label="Saved artifacts"></div>
+    </section>`;
+  const form = bodyEl.querySelector('.artifact-filters');
+  let filters = {};
+  const load = () => loadArtifacts(bodyEl, { paging: true, filters });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    filters = {
+      query: form.elements.query.value.trim(), type: form.elements.type.value,
+      searchContent: form.elements.content.checked,
+    };
+    void load();
+  });
+  form.addEventListener('reset', () => {
+    filters = {};
+    void load();
+  });
+  bodyEl.querySelector('[data-refresh]').addEventListener('click', load);
+  await load();
+}
+
 export function renderRunsTab(bodyEl) {
+  liveSnapshots.get(bodyEl)?.dispose?.();
   bodyEl.innerHTML = `
     <section class="library" aria-labelledby="runsTitle">
       <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs centre</h2>
-      <p class="settings-hint">Live runs, run history, and artifacts in one place. Runs are recorded when agents, code agents, and teams finish; live runs also appear while they are in flight.</p>
       <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs and artifacts">Refresh</button>
       <h3 id="liveRunsTitle">Live runs</h3>
       <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="historyTitle">Run history</h3>
-      <div id="runHistory" role="region" aria-labelledby="historyTitle"><p class="settings-hint">Loading…</p></div>
+      <form class="artifact-filters" aria-label="Filter run history" data-history-filter>
+        <label>Search run title
+          <input type="search" name="query" class="provider-key-input" maxlength="150">
+        </label>
+        <button type="submit" class="btn-secondary">Search runs</button>
+        <button type="reset" class="btn-secondary">Clear search</button>
+      </form>
+      <div id="runHistory" role="region" aria-labelledby="historyTitle">
+        <p class="settings-hint" role="status" data-history-status>Loading run history…</p>
+        <button type="button" class="btn-secondary" data-history-retry hidden>Retry run history</button>
+        <div data-history-results></div>
+      </div>
       <h3 id="artifactsTitle">Artifacts</h3>
-      <div id="artifactPanel" role="region" aria-labelledby="artifactsTitle"><p class="settings-hint">Loading…</p></div>
+      <div data-artifact-panel role="region" aria-labelledby="artifactsTitle"></div>
       <h3 id="mediaJobsTitle">Media jobs</h3>
       <div id="mediaJobs" role="region" aria-labelledby="mediaJobsTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="workflowRunsTitle">Workflow runs</h3>
@@ -48,23 +112,74 @@ export function renderRunsTab(bodyEl) {
       <div id="runsEmptyActions"></div>
       <div>
         <label for="pruneDays">Delete artifacts not updated in</label>
-        <input id="pruneDays" type="number" min="1" value="90" aria-label="Retention days for pruning artifacts" style="width:80px">
+        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Retention days for pruning artifacts" style="width:80px">
         <span>days</span>
         <button type="button" class="btn" id="pruneArtifacts" aria-label="Delete stale artifacts">Prune stale artifacts</button>
       </div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
-  bodyEl.querySelector('#pruneArtifacts').addEventListener('click', async () => {
-    const days = Number(bodyEl.querySelector('#pruneDays').value) || 90;
-    try {
-      const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
-      showToast({ type: 'info', title: `Pruned ${data.deleted} artifact(s) older than ${days} days` });
-    } catch (err) {
-      showToast({ type: 'error', title: 'Prune failed', message: err?.message || String(err) });
-    }
-    loadAll(bodyEl);
+  const history = { query: '', offset: 0, controller: null, detailController: new AbortController() };
+  historyViews.set(bodyEl, history);
+  const historyRetry = bodyEl.querySelector('[data-history-retry]');
+  historyRetry.addEventListener('click', () => {
+    if (!history.controller) void loadHistory(bodyEl, historyRetry);
   });
-  loadAll(bodyEl);
+  const filter = bodyEl.querySelector('[data-history-filter]');
+  filter.addEventListener('submit', (event) => {
+    event.preventDefault();
+    history.query = filter.elements.query.value.trim();
+    history.offset = 0;
+    void loadHistory(bodyEl);
+  });
+  filter.addEventListener('reset', () => {
+    history.query = '';
+    history.offset = 0;
+    void loadHistory(bodyEl);
+  });
+  const artifactPanel = bodyEl.querySelector('[data-artifact-panel]');
+  const artifactState = artifactList(artifactPanel);
+  const retentionDays = bodyEl.querySelector('#pruneDays');
+  artifactState.prune = bodyEl.querySelector('#pruneArtifacts');
+  artifactState.prune.addEventListener('click', () => {
+    if (!retentionDays.reportValidity()) return;
+    const days = retentionDays.valueAsNumber;
+    if (!window.confirm(`Permanently delete your saved artifacts that were last updated more than ${days} days ago?`)) return;
+    void trackArtifactWrite(artifactPanel, artifactState, async () => {
+      try {
+        const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
+        if (!artifactPanel.isConnected) return;
+        showToast({ type: 'info', title: `Pruned ${data.deleted} artifact(s) older than ${days} days` });
+        await loadArtifacts(bodyEl);
+      } catch (err) {
+        if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Prune failed', message: err?.message || String(err) });
+      }
+    });
+  });
+  const snapshot = { runs: [], ready: false, error: '', controller: new AbortController() };
+  liveSnapshots.set(bodyEl, snapshot);
+  let animationFrame = 0;
+  const stopListening = onJobsChange(() => {
+    if (animationFrame) return;
+    animationFrame = requestAnimationFrame(() => {
+      animationFrame = 0;
+      renderLive(bodyEl, snapshot);
+    });
+  });
+  const timer = window.setInterval(() => {
+    if (!bodyEl.isConnected) snapshot.dispose();
+    else if (!document.hidden && bodyEl.getClientRects().length) void loadLive(bodyEl);
+  }, 5000);
+  snapshot.dispose = () => {
+    window.clearInterval(timer);
+    cancelAnimationFrame(animationFrame);
+    stopListening();
+    snapshot.controller.abort();
+    history.controller?.abort();
+    history.detailController.abort();
+  };
+  renderLive(bodyEl, snapshot);
+  void loadAll(bodyEl);
+  return snapshot.dispose;
 }
 
 async function loadAll(bodyEl) {
@@ -72,13 +187,18 @@ async function loadAll(bodyEl) {
     loadLive(bodyEl), loadHistory(bodyEl), loadArtifacts(bodyEl),
     loadMediaJobs(bodyEl), loadWorkflowRuns(bodyEl),
   ]);
+  updateEmptyRunActions(bodyEl);
+}
+
+function updateEmptyRunActions(bodyEl) {
   // Batch 1: an empty Activity feed is a dead end without this — exactly
   // one clear next action per empty destination.
   const actions = bodyEl.querySelector('#runsEmptyActions');
   if (actions) {
-    const liveEmpty = (bodyEl.querySelector('#liveRuns')?.textContent || '').includes('No live runs');
-    const histEmpty = (bodyEl.querySelector('#runHistory')?.textContent || '').includes('No run history yet');
+    const liveEmpty = bodyEl.querySelector('#liveRuns')?.dataset.empty === 'true';
+    const histEmpty = bodyEl.querySelector('#runHistory')?.dataset.empty === 'true';
     if (liveEmpty && histEmpty) {
+      if (actions.childElementCount) return;
       actions.innerHTML = `<p class="settings-hint">Nothing has run yet.</p>
         <button type="button" class="btn-primary btn-sm" id="runsStartAgent">Run your first agent</button>
         <button type="button" class="btn-secondary btn-sm" id="runsStartWorkflow">Create your first workflow</button>`;
@@ -115,18 +235,13 @@ async function loadWorkflowRuns(bodyEl) {
   const wrap = bodyEl.querySelector('#workflowRuns');
   if (!wrap) return;
   try {
-    const wfs = (await (await apiFetch('/workflows')).json()).workflows || [];
-    const all = [];
-    for (const wf of wfs.slice(0, 10)) {
-      try {
-        const runs = (await (await apiFetch(`/workflows/${encodeURIComponent(wf.id)}/runs`)).json()).runs || [];
-        for (const r of runs.slice(0, 5)) all.push({ wf: wf.name, ...r });
-      } catch { /* one workflow's runs failing must not hide the rest */ }
-    }
-    wrap.innerHTML = listHtml(all.slice(0, 20), 'No workflow runs yet — run a workflow in Work > Workflows.',
-      (r) => `<strong>${escapeHtml(r.wf || '')}</strong> · ${escapeHtml(r.status || r.state || '')}`);
+    const { runs } = await (await apiGet('/workflow-runs?limit=20')).json();
+    if (!wrap.isConnected) return;
+    if (!Array.isArray(runs)) throw new Error('Invalid workflow run response.');
+    wrap.innerHTML = listHtml(runs, 'No workflow runs yet.',
+      (run) => `<strong>${escapeHtml(run.workflow_name)}</strong> ${stateBadge(run.status)} ${runDate(run.started_at)}`);
   } catch {
-    wrap.innerHTML = '<p class="settings-hint">Could not load workflow runs.</p>';
+    if (wrap.isConnected) wrap.innerHTML = '<p class="settings-hint" role="status">Could not load workflow runs.</p>';
   }
 }
 
@@ -136,47 +251,447 @@ function listHtml(items, emptyText, row) {
 }
 
 async function loadLive(bodyEl) {
+  let snapshot = liveSnapshots.get(bodyEl);
+  if (!snapshot) {
+    snapshot = { runs: [], ready: false, error: '', controller: new AbortController() };
+    liveSnapshots.set(bodyEl, snapshot);
+  }
+  if (snapshot.request) return snapshot.request;
+  snapshot.request = refreshLive(bodyEl, snapshot).finally(() => { snapshot.request = null; });
+  return snapshot.request;
+}
+
+async function refreshLive(bodyEl, snapshot) {
+  try {
+    const data = await (await apiFetch('/runs/live?active_only=true', { signal: snapshot.controller.signal })).json();
+    if (!Array.isArray(data.runs)) throw new Error('Invalid live runs response.');
+    snapshot.ready = true;
+    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state));
+    snapshot.error = '';
+  } catch (err) {
+    if (snapshot.controller.signal.aborted) return;
+    snapshot.error = String(err?.message || err);
+  }
+  renderLive(bodyEl, snapshot);
+}
+
+function renderLive(bodyEl, snapshot) {
+  if (!bodyEl.isConnected || snapshot.controller.signal.aborted || liveSnapshots.get(bodyEl) !== snapshot) return;
   const wrap = bodyEl.querySelector('#liveRuns');
+  if (!wrap) return;
+  const local = getActiveJobs().map((job) => ({ ...job, state: job.status, cost_usd: job.cost }));
+  const runs = [...local, ...snapshot.runs];
+  const renderRun = (run) => {
+    const title = escapeHtml(run.title || run.kind || 'Run');
+    const progress = Number(run.progress);
+    return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
+      · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
+      ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
+      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}`;
+  };
+  let html = '';
+  if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
+  if (runs.length) html += listHtml(runs, '', renderRun);
+  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now.</p>';
+  else if (!snapshot.error) html += '<p class="settings-hint">Loading…</p>';
+  if (html === snapshot.html) return;
+  snapshot.html = html;
+  wrap.dataset.empty = String(snapshot.ready && !snapshot.error && !runs.length);
+  wrap.innerHTML = html;
+  updateEmptyRunActions(bodyEl);
+}
+
+const runDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function runDate(value) {
+  if (typeof value !== 'string') return '';
+  const timestamp = new Date(/T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) ? `${value}Z` : value);
+  return Number.isFinite(timestamp.getTime())
+    ? `<time datetime="${timestamp.toISOString()}">${escapeHtml(runDateFormat.format(timestamp))}</time>` : '';
+}
+
+async function loadRunDetails(details, id, signal) {
+  if (details.dataset.loaded || details.getAttribute('aria-busy') === 'true') return;
+  details.setAttribute('aria-busy', 'true');
+  const body = details.querySelector('[data-run-detail-body]');
+  body.innerHTML = '<p class="settings-hint" role="status">Loading run details…</p>';
   try {
-    const data = await (await apiGet('/runs/live')).json();
-    wrap.innerHTML = listHtml(data.runs || [], 'No live runs right now.',
-      (r) => `${escapeHtml(r.title || r.kind)} ${stateBadge(r.state)} — ${escapeHtml(r.kind)} · ${r.tokens || 0} tokens · $${Number(r.cost_usd || 0).toFixed(4)}`);
-  } catch (err) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load live runs: ${escapeHtml(err?.message || err)}</p>`;
+    const run = await (await apiFetch(`/runs/${encodeURIComponent(id)}`, { signal })).json();
+    if (signal.aborted || !details.isConnected) return;
+    const steps = Array.isArray(run.steps) ? run.steps : [];
+    const summaries = steps.slice(0, 100).map((step, index) => {
+      const label = [step?.name, step?.tool, step?.type].find((value) => typeof value === 'string' && value.trim());
+      const status = typeof step?.status === 'string' ? step.status.slice(0, 80) : '';
+      const sources = Number.isSafeInteger(step?.sources) && step.sources >= 0 ? ` · ${step.sources} sources` : '';
+      return `<li>${escapeHtml(label?.slice(0, 120) || `Step ${index + 1}`)}${status ? ` · ${escapeHtml(status)}` : ''}${sources}</li>`;
+    }).join('');
+    body.innerHTML = `
+      ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
+      ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
+      ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
+      ${steps.length > 100 ? `<p class="settings-hint">Showing 100 of ${steps.length} steps.</p>` : ''}`;
+    details.dataset.loaded = 'true';
+  } catch (error) {
+    if (signal.aborted || !details.isConnected) return;
+    body.innerHTML = `<p class="settings-hint" role="status">Could not load run details: ${escapeHtml(error?.message || error)}</p>
+      <button type="button" class="btn-secondary">Retry run details</button>`;
+    body.querySelector('button').addEventListener('click', () => {
+      details.querySelector('summary').focus({ preventScroll: true });
+      void loadRunDetails(details, id, signal);
+    });
+  } finally {
+    details.removeAttribute('aria-busy');
   }
 }
 
-async function loadHistory(bodyEl) {
+async function loadHistory(bodyEl, trigger) {
   const wrap = bodyEl.querySelector('#runHistory');
+  const status = wrap.querySelector('[data-history-status]');
+  const retry = wrap.querySelector('[data-history-retry]');
+  const results = wrap.querySelector('[data-history-results]');
+  const state = historyViews.get(bodyEl);
+  const restoreFocus = document.activeElement === trigger;
+  state.controller?.abort();
+  state.controller = new AbortController();
+  const { signal } = state.controller;
+  const { query, offset } = state;
+  const params = new URLSearchParams({ limit: '50' });
+  if (offset) params.set('offset', String(offset));
+  if (query) params.set('q', query);
+  results.setAttribute('aria-busy', 'true');
+  status.classList.remove('sr-only');
+  status.textContent = 'Loading run history…';
+  retry.setAttribute('aria-disabled', 'true');
+  const previousNavigation = results.querySelector('nav');
+  if (previousNavigation) previousNavigation.hidden = query !== state.renderedQuery;
   try {
-    const data = await (await apiGet('/runs?limit=50')).json();
-    wrap.innerHTML = listHtml(data.runs || [], 'No run history yet. Run an agent, code agent, or team to see it here.',
-      (r) => `${escapeHtml(r.title)} ${stateBadge(r.status)} — ${escapeHtml(r.kind)} · ${r.tokens || 0} tokens · $${Number(r.cost_usd || 0).toFixed(4)}`);
-  } catch (err) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load run history: ${escapeHtml(err?.message || err)}</p>`;
+    const data = await (await apiFetch(`/runs?${params}`, { signal })).json();
+    if (signal.aborted || !wrap.isConnected) return;
+    const runs = data.runs;
+    if (!Array.isArray(runs)) throw new Error('Invalid run history response.');
+    if (offset && !runs.length) {
+      state.offset = 0;
+      return await loadHistory(bodyEl, trigger);
+    }
+    wrap.dataset.empty = String(!query && !runs.length);
+    state.renderedQuery = query;
+    state.detailController.abort();
+    state.detailController = new AbortController();
+    const empty = query ? 'No runs match this search.' : 'No run history yet.';
+    const focused = document.activeElement;
+    const resultHadFocus = results.contains(focused);
+    const focusedRun = resultHadFocus ? focused.closest('[data-run-detail]')?.dataset.runDetail : null;
+    results.innerHTML = listHtml(runs, empty,
+      (run) => {
+        const title = escapeHtml(run.title || 'Untitled run');
+        const date = runDate(run.created_at);
+        return `<strong>${title}</strong> ${stateBadge(run.status)} · ${escapeHtml(run.kind || 'run')}
+          ${date ? ` · ${date}` : ''}
+          ${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} reported tokens` : ''}
+          ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)} estimated` : ''}
+          <details data-run-detail="${escapeHtml(run.id)}">
+            <summary aria-label="Details for ${title}">Details</summary>
+            <div data-run-detail-body></div>
+          </details>`;
+      });
+    for (const details of results.querySelectorAll('[data-run-detail]')) {
+      details.addEventListener('toggle', () => {
+        if (details.open) void loadRunDetails(details, details.dataset.runDetail, state.detailController.signal);
+      });
+    }
+    const total = data.pagination?.total || 0;
+    if (offset || total > 50) {
+      const nav = document.createElement('nav');
+      nav.className = 'artifact-pages';
+      nav.setAttribute('aria-label', 'Run history pages');
+      for (const [label, destination, disabled] of [
+        ['Previous runs', Math.max(0, offset - 50), offset === 0],
+        ['Next runs', offset + 50, offset + 50 >= total],
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        button.textContent = label;
+        button.disabled = disabled;
+        button.addEventListener('click', () => {
+          if (state.controller) return;
+          state.offset = destination;
+          void loadHistory(bodyEl, button);
+        });
+        nav.append(button);
+      }
+      results.append(nav);
+    }
+    status.classList.add('sr-only');
+    status.textContent = runs.length ? `${runs.length} ${runs.length === 1 ? 'run' : 'runs'} shown.` : empty;
+    retry.hidden = true;
+    if ((resultHadFocus || focused === retry) && document.activeElement === document.body && wrap.getClientRects().length) {
+      const summary = focusedRun ? results.querySelector(`[data-run-detail="${CSS.escape(focusedRun)}"] summary`) : null;
+      if (!summary) wrap.tabIndex = -1;
+      (summary ?? wrap).focus();
+    }
+  } catch (error) {
+    if (signal.aborted || !wrap.isConnected) return;
+    delete wrap.dataset.empty;
+    status.textContent = `Could not load run history: ${error?.message || error}.${
+      results.hasChildNodes() ? ' Showing the previous results.' : ''}`;
+    retry.hidden = false;
+    if (restoreFocus && document.activeElement === trigger) retry.focus();
+  } finally {
+    if (!signal.aborted) {
+      state.controller = null;
+      retry.removeAttribute('aria-disabled');
+      results.removeAttribute('aria-busy');
+      updateEmptyRunActions(bodyEl);
+    }
   }
 }
 
-async function loadArtifacts(bodyEl) {
-  const wrap = bodyEl.querySelector('#artifactPanel');
+const artifactLists = new WeakMap();
+let artifactPreviewNumber = 0;
+
+function openArtifactShare(trigger, artifact) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-preview-dialog artifact-share-dialog';
+  dialog.setAttribute('aria-label', 'Share artifact');
+  dialog.innerHTML = `
+    <h2>Share artifact</h2>
+    <p data-artifact-title></p>
+    <p class="settings-hint">Anyone with this link and access to this server can download the saved revision for 15 minutes.</p>
+    <label hidden>Download link <input type="url" class="provider-key-input" readonly></label>
+    <p role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn-secondary" data-close autofocus>Close</button>
+      <button type="button" class="btn-primary" data-create-link>Create link</button>
+      <button type="button" class="btn-primary" data-copy-link hidden>Copy link</button>
+    </div>`;
+  const title = dialog.querySelector('[data-artifact-title]');
+  title.textContent = artifact.title;
+  const input = dialog.querySelector('input');
+  const status = dialog.querySelector('[role=status]');
+  const create = dialog.querySelector('[data-create-link]');
+  const copy = dialog.querySelector('[data-copy-link]');
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger.isConnected) trigger.focus();
+  }, { once: true });
+  create.addEventListener('click', async () => {
+    if (create.disabled) return;
+    create.disabled = true;
+    status.textContent = '';
+    try {
+      const path = `/artifacts/${encodeURIComponent(artifact.id)}/signed-url?pin_revision=true`;
+      const result = await (await apiPost(path, {})).json();
+      if (!dialog.open) return;
+      input.value = new URL(signedDownloadUrl(result.url), window.location.href).href;
+      input.parentElement.hidden = false;
+      status.textContent = `Link created for revision ${result.version}.`;
+      create.hidden = true;
+      copy.hidden = false;
+      input.focus();
+      input.select();
+    } catch (error) {
+      if (dialog.open) status.textContent = error.message;
+    } finally {
+      create.disabled = false;
+    }
+  });
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(input.value);
+      status.textContent = 'Link copied.';
+    } catch {
+      input.focus();
+      input.select();
+      status.textContent = 'Copy the selected link with your browser.';
+    }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function populateArtifactPreview(preview, art) {
+  const source = document.createElement('pre');
+  source.className = 'artifact-source';
+  source.tabIndex = 0;
+  source.setAttribute('role', 'region');
+  source.setAttribute('aria-label', 'Artifact source');
+  source.textContent = art.content || '';
+  const markdown = ['doc', 'markdown', 'document', 'text'].includes(art.type);
+  if (!markdown && !['diagram', 'chart', 'code'].includes(art.type)) {
+    preview.replaceChildren(source);
+    return;
+  }
+  const rendered = document.createElement('div');
+  if (markdown) {
+    rendered.className = 'assistant-response';
+    rendered.innerHTML = renderMarkdown(art.content || '');
+    finalizeMarkdownRender(rendered);
+  } else if (art.type === 'chart') {
+    renderDataChart(rendered, art.content);
+  } else if (art.type === 'diagram') {
+    rendered.innerHTML = renderDiagram(art.content, { showSyntax: false });
+  } else {
+    renderCodePreview(rendered, art.content, art.language);
+  }
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'View source';
+  details.append(summary, source);
+  preview.replaceChildren(rendered, details);
+  const svg = art.type === 'diagram' && rendered.querySelector('svg.create-diagram-svg');
+  if (svg) {
+    const exportDiagram = document.createElement('button');
+    exportDiagram.type = 'button';
+    exportDiagram.className = 'btn-secondary';
+    exportDiagram.textContent = 'Export diagram as SVG';
+    exportDiagram.addEventListener('click', () => saveRenderedDiagram(svg, art.title || 'diagram'));
+    details.before(exportDiagram);
+  }
+}
+
+function artifactList(wrap) {
+  if (!artifactLists.has(wrap)) {
+    wrap.innerHTML = `
+      <p class="settings-hint" role="status" data-artifact-status></p>
+      <button type="button" class="btn-secondary btn-sm" data-artifact-retry hidden>Retry artifacts</button>
+      <div data-artifact-results></div>`;
+    artifactLists.set(wrap, {
+      status: wrap.querySelector('[data-artifact-status]'),
+      retry: wrap.querySelector('[data-artifact-retry]'),
+      results: wrap.querySelector('[data-artifact-results]'),
+      disabledButtons: [],
+    });
+  }
+  return artifactLists.get(wrap);
+}
+
+function syncArtifactDeleteControls(state) {
+  for (const button of state.results.querySelectorAll('[data-art-delete]')) {
+    button.disabled = Boolean(state.writing || state.request);
+  }
+  if (state.prune) state.prune.disabled = Boolean(state.writing);
+}
+
+async function trackArtifactWrite(wrap, state, request) {
+  if (!wrap.isConnected || state.writing) return;
+  state.writing = true;
+  wrap.setAttribute('data-workspace-pending-action', '');
+  syncArtifactDeleteControls(state);
   try {
-    const data = await (await apiGet('/artifacts?limit=50')).json();
+    await request();
+  } finally {
+    state.writing = false;
+    wrap.removeAttribute('data-workspace-pending-action');
+    syncArtifactDeleteControls(state);
+  }
+}
+
+async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} } = {}) {
+  const wrap = bodyEl.querySelector('[data-artifact-panel]');
+  const state = artifactList(wrap);
+  const { status, retry, results } = state;
+  const request = new AbortController();
+  state.request?.abort();
+  state.request = request;
+  const selection = { offset, paging, filters };
+  state.selection = selection;
+  const current = () => wrap.isConnected && state.request === request;
+  const previousFocus = document.activeElement;
+  wrap.setAttribute('aria-busy', 'true');
+  status.textContent = 'Loading artifacts…';
+  retry.hidden = true;
+  const enabledButtons = [...results.querySelectorAll('button:enabled:not([data-art-delete])')];
+  enabledButtons.forEach((button) => { button.disabled = true; });
+  state.disabledButtons.push(...enabledButtons);
+  syncArtifactDeleteControls(state);
+  const params = new URLSearchParams({ limit: '50' });
+  if (offset) params.set('offset', String(offset));
+  if (filters.type) params.set('type', filters.type);
+  if (filters.query) {
+    params.set('q', filters.query);
+    if (filters.searchContent) params.set('search_content', 'true');
+  }
+  try {
+    const data = await (await apiFetch(`/artifacts?${params}`, { signal: request.signal })).json();
+    if (!current()) return;
     const arts = data.artifacts || [];
-    wrap.innerHTML = listHtml(arts, 'No artifacts yet. Create one from the Create hub or an agent run.',
+    const empty = filters.type || filters.query ? 'No artifacts match these filters.'
+      : 'No artifacts yet. Create one from the Create hub or an agent run.';
+    results.innerHTML = listHtml(arts, empty,
       (a) => `${escapeHtml(a.title)} ${stateBadge(a.type)}
-        <button type="button" class="btn" data-art-view="${escapeHtml(a.id)}" aria-label="Preview artifact ${escapeHtml(a.title)}">Preview</button>
+        <button type="button" class="btn" data-art-view="${escapeHtml(a.id)}" aria-expanded="false" aria-label="Preview artifact ${escapeHtml(a.title)}">Preview</button>
         <button type="button" class="btn" data-art-download="${escapeHtml(a.id)}" aria-label="Download artifact ${escapeHtml(a.title)}">Download</button>
+        <button type="button" class="btn" data-art-share="${escapeHtml(a.id)}" aria-label="Share artifact ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
+        <button type="button" class="btn" data-art-open="${escapeHtml(a.id)}" aria-label="Open artifact ${escapeHtml(a.title)} in Documents">Open in Documents</button>
         <button type="button" class="btn" data-art-delete="${escapeHtml(a.id)}" aria-label="Delete artifact ${escapeHtml(a.title)}">Delete</button>
-        <div data-art-preview="${escapeHtml(a.id)}"></div>`);
-    wrap.querySelectorAll('[data-art-view]').forEach((b) => b.addEventListener('click', async () => {
-      const preview = wrap.querySelector(`[data-art-preview="${b.dataset.artView}"]`);
-      try {
-        const art = await (await apiGet(`/artifacts/${b.dataset.artView}`)).json();
-        preview.innerHTML = `<pre>${escapeHtml(art.content || '')}</pre>`;
-      } catch (err) {
-        preview.innerHTML = `<p class="settings-hint">Could not load artifact: ${escapeHtml(err?.message || err)}</p>`;
+        <div data-art-preview="${escapeHtml(a.id)}" role="region"
+             aria-label="Artifact preview for ${escapeHtml(a.title)}" tabindex="-1" hidden>
+          <p class="settings-hint sr-only" role="status" data-preview-status></p>
+          <div data-preview-body></div>
+          <button type="button" class="btn-secondary btn-sm" data-preview-close>Close preview</button>
+        </div>`);
+    status.textContent = '';
+    results.querySelectorAll('[data-art-view]').forEach((b) => {
+      const preview = b.parentElement.querySelector('[data-art-preview]');
+      if (!preview) return;
+      const body = preview.querySelector('[data-preview-body]');
+      const message = preview.querySelector('[data-preview-status]');
+      preview.id = `saved-artifact-preview-${++artifactPreviewNumber}`;
+      b.setAttribute('aria-controls', preview.id);
+      async function loadPreview() {
+        body.setAttribute('aria-busy', 'true');
+        body.replaceChildren();
+        message.classList.remove('sr-only');
+        message.textContent = 'Loading artifact…';
+        try {
+          const art = await (await apiGet(`/artifacts/${encodeURIComponent(b.dataset.artView)}`)).json();
+          if (!preview.isConnected) return;
+          populateArtifactPreview(body, art);
+          message.classList.add('sr-only');
+          message.textContent = 'Preview loaded.';
+        } catch (err) {
+          if (!preview.isConnected) return;
+          message.textContent = `Could not load artifact: ${err?.message || err}`;
+          const retryPreview = document.createElement('button');
+          retryPreview.type = 'button';
+          retryPreview.className = 'btn-secondary btn-sm';
+          retryPreview.textContent = 'Retry preview';
+          retryPreview.addEventListener('click', () => {
+            preview.focus();
+            void loadPreview();
+          });
+          body.replaceChildren(retryPreview);
+        } finally {
+          body.removeAttribute('aria-busy');
+        }
       }
-    }));
+      const close = () => {
+        preview.hidden = true;
+        b.setAttribute('aria-expanded', 'false');
+        if (b.disabled) {
+          wrap.tabIndex = -1;
+          wrap.focus();
+        } else b.focus();
+      };
+      preview.querySelector('[data-preview-close]').addEventListener('click', close);
+      preview.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest('input, textarea, select')) return;
+        event.stopPropagation();
+        close();
+      });
+      b.addEventListener('click', () => {
+        if (!preview.hidden) {
+          close();
+          return;
+        }
+        preview.hidden = false;
+        b.setAttribute('aria-expanded', 'true');
+        preview.focus();
+        if (!body.hasChildNodes() && !body.hasAttribute('aria-busy')) void loadPreview();
+      });
+    });
     wrap.querySelectorAll('[data-art-download]').forEach((b) => b.addEventListener('click', async () => {
       try {
         const data2 = await (await apiPost(`/artifacts/${b.dataset.artDownload}/signed-url`, {})).json();
@@ -185,17 +700,98 @@ async function loadArtifacts(bodyEl) {
         showToast({ type: 'error', title: 'Download failed', message: err?.message || String(err) });
       }
     }));
-    wrap.querySelectorAll('[data-art-delete]').forEach((b) => b.addEventListener('click', async () => {
-      try {
-        await apiDelete(`/artifacts/${b.dataset.artDelete}`);
-        showToast({ type: 'info', title: 'Artifact deleted' });
-      } catch (err) {
-        showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
-      }
-      loadArtifacts(bodyEl);
+    wrap.querySelectorAll('[data-art-open]').forEach((button) => button.addEventListener('click', async () => {
+      const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+      if (button.isConnected) openArtifactWorkspace(button.dataset.artOpen);
     }));
+    const artifactById = new Map(arts.map((item) => [item.id, item]));
+    wrap.querySelectorAll('[data-art-share]').forEach((button) => button.addEventListener('click', () =>
+      openArtifactShare(button, artifactById.get(button.dataset.artShare))));
+    wrap.querySelectorAll('[data-art-delete]').forEach((b) => b.addEventListener('click', async () => {
+      const artifact = artifactById.get(b.dataset.artDelete);
+      if (!window.confirm(`Permanently delete “${artifact.title}”?`)) return;
+      const restoreFocus = document.activeElement === b;
+      let refreshedSelection;
+      await trackArtifactWrite(wrap, state, async () => {
+        try {
+          await apiDelete(`/artifacts/${encodeURIComponent(artifact.id)}`);
+        } catch (err) {
+          if (wrap.isConnected) showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
+          return;
+        }
+        if (!wrap.isConnected) return;
+        showToast({ type: 'info', title: 'Artifact deleted' });
+        const next = state.selection === selection && arts.length === 1
+          ? { ...selection, offset: Math.max(0, offset - 50) } : state.selection;
+        const refresh = loadArtifacts(bodyEl, next);
+        const loadingSelection = state.selection;
+        if (await refresh) refreshedSelection = loadingSelection;
+      });
+      if (!restoreFocus || document.activeElement !== document.body || !wrap.getClientRects().length) return;
+      if (b.isConnected) {
+        if (!b.disabled) b.focus();
+        return;
+      }
+      if (state.selection !== refreshedSelection) return;
+      const previews = results.querySelectorAll('[data-art-view]');
+      const neighbor = previews[Math.min(arts.indexOf(artifact), previews.length - 1)];
+      if (neighbor) neighbor.focus();
+      else {
+        wrap.tabIndex = -1;
+        wrap.focus();
+      }
+    }));
+    if (paging && (offset || (data.pagination?.total || 0) > 50)) {
+      const navigation = document.createElement('nav');
+      navigation.className = 'artifact-pages';
+      navigation.setAttribute('aria-label', 'Artifact pages');
+      for (const [label, nextOffset, disabled] of [
+        ['Previous artifacts', Math.max(0, offset - 50), offset === 0],
+        ['Next artifacts', offset + 50, offset + 50 >= (data.pagination?.total || 0)],
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        button.textContent = label;
+        button.disabled = disabled;
+        button.addEventListener('click', async () => {
+          const current = document.activeElement;
+          const updated = await loadArtifacts(bodyEl, { offset: nextOffset, paging, filters });
+          if (updated && wrap.isConnected && (document.activeElement === current || document.activeElement === document.body)) {
+            wrap.tabIndex = -1;
+            wrap.focus();
+          }
+        });
+        navigation.append(button);
+      }
+      results.append(navigation);
+    }
+    return true;
   } catch (err) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load artifacts: ${escapeHtml(err?.message || err)}</p>`;
+    if (current()) {
+      const knownResults = results.hasChildNodes();
+      status.textContent = `Could not load artifacts: ${err?.message || err}.${
+        knownResults ? ' Showing the previous results.' : ''}`;
+      retry.hidden = false;
+      retry.onclick = async () => {
+        const updated = await loadArtifacts(bodyEl, { offset, paging, filters });
+        if (updated && wrap.isConnected && document.activeElement === document.body) {
+          wrap.tabIndex = -1;
+          wrap.focus();
+        }
+      };
+      if (document.activeElement === document.body && (previousFocus === retry || results.contains(previousFocus))) {
+        retry.focus();
+      }
+    }
+  } finally {
+    if (current()) {
+      for (const button of state.disabledButtons) button.disabled = false;
+      state.disabledButtons.length = 0;
+      state.request = undefined;
+      syncArtifactDeleteControls(state);
+      wrap.removeAttribute('aria-busy');
+    }
   }
 }
 

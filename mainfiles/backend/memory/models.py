@@ -1,5 +1,5 @@
 """
-memory/models.py — memory record model (MemPalace-inspired).
+memory/models.py — memory record model (Sangam-native).
 
 Three memory kinds:
 - EPISODIC:   things that happened ("user corrected the deployment steps")
@@ -33,7 +33,7 @@ class MemoryRecord:
     # Phase 7: rooms/drawers for browsable hierarchy
     room: str = "default"            # Top-level container (e.g. "work", "personal")
     drawer: str = "general"          # Sub-container within a room
-    # Deep-memory: mem0-style additive extraction links a new memory to
+    # Deep-memory: memory-op additive extraction links a new memory to
     # the existing memories it extends (real ids; the extractor prompt
     # only ever sees small remapped ints, never these ids).
     linked_memory_ids: list[str] = field(default_factory=list)

@@ -38,7 +38,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..memory import extract_llm
 from ..memory.retrieval import recall
-from ..memory.store import get_memory, update_memory
+from ..memory.store import update_memory
 from ..memory.graph import (
     MemoryEntity,
     add_relation,
@@ -55,6 +55,7 @@ from ..memory.transcripts import (
     transcript_out,
 )
 from .common import router
+from .memory_access import require_visible_memory, visible_memory_filters
 
 # Re-exported so api.py's import block (and tests) can reference them.
 __all__ = [
@@ -225,9 +226,7 @@ async def update_memory_endpoint(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """PATCH-style update: absent fields keep old values. 404 if absent."""
-    existing = await get_memory(memory_id)
-    if existing is None:
-        raise HTTPException(status_code=404, detail="Memory not found")
+    await require_visible_memory(db, user.id, memory_id)
     updated = await update_memory(
         memory_id, content=payload.content, importance=payload.importance,
         room=payload.room, drawer=payload.drawer)
@@ -303,9 +302,8 @@ async def reflect_memories(
     503 with a plain message, never a canned reflection."""
     from ..reflection import reflect_read_only
 
-    records = await recall(payload.query, user_id=user.id,
-                           top_k=payload.top_k, touch=False)
-    valid_ids = {r.id for r in records}
+    scope = await visible_memory_filters(db, user.id, include_installation=False)
+    records = await recall(payload.query, top_k=payload.top_k, touch=False, **scope)
     memory_lines = [
         f"- [{r.id}] ({r.kind.value}) {r.content}" for r in records
     ]

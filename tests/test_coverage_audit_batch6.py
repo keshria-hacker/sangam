@@ -2,10 +2,10 @@
 Batch 6 (coverage audit) tests.
 
 Covers only what Batch 6 itself added or corrected:
-- the three Batch 11 "catalogue entry" claims (imajev, Vane,
-  Open-Generative-AI) are now real, searchable catalogue rows of kind
+- the three Batch 11 "catalogue entry" claims (the decision shape, answering engine,
+  the unrestricted-studio pattern) are now real, searchable catalogue rows of kind
   "reference_note" — documented rows only, no model run, no install;
-- the spec-kit audit correction: spec_wizard.py is retired (absent)
+- the the spec chain audit correction: spec_wizard.py is retired (absent)
   while its replacement, spec_chain.py, exists;
 - the definitive coverage table in docs/ALL_IN_ONE_COVERAGE.md
   accounts for exactly 85 repos, one row each, with no row left
@@ -29,7 +29,7 @@ from backend.research import catalogue as catalogue_mod  # noqa: E402
 def test_batch6_reference_notes_exist_and_are_searchable():
     rows = catalogue_mod.search_catalogue(kind="reference_note")
     by_id = {r["id"]: r for r in rows}
-    assert set(by_id) == {"ref-imajev", "ref-vane", "ref-open-generative-ai"}
+    assert set(by_id) == {"ref-the decision shape", "ref-answering-engine", "ref-unrestricted-studio"}
     for row in rows:
         # A reference note must say what Sangam does instead and what
         # it does NOT do; it must never promise an install or a run.
@@ -39,11 +39,11 @@ def test_batch6_reference_notes_exist_and_are_searchable():
 
 
 def test_batch6_reference_notes_found_by_name_search():
-    assert any(r["id"] == "ref-imajev" for r in catalogue_mod.search_catalogue(q="imajev"))
-    assert any(r["id"] == "ref-vane" for r in catalogue_mod.search_catalogue(q="Vane"))
+    assert any(r["id"] == "ref-the decision shape" for r in catalogue_mod.search_catalogue(q="the decision shape"))
+    assert any(r["id"] == "ref-answering-engine" for r in catalogue_mod.search_catalogue(q="answering engine"))
     assert any(
-        r["id"] == "ref-open-generative-ai"
-        for r in catalogue_mod.search_catalogue(q="Generative")
+        r["id"] == "ref-unrestricted-studio"
+        for r in catalogue_mod.search_catalogue(q="unrestricted-studio")
     )
 
 
@@ -56,13 +56,13 @@ def test_batch6_catalogue_still_deduped():
 def test_batch6_spec_wizard_retired_spec_chain_present():
     backend = _ROOT / "mainfiles" / "backend"
     assert not (backend / "spec_wizard.py").exists(), (
-        "spec_wizard.py must stay retired; spec-kit is covered by spec_chain.py"
+        "spec_wizard.py must stay retired; the spec chain is covered by spec_chain.py"
     )
     assert (backend / "spec_chain.py").exists()
 
 
 def test_batch6_coverage_table_accounts_for_85_repos():
-    doc = (_ROOT / "docs" / "ALL_IN_ONE_COVERAGE.md").read_text()
+    doc = (_ROOT / "docs" / "ALL_IN_ONE_COVERAGE.md").read_text(encoding="utf-8")
     section = doc[doc.index("## Definitive table"):]
     rows = [
         line

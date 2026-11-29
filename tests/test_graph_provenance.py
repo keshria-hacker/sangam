@@ -59,3 +59,18 @@ def test_answer_provenance():
     result = prov.to_dict()
     assert result["count"] == 1
     assert result["used_nodes"][0]["id"] == "mem:1"
+
+
+def test_prompt_sources_follow_retained_messages():
+    from backend.graph_provenance import AnswerProvenance
+
+    prov = AnswerProvenance()
+    retained = {"role": "user", "content": "Document evidence"}
+    omitted = {"role": "system", "content": "Omitted memory"}
+    prov.mark_used("doc:1", "document", "Saved file", message=retained)
+    prov.mark_used("memory:2", "memory", "Older memory", message=omitted)
+    prov.retain_messages([retained])
+    assert prov.prompt_sources() == [{
+        "title": "Saved file", "source_id": "doc:1", "source_type": "document",
+        "reason": "", "purpose": "prompt_context",
+    }]

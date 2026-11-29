@@ -1,5 +1,5 @@
 """
-memory/defense.py — Batch 9: retain-time PII/secret scan (hindsight
+memory/defense.py — Batch 9: retain-time PII/secret scan (the observation ledger
 "Memory Defense" pattern, Sangam-native).
 
 Runs BEFORE a fact, observation, or markdown note is stored. It never
@@ -33,7 +33,7 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "redact"),
 ]
 
-# Filenames that must never be packed or stored verbatim (repomix-style
+# Filenames that must never be packed or stored verbatim (the workspace pack-style
 # security filter, shared by the packer in backend/research/pack.py).
 SECRET_FILENAME_PATTERNS: tuple[str, ...] = (
     ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519",

@@ -8,6 +8,7 @@ Engines are optional: with no TTS/STT engine installed the endpoints answer
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,13 +74,14 @@ async def speech_to_text(
     """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a)."""
     _require_voice()
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
-    data = await file.read()
-    if len(data) / (1024 * 1024) > settings.MAX_UPLOAD_SIZE_MB:
+    limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
         raise HTTPException(status_code=413, detail="Audio file exceeds size limit")
     if not data:
         raise HTTPException(status_code=400, detail="Empty audio file")
     try:
-        text = transcribe(data, filename)
+        text = await run_in_threadpool(transcribe, data, filename)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record

@@ -1,6 +1,6 @@
 """
 research/deep_research.py — Batch 9: research job state machine
-(gpt-researcher-inspired loop, Sangam-native, no live model required).
+(deep-research-inspired loop, Sangam-native, no live model required).
 
 State machine (mirrored into the Runs centre on completion):
 
@@ -21,7 +21,7 @@ State machine (mirrored into the Runs centre on completion):
 - Compression: learnings are trimmed to a word budget, lowest
   curator score first, without dropping citation ids.
 - Report writer ("no evidence, no claim" — the research analogue of
-  shannon's "no exploit, no report"): every claim must cite a
+  the no-evidence-no-claim rule's "no exploit, no report"): every claim must cite a
   retrieved source id; an uncited claim raises UncitedClaimError
   and the route answers 422. The writer never invents citations.
 
@@ -244,7 +244,7 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
 # ------------------------------------------------------------- source graph
 
 def source_graph(sources: list[dict]) -> dict:
-    """flowsint-pattern sketch, re-scoped: nodes are ONLY the job's
+    """the source graph-pattern sketch, re-scoped: nodes are ONLY the job's
     own retrieved sources; edges are same-domain links and
     mention-links (one source's text naming another's domain). No
     third-party targeting — there is no enricher for people, IPs,
@@ -278,7 +278,7 @@ def source_graph(sources: list[dict]) -> dict:
 # ------------------------------------------------------------ slide outline
 
 def report_to_slides(report_md: str, citations: list[str]) -> dict:
-    """Guarded OpenMAIC-style transform: report sections become a
+    """Guarded the classroom-style transform: report sections become a
     slide/lesson outline through a schema, not free text. Slides
     carry ONLY citations from the report; unknown citations are
     dropped, never invented. No video is produced anywhere here."""
@@ -321,10 +321,11 @@ async def run_job(
 
     try:
         plan = plan_queries(job.question, job.breadth)
-        await _set("searching", plan_json=json.dumps(plan))
+        await _set("searching", plan_json=json.dumps(plan), error=None)
         queries: list[str] = []
         sources: list[dict] = []
         seen_queries: set[str] = set()
+        seen_urls: set[str] = set()
 
         async def _search(query: str) -> None:
             if query in seen_queries:
@@ -334,6 +335,8 @@ async def run_job(
             results = await search_fn(query) if search_fn else []
             for result in results or []:
                 url = (result.get("url") or "").strip()
+                if url and url in seen_urls:
+                    continue
                 source_id = f"src-{len(sources) + 1}"
                 text = ""
                 if fetch_fn and url:
@@ -341,6 +344,8 @@ async def run_job(
                         text = await fetch_fn(url) or ""
                     except Exception:  # noqa: BLE001 — snippet-only fallback
                         text = ""
+                if url and (text or fetch_fn is None):
+                    seen_urls.add(url)
                 sources.append({
                     "source_id": source_id, "title": result.get("title", ""),
                     "url": url, "snippet": result.get("snippet", ""),
@@ -369,9 +374,8 @@ async def run_job(
                 "text": (s["text"] or s["snippet"] or "")[:2000],
                 "curator_score": curator_score(s),
             } for s in sources]
-        await _set("curating", queries_json=json.dumps(queries),
-                   sources_json=json.dumps(curate_sources(sources)))
         ranked = curate_sources(sources)
+        await _set("curating", queries_json=json.dumps(queries), sources_json=json.dumps(ranked))
         learnings = [{
             "source_id": s["source_id"], "title": s["title"], "url": s["url"],
             "text": (s["text"] or s["snippet"] or "")[:2000],

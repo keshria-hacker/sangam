@@ -1,4 +1,4 @@
-"""A4 regression: OmniRoute model sync must call fetch with a matching signature.
+"""A4 regression: Smart gateway model sync must call fetch with a matching signature.
 
 The old caller passed (api_key, config) to llm.fetch_models_from_provider,
 which expects the legacy flat signature (api_key, endpoint_url,
@@ -57,8 +57,8 @@ def test_fetch_models_from_provider_against_fake_server():
     thread.start()
     try:
         config = ProviderConfig(
-            provider_id="omniroute",
-            label="OmniRoute",
+            provider_id="gateway",
+            label="smart gateway",
             local=True,
             env_key_name="",
             api_base=f"http://127.0.0.1:{port}",
@@ -74,15 +74,15 @@ def test_fetch_models_from_provider_against_fake_server():
         thread.join()
 
     ids = [m.id for m in models]
-    assert "omniroute::openai/fake-llm-1" in ids, ids
-    assert "omniroute::openai/fake-llm-2" in ids, ids
+    assert "gateway::openai/fake-llm-1" in ids, ids
+    assert "gateway::openai/fake-llm-2" in ids, ids
 
 
-def test_omniroute_sync_route_uses_matching_signature():
-    """The /omniroute/sync route must import the 2-arg fetch, not the legacy one."""
+def test_gateway_sync_route_uses_matching_signature():
+    """The /gateway/sync route must import the 2-arg fetch, not the legacy one."""
     import inspect
 
-    import backend.api_routes.omniroute_routes as routes
+    import backend.api_routes.gateway_routes as routes
 
     src = inspect.getsource(routes)
     # Must call the directly-imported 2-arg fetch...

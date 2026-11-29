@@ -14,9 +14,10 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .database import AsyncSessionLocal
 from .llm import stream_completion
 from .memory import store_memory
 from .models import Chat, Message
@@ -48,25 +49,36 @@ async def should_summarize(chat_id: str, db: AsyncSession) -> bool:
         return False
 
 
-async def summarize_chat(chat_id: str, model_id: str, db: AsyncSession) -> str | None:
+async def summarize_chat_for_account(chat_id: str, model_id: str, user_id: str) -> None:
+    """Run on a session owned by the background task."""
+    async with AsyncSessionLocal() as db:
+        await summarize_chat(chat_id, model_id, db, user_id=user_id)
+
+
+async def summarize_chat(chat_id: str, model_id: str, db: AsyncSession, *, user_id: str = "") -> str | None:
     """Generate and persist a summary for the chat. Returns it, or None on failure."""
     try:
-        result = await db.execute(
-            select(Message)
-            .where(Message.chat_id == chat_id)
-            .order_by(Message.created_at)
-        )
-        messages = result.scalars().all()
+        scope = [Chat.id == chat_id]
+        if user_id:
+            scope.append(Chat.visible_to(user_id))
+        chat = await db.scalar(select(Chat).where(*scope))
+        if chat is None:
+            return None
+        recent = (await db.execute(
+            select(Message.role, func.substr(Message.content, 1, 300).label("content"))
+            .join(Chat, Chat.id == Message.chat_id).where(*scope)
+            .order_by(Message.created_at.desc(), Message.id.desc()).limit(MESSAGE_THRESHOLD)
+        )).all()
+        messages = list(reversed(recent))
         if not messages:
             return None
 
         # Condense the most recent window (older context is reflected in the
         # existing rolling summary when present).
-        chat = await db.get(Chat, chat_id)
         convo = "\n".join(
-            f"{m.role.upper()}: {(m.content or '')[:300]}" for m in messages[-20:]
+            f"{m.role.upper()}: {m.content or ''}" for m in messages
         )
-        if chat and chat.summary:
+        if chat.summary:
             convo = f"[Previous summary]\n{chat.summary}\n\n[New messages]\n{convo}"
 
         summary_messages = [
@@ -90,16 +102,28 @@ async def summarize_chat(chat_id: str, model_id: str, db: AsyncSession) -> str |
             logger.info("summarize_chat(%s): model returned empty summary", chat_id)
             return None
 
-        # Naive topic extraction: most common meaningful words in user turns.
-        key_topics = _extract_topics(messages)
+        old_topics = (chat.key_topics or "").split(",")
+        key_topics = list(dict.fromkeys([*_extract_topics(messages), *(word for word in old_topics if word)]))[:5]
 
-        if chat:
-            chat.summary = summary_text
-            chat.key_topics = ",".join(key_topics)[:500] or None
-            chat.summarized_at = datetime.now(UTC)
-            await db.commit()
+        recorded_at = datetime.now(UTC)
+        saved_chat = (await db.execute(update(Chat).where(
+            *scope, Chat.project_id == chat.project_id, Chat.owner_id == chat.owner_id, Chat.updated_at == chat.updated_at,
+            Chat.summarized_at == chat.summarized_at,
+        ).values(
+            summary=summary_text, key_topics=",".join(key_topics)[:500] or None,
+            summarized_at=recorded_at, updated_at=Chat.updated_at,
+        ).returning(Chat.id))).scalar_one_or_none()
+        if saved_chat is None:
+            await db.rollback()
+            return None
+        await db.commit()
 
-        await store_memory(chat_id=chat_id, summary=summary_text, key_topics=key_topics)
+        if await db.scalar(select(Chat.id).where(
+            Chat.id == chat_id, Chat.visible_to(user_id),
+            Chat.project_id.is_(None), Chat.use_saved_memory.is_(True),
+            Chat.summarized_at == recorded_at,
+        )):
+            await store_memory(chat_id=chat_id, summary=summary_text, key_topics=key_topics, user_id=user_id)
         logger.info("summarize_chat(%s): stored summary (%d chars)", chat_id, len(summary_text))
         return summary_text
     except Exception as exc:  # noqa: BLE001 — best-effort by contract

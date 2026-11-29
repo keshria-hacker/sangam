@@ -1,7 +1,7 @@
 """
-response_quality/eval.py — no-ai-slop eval.md checklist, as code.
+response_quality/eval.py — the slop lint eval.md checklist, as code.
 
-After every edit, no-ai-slop's eval.md asks the editor to self-check
+After every edit, the slop lint's eval.md asks the editor to self-check
 the result instead of trusting the edit. This module runs that
 checklist deterministically over (original, cleaned, changes):
 

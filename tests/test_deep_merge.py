@@ -221,7 +221,7 @@ def test_frontend_controller_accepts_tool_call_id():
     """The streaming controller must key on tool_call_id (backend's
     key) with tool_id as fallback — otherwise input deltas never
     flush. Source-level check; the browser spec proves it live."""
-    ctrl = (_ROOT / "mainfiles/frontend/js/features/chat/response_controller.js").read_text()
+    ctrl = (_ROOT / "mainfiles/frontend/js/features/chat/response_controller.js").read_text(encoding="utf-8")
     assert "tool_call_id" in ctrl
-    chat = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+    chat = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
     assert "tool_call_id" in chat

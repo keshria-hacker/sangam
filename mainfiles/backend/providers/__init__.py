@@ -5,13 +5,17 @@ This module provides the main public API for the provider system.
 All external code should import from here, not from individual modules.
 """
 import asyncio
+import json
 import random
+from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable
+from time import monotonic
 from typing import Any
 
 from backend.config import settings
 
 from ..response_events import (
+    Errteamstegory,
     FinishReason,
     ResponseEvent,
     ResponseEventBuilder,
@@ -20,12 +24,13 @@ from ..response_events import (
 )
 from ..tools import (
     ToolCall,
-    ToolResult,
     executor,
 )
 from ..tools import (
     registry as tool_registry,
 )
+from ..tools.calculator import arithmetic_tool
+from ..tools.charts import CHART_MIMES, requested_chart_tool
 
 # Import provider implementations to register them
 from . import (
@@ -37,6 +42,8 @@ from . import (
     openai_compatible,  # noqa: F401
 )
 from .base import ModelInfo, ProviderConfig
+from .deepseek_models import deepseek_chat_slug, deepseek_wire_effort
+from .groq_models import groq_gpt_oss_slug
 from .inaccessible import (
     clear_inaccessible,
 )
@@ -45,6 +52,8 @@ from .model_discovery import (
     cleanup_ollama,
     fetch_models_from_provider,
     fetch_ollama_models,
+    fetch_openrouter_catalog_model,
+    openrouter_catalog_slug,
 )
 from .registry import init_provider_registry, registry
 from .resilience import (
@@ -58,6 +67,44 @@ from .resilience import (
 
 # Initialize registry on import
 _init_done = False
+_catalog_models: dict[str, ModelInfo] = {}
+_catalog_refresh_revision = 0
+_openrouter_catalog_cache: OrderedDict[str, tuple[float, ModelInfo | None]] = OrderedDict()
+
+
+def get_catalog_model(model_id: str) -> ModelInfo | None:
+    """Return model metadata fetched by discovery or by Chat."""
+    model = _catalog_models.get(model_id)
+    if model is not None:
+        return model
+    cached = _openrouter_catalog_cache.get(model_id)
+    if cached is not None:
+        expiry, model = cached
+        if expiry > monotonic():
+            return model
+        _openrouter_catalog_cache.pop(model_id, None)
+    return None
+
+
+async def load_openrouter_catalog_model(model_id: str, db: Any) -> ModelInfo | None:
+    """Fetch catalog metadata once when a saved or API-selected model first sends a Chat."""
+    if not openrouter_catalog_slug(model_id):
+        return None
+    if (model := get_catalog_model(model_id)) is not None:
+        return model
+    if model_id in _openrouter_catalog_cache:
+        return None  # The last lookup failed recently.
+    if not (api_key := await resolve_api_key("openrouter", db)):
+        return None
+    revision = _catalog_refresh_revision
+    model = await fetch_openrouter_catalog_model(model_id, api_key)
+    if revision != _catalog_refresh_revision:
+        return get_catalog_model(model_id) or model
+    _openrouter_catalog_cache[model_id] = (monotonic() + (300 if model is not None else 15), model)
+    _openrouter_catalog_cache.move_to_end(model_id)
+    if len(_openrouter_catalog_cache) > 128:
+        _openrouter_catalog_cache.popitem(last=False)
+    return model
 
 
 def _ensure_initialized() -> None:
@@ -74,7 +121,7 @@ def _ensure_initialized() -> None:
             DeepSeekProvider,
             GroqProvider,
             MistralProvider,
-            OmniRouteProvider,
+            SmartGatewayProvider,
             OpenAIProvider,
             OpenRouterProvider,
             TogetherProvider,
@@ -210,10 +257,12 @@ def _ensure_initialized() -> None:
                 env_key_name="GEMINI_API_KEY",
                 api_base="https://generativelanguage.googleapis.com/v1beta",
                 model_endpoint="https://generativelanguage.googleapis.com/v1beta/models",
-                auth_type="query",
-                query_key="key",
+                auth_type="header",
+                auth_header_name="x-goog-api-key",
                 json_path="models",
                 id_field="name",
+                name_field="displayName",
+                description_field="description",
                 strip_prefix="models/",
                 litellm_prefix="gemini/",
             ),
@@ -236,21 +285,21 @@ def _ensure_initialized() -> None:
         )
         registry.register(
             ProviderConfig(
-                provider_id="omniroute",
-                label="OmniRoute",
+                provider_id="gateway",
+                label="smart gateway",
                 local=True,
-                env_key_name="OMNIROUTE_API_KEY",
-                api_base=settings.OMNIROUTE_BASE_URL,
-                model_endpoint=settings.OMNIROUTE_BASE_URL.rstrip("/") + "/models",
+                env_key_name="GATEWAY_API_KEY",
+                api_base=settings.GATEWAY_BASE_URL,
+                model_endpoint=settings.GATEWAY_BASE_URL.rstrip("/") + "/models",
                 auth_type="bearer",
                 json_path="data",
                 id_field="id",
                 litellm_prefix="openai/",
             ),
-            OmniRouteProvider
+            SmartGatewayProvider
         )
         # Mock provider for smoke testing — test infrastructure only.
-        # Enabled via SANGAM_MOCK_PROVIDER=1; never shown to real users.
+        # Both the test mode and fixture-provider flags must be enabled.
         from .mock_provider import MockProvider, mock_enabled
 
         if mock_enabled():
@@ -272,21 +321,22 @@ def _ensure_initialized() -> None:
         _init_done = True
 
 
-async def list_models(db: Any) -> list[ModelInfo]:
+async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[ModelInfo]:
     """Return all selectable models from all linked providers."""
+    global _catalog_models, _catalog_refresh_revision
     _ensure_initialized()
+    _catalog_refresh_revision += 1
+    revision = _catalog_refresh_revision
+    incomplete = incomplete if incomplete is not None else set()
 
     linked = await list_linked_providers(db)
 
-    models: list[ModelInfo] = []
-
-    # Ollama first (local, free, preferred default)
-    try:
-        ollama_models = await fetch_ollama_models()
-        for m in ollama_models:
-            models.append(m)
-    except Exception:
-        pass
+    async def _fetch_local() -> list[ModelInfo]:
+        try:
+            return await fetch_ollama_models(incomplete=incomplete)
+        except Exception:
+            incomplete.add("ollama")
+            return []
 
     # Cloud providers - fetch concurrently
     async def _fetch_one(pid: str) -> list[ModelInfo]:
@@ -295,31 +345,37 @@ async def list_models(db: Any) -> list[ModelInfo]:
             from .mock_provider import mock_enabled, mock_model_info
 
             return [mock_model_info()] if mock_enabled() else []
-        api_key = await resolve_api_key(pid, db)
-        if not api_key:
-            return []
-        config = registry.get_config(pid)
-        if not config:
-            return []
         try:
-            return await fetch_models_from_provider(api_key, config)
+            api_key = await resolve_api_key(pid, db)
+            config = registry.get_config(pid)
+            if not api_key or not config:
+                return []
+            return await fetch_models_from_provider(api_key, config, incomplete=incomplete)
         except Exception:
+            incomplete.add(pid)
             return []
 
-    if linked:
-        import asyncio
-        results = await asyncio.gather(
-            *[_fetch_one(pid) for pid in linked],
-            return_exceptions=True,
-        )
-        for result in results:
-            if isinstance(result, Exception):
-                continue
-            models.extend(result)
+    # Probe local and hosted lists together. Local models keep their display order.
+    results = await asyncio.gather(_fetch_local(), *(_fetch_one(pid) for pid in linked))
 
     # Filter out inaccessible models
     from .inaccessible import is_inaccessible
-    models = [m for m in models if not is_inaccessible(m.litellm_id)]
+    models = [model for result in results for model in result if not is_inaccessible(model.litellm_id)]
+    if revision == _catalog_refresh_revision:
+        listed = {
+            model.id: model for model in models
+            if model.provider_id == "openrouter"
+            or model.context_window is not None
+            or model.capabilities.max_output_tokens is not None
+            or model.capabilities.temperature_adjustable is not None
+        }
+        _catalog_models = {
+            key: prior for key, prior in _catalog_models.items()
+            if prior.provider_id in incomplete and not is_inaccessible(prior.litellm_id)
+        }
+        _catalog_models.update(listed)
+        if "openrouter" not in incomplete:
+            _openrouter_catalog_cache.clear()
 
     return models
 
@@ -331,32 +387,25 @@ async def list_provider_status(db: Any) -> list[dict[str, Any]]:
     _ensure_initialized()
 
     keys = await get_db_keys(db)
-    statuses = []
 
-    # Check Ollama
-    if await _ollama_reachable():
-        statuses.append({
-            "id": "ollama",
-            "label": "Ollama",
-            "state": "local",
-        })
-
-    # Check cloud providers
-    for pid in ["openai", "anthropic", "nvidia", "together", "groq",
-                "openrouter", "deepseek", "mistral", "gemini", "omniroute"]:
+    async def probe(pid: str) -> dict[str, str] | None:
         api_key = keys.get(pid) or get_static_env_key(pid)
-        if api_key and isinstance(api_key, str):
-            try:
-                config = registry.get_config(pid)
-                if config and await _provider_reachable(config, api_key):
-                    statuses.append({
-                        "id": pid,
-                        "label": config.label,
-                        "state": "online",
-                    })
-            except Exception:
-                pass
+        if not api_key or not isinstance(api_key, str):
+            return None
+        config = registry.get_config(pid)
+        if config and await _provider_reachable(config, api_key):
+            return {"id": pid, "label": config.label, "state": "online"}
+        return None
 
+    provider_ids = (
+        "openai", "anthropic", "nvidia", "together", "groq",
+        "openrouter", "deepseek", "mistral", "gemini", "gateway",
+    )
+    local, *results = await asyncio.gather(
+        _ollama_reachable(), *(probe(pid) for pid in provider_ids), return_exceptions=True,
+    )
+    statuses = [{"id": "ollama", "label": "Ollama", "state": "local"}] if local is True else []
+    statuses.extend(status for status in results if isinstance(status, dict))
     return statuses
 
 
@@ -374,8 +423,7 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
 
     url = config.model_endpoint
     if config.auth_type == "query" and config.query_key:
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}{config.query_key}={api_key}"
+        url = str(httpx.URL(url).copy_set_param(config.query_key, api_key))
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
@@ -421,8 +469,16 @@ async def _stream_with_resilience(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            await breaker.record_failure()
-            if yielded_any or attempt >= attempts - 1 or not normalize_error(exc).retryable:
+            failure = normalize_error(exc, provider=provider_id)
+            if failure.category in {
+                Errteamstegory.AUTHENTICATION_ERROR, Errteamstegory.QUOTA_EXCEEDED,
+                Errteamstegory.RATE_LIMIT, Errteamstegory.MODEL_NOT_FOUND,
+            }:
+                # An account or model limit confirms that the provider is reachable.
+                await breaker.record_success()
+            else:
+                await breaker.record_failure()
+            if yielded_any or attempt >= attempts - 1 or not failure.retryable or failure.retry_after_seconds:
                 raise
             delay = min(8.0, 0.5 * 2**attempt)
             await asyncio.sleep(delay + random.uniform(0, 0.25 * delay))
@@ -486,8 +542,15 @@ async def stream_completion(
 def _resolve_model(model_id: str) -> tuple[str, str]:
     """Parse app-side model ID (provider::litellm_id) into components."""
     if "::" not in model_id:
+        if model_id.startswith("ollama:") and (name := model_id.removeprefix("ollama:")):
+            return "ollama", f"ollama/{name}"
         raise ValueError(f"Invalid model ID format: {model_id}")
     provider_id, litellm_id = model_id.split("::", 1)
+    if provider_id == "mock":
+        from .mock_provider import mock_enabled
+
+        if not mock_enabled():
+            raise ValueError("The mock provider requires explicit test mode.")
     return provider_id, litellm_id
 
 
@@ -499,6 +562,8 @@ def list_providers_static() -> dict[str, dict]:
     Settings UI correctly shows only linked providers.
     """
     _ensure_initialized()
+    from .mock_provider import mock_enabled
+
     return {
         pid: {
             "label": cfg.label,
@@ -506,6 +571,7 @@ def list_providers_static() -> dict[str, dict]:
             "env_key_set": bool(get_static_env_key(pid)),
         }
         for pid, cfg in registry.get_all_configs().items()
+        if pid != "mock" or mock_enabled()
     }
 
 
@@ -520,11 +586,18 @@ async def stream_response_events(
     model_id: str,
     messages: list[dict],
     db: Any,
-    temperature: float = 0.7,
+    temperature: float | None = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
     message_id: str | None = None,
     request_id: str | None = None,
+    *,
+    sampling: dict[str, float | int] | None = None,
+    allow_tools: bool = True,
+    tool_names: list[str] | None = None,
+    ollama_details: dict | None = None,
+    tool_prompt: str | None = None,
+    reply_media: str | None = None,
 ) -> AsyncGenerator[ResponseEvent]:
     """Stream canonical Sangam response events with tool execution support."""
     _ensure_initialized()
@@ -543,20 +616,42 @@ async def stream_response_events(
         if not config:
             raise ValueError(f"Unknown provider: {provider_id}")
         provider = provider_class(config, api_key)
-    model_info = None
+    claude_native = provider_id == "anthropic" and bool(anthropic.anthropic_chat_efforts(litellm_id))
+    deepseek_native = provider_id == "deepseek" and deepseek_chat_slug(litellm_id) is not None
+    groq_native = provider_id == "groq" and groq_gpt_oss_slug(litellm_id) is not None
+    usage_may_follow_finish = groq_native or provider_id in {"openai", "openrouter", "mistral"}
+    if tool_names == [] or reply_media or provider_id == "mistral" or (
+        deepseek_native and deepseek_wire_effort(reasoning_effort) != "none"
+    ):
+        allow_tools = False
+    last_user_msg = tool_prompt if tool_prompt is not None else next(
+        (msg.get("content") or "" for msg in reversed(messages) if msg.get("role") == "user"), "",
+    )
+    chart_name = requested_chart_tool(last_user_msg) if allow_tools and isinstance(last_user_msg, str) else None
+    if tool_names is not None and chart_name not in tool_names:
+        chart_name = None
+    model_info = get_catalog_model(model_id) if allow_tools and provider_id == "openrouter" else None
+    if provider_id == "ollama" and allow_tools and ollama_details is None:
+        ollama_details = await ollama.read_ollama_chat_details(model_id)
+    local_tools = provider_id == "ollama" and ollama.ollama_chat_capabilities(ollama_details or {}).tools
+    needs_tool_discovery = (
+        allow_tools and not (claude_native or deepseek_native)
+        and provider_id != "ollama" and model_info is None
+    )
     # Fast path: ask only THIS provider for its models. The old code called
     # the full list_models(db) here, which refreshes every provider including
     # Ollama (auto-start retries ≈ 11s when Ollama is down) — stalling the
     # first token of every chat stream on an unrelated provider.
-    try:
-        own_models = await provider.list_models(api_key)
-        for m in own_models or []:
-            if m.id == model_id:
-                model_info = m
-                break
-    except Exception:
-        pass
-    if model_info is None:
+    if needs_tool_discovery:
+        try:
+            own_models = await provider.list_models(api_key)
+            for m in own_models or []:
+                if m.id == model_id:
+                    model_info = m
+                    break
+        except Exception:
+            pass
+    if model_info is None and needs_tool_discovery:
         # Fallback: full cross-provider listing (slow, but complete).
         models = await list_models(db)
         for m in models:
@@ -574,25 +669,33 @@ async def stream_response_events(
     collected_reasoning = ""
     tool_round = 0
     current_messages = messages
-    received_terminal = False
+    standard_tools = deepseek_native or local_tools or bool(
+        model_info and model_info.capabilities and model_info.capabilities.tools
+    )
     while tool_round < MAX_TOOL_ROUNDS:
         tools = None
-        if model_info and model_info.capabilities and model_info.capabilities.tools:
-            enabled_tools = tool_registry.get_enabled()
+        if chart_name and (
+            (claude_native and not any(message.get("content_parts") for message in current_messages))
+            or (not claude_native and standard_tools)
+        ):
+            from backend.tools.schemas import tool_definition_to_openai_function
+
+            tools = [tool_definition_to_openai_function(tool) for tool in tool_registry.get_enabled()
+                     if tool.name == chart_name] or None
+        elif not chart_name and not claude_native and allow_tools and standard_tools:
+            enabled_tools = [
+                tool for tool in tool_registry.get_enabled()
+                if tool.name not in CHART_MIMES
+                and (tool_names is None or tool.name in tool_names)
+                and (not (deepseek_native or provider_id in {"openrouter", "ollama"}) or tool.name == arithmetic_tool.name)
+            ]
             if enabled_tools:
-                # Phase 7: Capability orchestration - filter tools based on request
-                # Get the last user message for capability decision
-                last_user_msg = ""
-                for msg in reversed(current_messages):
-                    if msg.get("role") == "user":
-                        last_user_msg = msg.get("content", "")
-                        break
                 if last_user_msg:
-                    # Run Phase 6 analysis
                     from backend.response_intelligence import analyze_request, capability_decide
                     try:
+                        # Retrieved documents, web results and tool output never select tools.
                         guidance = await analyze_request(
-                            messages=current_messages,
+                            messages=[{"role": "user", "content": last_user_msg}],
                             model_id=model_id,
                             temperature=temperature,
                             chat_id=None,  # Could be enhanced with actual chat_id
@@ -608,13 +711,7 @@ async def stream_response_events(
                         from backend.tools.schemas import tool_definition_to_openai_function
                         tools = [tool_definition_to_openai_function(t) for t in decision.filtered_tools]
                     except Exception:
-                        # On any error, fall back to all enabled tools (conservative)
-                        from backend.tools.schemas import tool_definition_to_openai_function
-                        tools = [tool_definition_to_openai_function(t) for t in enabled_tools]
-                else:
-                    # No user message, fall back to all enabled tools
-                    from backend.tools.schemas import tool_definition_to_openai_function
-                    tools = [tool_definition_to_openai_function(t) for t in enabled_tools]
+                        tools = None
         # Each tool round gets a fresh stream, guarded by the circuit breaker
         # and retried on retryable errors. Default-arg binding captures the
         # round's messages/tools by value for the (possibly repeated) factory.
@@ -628,26 +725,35 @@ async def stream_response_events(
                 reasoning_effort=reasoning_effort,
                 api_key=api_key,
                 tools=_tools,
+                **({"include_metadata": True} if provider_id in {"anthropic", "gemini"} else {}),
+                **({"sampling": sampling} if sampling else {}),
+                **({"ollama_details": ollama_details} if provider_id == "ollama" and ollama_details is not None else {}),
+                **({"reply_media": reply_media} if reply_media else {}),
             ),
+            attempts=1 if reply_media else 3,
         )
         accumulated_tool_calls = {}
-        chunk = None
+        finish = None
+        finish_metadata = None
+        usage = None
+        native_assistant_blocks = None
         try:
             async for chunk in provider_stream:
+                if chunk.usage:
+                    usage = chunk.usage
                 if chunk.text:
                     collected_text += chunk.text
                     for e in builder.text_delta(chunk.text): yield e
                 if chunk.reasoning:
                     collected_reasoning += chunk.reasoning
                     for e in builder.reasoning_delta(chunk.reasoning): yield e
-                if chunk.tool_calls:
-                    for tc in chunk.tool_calls:
-                        idx_tc = tc.get("index", 0)
+                if allow_tools and chunk.tool_calls:
+                    for position, tc in enumerate(chunk.tool_calls):
+                        idx_tc = tc.get("index", position)
                         # Handle both string (OpenAI streaming) and dict (Ollama) arguments
-                        raw_args = tc.get("function", {}).get("arguments", {})
+                        raw_args = tc.get("function", {}).get("arguments") or ""
                         if isinstance(raw_args, dict):
-                            import json as _json
-                            raw_args = _json.dumps(raw_args)
+                            raw_args = json.dumps(raw_args)
                         if idx_tc not in accumulated_tool_calls:
                             accumulated_tool_calls[idx_tc] = {
                                 "id": tc.get("id"),
@@ -664,6 +770,12 @@ async def stream_response_events(
                         yield builder.event(ResponseEventType.CITATION, content=citation.get("text", ""), metadata=citation)
                 if chunk.artifacts:
                     for artifact in chunk.artifacts:
+                        kind = artifact.get("type")
+                        data_url = artifact.get("url") or artifact.get("content")
+                        if kind in ("image", "audio") and isinstance(data_url, str) and data_url.startswith("data:"):
+                            yield builder.media_start(kind, {"filename": artifact.get("filename")})
+                            yield builder.media_end(data_url)
+                            continue
                         yield builder.event(ResponseEventType.ARTIFACT_START, content=artifact.get("content", ""), metadata=artifact)
                         if artifact.get("delta"):
                             yield builder.event(ResponseEventType.ARTIFACT_DELTA, content=artifact.get("delta"), metadata=artifact)
@@ -672,18 +784,14 @@ async def stream_response_events(
                     for tool_result in chunk.tool_results:
                         yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.get("content", ""), metadata={"tool_call_id": tool_result.get("tool_call_id"), "name": tool_result.get("name"), "error": tool_result.get("error"), "is_error": tool_result.get("is_error", False)})
                 if chunk.finish_reason:
-                    received_terminal = True
-                    if chunk.finish_reason == FinishReason.TOOL:
+                    finish = chunk.finish_reason
+                    finish_metadata = chunk.metadata
+                    native_assistant_blocks = chunk.native_assistant_blocks
+                    # These API streams can report usage after the finish reason.
+                    if not usage_may_follow_finish or usage is not None:
                         break
-                    elif chunk.finish_reason in (FinishReason.STOP, FinishReason.LENGTH, FinishReason.CANCELLED, FinishReason.CONTENT_FILTER, FinishReason.ERROR):
-                        if builder._text_open:
-                            yield builder.text_end()
-                        if builder._reasoning_open:
-                            yield builder.reasoning_end()
-                        if chunk.usage:
-                            yield builder.usage(chunk.usage)
-                        yield builder.message_end(chunk.finish_reason, metadata=chunk.metadata)
-                        return
+                elif finish is not None and usage is not None:
+                    break
         except Exception as e:
             # Stream error - emit ERROR event and end
             if builder._text_open:
@@ -692,10 +800,33 @@ async def stream_response_events(
                 yield builder.reasoning_end()
             yield builder.error(normalize_error(e, provider=provider_id, model=model_id))
             return
+        if usage:
+            yield builder.usage(usage)
+        if finish is not None and (finish != FinishReason.TOOL or not allow_tools):
+            if builder._text_open:
+                yield builder.text_end()
+            if builder._reasoning_open:
+                yield builder.reasoning_end()
+            yield builder.message_end(finish, metadata=finish_metadata)
+            return
+        if claude_native and (finish == FinishReason.TOOL or accumulated_tool_calls):
+            if builder._text_open:
+                yield builder.text_end()
+            if builder._reasoning_open:
+                yield builder.reasoning_end()
+            if (finish != FinishReason.TOOL or not tools or not native_assistant_blocks or not accumulated_tool_calls
+                    or any(call.get("function", {}).get("name") != chart_name
+                           for call in accumulated_tool_calls.values())):
+                yield builder.error(normalize_error(
+                    RuntimeError("Claude did not return a valid chart continuation"),
+                    provider=provider_id, model=model_id,
+                ))
+                return
         if accumulated_tool_calls:
             tool_calls_to_execute = []
+            offered_names = {entry["function"]["name"] for entry in tools or ()}
             import json as _json
-            for idx_tc, tc_data in accumulated_tool_calls.items():
+            for tc_data in accumulated_tool_calls.values():
                 if not tc_data.get("id") or not tc_data.get("function", {}).get("name"):
                     continue
                 # Parse accumulated arguments string to dict
@@ -704,21 +835,58 @@ async def stream_response_events(
                     args_dict = _json.loads(args_str)
                 except _json.JSONDecodeError:
                     args_dict = {}
-                tool_call = ToolCall(id=tc_data["id"], name=tc_data["function"]["name"], arguments=args_dict)
+                if not isinstance(args_dict, dict):
+                    args_dict = {}
+                name = tc_data["function"]["name"]
+                if name not in offered_names:
+                    continue
+                tool_call = ToolCall(id=tc_data["id"], name=name, arguments=args_dict)
                 tool_calls_to_execute.append(tool_call)
-                yield builder.event(ResponseEventType.TOOL_START, content="", metadata={"tool_call_id": tool_call.id, "name": tool_call.name, "arguments": tool_call.arguments})
             if not tool_calls_to_execute:
-                continue
+                yield builder.error(normalize_error(
+                    RuntimeError("The model requested an unavailable tool"),
+                    provider=provider_id, model=model_id,
+                ))
+                return
             for tool_call in tool_calls_to_execute:
-                yield builder.event(ResponseEventType.TOOL_INPUT_DELTA, content="", metadata={"tool_call_id": tool_call.id, "arguments": tool_call.arguments})
-            for tool_call in tool_calls_to_execute:
-                yield builder.event(ResponseEventType.TOOL_END, content="", metadata={"tool_call_id": tool_call.id, "name": tool_call.name})
+                meta = {"tool_call_id": tool_call.id, "name": tool_call.name}
+                yield builder.event(
+                    ResponseEventType.TOOL_START, metadata={**meta, "arguments": tool_call.arguments},
+                )
+                yield builder.event(
+                    ResponseEventType.TOOL_INPUT_DELTA, metadata={**meta, "arguments": tool_call.arguments},
+                )
+                yield builder.event(ResponseEventType.TOOL_END, metadata=meta)
             tool_results = await executor.execute_multiple(tool_calls_to_execute)
             tool_results_for_model = []
             for tool_result in tool_results:
                 yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.content, metadata={"tool_call_id": tool_result.tool_call_id, "name": tool_result.name, "error": tool_result.error, "is_error": tool_result.is_error, "data": tool_result.data})
-                tool_results_for_model.append({"role": "tool", "tool_call_id": tool_result.tool_call_id, "content": tool_result.content})
-            current_messages = current_messages + [{"role": "assistant", "content": collected_text, "tool_calls": [{"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.arguments}} for tc in tool_calls_to_execute]}, *tool_results_for_model]
+                if tool_result.name in CHART_MIMES and not tool_result.is_error and tool_result.data:
+                    chart_id = f"chart-{tool_round}-{len(tool_results_for_model)}"
+                    yield builder.event(
+                        ResponseEventType.ARTIFACT_START,
+                        content=json.dumps(tool_result.data, ensure_ascii=False, allow_nan=False),
+                        metadata={"id": chart_id, "type": "chart", "mime": CHART_MIMES[tool_result.name],
+                                  "title": tool_result.data["title"]},
+                    )
+                    yield builder.event(ResponseEventType.ARTIFACT_END, metadata={"id": chart_id})
+                tool_results_for_model.append({
+                    "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": tool_result.content,
+                    **({"tool_name": tool_result.name} if provider_id == "ollama" else {}),
+                    **({"is_error": tool_result.is_error} if claude_native else {}),
+                })
+            assistant_calls = [
+                {"id": tc.id, "type": "function", "function": {
+                    "name": tc.name,
+                    "arguments": json.dumps(tc.arguments, ensure_ascii=False)
+                    if deepseek_native or (provider_id == "openrouter" and tc.name in CHART_MIMES) else tc.arguments,
+                }}
+                for tc in tool_calls_to_execute
+            ]
+            assistant_message = {"role": "assistant", "content": collected_text, "tool_calls": assistant_calls}
+            if claude_native:
+                assistant_message["native_assistant_blocks"] = native_assistant_blocks
+            current_messages = [*current_messages, assistant_message, *tool_results_for_model]
             collected_text = ""
             tool_round += 1
             continue
@@ -726,7 +894,7 @@ async def stream_response_events(
             yield builder.text_end()
         if builder._reasoning_open:
             yield builder.reasoning_end()
-        if not received_terminal:
+        if finish is None:
             # Stream ended without terminal chunk - this is a stream error
             yield builder.error(normalize_error(
                 RuntimeError("Stream terminated without finish_reason"),

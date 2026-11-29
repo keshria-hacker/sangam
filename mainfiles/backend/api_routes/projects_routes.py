@@ -1,0 +1,915 @@
+"""Authenticated project organization for the local Sangam installation."""
+
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+import json
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from fastapi import Depends, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from sqlalchemy import LargeBinary, cast, delete, func, literal, or_, select, union_all, update
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..models import (
+    Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectPlanItem,
+    ProjectSavedReply, UploadedFile,
+)
+from ..schemas import (
+    MAX_PROJECT_PLAN_ITEMS, ProjectPlanId, ProjectPlanIn, ProjectSourceIn, ProjectSourceKind, ProjectSourceSettingsIn,
+)
+from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
+from .common import router, visible_chat_scope
+from .notebooks_routes import Notebook, NotebookNote, NotebookSource, ProjectNote, ProjectWebpage
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    instructions: str | None = Field(default=None, max_length=2000)
+    default_model: str | None = Field(default=None, max_length=200)
+    allow_model_tools: bool = True
+    memory: str | None = Field(default=None, max_length=2000)
+    use_conversation_memory: bool = False
+    archive_retention_days: int | None = Field(default=None, strict=True, ge=1, le=3650)
+
+
+class ProjectUpdateIn(ProjectIn):
+    expected_settings_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class ProjectMembershipIn(BaseModel):
+    include: bool
+
+
+class ProjectArchiveIn(BaseModel):
+    archived: bool
+
+
+class ProjectDeletionIn(BaseModel):
+    review_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmation_name: str = Field(min_length=1, max_length=80)
+
+
+MAX_PROJECT_CONVERSATIONS = 100
+MAX_PROJECT_MESSAGES = 2_000
+MAX_PROJECT_TRANSCRIPT_CHARS = 4_000_000
+MAX_PROJECT_SNAPSHOT_BYTES = 32 * 1024 * 1024
+MAX_SOURCE_TEXT_BYTES = 4 * 1024 * 1024
+MAX_LINKED_SOURCES = 1_000
+_SOURCE_LINKS = {
+    "files": (ProjectFile, ProjectFile.file_id),
+    "documents": (ProjectDocument, ProjectDocument.artifact_id),
+    "notes": (ProjectNote, ProjectNote.note_id),
+    "webpages": (ProjectWebpage, ProjectWebpage.source_id),
+}
+
+
+class ImportedMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=MAX_PROJECT_TRANSCRIPT_CHARS)
+
+
+class ImportedConversation(BaseModel):
+    title: str = Field(max_length=255)
+    model: str = Field(default="", max_length=200)
+    instructions: str | None = Field(default=None, max_length=2000)
+    use_saved_memory: bool = Field(default=True, strict=True)
+    archive_retention_days: int | None = Field(default=None, strict=True, ge=0, le=3650)
+    summary: str | None = Field(default=None, max_length=2000)
+    archived_at: AwareDatetime | None = None
+    messages: list[ImportedMessage] = Field(max_length=MAX_PROJECT_MESSAGES)
+
+
+class ProjectSnapshot(BaseModel):
+    project: ProjectIn
+    conversations: list[ImportedConversation] = Field(max_length=MAX_PROJECT_CONVERSATIONS)
+
+
+class ImportedProject(ProjectSnapshot):
+    version: Literal[1]
+
+
+class PortableDocument(ProjectSourceSettingsIn):
+    title: str = Field(max_length=200)
+    content: str = Field(max_length=MAX_SOURCE_TEXT_BYTES)
+
+
+class PortableNote(PortableDocument):
+    notebook: str = Field(max_length=200)
+    notebook_id: str = Field(max_length=32)
+
+
+class PortableFile(ProjectSourceSettingsIn):
+    filename: str = Field(min_length=1, max_length=255)
+    content: str | None = Field(default=None, max_length=MAX_SOURCE_TEXT_BYTES)
+
+
+class PortableWebpage(PortableFile):
+    url: str = Field(max_length=512)
+    notebook: str = Field(max_length=200)
+    notebook_id: str = Field(default="", max_length=32)
+
+    @field_validator("url")
+    @classmethod
+    def validate_web_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+            raise ValueError("Use an HTTP or HTTPS webpage address without credentials.")
+        return value
+
+
+class PortablePlanItem(ProjectPlanIn):
+    id: ProjectPlanId
+    created_at: AwareDatetime
+    completed_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_completion(self):
+        if (self.state == "done") != (self.completed_at is not None):
+            raise ValueError("A completed plan item requires a completion time.")
+        return self
+
+
+class PortableProject(ProjectSnapshot):
+    version: Literal[2]
+    documents: list[PortableDocument] = Field(max_length=MAX_LINKED_SOURCES)
+    notes: list[PortableNote] = Field(max_length=MAX_LINKED_SOURCES)
+    files: list[PortableFile] = Field(default_factory=list, max_length=MAX_LINKED_SOURCES)
+    webpages: list[PortableWebpage] = Field(default_factory=list, max_length=MAX_LINKED_SOURCES)
+    plan: list[PortablePlanItem] = Field(default_factory=list, max_length=MAX_PROJECT_PLAN_ITEMS)
+
+    @model_validator(mode="after")
+    def validate_plan(self):
+        items = {item.id: item for item in self.plan}
+        if len(items) != len(self.plan):
+            raise ValueError("Project plan item identifiers must be unique.")
+        for item in self.plan:
+            if item.milestone_id:
+                parent = items.get(item.milestone_id)
+                if item.kind != "task" or parent is None or parent.kind != "milestone":
+                    raise ValueError("A task must reference a milestone in this project snapshot.")
+        return self
+
+    def source_bytes(self) -> int:
+        groups = (self.documents, self.notes, self.files, self.webpages)
+        return sum(len(source.content.encode("utf-8")) for group in groups for source in group
+                   if source.content is not None)
+
+
+_IMPORT_SCHEMA = TypeAdapter(Annotated[ImportedProject | PortableProject, Field(discriminator="version")])
+
+
+async def _restore_plan(db: AsyncSession, project_id: str, source: list[PortablePlanItem]) -> None:
+    ids = {item.id: uuid4().hex[:12] for item in source}
+    for kind in ("milestone", "task"):
+        db.add_all([
+            ProjectPlanItem(id=ids[item.id], project_id=project_id, kind=kind, title=item.title,
+                            state=item.state, checkpoint=item.checkpoint, milestone_id=ids.get(item.milestone_id),
+                            created_at=item.created_at.astimezone(UTC),
+                            completed_at=item.completed_at.astimezone(UTC) if item.completed_at else None)
+            for item in source if item.kind == kind
+        ])
+        await db.flush()
+
+
+async def _portable_plan(db: AsyncSession, project_id: str) -> list[dict]:
+    items = await db.scalars(select(ProjectPlanItem).where(ProjectPlanItem.project_id == project_id)
+                             .order_by(ProjectPlanItem.created_at, ProjectPlanItem.id)
+                             .limit(MAX_PROJECT_PLAN_ITEMS + 1))
+    plan = [{
+        "id": item.id, "kind": item.kind, "title": item.title, "state": item.state,
+        "checkpoint": item.checkpoint, "milestone_id": item.milestone_id,
+        "created_at": item.created_at.replace(tzinfo=UTC).isoformat(),
+        "completed_at": item.completed_at.replace(tzinfo=UTC).isoformat() if item.completed_at else None,
+    } for item in items]
+    if len(plan) > MAX_PROJECT_PLAN_ITEMS:
+        raise HTTPException(status_code=413, detail="Project plan exceeds 500 items.")
+    return plan
+
+
+async def _restore_project_sources(db: AsyncSession, project: Project, snapshot: PortableProject) -> int:
+    links = []
+
+    def preferences(source: ProjectSourceSettingsIn) -> dict:
+        return {"source_priority": source.source_priority, "source_trusted": source.source_trusted}
+
+    for source in snapshot.documents:
+        artifact = Artifact(id=f"art-{uuid4().hex[:12]}", user_id=project.user_id, type="doc", title=source.title)
+        artifact.versions.append(ArtifactVersion(id=f"ver-{uuid4().hex[:12]}", version=1, content=source.content))
+        db.add(artifact)
+        links.append(ProjectDocument(project_id=project.id, artifact_id=artifact.id, **preferences(source)))
+
+    notebooks = {}
+    notebook_items = []
+
+    def notebook_for(source: PortableNote | PortableWebpage) -> Notebook:
+        notebook = notebooks.get(source.notebook_id)
+        if notebook is None:
+            notebook = Notebook(id=f"nb-{uuid4().hex[:12]}", user_id=project.user_id, name=source.notebook)
+            db.add(notebook)
+            notebooks[source.notebook_id] = notebook
+        return notebook
+
+    def store_excerpt(filename: str, content: str) -> UploadedFile:
+        record = UploadedFile(id=uuid4().hex[:12], filename=filename, extension="txt",
+                              stored_path="", size_bytes=len(content.encode("utf-8")),
+                              extracted_text=content)
+        db.add(record)
+        return record
+
+    for source in snapshot.notes:
+        notebook = notebook_for(source)
+        note = NotebookNote(id=f"nbn-{uuid4().hex[:12]}", notebook_id=notebook.id, user_id=project.user_id,
+                            title=source.title, content=source.content)
+        notebook_items.append(note)
+        links.append(ProjectNote(project_id=project.id, note_id=note.id, **preferences(source)))
+    for source in snapshot.files:
+        if source.content is None:
+            continue
+        record = store_excerpt(source.filename, source.content)
+        links.append(ProjectFile(project_id=project.id, file_id=record.id, **preferences(source)))
+    for source in snapshot.webpages:
+        if source.content is None:
+            continue
+        notebook = notebook_for(source)
+        record = store_excerpt(source.filename, source.content)
+        webpage = NotebookSource(id=f"nbs-{uuid4().hex[:12]}", notebook_id=notebook.id, user_id=project.user_id,
+                                 kind="url", ref=source.url, file_id=record.id, ingest_status="ingested")
+        notebook_items.append(webpage)
+        links.append(ProjectWebpage(project_id=project.id, source_id=webpage.id, **preferences(source)))
+    await db.flush()
+    db.add_all(notebook_items)
+    await db.flush()
+    db.add_all(links)
+    return len(links)
+
+
+async def _owned_project(db: AsyncSession, project_id: str, user_id: str) -> Project:
+    project = await db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+async def lock_owned_project(db: AsyncSession, project_id: str, user_id: str) -> None:
+    """Acquire a project write lock before inspecting or changing its scoped data."""
+    owned = await db.execute(update(Project).where(
+        Project.id == project_id, Project.user_id == user_id,
+    ).values(name=Project.name))
+    if owned.rowcount != 1:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+
+async def read_project_excerpt(db: AsyncSession, source: ProjectSourceIn, user_id: str) -> dict[str, str]:
+    """Read one explicitly selected source from its owning project's current links."""
+    project_id = source.project_id
+    await _owned_project(db, project_id, user_id)
+    if source.kind == "files":
+        query = (select(UploadedFile.filename.label("title"), UploadedFile.extracted_text.label("text"))
+                 .join(ProjectFile, ProjectFile.file_id == UploadedFile.id)
+                 .where(ProjectFile.project_id == project_id, UploadedFile.id == source.id, UploadedFile.visible_to(user_id)))
+    elif source.kind == "documents":
+        query = (_project_documents(project_id, user_id).where(Artifact.id == source.id)
+                 .add_columns(current_artifact_text().label("text")))
+    elif source.kind == "notes":
+        query = (_project_notes(project_id, user_id).where(NotebookNote.id == source.id)
+                 .add_columns(NotebookNote.content.label("text")))
+    else:
+        query = (_project_webpages(project_id, user_id).where(NotebookSource.id == source.id)
+                 .add_columns(NotebookSource.ref.label("title"), UploadedFile.extracted_text.label("text")))
+    row = (await db.execute(query)).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "project_source_unavailable", "message": "This source is no longer linked to the project. Select another source.",
+        })
+    excerpt = (row["text"] or "").strip()[:2_000]
+    if not excerpt:
+        raise HTTPException(status_code=422, detail={
+            "code": "project_source_unavailable", "message": "This source has no saved text. Select another source.",
+        })
+    return {"title": row["title"], "excerpt": excerpt}
+
+
+async def read_project_memory(db: AsyncSession, project: Project, chat_id: str) -> dict:
+    context = {"saved": project.memory} if project.memory else {}
+    if project.use_conversation_memory:
+        summaries = list(await db.scalars(select(func.substr(Chat.summary, 1, 500)).where(
+            Chat.project_id == project.id, Chat.id != chat_id, Chat.archived_at.is_(None),
+            Chat.use_saved_memory.is_(True),
+            Chat.summary.is_not(None), func.length(func.trim(Chat.summary)) > 0,
+        ).order_by(Chat.updated_at.desc(), Chat.id).limit(2)))
+        if summaries:
+            context["conversation_summaries"] = summaries
+    return context
+
+
+def project_context_revision(project: Project | None) -> str | None:
+    if project is None:
+        return None
+    context = (project.id, project.instructions, project.memory, project.use_conversation_memory, project.allow_model_tools)
+    return sha256(json.dumps(context, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+async def _configured_source_settings(db: AsyncSession, project_id: str) -> dict:
+    queries = [
+        select(literal(kind).label("kind"), source_id.label("id"), link.source_priority, link.source_trusted)
+        .where(link.project_id == project_id, or_(link.source_priority != "normal", link.source_trusted.is_(True)))
+        for kind, (link, source_id) in _SOURCE_LINKS.items()
+    ]
+    groups: dict[str, dict] = {}
+    for row in (await db.execute(union_all(*queries))).mappings():
+        groups.setdefault(row["kind"], {})[row["id"]] = {
+            "source_priority": row["source_priority"], "source_trusted": row["source_trusted"],
+        }
+    return groups
+
+
+def _summary(project: Project, *, include_memory: bool = True) -> dict:
+    return {
+        "id": project.id, "name": project.name, "instructions": project.instructions,
+        "default_model": project.default_model, "allow_model_tools": project.allow_model_tools,
+        "use_conversation_memory": project.use_conversation_memory,
+        "archive_retention_days": project.archive_retention_days,
+        **({"memory": project.memory} if include_memory else {}),
+        "archived_at": project.archived_at.isoformat() if project.archived_at else None,
+    }
+
+
+def _project_settings(project: Project) -> dict:
+    data = _summary(project)
+    revision = sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    return {**data, "settings_revision": revision}
+
+
+async def _project_deletion_review(db: AsyncSession, project: Project) -> dict:
+    digest = sha256(_project_settings(project)["settings_revision"].encode("ascii"))
+    counts = {"conversations": 0, "plan_items": 0, "source_links": 0, "published_links": 0}
+
+    def scoped(model, key, *fields):
+        return select(key, *fields).where(model.project_id == project.id).order_by(key)
+
+    queries = [
+        ("conversations", scoped(Chat, Chat.id)),
+        ("plan_items", scoped(ProjectPlanItem, ProjectPlanItem.id, ProjectPlanItem.revision)),
+        ("published_links", scoped(ChatShare, ChatShare.chat_id, ChatShare.nonce)),
+        ("published_links", scoped(ChatMessageShare, ChatMessageShare.message_id, ChatMessageShare.nonce)),
+        *((kind, scoped(link, key, link.source_priority, link.source_trusted))
+          for kind, (link, key) in _SOURCE_LINKS.items()),
+    ]
+    for kind, query in queries:
+        count_key = "source_links" if kind in _SOURCE_LINKS else kind
+        result = await db.stream(query)
+        try:
+            async for row in result:
+                digest.update(json.dumps((kind, *row), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                counts[count_key] += 1
+        finally:
+            await result.close()
+    return {"name": project.name, "review_revision": digest.hexdigest(), **counts}
+
+
+def _project_documents(project_id: str, user_id: str):
+    return (select(Artifact.id, Artifact.title)
+            .join(ProjectDocument, ProjectDocument.artifact_id == Artifact.id)
+            .where(ProjectDocument.project_id == project_id, Artifact.user_id == user_id, Artifact.type == "doc")
+            .order_by(Artifact.updated_at.desc(), Artifact.id))
+
+
+async def _portable_sources(db: AsyncSession, queries):
+    source_bytes = 0
+    for query in queries.values():
+        source = query.order_by(None).subquery()
+        source_bytes += (await db.scalar(select(func.sum(func.length(cast(source.c.content, LargeBinary)))))) or 0
+    if source_bytes > MAX_SOURCE_TEXT_BYTES:
+        raise HTTPException(status_code=413, detail="Saved source text exceeds 4 MiB. Export without source text.")
+    groups = await _read_source_manifest(db, queries)
+    if sum(len(row["content"].encode("utf-8")) for rows in groups.values()
+           for row in rows if row["content"] is not None) > MAX_SOURCE_TEXT_BYTES:
+        raise HTTPException(status_code=413, detail="Saved source text exceeds the export limit.")
+    return groups
+
+
+async def _read_source_manifest(db: AsyncSession, queries):
+    groups = {}
+    for kind, query in queries.items():
+        rows = (await db.execute(query.limit(MAX_LINKED_SOURCES + 1))).mappings().all()
+        if len(rows) > MAX_LINKED_SOURCES:
+            raise HTTPException(status_code=413, detail=f"Project export supports up to 1000 linked {kind}.")
+        groups[kind] = [dict(row) for row in rows]
+    return groups
+
+
+def _owned_note_summaries(user_id: str):
+    return (select(NotebookNote.id, NotebookNote.title, NotebookNote.notebook_id, Notebook.name.label("notebook"))
+            .join(Notebook, NotebookNote.notebook_id == Notebook.id)
+            .where(NotebookNote.user_id == user_id, Notebook.user_id == user_id)
+            .order_by(NotebookNote.created_at.desc(), NotebookNote.id))
+
+
+def _project_notes(project_id: str, user_id: str):
+    return (_owned_note_summaries(user_id).join(ProjectNote, ProjectNote.note_id == NotebookNote.id)
+            .where(ProjectNote.project_id == project_id))
+
+
+def _owned_webpages(user_id: str):
+    return (select(NotebookSource.id, NotebookSource.ref.label("url"), Notebook.name.label("notebook"),
+                   UploadedFile.id.label("file_id"), UploadedFile.filename)
+            .join(Notebook, NotebookSource.notebook_id == Notebook.id)
+            .join(UploadedFile, NotebookSource.file_id == UploadedFile.id)
+            .where(NotebookSource.kind == "url", NotebookSource.user_id == user_id, Notebook.user_id == user_id,
+                   UploadedFile.visible_to(user_id))
+            .order_by(NotebookSource.created_at.desc(), NotebookSource.id))
+
+
+def _project_webpages(project_id: str, user_id: str):
+    return (_owned_webpages(user_id).join(ProjectWebpage, ProjectWebpage.source_id == NotebookSource.id)
+            .where(ProjectWebpage.project_id == project_id))
+
+
+def _apply_project_input(project: Project, payload: ProjectIn) -> None:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Enter a project name.")
+    project.name = name
+    project.instructions = (payload.instructions or "").strip() or None
+    if "default_model" in payload.model_fields_set:
+        project.default_model = (payload.default_model or "").strip() or None
+    if "allow_model_tools" in payload.model_fields_set:
+        project.allow_model_tools = payload.allow_model_tools
+    if "memory" in payload.model_fields_set:
+        project.memory = (payload.memory or "").strip() or None
+    if "use_conversation_memory" in payload.model_fields_set:
+        project.use_conversation_memory = payload.use_conversation_memory
+    if "archive_retention_days" in payload.model_fields_set:
+        project.archive_retention_days = payload.archive_retention_days
+
+
+@router.get("/projects")
+async def list_projects(archived: bool = False, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    state = Project.archived_at.is_not(None) if archived else Project.archived_at.is_(None)
+    projects = await db.scalars(select(Project).where(Project.user_id == user.id, state).order_by(Project.name, Project.id))
+    return JSONResponse({"projects": [_project_settings(project) for project in projects]},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/projects", status_code=201)
+async def create_project(payload: ProjectIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    project = Project(user_id=user.id)
+    _apply_project_input(project, payload)
+    db.add(project)
+    await db.flush()
+    data = _project_settings(project)
+    await db.commit()
+    return data
+
+
+@router.post("/projects/import", status_code=201)
+async def import_project(request: Request, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Restore a project snapshot with fresh identifiers."""
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
+            raise HTTPException(status_code=413, detail="Project snapshot exceeds 32 MiB.")
+        data.extend(chunk)
+    try:
+        snapshot = _IMPORT_SCHEMA.validate_json(data)
+    except ValidationError as error:
+        raise HTTPException(status_code=422, detail="Choose a valid Sangam project snapshot (version 1 or 2).") from error
+
+    message_count = sum(len(chat.messages) for chat in snapshot.conversations)
+    text_size = sum(len(message.content) for chat in snapshot.conversations for message in chat.messages)
+    if message_count > MAX_PROJECT_MESSAGES or text_size > MAX_PROJECT_TRANSCRIPT_CHARS:
+        raise HTTPException(status_code=413, detail="Project snapshot exceeds the transcript size limit.")
+    if isinstance(snapshot, PortableProject) and snapshot.source_bytes() > MAX_SOURCE_TEXT_BYTES:
+        raise HTTPException(status_code=413, detail="Project snapshot exceeds the saved source text limit.")
+
+    project = Project(user_id=user.id)
+    _apply_project_input(project, snapshot.project)
+    db.add(project)
+    await db.flush()
+    now = datetime.now(UTC)
+    for index, conversation in enumerate(snapshot.conversations):
+        # Export lists the newest conversations first and messages oldest first.
+        updated = now - timedelta(microseconds=index)
+        chat = Chat(project_id=project.id, title=conversation.title, model=conversation.model,
+                    instructions=conversation.instructions, use_saved_memory=conversation.use_saved_memory,
+                    archive_retention_days=conversation.archive_retention_days,
+                    created_at=updated, updated_at=updated)
+        if isinstance(snapshot, PortableProject):
+            chat.summary = conversation.summary
+            chat.archived_at = conversation.archived_at
+        db.add(chat)
+        for position, message in enumerate(conversation.messages, start=1):
+            chat.messages.append(Message(
+                role=message.role, content=message.content,
+                created_at=updated - timedelta(microseconds=len(conversation.messages) - position),
+            ))
+    result = {"project": _project_settings(project), "conversations": len(snapshot.conversations), "messages": message_count}
+    if isinstance(snapshot, PortableProject):
+        result["sources"] = await _restore_project_sources(db, project, snapshot)
+        if snapshot.plan:
+            await _restore_plan(db, project.id, snapshot.plan)
+            result["plan_items"] = len(snapshot.plan)
+    await db.commit()
+    return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/projects/{project_id}")
+async def get_project(project_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    project = await _owned_project(db, project_id, user.id)
+    chats = (await db.execute(select(Chat.id, Chat.title).where(
+        Chat.project_id == project_id
+    ).order_by(Chat.updated_at.desc(), Chat.id))).mappings().all()
+    files = (await db.execute(select(UploadedFile.id, UploadedFile.filename).join(
+        ProjectFile, ProjectFile.file_id == UploadedFile.id
+    ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(user.id))
+      .order_by(UploadedFile.filename, UploadedFile.id))).mappings().all()
+    documents = (await db.execute(_project_documents(project_id, user.id))).mappings().all()
+    notes = (await db.execute(_project_notes(project_id, user.id))).mappings().all()
+    webpages = (await db.execute(_project_webpages(project_id, user.id))).mappings().all()
+    return JSONResponse({
+        **_project_settings(project),
+        "chats": [dict(chat) for chat in chats],
+        "files": [dict(file) for file in files],
+        "documents": [dict(document) for document in documents],
+        "notes": [dict(note) for note in notes],
+        "webpages": [dict(page) for page in webpages],
+        "source_settings": await _configured_source_settings(db, project_id),
+    }, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/projects/{project_id}/search")
+async def search_project(
+    project_id: str,
+    q: str = Query(min_length=1, max_length=200),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await _owned_project(db, project_id, user.id)
+    term = q.strip()
+    if not term:
+        raise HTTPException(status_code=422, detail="Enter a search term.")
+
+    limit = 25
+    chats = (await db.execute(
+        select(Chat.id, Chat.title)
+        .where(Chat.project_id == project_id, or_(
+            Chat.title.icontains(term, autoescape=True),
+            Chat.messages.any(Message.content.icontains(term, autoescape=True)),
+        ))
+        .order_by(Chat.updated_at.desc(), Chat.id)
+        .limit(limit + 1)
+    )).mappings().all()
+    files = (await db.execute(
+        select(UploadedFile.id, UploadedFile.filename)
+        .join(ProjectFile, ProjectFile.file_id == UploadedFile.id)
+        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(user.id), or_(
+            UploadedFile.filename.icontains(term, autoescape=True),
+            UploadedFile.extracted_text.icontains(term, autoescape=True),
+        ))
+        .order_by(UploadedFile.filename, UploadedFile.id)
+        .limit(limit + 1)
+    )).mappings().all()
+    latest_content = current_artifact_text()
+    documents = (await db.execute(_project_documents(project_id, user.id).where(or_(
+        Artifact.title.icontains(term, autoescape=True),
+        latest_content.icontains(term, autoescape=True),
+    )).limit(limit + 1))).mappings().all()
+    notes = (await db.execute(_project_notes(project_id, user.id).where(or_(
+        NotebookNote.title.icontains(term, autoescape=True),
+        NotebookNote.content.icontains(term, autoescape=True),
+    )).limit(limit + 1))).mappings().all()
+    webpages = (await db.execute(_project_webpages(project_id, user.id).where(or_(
+        NotebookSource.ref.icontains(term, autoescape=True),
+        UploadedFile.filename.icontains(term, autoescape=True),
+        UploadedFile.extracted_text.icontains(term, autoescape=True),
+    )).limit(limit + 1))).mappings().all()
+    response = {
+        "chats": [dict(chat) for chat in chats[:limit]],
+        "files": [dict(file) for file in files[:limit]],
+        "documents": [dict(document) for document in documents[:limit]],
+        "notes": [dict(note) for note in notes[:limit]],
+        "webpages": [dict(page) for page in webpages[:limit]],
+        "truncated": any(len(rows) > limit for rows in (chats, files, documents, notes, webpages)),
+    }
+    return JSONResponse(response, headers={"Cache-Control": "no-store"})
+
+
+@router.put("/projects/{project_id}")
+async def update_project(project_id: str, payload: ProjectUpdateIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    await lock_owned_project(db, project_id, user.id)
+    project = await _owned_project(db, project_id, user.id)
+    if (payload.expected_settings_revision is not None
+            and payload.expected_settings_revision != _project_settings(project)["settings_revision"]):
+        raise HTTPException(status_code=409, detail="Project settings changed in another view. Load the latest settings before saving.")
+    _apply_project_input(project, payload)
+    data = _project_settings(project)
+    await db.commit()
+    return data
+
+
+@router.put("/projects/{project_id}/archive")
+async def set_project_archive(
+    project_id: str,
+    payload: ProjectArchiveIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    archived_at = func.coalesce(Project.archived_at, datetime.now(UTC)) if payload.archived else None
+    updated = await db.execute(update(Project).where(Project.id == project_id, Project.user_id == user.id)
+                               .values(archived_at=archived_at).returning(Project))
+    project = updated.scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    data = _project_settings(project)
+    await db.commit()
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/projects/{project_id}/deletion-review")
+async def review_project_deletion(project_id: ProjectPlanId, db: AsyncSession = Depends(get_db),
+                                  user=Depends(get_current_user)):
+    project = await _owned_project(db, project_id, user.id)
+    return JSONResponse(await _project_deletion_review(db, project), headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/projects/{project_id}", status_code=204)
+async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
+                         db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    await lock_owned_project(db, project_id, user.id)
+    project = await _owned_project(db, project_id, user.id)
+    review = await _project_deletion_review(db, project)
+    if payload.review_revision != review["review_revision"]:
+        raise HTTPException(409, "The project changed. Review the latest details before deleting it.")
+    if payload.confirmation_name != project.name:
+        raise HTTPException(422, "Enter the project name to confirm deletion.")
+    # A detached installation chat is visible to every account. Give retained
+    # project chats an owner in the same transaction that removes their links.
+    await db.execute(update(Chat).where(Chat.project_id == project.id).values(
+        owner_id=user.id, project_id=None, updated_at=Chat.updated_at,
+    ))
+    await db.delete(project)
+    await db.commit()
+
+
+@router.get("/projects/{project_id}/export")
+async def export_project(project_id: str, include_source_text: bool = False,
+                         db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Export a bounded project snapshot without provider credentials or local file paths."""
+    project = await _owned_project(db, project_id, user.id)
+    chat_fields = select(Chat.id, Chat.title, Chat.model, Chat.instructions, Chat.use_saved_memory,
+                         Chat.archive_retention_days)
+    if include_source_text:
+        chat_fields = chat_fields.add_columns(func.substr(Chat.summary, 1, 2000).label("summary"), Chat.archived_at)
+    chats = (await db.execute(chat_fields.where(
+        Chat.project_id == project_id
+    ).order_by(Chat.updated_at.desc(), Chat.id).limit(MAX_PROJECT_CONVERSATIONS + 1))).mappings().all()
+    if len(chats) > MAX_PROJECT_CONVERSATIONS:
+        raise HTTPException(status_code=413, detail="Project export supports up to 100 conversations.")
+    message_scope = select(Message.chat_id, Message.role, Message.content).where(
+        Message.chat_id.in_([chat.id for chat in chats])
+    )
+    scope = message_scope.subquery()
+    count, size = (await db.execute(select(func.count(), func.sum(func.length(scope.c.content))))).one()
+    if count > MAX_PROJECT_MESSAGES or (size or 0) > MAX_PROJECT_TRANSCRIPT_CHARS:
+        raise HTTPException(status_code=413, detail="Project export exceeds the transcript size limit.")
+    messages = (await db.execute(
+        message_scope.order_by(Message.created_at, Message.id).limit(MAX_PROJECT_MESSAGES + 1)
+    )).mappings().all()
+    if len(messages) > MAX_PROJECT_MESSAGES or sum(len(row.content) for row in messages) > MAX_PROJECT_TRANSCRIPT_CHARS:
+        raise HTTPException(status_code=413, detail="Project export exceeds the transcript size limit.")
+    by_chat: dict[str, list[dict]] = {}
+    for message in messages:
+        by_chat.setdefault(message.chat_id, []).append({"role": message.role, "content": message.content})
+    files = select(UploadedFile.id, UploadedFile.filename).join(
+        ProjectFile, ProjectFile.file_id == UploadedFile.id
+    ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(user.id))
+    files = files.order_by(UploadedFile.filename, UploadedFile.id)
+    documents = _project_documents(project_id, user.id)
+    notes = _project_notes(project_id, user.id)
+    webpages = _project_webpages(project_id, user.id)
+    if include_source_text:
+        source_queries = {
+            "files": files.add_columns(UploadedFile.extracted_text.label("content")),
+            "documents": documents.add_columns(func.coalesce(current_artifact_text(), "").label("content")),
+            "notes": notes.add_columns(NotebookNote.content),
+            "webpages": webpages.add_columns(NotebookSource.notebook_id, UploadedFile.extracted_text.label("content")),
+        }
+        sources = await _portable_sources(db, {
+            kind: query.add_columns(_SOURCE_LINKS[kind][0].source_priority, _SOURCE_LINKS[kind][0].source_trusted)
+            for kind, query in source_queries.items()
+        })
+        sources["plan"] = await _portable_plan(db, project_id)
+    else:
+        sources = await _read_source_manifest(db, {
+            "files": files, "documents": documents, "notes": notes, "webpages": webpages,
+        })
+    conversations = [{**dict(chat), "messages": by_chat.get(chat.id, [])} for chat in chats]
+    if include_source_text:
+        for conversation in conversations:
+            if archived_at := conversation["archived_at"]:
+                conversation["archived_at"] = archived_at.replace(tzinfo=UTC).isoformat()
+    response = JSONResponse({
+        "version": 2 if include_source_text else 1,
+        "project": _summary(project, include_memory=include_source_text),
+        "conversations": conversations,
+        **sources,
+    }, headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="sangam-project-{project.id}.json"'})
+    if len(response.body) > MAX_PROJECT_SNAPSHOT_BYTES:
+        raise HTTPException(status_code=413, detail="Project snapshot exceeds 32 MiB.")
+    return response
+
+
+@router.put("/projects/{project_id}/source-settings/{kind}/{source_id}")
+async def update_source_settings(
+    project_id: ProjectPlanId,
+    kind: ProjectSourceKind,
+    source_id: Annotated[str, Path(min_length=1, max_length=32)],
+    payload: ProjectSourceSettingsIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await lock_owned_project(db, project_id, user.id)
+    link, identifier = _SOURCE_LINKS[kind]
+    values = payload.model_dump()
+    updated = await db.execute(update(link).where(link.project_id == project_id, identifier == source_id).values(**values))
+    if updated.rowcount != 1:
+        raise HTTPException(status_code=404, detail="This source is no longer linked to the project.")
+    await db.commit()
+    return values
+
+
+@router.put("/projects/{project_id}/chats/{chat_id}")
+async def set_project_chat(project_id: str, chat_id: str, payload: ProjectMembershipIn,
+                           db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    await lock_owned_project(db, project_id, user.id)
+    scope = (Chat.id == chat_id, visible_chat_scope(user.id))
+    statement = update(Chat).where(*scope)
+    if not payload.include:
+        statement = statement.where(Chat.project_id == project_id)
+    result = await db.execute(statement.values(project_id=project_id if payload.include else None, updated_at=Chat.updated_at))
+    if not result.rowcount and (payload.include or await db.scalar(select(Chat.id).where(*scope)) is None):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if result.rowcount:
+        from_project = ChatShare.project_id != project_id if payload.include else ChatShare.project_id == project_id
+        await db.execute(delete(ChatShare).where(ChatShare.chat_id == chat_id, from_project))
+        message_project = (ChatMessageShare.project_id != project_id if payload.include
+                           else ChatMessageShare.project_id == project_id)
+        await db.execute(delete(ChatMessageShare).where(
+            ChatMessageShare.message_id.in_(select(Message.id).where(Message.chat_id == chat_id)),
+            message_project,
+        ))
+    await db.commit()
+    return {"included": payload.include}
+
+
+@router.post("/projects/{project_id}/chats/{chat_id}/replies/{message_id}/document")
+async def save_project_reply(project_id: str, chat_id: str, message_id: str,
+                             db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    await lock_owned_project(db, project_id, user.id)
+    message = await locked_reply(db, chat_id, message_id, user.id, project_id)
+    document = await stage_reply_document(db, message, user.id)
+    artifact_id = document["id"]
+    link = await db.get(ProjectSavedReply, (project_id, message_id))
+    if link:
+        link.artifact_id = artifact_id
+    else:
+        db.add(ProjectSavedReply(project_id=project_id, message_id=message_id, artifact_id=artifact_id))
+    await db.execute(insert(ProjectDocument).values(project_id=project_id, artifact_id=artifact_id)
+                     .on_conflict_do_nothing())
+    await db.commit()
+    return {"id": artifact_id}
+
+
+@router.get("/projects/{project_id}/webpage-options")
+async def project_webpage_options(
+    project_id: str,
+    q: str = Query(default="", max_length=150),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await _owned_project(db, project_id, user.id)
+    linked = select(ProjectWebpage.source_id).where(ProjectWebpage.project_id == project_id)
+    query = _owned_webpages(user.id).where(NotebookSource.id.not_in(linked))
+    if term := q.strip():
+        query = query.where(or_(
+            NotebookSource.ref.icontains(term, autoescape=True),
+            Notebook.name.icontains(term, autoescape=True),
+        ))
+    pages = (await db.execute(query.limit(51))).mappings().all()
+    return {"webpages": [dict(page) for page in pages[:50]], "has_more": len(pages) > 50}
+
+
+@router.put("/projects/{project_id}/webpages/{source_id}")
+async def set_project_webpage(
+    project_id: str,
+    source_id: str,
+    payload: ProjectMembershipIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await _owned_project(db, project_id, user.id)
+    source = await db.scalar(_owned_webpages(user.id).where(NotebookSource.id == source_id))
+    if not source:
+        raise HTTPException(status_code=404, detail="Saved webpage not found")
+    if payload.include:
+        await db.execute(insert(ProjectWebpage).values(
+            project_id=project_id, source_id=source_id,
+        ).on_conflict_do_nothing())
+    else:
+        await db.execute(delete(ProjectWebpage).where(
+            ProjectWebpage.project_id == project_id, ProjectWebpage.source_id == source_id,
+        ))
+    await db.commit()
+    return {"included": payload.include}
+
+
+@router.get("/projects/{project_id}/note-options")
+async def project_note_options(
+    project_id: str,
+    q: str = Query(default="", max_length=150),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await _owned_project(db, project_id, user.id)
+    linked = select(ProjectNote.note_id).where(ProjectNote.project_id == project_id)
+    query = _owned_note_summaries(user.id).where(NotebookNote.id.not_in(linked))
+    if term := q.strip():
+        query = query.where(or_(
+            NotebookNote.title.icontains(term, autoescape=True),
+            Notebook.name.icontains(term, autoescape=True),
+        ))
+    notes = (await db.execute(query.limit(51))).mappings().all()
+    return {"notes": [dict(note) for note in notes[:50]], "has_more": len(notes) > 50}
+
+
+@router.put("/projects/{project_id}/notes/{note_id}")
+async def set_project_note(
+    project_id: str,
+    note_id: str,
+    payload: ProjectMembershipIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await _owned_project(db, project_id, user.id)
+    note = await db.scalar(_owned_note_summaries(user.id).where(NotebookNote.id == note_id))
+    if not note:
+        raise HTTPException(status_code=404, detail="Notebook note not found")
+    if payload.include:
+        await db.execute(insert(ProjectNote).values(
+            project_id=project_id, note_id=note_id,
+        ).on_conflict_do_nothing())
+    else:
+        await db.execute(delete(ProjectNote).where(
+            ProjectNote.project_id == project_id, ProjectNote.note_id == note_id,
+        ))
+    await db.commit()
+    return {"included": payload.include}
+
+
+@router.put("/projects/{project_id}/documents/{artifact_id}")
+async def set_project_document(
+    project_id: str,
+    artifact_id: str,
+    payload: ProjectMembershipIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    await _owned_project(db, project_id, user.id)
+    artifact = await db.scalar(select(Artifact.id).where(
+        Artifact.id == artifact_id, Artifact.user_id == user.id, Artifact.type == "doc"
+    ))
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Saved document not found")
+    if payload.include:
+        await db.execute(insert(ProjectDocument).values(
+            project_id=project_id, artifact_id=artifact_id,
+        ).on_conflict_do_nothing())
+    else:
+        await db.execute(delete(ProjectDocument).where(
+            ProjectDocument.project_id == project_id, ProjectDocument.artifact_id == artifact_id,
+        ))
+    await db.commit()
+    return {"included": payload.include}
+
+
+@router.put("/projects/{project_id}/files/{file_id}")
+async def set_project_file(project_id: str, file_id: str, payload: ProjectMembershipIn,
+                           db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    await _owned_project(db, project_id, user.id)
+    if await db.scalar(select(UploadedFile.id).where(
+        UploadedFile.id == file_id, UploadedFile.visible_to(user.id),
+    )) is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    if payload.include:
+        await db.execute(insert(ProjectFile).values(project_id=project_id, file_id=file_id).on_conflict_do_nothing())
+    else:
+        await db.execute(delete(ProjectFile).where(ProjectFile.project_id == project_id, ProjectFile.file_id == file_id))
+    await db.commit()
+    return {"included": payload.include}

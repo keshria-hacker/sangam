@@ -1,4 +1,4 @@
-"""JS/TS extraction for Sangam's code graph (Graphify-shaped, Sangam-native).
+"""JS/TS extraction for Sangam's code graph (graph-shaped, Sangam-native).
 
 Pure-Python extractor — no tree-sitter dependency. Rationale, stated
 honestly: the venv has no ``tree_sitter`` wheel and pip cannot fetch one

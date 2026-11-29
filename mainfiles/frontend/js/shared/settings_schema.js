@@ -16,11 +16,22 @@ export const SETTING_CATEGORIES = [
   { id: 'knowledge',   label: 'Knowledge & Memory', icon: 'fa-brain' },
   { id: 'research',    label: 'Research & Web',     icon: 'fa-globe' },
   { id: 'voice_output', label: 'Voice & Output',    icon: 'fa-microphone' },
+  { id: 'privacy',     label: 'Privacy & Data',     icon: 'fa-shield-halved' },
   // Batch 6: LAN pairing + paired devices live here, not as a new tab.
   { id: 'devices',     label: 'Devices',            icon: 'fa-mobile-screen' },
   // Phase 8 C: 14 categories merged to 7. Removed: workspace, create, library,
-  // shortcuts, privacy (analyticsOptIn -> general), doctor (-> models),
+  // shortcuts and doctor (-> models),
   // learn/insights are sub-pages not settings categories.
+];
+
+export const OUTPUT_STYLE_OPTIONS = [
+  { v: 'normal', l: 'Standard' },
+  { v: 'concise', l: 'Concise' },
+  { v: 'verbose', l: 'Detailed' },
+  { v: 'formal', l: 'Formal' },
+  { v: 'teacher', l: 'Educational' },
+  { v: 'adhd', l: 'ADHD-friendly' },
+  { v: 'no-slop', l: 'No-slop' },
 ];
 
 export const SETTINGS_SCHEMA = [
@@ -30,20 +41,36 @@ export const SETTINGS_SCHEMA = [
 
   // ---- Appearance ----
   { key: 'theme', label: 'Theme', description: 'Color theme.', type: 'select',
-    options: [{ v: 'dark', l: 'Dark' }, { v: 'light', l: 'Light' }, { v: 'system', l: 'System' }],
+    options: [{ v: 'dark', l: 'Dark' }, { v: 'light', l: 'Light' }, { v: 'system', l: 'System' },
+              { v: 'contrast', l: 'High contrast' }],
     default: 'dark', category: 'appearance' },
   { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
     options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }],
     default: 'comfortable', category: 'appearance' },
+  { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
+    options: [{ v: 'amber', l: 'Amber' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }],
+    default: 'amber', category: 'appearance' },
+  { key: 'fontFamily', label: 'Font family', description: 'Choose the interface font family.', type: 'select',
+    options: [{ v: 'default', l: 'Sangam' }, { v: 'system', l: 'System' }, { v: 'serif', l: 'Serif' }],
+    default: 'default', category: 'appearance' },
   { key: 'fontSize', label: 'Font size', description: 'Base font size in pixels.', type: 'number',
     default: 14, min: 11, max: 20, category: 'appearance' },
+  { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
+    options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
+    default: 'auto', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
 
   // ---- Chat & Composer ----
-  { key: 'defaultMode', label: 'Default composer mode', description: 'Mode for new chats.', type: 'select',
-    options: [{ v: 'chat', l: 'Chat' }, { v: 'think', l: 'Think' }, { v: 'agent', l: 'Agent' },
-              { v: 'research', l: 'Research' }, { v: 'code', l: 'Code' }, { v: 'image', l: 'Image' }],
+  { key: 'composerSendKey', label: 'Send message with', type: 'select',
+    description: 'Automatic uses Enter on wide screens and Shift+Enter on narrow screens. Ctrl+Enter or Command+Enter always sends.',
+    options: [{ v: 'auto', l: 'Automatic' }, { v: 'enter', l: 'Enter' },
+              { v: 'modifier', l: 'Ctrl+Enter or Command+Enter' }], default: 'auto', category: 'chat' },
+  { key: 'defaultMode', label: 'Default composer mode',
+    description: 'Mode for new chats. Think needs a model with adjustable reasoning. Research needs web search enabled.',
+    type: 'select',
+    options: [{ v: 'chat', l: 'Chat' }, { v: 'think', l: 'Think' },
+              { v: 'analyze', l: 'Analyze' }, { v: 'research', l: 'Research' }],
     default: 'chat', category: 'chat' },
   { key: 'defaultTemperature', label: 'Default temperature', type: 'number',
     default: 0.7, min: 0, max: 2, step: 0.1, category: 'chat',
@@ -90,9 +117,7 @@ export const SETTINGS_SCHEMA = [
 
   // ---- Output ----
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
-    options: [{ v: 'normal', l: 'Normal' }, { v: 'concise', l: 'Concise' },
-              { v: 'adhd', l: 'ADHD-friendly' }, { v: 'no-slop', l: 'No-slop' },
-              { v: 'verbose', l: 'Verbose' }, { v: 'teacher', l: 'Teacher' }],
+    options: OUTPUT_STYLE_OPTIONS,
     default: 'normal', category: 'voice_output' },
   { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time. Edit only — use the Clean up AI clichés preview Detect mode to audit without rewriting.', type: 'boolean',
     default: false, category: 'voice_output' },
@@ -106,7 +131,10 @@ export const SETTINGS_SCHEMA = [
     default: 'general', category: 'voice_output' },
 
   // ---- Privacy ----
-  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Local-only, opt-in.', type: 'boolean',
+  { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
+    description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
+    type: 'boolean', default: true, category: 'privacy' },
+  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Store usage totals and Chat stream measurements on this server.', type: 'boolean',
     default: false, category: 'general' },
 
   // ---- Devices & LAN (Batch 6) ----
@@ -131,11 +159,13 @@ export function getAllDefaults() {
   return out;
 }
 
-/** Search settings by text. */
+export function matchesSettingsQuery(query, fields) {
+  const searchable = fields.join(' ').toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every((word) => searchable.includes(word));
+}
+
 export function searchSettings(query) {
-  const q = query.toLowerCase();
+  const labels = new Map(SETTING_CATEGORIES.map(({ id, label }) => [id, label]));
   return SETTINGS_SCHEMA.filter((s) =>
-    s.label.toLowerCase().includes(q) ||
-    (s.description || '').toLowerCase().includes(q) ||
-    s.key.toLowerCase().includes(q));
+    matchesSettingsQuery(query, [s.label, s.description, s.key, labels.get(s.category), ...(s.options || []).map((option) => option.l)]));
 }

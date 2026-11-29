@@ -1,9 +1,9 @@
-"""Scene plans + still-frame storyboards (manimgx + OpenMontage salvage).
+"""Scene plans + still-frame storyboards (the scene planner + the media stage pipeline salvage).
 
-ManimGX itself is a 3D *video* animation engine (Rust/wgpu, Manim-CE
+the scene planner itself is a 3D *video* animation engine (Rust/wgpu, Manim-CE
 API, MP4 output) — video, so excluded. Its portable, non-video salvage
 is the scene description: a script broken into scenes with narration
-and a still-frame description per scene. OpenMontage's shot-prompt
+and a still-frame description per scene. the media stage pipeline's shot-prompt
 builder contributes the same shape for stills. This module validates a
 scene plan and derives one *still-image* prompt per scene, which feeds
 Sangam's existing image pipeline. No motion, no MP4, no renderer is

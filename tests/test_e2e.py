@@ -28,6 +28,7 @@ os.environ["MASTER_KEY"] = _test_key
 from backend.providers import stream_response_events
 from backend.providers.base import ModelInfo, ProviderConfig, ProviderStreamChunk
 from backend.tools import ToolCall, ToolResult
+from backend.tools.calculator import arithmetic_tool
 from backend.tools.registry import registry
 from backend.tools.schemas import ToolDefinition
 from backend.response_events import (
@@ -45,7 +46,16 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         """Set up test fixtures."""
-        # Clear the registry first to avoid built-in tools interfering
+        original = [(registry.get(name), registry.is_enabled(name)) for name in registry.list_all()]
+
+        def restore_registry():
+            registry.clear()
+            for definition, enabled in original:
+                registry.register(definition)
+                if not enabled:
+                    registry.disable(definition.name)
+
+        self.addCleanup(restore_registry)
         registry.clear()
 
         # Register a test tool
@@ -57,10 +67,6 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                 handler=self._test_tool_handler,
             )
         )
-
-    async def asyncTearDown(self):
-        """Clean up test fixtures."""
-        registry.unregister("test_tool")
 
     async def _test_tool_handler(self, query: str) -> str:
         """Test tool handler."""
@@ -227,7 +233,8 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
             provider_registry.get_provider_class = original_get
 
     async def test_tool_execution_with_ollama(self):
-        """Test tool execution with Ollama provider."""
+        """An Ollama model that advertises tools can execute offered arithmetic."""
+        registry.register(arithmetic_tool)
         round_responses = {
             1: [
                 ProviderStreamChunk(
@@ -235,8 +242,8 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                         "id": "test_tool_call_id",
                         "type": "function",
                         "function": {
-                            "name": "test_tool",
-                            "arguments": json.dumps({"query": "test"}),
+                            "name": arithmetic_tool.name,
+                            "arguments": json.dumps({"expression": "2 + 3"}),
                         },
                         "index": 0,
                     }],
@@ -275,8 +282,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                     events = []
                     async for event in stream_response_events(
                         model_id="ollama::ollama/llama3.1",
-                        messages=[{"role": "user", "content": "Test tool execution"}],
+                        messages=[{"role": "user", "content": "Calculate 2 + 3."}],
                         db=self._create_mock_db(),
+                        ollama_details={"capabilities": ["tools"]},
                     ):
                         events.append(event)
 
@@ -286,12 +294,13 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(len(tool_start_events), 1)
             self.assertEqual(len(tool_result_events), 1)
-            self.assertEqual(tool_result_events[0].content, "Test tool result for: test")
+            self.assertEqual(tool_result_events[0].metadata["data"]["exact_result"], "5")
+            self.assertEqual(events[-1].type, ResponseEventType.MESSAGE_END)
         finally:
             provider_registry.get_provider_class = original_get
 
     async def test_unknown_tool_error(self):
-        """Test error handling for unknown tools."""
+        """A provider cannot execute a tool absent from the offered set."""
         round_responses = {
             1: [
                 ProviderStreamChunk(
@@ -344,11 +353,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                     ):
                         events.append(event)
 
-            # Verify error handling
-            tool_result_events = [e for e in events if e.type == ResponseEventType.TOOL_RESULT]
-            self.assertEqual(len(tool_result_events), 1)
-            self.assertTrue(tool_result_events[0].metadata.get("is_error", False))
-            self.assertIn("Unknown tool", tool_result_events[0].content)
+            self.assertFalse(any(e.type in (ResponseEventType.TOOL_START, ResponseEventType.TOOL_RESULT) for e in events))
+            self.assertEqual(events[-1].type, ResponseEventType.ERROR)
+            self.assertIn("unavailable tool", events[-1].error.message)
         finally:
             provider_registry.get_provider_class = original_get
 

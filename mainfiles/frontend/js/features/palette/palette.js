@@ -1,7 +1,7 @@
 /**
  * Command palette (Ctrl/Cmd+P) — quick actions for everything in the app.
  *
- * open-webui-style quick launcher: fuzzy-filtered list of actions covering
+ * open chat platform patterns-style quick launcher: fuzzy-filtered list of actions covering
  * chat, skills, teams, learn, analytics, settings, and export. Feature-gated
  * actions appear only when their backend flag is on.
  */
@@ -15,6 +15,15 @@ let flags = {};
 let paletteEl = null;
 let selectedIndex = 0;
 let visibleActions = [];
+let contentSearch = false;
+let contentRequest;
+let contentDelay;
+let contentActions = [];
+let contentStatus = '';
+let contentSources = [];
+const CONTENT_SEARCH_TIMEOUT_MS = 12_000;
+let returnFocus;
+let openRequest = 0;
 
 function app() {
   return window.sangamApp || {};
@@ -33,9 +42,17 @@ function buildActions() {
   const a = app();
   const actions = [
     { id: 'new-chat', label: 'New chat', hint: 'Ctrl+K', run: () => a.startNewChat?.() },
+    { id: 'search-content', label: 'Search saved content', hint: 'Ctrl+Shift+F', run: () => openPalette({ searchContent: true }) },
     { id: 'skills', label: 'Open Library', run: () => a.openSkillsTab?.() },
     { id: 'settings', label: 'Open Settings', hint: 'Ctrl+,', run: () => a.openSettings?.() },
-    { id: 'models', label: 'Switch model', hint: 'Ctrl+M', run: () => a.openModelDropdown?.() },
+    {
+      id: 'models', label: 'Switch model', hint: 'Ctrl+M',
+      run: (source) => {
+        const chat = workspaceTabs?.getChatWorkspaceActions(source);
+        if (chat) chat.openModelPicker();
+        else a.openModelDropdown?.();
+      },
+    },
     {
       id: 'export', label: 'Export current chat as Markdown', run: () => exportChat(),
     },
@@ -48,7 +65,7 @@ function buildActions() {
   // covered by "New chat"; these land on the destination itself, not a
   // section inside it. No existing action is removed.
   actions.push(
-    { id: 'home', label: 'Open Home', run: () => import('../tabs/tabs.js').then((m) => m.showTool('home')) },
+    { id: 'home', label: 'Open overview', run: () => import('../tabs/tabs.js').then((m) => m.showTool('home')) },
     { id: 'work', label: 'Open Work', run: () => import('../tabs/tabs.js').then((m) => m.showTool('work')) },
     { id: 'create', label: 'Open Create', run: () => import('../tabs/tabs.js').then((m) => m.showTool('create')) },
     { id: 'knowledge', label: 'Open Knowledge', run: () => import('../tabs/tabs.js').then((m) => m.showTool('knowledge')) },
@@ -80,6 +97,12 @@ function buildActions() {
       id: 'usage', label: 'Open Usage analytics',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'usage'); }),
     });
+  }
+  if (workspaceTabs) {
+    actions.push(...workspaceTabs.getOpenWorkspaceTabs().map(({ id, title }) => ({
+      id: `tab:${id}`, label: `Switch to ${title}`, hint: 'Open tab',
+      run: () => workspaceTabs.switchTab(id),
+    })));
   }
   return actions;
 }
@@ -118,12 +141,11 @@ function toggleTheme() {
 async function toggleWebSearch() {
   // UI-simplify fix: the old code clicked #webSearchToggle, which does
   // not exist, so the action silently did nothing. Use the same
-  // setToolEnabled('web_search', …) path as the app.js Alt+W handler,
-  // which also persists the setting and fires sangam:tools-changed.
+  // setToolEnabled('web_search', …) path as the app.js Alt+W handler.
   const { isToolEnabled, setToolEnabled } = await import('../composer/popovers.js');
   const on = !isToolEnabled('web_search');
-  setToolEnabled('web_search', on);
-  app().showToast?.({ type: 'info', title: on ? 'Web search on' : 'Web search off' });
+  const changed = setToolEnabled('web_search', on);
+  app().showToast?.({ type: 'info', title: changed ? (on ? 'Web search on for the next reply' : 'Web search off') : 'Web search unavailable' });
 }
 
 function copyLast() {
@@ -143,16 +165,34 @@ function ensurePalette() {
   paletteEl.className = 'modal-overlay hidden';
   paletteEl.innerHTML = `
     <div class="modal palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="palette-modes" role="group" aria-label="Search mode">
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Saved content</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">Commands</button>
+      </div>
       <div class="palette-input-wrap">
         <i class="fa-solid fa-terminal"></i>
-        <input id="paletteInput" placeholder="Type a command…" autocomplete="off" aria-label="Command search">
+        <input id="paletteInput" placeholder="Type a command…" autocomplete="off" aria-label="Command search"
+          role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
       </div>
       <div class="palette-list" id="paletteList" role="listbox"></div>
+      <p class="palette-empty" id="paletteStatus" role="status" hidden></p>
+      <button type="button" class="btn-secondary palette-retry" id="paletteRetry" hidden>Retry missing results</button>
       <div class="palette-hint"><kbd>↑↓</kbd> navigate · <kbd>↵</kbd> run · <kbd>esc</kbd> close</div>
     </div>`;
   document.body.appendChild(paletteEl);
+  paletteEl.querySelectorAll('[data-palette-mode]').forEach((button) => {
+    button.addEventListener('click', () => openPalette({ searchContent: button.dataset.paletteMode === 'content' }));
+  });
   const input = paletteEl.querySelector('#paletteInput');
-  input.addEventListener('input', () => renderList(input.value));
+  paletteEl.querySelector('#paletteRetry').addEventListener('click', () => {
+    input.focus();
+    loadContentSources(contentSources.filter((source) => source.state === 'failed'));
+  });
+  input.addEventListener('input', () => {
+    selectedIndex = 0;
+    if (contentSearch) queueContentSearch(input.value);
+    else renderList(input.value);
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
@@ -168,16 +208,26 @@ function matches(action, query) {
 
 function renderList(query = '') {
   const list = paletteEl.querySelector('#paletteList');
+  const input = paletteEl.querySelector('#paletteInput');
   const q = query.trim();
-  visibleActions = buildActions().filter((a) => !q || matches(a, q));
+  visibleActions = contentSearch ? contentActions : buildActions().filter((a) => !q || matches(a, q));
+  const status = paletteEl.querySelector('#paletteStatus');
+  status.hidden = !contentSearch || !contentStatus;
+  status.textContent = contentSearch ? contentStatus : '';
+  paletteEl.querySelector('#paletteRetry').hidden = !contentSearch
+    || contentSources.some((source) => source.state === 'pending')
+    || !contentSources.some((source) => source.state === 'failed');
   selectedIndex = Math.min(selectedIndex, Math.max(0, visibleActions.length - 1));
+  input.setAttribute('aria-expanded', String(Boolean(visibleActions.length)));
   if (!visibleActions.length) {
-    list.innerHTML = '<div class="palette-empty">No matching commands.</div>';
+    input.removeAttribute('aria-activedescendant');
+    list.innerHTML = contentSearch ? '' : '<div class="palette-empty">No matching commands.</div>';
     return;
   }
+  input.setAttribute('aria-activedescendant', `palette-option-${selectedIndex}`);
   list.innerHTML = visibleActions.map((a, i) => `
     <button class="palette-item${i === selectedIndex ? ' selected' : ''}" type="button"
-            data-idx="${i}" role="option" aria-selected="${i === selectedIndex}">
+            id="palette-option-${i}" data-idx="${i}" role="option" aria-selected="${i === selectedIndex}">
       <span>${escapeHtml(a.label)}</span>
       ${a.hint ? `<kbd>${escapeHtml(a.hint)}</kbd>` : ''}
     </button>`).join('');
@@ -192,6 +242,90 @@ function renderList(query = '') {
   });
 }
 
+function queueContentSearch(value) {
+  contentRequest?.abort();
+  clearTimeout(contentDelay);
+  contentActions = [];
+  contentSources = [];
+  const query = value.trim();
+  contentStatus = query.length < 2 ? 'Enter at least two characters.' : 'Searching saved content…';
+  renderList();
+  if (query.length < 2) return;
+
+  contentDelay = setTimeout(() => {
+    const encoded = encodeURIComponent(query);
+    contentSources = [
+      {
+        path: `/chats?q=${encoded}`,
+        actions: (chats) => chats.slice(0, 8).map((chat) => ({
+          id: `chat:${chat.id}`, label: chat.title, hint: 'Conversation',
+          run: () => import('../sidebar/sidebar.js').then(({ openChat }) => openChat(chat.id)),
+        })),
+      },
+      {
+        path: `/artifacts?type=doc&limit=8&search_content=true&q=${encoded}`,
+        actions: ({ artifacts }) => artifacts.map((document) => ({
+          id: `document:${document.id}`, label: document.title, hint: 'Document',
+          run: () => workspaceTabs.openArtifactWorkspace(document.id),
+        })),
+      },
+      {
+        path: `/knowledge/search?types=memory&types=document&limit=12&q=${encoded}`,
+        actions: ({ results }) => results.map(({ type, id, label }) => ({
+          id: `knowledge:${type}:${id}`, label, hint: type === 'memory' ? 'Saved memory' : 'Uploaded file',
+          run: (source) => import('../knowledge/search_preview.js').then(({ previewKnowledgeResult }) =>
+            previewKnowledgeResult(type, id, { label, returnFocus: source })),
+        })),
+      },
+    ];
+    loadContentSources(contentSources);
+  }, 180);
+}
+
+function reportContentSearch() {
+  const active = contentActions[selectedIndex]?.id;
+  contentActions = contentSources.flatMap((source) => source.results || []);
+  const restored = contentActions.findIndex((item) => item.id === active);
+  if (restored >= 0) selectedIndex = restored;
+  const failed = contentSources.filter((source) => source.state === 'failed').length;
+  contentStatus = contentSources.some((source) => source.state === 'pending') ? 'Searching saved content…'
+    : failed === contentSources.length ? 'Could not search saved content.'
+      : failed ? 'Some results could not be loaded.'
+        : contentActions.length ? '' : 'No saved content matches.';
+  renderList();
+  paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
+}
+
+function loadContentSources(sources) {
+  if (!sources.length) return;
+  contentRequest?.abort();
+  const controller = new AbortController();
+  contentRequest = controller;
+  for (const source of sources) source.state = 'pending';
+  reportContentSearch();
+
+  const timeout = setTimeout(() => {
+    for (const source of sources) {
+      if (source.state === 'pending') source.state = 'failed';
+    }
+    controller.abort();
+    reportContentSearch();
+  }, CONTENT_SEARCH_TIMEOUT_MS);
+  controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
+
+  function settle(source, results) {
+    if (controller.signal.aborted || contentRequest !== controller || !isPaletteOpen()) return;
+    source.state = results ? 'ready' : 'failed';
+    source.results = results || [];
+    if (sources.every((item) => item.state !== 'pending')) clearTimeout(timeout);
+    reportContentSearch();
+  }
+  for (const source of sources) {
+    apiFetch(source.path, { signal: controller.signal }).then((response) => response.json()).then(source.actions)
+      .then((results) => settle(source, results), () => settle(source, null));
+  }
+}
+
 function moveSelection(delta) {
   if (!visibleActions.length) return;
   selectedIndex = (selectedIndex + delta + visibleActions.length) % visibleActions.length;
@@ -199,31 +333,51 @@ function moveSelection(delta) {
   paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
-function runSelected() {
+async function runSelected() {
   const action = visibleActions[selectedIndex];
-  closePalette();
-  if (action) {
-    try {
-      action.run();
-    } catch (err) {
-      app().showToast?.({ type: 'error', title: 'Command failed', message: err?.message || String(err) });
-    }
+  if (!action) return;
+  const source = returnFocus;
+  if (action.id !== 'search-content') closePalette(false);
+  try {
+    await action.run(source);
+  } catch (err) {
+    app().showToast?.({ type: 'error', title: 'Command failed', message: err?.message || String(err) });
   }
 }
 
-export async function openPalette() {
+let workspaceTabs;
+
+export async function openPalette({ searchContent = false, focusOnClose = document.activeElement } = {}) {
   ensurePalette();
-  await loadFlags();
+  const request = ++openRequest;
+  contentRequest?.abort();
+  clearTimeout(contentDelay);
+  const [, tabs] = await Promise.all([searchContent ? null : loadFlags(), import('../tabs/tabs.js')]);
+  if (request !== openRequest) return;
+  workspaceTabs = tabs;
+  if (!isPaletteOpen()) returnFocus = focusOnClose;
+  contentSearch = searchContent;
+  paletteEl.querySelector('[data-palette-mode="content"]').setAttribute('aria-pressed', String(contentSearch));
+  paletteEl.querySelector('[data-palette-mode="commands"]').setAttribute('aria-pressed', String(!contentSearch));
   paletteEl.classList.remove('hidden');
   selectedIndex = 0;
   const input = paletteEl.querySelector('#paletteInput');
   input.value = '';
-  renderList('');
-  setTimeout(() => input.focus(), 0);
+  input.maxLength = contentSearch ? 150 : 200;
+  input.placeholder = contentSearch ? 'Search saved content…' : 'Type a command…';
+  input.setAttribute('aria-label', contentSearch ? 'Search saved content' : 'Command search');
+  if (contentSearch) queueContentSearch('');
+  else renderList('');
+  input.focus();
 }
 
-export function closePalette() {
+export function closePalette(restoreFocus = true) {
+  openRequest++;
+  contentRequest?.abort();
+  clearTimeout(contentDelay);
   paletteEl?.classList.add('hidden');
+  if (restoreFocus && returnFocus?.isConnected) returnFocus.focus();
+  returnFocus = null;
 }
 
 export function isPaletteOpen() {
@@ -232,10 +386,20 @@ export function isPaletteOpen() {
 
 export async function initPalette() {
   await loadFlags();
+  document.getElementById('openContentSearch')?.addEventListener('click', async () => {
+    const { closeMobileSidebar } = await import('../sidebar/sidebar.js');
+    const toggle = document.getElementById('mobileSidebarToggle');
+    const focusOnClose = toggle?.getAttribute('aria-expanded') === 'true' ? toggle : document.activeElement;
+    closeMobileSidebar();
+    await openPalette({ searchContent: true, focusOnClose });
+  });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
       e.preventDefault();
       isPaletteOpen() ? closePalette() : openPalette();
+    } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openPalette({ searchContent: true });
     } else if (e.key === 'Escape' && isPaletteOpen()) {
       closePalette();
     }

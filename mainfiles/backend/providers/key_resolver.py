@@ -40,7 +40,7 @@ def get_static_env_key(provider_id: str) -> str | None:
         "deepseek": settings.DEEPSEEK_API_KEY,
         "mistral": settings.MISTRAL_API_KEY,
         "gemini": settings.GEMINI_API_KEY,
-        "omniroute": settings.OMNIROUTE_API_KEY,
+        "gateway": settings.GATEWAY_API_KEY,
     }
     return env_map.get(provider_id)
 
@@ -56,15 +56,15 @@ async def list_linked_providers(db: AsyncSession) -> set[str]:
     # Also check env
     for provider_id in [
         "openai", "anthropic", "nvidia", "together", "groq",
-        "openrouter", "deepseek", "mistral", "gemini", "omniroute"
+        "openrouter", "deepseek", "mistral", "gemini", "gateway"
     ]:
         if get_static_env_key(provider_id):
             linked.add(provider_id)
 
     # Mock provider for smoke testing (test infrastructure, env-gated).
-    import os
+    from .mock_provider import mock_enabled
 
-    if os.environ.get("SANGAM_MOCK_PROVIDER") == "1":
+    if mock_enabled():
         linked.add("mock")
 
     return linked

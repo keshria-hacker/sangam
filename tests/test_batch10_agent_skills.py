@@ -333,6 +333,7 @@ def test_registry_parses_batch10_frontmatter(tmp_path):
     d = _skill_md(tmp_path, extra=(
         "allowed_tools: [read_file, list_files]\n"
         "compatibility: sangam>=1.0\n"
+        "version: 2.4.1\n"
         "bootstrap_command: python scripts/guide.py\n"
         "last_reviewed: 2026-10-26\n"))
     from backend.skills.registry import SkillRegistry
@@ -341,6 +342,7 @@ def test_registry_parses_batch10_frontmatter(tmp_path):
     assert skill is not None
     assert skill.allowed_tools == ["read_file", "list_files"]
     assert skill.compatibility == "sangam>=1.0"
+    assert skill.version == "2.4.1"
     assert skill.bootstrap_command == "python scripts/guide.py"
     assert skill.last_reviewed == "2026-10-26"
 

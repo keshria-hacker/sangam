@@ -1,7 +1,7 @@
 """
 api_routes/spec_routes.py — spec API (Phase 4, Wave-1 rework).
 
-spec_wizard.py is retired. Specs are now spec-kit documents built by
+spec_wizard.py is retired. Specs are now the spec chain documents built by
 spec_chain; /spec/to-task no longer dumps the whole spec into one
 agent prompt — it returns one brief per task (task_briefs), which is
 how the chain's implement stage dispatches agents.

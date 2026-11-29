@@ -1,5 +1,5 @@
 """
-backend.learn — learning mode (OpenMAIC interactive classroom pattern).
+backend.learn — learning mode (the classroom interactive classroom pattern).
 
 Teacher agent produces structured, research-first lessons; Tutor agent
 gives Socratic feedback on the learner's answers. Gated by FEATURE_LEARNING.

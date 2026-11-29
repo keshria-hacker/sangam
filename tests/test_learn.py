@@ -139,3 +139,28 @@ def test_learn_api_lesson_and_feedback(tmp_path, monkeypatch):
     )
     assert resp.status_code == 200
     assert "Follow-up" in resp.json()["feedback"]
+
+
+def test_lesson_uses_edited_outline_and_rejects_invalid_sections(tmp_path, monkeypatch):
+    requests = []
+
+    async def complete(model_id, messages, db, **kwargs):
+        requests.append(messages[-1]["content"])
+        return "A lesson built from the outline."
+
+    monkeypatch.setattr(classroom_mod, "_complete", complete)
+    client = _api_client(tmp_path, monkeypatch, learn_on=True)
+    headers = _auth(client)
+    outline = [{"title": " Energy transfer ", "points": [" Use a leaf example "], "duration_min": 8}]
+    payload = {"topic": "photosynthesis", "model": "test-model", "outline": outline}
+    response = client.post("/api/learn/lesson", json=payload, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["topic"] == "photosynthesis"
+    assert '"title": "Energy transfer"' in requests[0]
+    assert '"points": ["Use a leaf example"]' in requests[0]
+    assert '"duration_min": 8' in requests[0]
+
+    payload["outline"] = [{"title": " ", "duration_min": 61}]
+    response = client.post("/api/learn/lesson", json=payload, headers=headers)
+    assert response.status_code == 422
+    assert len(requests) == 1

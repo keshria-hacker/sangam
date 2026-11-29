@@ -1,5 +1,5 @@
 """
-memory/transcripts.py — Batch 4: verbatim transcript storage (MemPalace-style).
+memory/transcripts.py — Batch 4: verbatim transcript storage (Sangam-native).
 
 Unlike extracted memories (capped at 2000 chars in store.py), a
 transcript keeps the FULL message text — no cap. Transcripts are the

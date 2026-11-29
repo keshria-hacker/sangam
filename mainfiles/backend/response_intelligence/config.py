@@ -125,7 +125,7 @@ class ResponseIntelligenceConfig(BaseModel):
         "code review",  # This IS coding, but we don't want "code of conduct"
         "honor code", "area code", "zip code", "postal code", "dress code",
         "source code", "bytecode", "opcode", "barcode", "qrcode", "qr code",
-        "codex", "codify", "codec", "encode", "decode",
+        "codex", "coworkflow depth", "codec", "encode", "decode",
         "morse code", "genetic code", "code breaker", "code breaking",
         "color code", "colour code", "status code", "error code", "exit code",
         "coupon code", "promo code", "discount code", "voucher code",

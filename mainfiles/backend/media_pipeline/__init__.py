@@ -1,7 +1,7 @@
 """media_pipeline — one unified media pipeline (Batch 11).
 
 Unifies what image_gen/, image_ops.py, voice/ and media_jobs_routes.py
-already do behind a single staged job model (OpenMontage's pattern,
+already do behind a single staged job model (the media stage pipeline's pattern,
 minus its video output: stages with ``produces``/``checkpoint_required``
 /``max_revisions``/``budget_cap``), plus the pure helpers for audio,
 diagrams, design critique, node graphs, overlays and storyboards.

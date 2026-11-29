@@ -8,7 +8,7 @@ through their authenticated LAN session, the same session that serves
 the rest of /api.
 
   POST /agent/runtime/plan            tool-call dependency planning (pi)
-  POST /agent/runtime/contract        freeze a turn contract (odysseus)
+  POST /agent/runtime/contract        freeze a turn contract (the turn contract)
   POST /agent/runtime/contract/check  check one tool against a contract
   POST /agent/runtime/compact         structured compaction + branch save
   GET  /agent/runtime/branches        list compaction branches

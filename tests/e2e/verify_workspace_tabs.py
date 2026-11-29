@@ -1,0 +1,6842 @@
+"""Browser component regression checks; API fixtures are not live integration proof.
+
+Run: python tests/e2e/verify_workspace_tabs.py [--baseline]
+Select standalone checks with --only followed by their verify_* names.
+Requires the existing Playwright Python package and Chromium installation.
+"""
+import functools
+import json
+import re
+import subprocess
+import sys
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from inspect import signature
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+FRONTEND = ROOT / 'mainfiles/frontend'
+BASELINE = '--baseline' in sys.argv
+
+
+def verify_model_picker_recovery(page, url):
+    page.goto(url)
+    page.set_content('''
+        <main id="modelSelector">
+          <button id="modelSelectorBtn" aria-expanded="false">
+            <span class="model-name">Choose model</span><span class="model-provider"></span>
+            <span class="provider-dot"></span><span class="status-dot"></span>
+          </button>
+          <div id="modelDropdown">
+            <input id="modelSearch" aria-label="Search models or providers">
+            <button id="modelSearchClear">Clear search</button>
+            <div id="modelProviderFilters"></div><div id="modelList"></div>
+          </div>
+        </main>
+        <span id="connPulse"></span><div id="providerStatusList"></div>
+        <button id="sendBtn">Send</button>
+    ''')
+    alpha = {'id': 'ollama::alpha', 'name': 'Alpha', 'provider': 'ollama'}
+    beta = {'id': 'cloud::beta', 'name': 'Beta', 'provider': 'cloud', 'capabilities': {'reasoning': True}}
+    models = [alpha, beta]
+    failed = False
+    failed_status = False
+    cloud_connected = True
+    incomplete = ''
+
+    def catalog(route):
+        if failed:
+            route.fulfill(status=503, json={'detail': 'Fixture catalog error'})
+        else:
+            route.fulfill(json=models, headers={
+                'X-Sangam-Incomplete-Providers': incomplete,
+                'Access-Control-Expose-Headers': 'X-Sangam-Incomplete-Providers',
+            } if incomplete else {})
+
+    def providers(route):
+        if failed_status == 'network':
+            route.abort('internetdisconnected')
+        elif failed_status:
+            route.fulfill(status=503, json={'detail': 'Fixture provider status error'})
+        else:
+            available = [{'id': 'cloud', 'label': 'Cloud provider', 'state': 'online'}] if cloud_connected else []
+            if incomplete != 'ollama':
+                available.insert(0, {'id': 'ollama', 'label': 'Ollama', 'state': 'local'})
+            route.fulfill(json=available)
+
+    model_route, provider_route = '**/api/models', '**/api/providers'
+    page.route(model_route, catalog)
+    page.route(provider_route, providers)
+    try:
+        page.evaluate('''async () => {
+            window.$ = selector => document.querySelector(selector);
+            const modelPicker = await import('/js/features/models/models.js');
+            modelPicker.initModelSelector();
+            window.refreshModels = modelPicker.loadProvidersAndModels;
+            await refreshModels();
+        }''')
+        picker = page.locator('#modelSelectorBtn')
+        search = page.get_by_role('textbox', name='Search models or providers')
+        alpha_option = page.locator('[data-model-id="ollama::alpha"]')
+        beta_option = page.locator('[data-model-id="cloud::beta"]')
+        expect(picker).to_contain_text('Alpha')
+        picker.press('Enter')
+        search.press('ArrowDown')
+        expect(alpha_option).to_be_focused()
+        alpha_option.press('End')
+        expect(beta_option).to_be_focused()
+        expect(beta_option.get_by_role('img', name='Connected')).to_have_count(1)
+        failed = failed_status = True
+        page.evaluate('refreshModels()')
+        expect(beta_option).to_be_focused()
+        expect(page.get_by_text('Refresh failed. Showing the last loaded catalog.')).to_be_visible()
+        expect(page.locator('#connPulse')).to_have_text('Provider status unavailable')
+        expect(picker).to_contain_text('Alpha')
+        failed_status = 'network'
+        page.evaluate('refreshModels()')
+        expect(page.locator('#connPulse')).to_have_text('Backend connection failed')
+        expect(beta_option).to_be_focused()
+        failed = failed_status = False
+        cloud_connected = False
+        page.evaluate('refreshModels()')
+        expect(page.locator('#connPulse')).to_have_text('Local providers only')
+        expect(picker).to_contain_text('Alpha')
+        cloud_connected = True
+        models[:] = [beta]
+        incomplete = 'ollama'
+        page.evaluate('refreshModels()')
+        expect(page.get_by_text('Some providers could not refresh. Earlier results remain available.')).to_be_visible()
+        expect(picker).to_contain_text('Alpha')
+        expect(alpha_option).to_be_visible()
+        expect(alpha_option).to_contain_text('Last listed')
+        expect(beta_option).not_to_contain_text('Last listed')
+        expect(beta_option).to_be_focused()
+        incomplete = ''
+        page.evaluate('refreshModels()')
+        expect(beta_option).to_be_focused()
+        expect(picker).to_contain_text('Choose a model')
+        expect(page.get_by_role('button', name='Send')).to_be_disabled()
+        incomplete = 'ollama'
+        page.evaluate('refreshModels()')
+        expect(page.get_by_text('Some providers could not refresh. Earlier results remain available.')).to_have_count(0)
+        expect(picker).to_contain_text('Choose a model')
+        search.fill('cloud reasoning')
+        expect(beta_option).to_be_visible()
+        search.press('Enter')
+        expect(picker).to_be_focused()
+        expect(picker).to_contain_text('Beta')
+        expect(page.get_by_role('button', name='Send')).to_be_enabled()
+        print('PASS: Model picker distinguishes backend, provider and local-only states and keeps selections through outages')
+    finally:
+        page.unroute(model_route, catalog)
+        page.unroute(provider_route, providers)
+
+
+def verify_team_catalog(page, url):
+    page.goto(url)
+    page.set_content('<div id="teams-a"></div><div id="teams-b"></div>')
+    page.evaluate('''async () => {
+        const {renderTeamsTab} = await import('/js/features/teams/teams.js');
+        window.teamLoads = [];
+        window.fetch = () => new Promise(resolve => teamLoads.push(resolve));
+        window.openTeams = selector => renderTeamsTab(document.querySelector(selector));
+        openTeams('#teams-a');
+    }''')
+    a, b = page.locator('#teams-a'), page.locator('#teams-b')
+    a.get_by_role('textbox', name='Team task').fill('Keep this task draft')
+    page.evaluate("teamLoads[0](new Response('{}', {status:503}))")
+    expect(a.get_by_role('alert')).to_contain_text('Could not load teams')
+    expect(a.get_by_role('button', name='Run team')).to_be_disabled()
+    a.get_by_role('button', name='Retry loading teams').click()
+    page.evaluate("teamLoads[1](new Response('[{\"id\":\"alpha\",\"name\":\"Alpha\"}]'))")
+    expect(a.get_by_role('combobox', name='Team')).to_have_value('alpha')
+    expect(a.get_by_role('textbox', name='Team task')).to_have_value('Keep this task draft')
+    expect(a.get_by_role('button', name='Run team')).to_be_enabled()
+    page.evaluate("() => { openTeams('#teams-b'); }")
+    page.evaluate("teamLoads[2](new Response('[{\"id\":\"beta\",\"name\":\"Beta\"}]'))")
+    expect(b.get_by_role('combobox', name='Team')).to_have_value('beta')
+    expect(a.get_by_role('combobox', name='Team')).to_have_value('alpha')
+    print('PASS: Teams catalog retry preserves drafts and new mounts read their own catalog')
+
+
+def verify_agent_stream_outcomes(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="team-run"></div><div id="code-run"></div>')
+    page.evaluate('''async () => {
+        const {renderTeamsTab} = await import('/js/features/teams/teams.js');
+        const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+        window.jobs = await import('/js/core/jobs.js');
+        window.streamEvents = [];
+        window.fetch = (url, options) => {
+            if (String(url).endsWith('/teams')) {
+                return Promise.resolve(new Response('[{"id":"alpha","name":"Alpha"}]'));
+            }
+            if (window.holdStream) {
+                return new Promise((resolve, reject) => {
+                    options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+                    window.streamWaiting = true;
+                });
+            }
+            if (window.streamChunks) {
+                const encoder = new TextEncoder();
+                return Promise.resolve(new Response(new ReadableStream({start(controller) {
+                    for (const chunk of streamChunks) controller.enqueue(encoder.encode(chunk));
+                    controller.close();
+                }})));
+            }
+            const payload = streamEvents.map(ev => 'data: ' + JSON.stringify(ev) + '\\n\\n').join('');
+            return Promise.resolve(new Response(payload));
+        };
+        await renderTeamsTab(document.querySelector('#team-run'));
+        await renderCodePage(document.querySelector('#code-run'));
+    }''')
+    for scope, input_name, run_name, events, success in [
+        ('#team-run', 'Team task', 'Run team', [{'type': 'team_start', 'run_id': 'run'}], [{'type': 'team_done'}]),
+        ('#code-run', 'Coding task', 'Run agent', [{'kind': 'thought', 'content': 'Working'}],
+         [{'kind': 'error', 'content': 'Recoverable step'}, {'kind': 'done', 'content': 'Finished'}, {'kind': 'end'}]),
+    ]:
+        root = page.locator(scope)
+        root.get_by_role('textbox', name=input_name).fill('Exercise terminal status')
+        run = root.get_by_role('button', name=run_name)
+        for frames, status in [(events, 'failed'), (success, 'done')]:
+            page.evaluate('(frames) => { window.streamEvents = frames; }', frames)
+            run.click()
+            expect(run).to_be_visible()
+            assert page.evaluate('jobs.getJobs()[0].status') == status
+    team = page.locator('#team-run')
+    for tail, status in [([], 'failed'), (['\r', '\n'], 'done')]:
+        page.evaluate('(chunks) => { window.streamChunks = chunks; }',
+                      ['data: {"type":"team_done"}\r', '\n', *tail])
+        team.get_by_role('button', name='Run team').click()
+        expect(team.get_by_role('button', name='Run team')).to_be_visible()
+        assert page.evaluate('jobs.getJobs()[0].status') == status
+    page.evaluate('window.holdStream = true')
+    team.get_by_role('button', name='Run team').click()
+    page.wait_for_function('window.streamWaiting === true')
+    team.get_by_role('button', name='Stop all').click()
+    expect(team.get_by_role('button', name='Run team')).to_be_visible()
+    assert page.evaluate('jobs.getJobs()[0].status') == 'stopped'
+    print('PASS: agent runs distinguish incomplete streams, split line endings, completed runs and user stops')
+
+
+def verify_team_specialist_retries(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="team-retries"></main>')
+    page.evaluate('''async () => {
+        const {renderTeamsTab} = await import('/js/features/teams/teams.js');
+        window.teamRetries = [];
+        window.fetch = (url, options) => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/teams')) return Promise.resolve(new Response('[{"id":"alpha","name":"Alpha"}]'));
+            if (path.endsWith('/retry-agent')) return new Promise(resolve => {
+                teamRetries.push({payload: JSON.parse(options.body), resolve});
+            });
+            const frames = [
+                {type:'team_start', run_id:'fixture'},
+                {type:'specialist_start', agent_id:'left', role:'Left'},
+                {type:'specialist_start', agent_id:'right', role:'Right'},
+                {type:'specialist_chunk', agent_id:'left', text:'Partial left observation'},
+                {type:'specialist_error', agent_id:'left', error:'First left error'},
+                {type:'specialist_stopped', agent_id:'right'},
+                {type:'team_done'},
+            ];
+            return Promise.resolve(new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join('')));
+        };
+        window.finishTeamRetry = (index, data, status=200) => {
+            teamRetries[index].resolve(new Response(JSON.stringify(data), {status}));
+        };
+        await renderTeamsTab(document.querySelector('#team-retries'));
+    }''')
+    host = page.locator('#team-retries')
+    task = host.get_by_role('textbox', name='Team task')
+    task.fill('Original team task')
+    run = host.get_by_role('button', name='Run team')
+    run.click()
+    left = host.locator('[data-agent="left"]')
+    right = host.locator('[data-agent="right"]')
+    left_retry = left.get_by_role('button', name='Retry')
+    right_retry = right.get_by_role('button', name='Retry')
+    expect(left.get_by_role('region', name='Left response')).to_contain_text('Partial left observation')
+    task.fill('New team task draft')
+    left_retry.press('Enter')
+    expect(left_retry).to_be_disabled()
+    right_retry.press('Enter')
+    expect(right_retry).to_be_disabled()
+    pending = host.locator('#teamsResults')
+    expect(pending).to_have_attribute('data-workspace-pending-action', '')
+    expect(run).to_be_disabled()
+    assert page.evaluate('teamRetries.map(request => request.payload.task)') == [
+        'Original team task', 'Original team task',
+    ]
+    page.evaluate("finishTeamRetry(0, {detail:'Fixture retry unavailable'}, 503)")
+    expect(left.get_by_role('status')).to_have_text('failed')
+    expect(left_retry).to_be_enabled()
+    expect(left).to_contain_text('Partial left observation')
+    expect(left.locator('[data-specialist-error]')).to_have_text('Fixture retry unavailable')
+    expect(pending).to_have_attribute('data-workspace-pending-action', '')
+    left_retry.press('Enter')
+    page.evaluate("finishTeamRetry(1, {output:'Right recovered', elapsed_s:1})")
+    expect(right).to_contain_text('Right recovered')
+    expect(pending).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("finishTeamRetry(2, {output:'Left recovered', elapsed_s:2})")
+    expect(left).to_contain_text('Left recovered')
+    expect(left).not_to_contain_text('Partial left observation')
+    expect(left.locator('[data-specialist-error]')).to_have_count(0)
+    expect(left_retry).to_be_hidden()
+    expect(run).to_be_enabled()
+    expect(pending).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(task).to_have_value('New team task draft')
+    expect(host).to_have_attribute('data-workspace-draft', 'true')
+    print('PASS: Specialist retries preserve partial output, use the original task and keep pending actions protected')
+
+
+def verify_sidebar_archive_menu(page, url):
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <aside id="sidebar">
+          <button id="showArchivedChats" type="button">Archived chats</button>
+          <input id="searchChats" type="search" aria-label="Search chat history">
+          <nav id="chatHistory" aria-label="Chat history"></nav>
+        </aside>
+    ''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.sidebar = await import('/js/features/sidebar/sidebar.js');
+        window.archiveReads = [];
+        window.archiveWrite = null;
+        const reply = (data) => new Response(JSON.stringify(data));
+        window.archivedFixture = [{
+            id:'archived-chat', title:'Archived fixture', archived:true, updated_at:new Date().toISOString(),
+        }];
+        window.fetch = (url, options) => {
+            const path = new URL(url);
+            if (path.pathname.endsWith('/archive')) return new Promise(resolve => {
+                archiveWrite = {payload:JSON.parse(options.body), finish:() => resolve(reply({}))};
+            });
+            if (path.searchParams.get('archived') === 'true') return new Promise(resolve => {
+                archiveReads.push({signal:options.signal, finish:(data) => resolve(reply(data))});
+            });
+            return Promise.resolve(reply([]));
+        };
+        sidebar.initSidebar();
+    }''')
+    page.get_by_role('button', name='Archived chats').press('Enter')
+    page.wait_for_function('archiveReads.length > 0')
+    page.evaluate('archiveReads[0].finish(archivedFixture)')
+    history = page.get_by_role('navigation', name='Chat history')
+    more = history.get_by_role('button', name='More actions')
+    more.press('Enter')
+    actions = page.get_by_role('group', name='Conversation actions')
+    open_tab = actions.get_by_role('button', name='Open in new Chat tab')
+    expect(open_tab).to_be_focused()
+    open_tab.press('Escape')
+    expect(more).to_be_focused()
+    more.press('Enter')
+    page.evaluate('() => { sidebar.loadChatList(); }')
+    page.wait_for_function('archiveReads.length === 2')
+    for _ in range(4):
+        page.keyboard.press('ArrowDown')
+    restore = actions.get_by_role('button', name='Restore from archive')
+    expect(restore).to_be_focused()
+    restore.press('Enter')
+    page.wait_for_function('archiveWrite !== null')
+    assert page.evaluate('archiveWrite.payload') == {'archived': False}
+    page.evaluate('archiveWrite.finish()')
+    page.wait_for_function('archiveReads.length === 3')
+    assert page.evaluate('archiveReads[1].signal.aborted')
+    page.evaluate('''() => {
+        archiveReads[2].finish([]);
+        archiveReads[1].finish(archivedFixture);
+    }''')
+    expect(history.get_by_text('Archived fixture')).to_have_count(0)
+    expect(actions).to_be_hidden()
+    print('PASS: The archive action stays keyboard-reachable through refresh and ignores older search results')
+
+
+def verify_history_project_filters(page, url):
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+        <input id="searchChats" type="search" aria-label="Search chat history">
+        <button type="button" id="chatHistoryFilters">Filters</button>
+        <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.projectRequests = [];
+        window.fetch = (url, options) => new Promise(resolve => {
+            projectRequests.push({url:new URL(url), signal:options.signal, resolve});
+        });
+        window.resolveProjectRequest = (index, result, status=200) =>
+            projectRequests[index].resolve(new Response(JSON.stringify(result), {status}));
+        const {initSidebar} = await import('/js/features/sidebar/sidebar.js');
+        initSidebar();
+    }''')
+    filters = page.get_by_role('button', name='Filters', exact=True)
+    filters.press('Enter')
+    dialog = page.get_by_role('dialog', name='Chat history filters')
+    project = dialog.get_by_role('combobox', name='Project')
+    page.wait_for_function('projectRequests.length === 2')
+    page.evaluate("resolveProjectRequest(0, {projects:[{id:'000000000001',name:'Active fixture'}]})")
+    project.select_option('000000000001')
+    page.evaluate("resolveProjectRequest(1, {detail:'Archives unavailable'}, 503)")
+    retry = dialog.get_by_role('button', name='Retry loading projects')
+    retry.press('Enter')
+    assert page.evaluate("projectRequests[2].url.searchParams.get('archived') === 'true'")
+    expect(project).to_have_value('000000000001')
+    page.evaluate("""resolveProjectRequest(2, {projects:[{id:'000000000002',name:'Later fixture'},
+        {id:'000000000003',name:'A'.repeat(80)}]})""")
+    expect(project).to_be_focused()
+    expect(project).to_have_value('000000000001')
+    page.set_viewport_size({'width': 320, 'height': 700})
+    assert dialog.evaluate('(dialog) => dialog.scrollWidth === dialog.clientWidth')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    project.select_option(label='Later fixture (archived)')
+    dialog.get_by_label('Source URL or ID').fill('https://example.test/project-reference')
+    dialog.get_by_role('button', name='Apply filters').press('Enter')
+    page.wait_for_function('projectRequests.length === 4')
+    assert page.evaluate("""Object.fromEntries(projectRequests[3].url.searchParams)""") == {
+        'q': '', 'archived': 'false', 'project_id': '000000000002', 'source': 'https://example.test/project-reference',
+    }
+    page.evaluate('resolveProjectRequest(3, [])')
+    expect(page.get_by_text('No conversations match the filters.')).to_be_visible()
+    expect(page.get_by_role('button', name='Filters (2)', exact=True)).to_be_focused()
+    print('PASS: History filters preserve the selected project through partial loading and retry')
+
+
+def verify_chat_history_ordering(page, url):
+    page.goto(url)
+    page.set_content('''
+        <style>.hidden{display:none}</style>
+        <div id="welcomeScreen"></div><div id="messages"></div>
+        <div id="skeletonWrap" class="hidden"></div>
+        <div id="errorState" class="hidden"><strong></strong><p></p></div>
+        <textarea id="messageInput"></textarea><div id="fileChips"></div><button id="sendBtn">Send</button>
+        <span id="chatProviderNotice" hidden></span><span id="tokenCounter"></span>
+        <button id="stopBtn" style="display:none">Stop</button>
+    ''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.sidebar = await import('/js/features/sidebar/sidebar.js');
+        window.chat = await import('/js/features/chat/chat.js');
+        window.chatState = await import('/js/core/state.js');
+        chat.initChatEvents();
+        window.historyLoads = {};
+        window.fetch = url => new Promise(resolve => {
+            const id = new URL(url).pathname.split('/').pop();
+            if (id === 'files') {
+                window.finishUpload = () => resolve(new Response('{"file_id":"alpha-file","size_bytes":5}'));
+                return;
+            }
+            historyLoads[id] = text => resolve(new Response(JSON.stringify({
+                messages:[{role:'user',content:text}]
+            })));
+        });
+        window.alpha = sidebar.openChat('alpha');
+    }''')
+    page.wait_for_function("Boolean(historyLoads.alpha)")
+    page.evaluate("() => { window.beta = sidebar.openChat('beta'); }")
+    page.wait_for_function("Boolean(historyLoads.beta)")
+    page.evaluate('''async () => {
+        historyLoads.beta('Beta messages');
+        await beta;
+        historyLoads.alpha('Stale Alpha messages');
+        await alpha;
+    }''')
+    expect(page.locator('#messages')).to_contain_text('Beta messages')
+    expect(page.locator('#messages')).not_to_contain_text('Stale Alpha messages')
+    assert page.evaluate('chatState.getActiveChatId()') == 'beta'
+    page.evaluate("() => { window.gamma = sidebar.openChat('gamma'); }")
+    page.wait_for_function("Boolean(historyLoads.gamma)")
+    expect(page.get_by_role('button', name='Send')).to_be_disabled()
+    page.evaluate('''async () => {
+        await chat.startNewChat();
+        historyLoads.gamma('Stale Gamma messages');
+        await gamma;
+    }''')
+    expect(page.locator('#messages')).to_be_empty()
+    expect(page.get_by_role('button', name='Send')).to_be_enabled()
+    assert page.evaluate('chatState.getActiveChatId()') is None
+    print('PASS: selected chat owns history responses and new chat invalidates a pending load')
+
+    composer = page.locator('#messageInput')
+    composer.fill('Unsubmitted new chat')
+    composer.dispatch_event('keydown', {'key': 'Enter', 'isComposing': True, 'ctrlKey': True})
+    expect(composer).to_have_value('Unsubmitted new chat')
+    assert page.evaluate('chatState.getMessages().length') == 0
+    page.evaluate("() => { window.alpha = sidebar.openChat('alpha'); }")
+    page.wait_for_function("Boolean(historyLoads.alpha)")
+    expect(composer).to_have_value('')
+    page.evaluate("async () => { historyLoads.alpha('Alpha messages'); await alpha; }")
+    composer.fill('Alpha draft')
+    was_prevented = composer.evaluate('''textarea => {
+        const clipboard = new DataTransfer();
+        clipboard.items.add(new File(['Hello <img src=x>'], 'notes.txt', {type:'text/plain'}));
+        return !textarea.dispatchEvent(new ClipboardEvent('paste', {
+            clipboardData: clipboard, bubbles: true, cancelable: true,
+        }));
+    }''')
+    assert was_prevented
+    expect(page.locator('#fileChips')).to_contain_text('Uploading')
+    page.evaluate("() => { window.beta = sidebar.openChat('beta'); }")
+    expect(composer).to_have_value('')
+    expect(page.locator('#fileChips')).to_be_empty()
+    page.evaluate("async () => { historyLoads.beta('Beta messages'); await beta; finishUpload(); }")
+    composer.fill('Beta draft')
+    page.evaluate("() => { window.alpha = sidebar.openChat('alpha'); }")
+    expect(composer).to_have_value('Alpha draft')
+    expect(page.locator('#fileChips')).to_contain_text('notes.txt')
+    expect(page.locator('#fileChips')).not_to_contain_text('Uploading')
+    assert page.evaluate('chatState.getAttachedFiles()[0].id') == 'alpha-file'
+    preview = page.get_by_role('button', name='Preview notes.txt')
+    preview.press('Enter')
+    dialog = page.get_by_role('dialog', name='notes.txt')
+    expect(dialog.locator('pre')).to_have_text('Hello <img src=x>')
+    expect(dialog.locator('img')).to_have_count(0)
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    expect(preview).to_be_focused()
+    expect(composer).to_have_value('Alpha draft')
+    print('PASS: a pasted text attachment opens an inert preview and returns focus on Escape')
+    page.evaluate('''async () => {
+        const originalFetch = window.fetch;
+        window.fetch = () => Promise.resolve(new Response(JSON.stringify({
+            file_id: 'binary-fixture', size_bytes: 5, preview: 'Extracted <b>document</b> text',
+        })));
+        try { await chat.handleFileSelection([new File(['%PDF-'], 'report.pdf')]); }
+        finally { window.fetch = originalFetch; }
+    }''')
+    page.get_by_role('button', name='Preview report.pdf').click()
+    binary_preview = page.get_by_role('dialog', name='report.pdf')
+    expect(binary_preview.locator('pre')).to_have_text('Extracted <b>document</b> text')
+    expect(binary_preview.locator('pre b')).to_have_count(0)
+    binary_preview.get_by_role('button', name='Close preview').click()
+    page.get_by_role('button', name='Remove report.pdf').click()
+    expect(page.locator('#fileChips')).to_contain_text('notes.txt')
+    print('PASS: uploaded binary document excerpts use the same safe preview')
+    page.evaluate('''() => {
+        chatState.setAttachedFiles([...chatState.getAttachedFiles(),
+            {localId: 'second-file', name: 'chart.png', size: 68, ext: 'png',
+             imageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=='}]);
+        chat.renderFileChips();
+    }''')
+    chips = page.locator('#fileChips')
+    expect(chips.locator('img.file-chip-thumb')).to_be_visible()
+    notes = chips.get_by_role('button', name='Remove notes.txt')
+    chart = chips.get_by_role('button', name='Remove chart.png')
+    notes.press('Enter')
+    expect(notes).to_have_count(0)
+    expect(chart).to_be_focused()
+    chart.press('Enter')
+    expect(chips).to_be_empty()
+    expect(composer).to_be_focused()
+    print('PASS: attachment preview and individual keyboard removal preserve focus')
+    page.evaluate("async () => { historyLoads.alpha('Alpha messages'); await alpha; await chat.startNewChat(); }")
+    expect(composer).to_have_value('Unsubmitted new chat')
+    expect(page.locator('#fileChips')).to_be_empty()
+    print('PASS: conversation drafts and uploads stay isolated during history switches')
+
+    page.evaluate('''async () => {
+        const {setMode} = await import('/js/features/composer/popovers.js');
+        chatState.setSelectedModel({id:'fixture::test-model',name:'Test model',provider:'fixture'});
+        setMode('council');
+        window.crossChatWrites = [];
+        window.fetch = (url, options = {}) => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/council/deliberate')) return new Promise(resolve => {
+                window.councilModel = JSON.parse(options.body).model;
+                window.finishCouncil = () => resolve(new Response('{"verdict":"Old council verdict"}'));
+            });
+            if (path.endsWith('/chats/beta')) return Promise.resolve(new Response(
+                '{"messages":[{"role":"user","content":"Beta history"}]}'));
+            if (path.endsWith('/messages')) crossChatWrites.push(path);
+            return Promise.resolve(new Response('{}'));
+        };
+    }''')
+    expect(page.locator('#chatProviderNotice')).to_have_text('Council sends to fixture')
+    composer.fill('Council question in a different conversation')
+    page.evaluate('''async () => {
+        chatState.setAttachedFiles([{id: 'local-file', name: 'draft.txt'}]);
+        await chat.handleSend();
+    }''')
+    expect(composer).to_have_value('Council question in a different conversation')
+    assert page.evaluate("chatState.getAttachedFiles().length === 1 && typeof finishCouncil === 'undefined'")
+    page.evaluate("chatState.setAttachedFiles([])")
+    page.evaluate("() => { window.council = chat.handleSend(); }")
+    page.wait_for_function('typeof window.finishCouncil === "function"')
+    assert page.evaluate('councilModel') == 'fixture::test-model'
+    page.evaluate("async () => { await sidebar.openChat('beta'); finishCouncil(); await council; }")
+    expect(page.locator('#messages')).to_contain_text('Beta history')
+    expect(page.locator('#messages')).not_to_contain_text('Old council verdict')
+    assert page.evaluate('crossChatWrites') == []
+    print('PASS: Council discloses its model provider, preserves attachments and ignores late results after a switch')
+
+    page.evaluate('''() => {
+        chatState.setAgentModeEnabled(true);
+        const previousFetch = window.fetch;
+        window.fetch = (url, options) => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/agent/run')) return new Promise(resolve => {
+                window.finishAgent = () => resolve(new Response(
+                    'data: {"kind":"answer","content":"Late agent answer"}\\n\\n'));
+            });
+            if (path.endsWith('/chats/alpha')) return Promise.resolve(new Response(
+                '{"messages":[{"role":"user","content":"Alpha history"}]}'));
+            return previousFetch(url, options);
+        };
+    }''')
+    composer.fill('Agent prompt with a pending attachment')
+    expect(page.locator('#chatProviderNotice')).to_have_text('Agent sends to fixture')
+    page.evaluate('''async () => {
+        chatState.setAttachedFiles([{id: 'agent-file', name: 'draft.txt'}]);
+        await chat.handleSend();
+    }''')
+    expect(composer).to_have_value('Agent prompt with a pending attachment')
+    assert page.evaluate("chatState.getAttachedFiles().length === 1 && typeof finishAgent === 'undefined'")
+    page.evaluate("chatState.setAttachedFiles([])")
+    agent_imports = []
+    agent_module = '**/js/features/chat/agent_mode.js'
+    page.route(agent_module, lambda route: agent_imports.append(route))
+    composer.fill('Cancel while Agent loads')
+    with page.expect_request(agent_module):
+        page.evaluate('() => { window.agent = chat.handleSend(); }')
+    page.get_by_role('button', name='Stop').click()
+    assert page.evaluate('chatState.getAbortController().signal.aborted')
+    agent_imports[0].continue_()
+    page.unroute(agent_module)
+    page.evaluate('async () => { await agent; }')
+    assert page.evaluate('typeof finishAgent') == 'undefined'
+    expect(page.get_by_role('button', name='Send')).to_be_visible()
+    expect(page.get_by_role('button', name='Stop')).to_be_hidden()
+    print('PASS: Stop cancels Agent mode before its first module load completes')
+
+    composer.fill('Agent question in Beta')
+    page.evaluate("() => { window.agent = chat.handleSend(); }")
+    page.wait_for_function('typeof window.finishAgent === "function"')
+    page.evaluate("async () => { await sidebar.openChat('alpha'); finishAgent(); await agent; }")
+    expect(page.locator('#messages')).to_contain_text('Alpha history')
+    expect(page.locator('#messages')).not_to_contain_text('Late agent answer')
+    assert page.evaluate('crossChatWrites') == []
+    print('PASS: a late Agent mode response cannot write to the newly selected conversation')
+
+    composer.fill('Inactive Alpha draft')
+    await_beta = "async () => { await sidebar.openChat('beta'); }"
+    page.evaluate(await_beta)
+    expect(composer).to_have_value('')
+    composer.click()
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    with page.expect_event('dialog') as warning:
+        page.evaluate('() => { window.location.reload(); }')
+    assert warning.value.type == 'beforeunload'
+    page.evaluate("async () => { await sidebar.openChat('alpha'); }")
+    expect(composer).to_have_value('Inactive Alpha draft')
+    print('PASS: reload warns about a draft in another conversation and cancel preserves it')
+    page.once('dialog', lambda dialog: dialog.accept())
+
+
+def verify_chat_workspace_state(page, url):
+    page.goto(url)
+    result = page.evaluate('''async () => {
+        const pinned = await import('/js/core/state.js');
+        const alpha = pinned.createChatWorkspaceState();
+        const beta = pinned.createChatWorkspaceState();
+        const selected = [];
+        alpha.subscribeActiveChatId(id => selected.push(id));
+        alpha.setActiveChatId('alpha');
+        beta.setActiveChatId('beta');
+        const alphaLoad = alpha.beginChatHistoryLoad();
+        const betaLoad = beta.beginChatHistoryLoad();
+        const alphaStream = new AbortController();
+        const betaStream = new AbortController();
+        alpha.setAbortController(alphaStream);
+        beta.setAbortController(betaStream);
+        alpha.setIsGenerating(true);
+        beta.setIsGenerating(true);
+        beta.setMessages([{role: 'user', content: 'Beta prompt'}]);
+        beta.setAttachedFiles([{name: 'beta.txt'}]);
+        beta.setLastUserText('Beta prompt');
+        beta.setWebSearchEnabled(true);
+        beta.setAgentModeEnabled(true);
+        const beforeReset = !alpha.getWebSearchEnabled() && !alpha.getAgentModeEnabled();
+        const nextAlphaLoad = alpha.beginChatHistoryLoad();
+        alpha.resetChatState();
+        return {
+            beforeReset,
+            alphaAborted: alphaLoad.controller.signal.aborted && alphaStream.signal.aborted &&
+                nextAlphaLoad.controller.signal.aborted,
+            alphaReset: alpha.getActiveChatId() === null && alpha.getChatHistoryLoad().status === 'ready' &&
+                !alpha.getIsGenerating() && alpha.getAbortController() === null,
+            betaUntouched: !betaLoad.controller.signal.aborted && !betaStream.signal.aborted &&
+                beta.getChatHistoryLoad() === betaLoad && beta.getActiveChatId() === 'beta' &&
+                beta.getIsGenerating() && beta.getAbortController() === betaStream &&
+                beta.getMessages()[0].content === 'Beta prompt' && beta.getLastUserText() === 'Beta prompt' &&
+                beta.getAttachedFiles()[0].name === 'beta.txt',
+            pinnedUntouched: pinned.getActiveChatId() === null && pinned.getMessages().length === 0,
+            selected,
+        };
+    }''')
+    assert result == {
+        'beforeReset': True, 'alphaAborted': True, 'alphaReset': True,
+        'betaUntouched': True, 'pinnedUntouched': True, 'selected': ['alpha', None],
+    }, result
+    print('PASS: resetting or loading one Chat workspace leaves other workspace state and requests intact')
+
+
+def verify_palette_search_ownership(page, url):
+    page.goto(url)
+    page.set_content('<button id="previousFocus">Active workspace control</button>')
+    page.locator('#previousFocus').focus()
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.palette = await import('/js/features/palette/palette.js');
+        window.pendingSearch = new Map();
+        window.fetch = (url) => {
+            const target = new URL(url);
+            if (target.pathname === '/api/knowledge/memory/latest') {
+                return Promise.resolve(new Response(JSON.stringify({content:'A saved <b>literal detail</b>'})));
+            }
+            const key = target.pathname + ':' + (target.searchParams.get('q') || '');
+            return new Promise(resolve => pendingSearch.set(key, resolve));
+        };
+        await palette.openPalette({searchContent: true});
+    }''')
+    search = page.get_by_role('combobox', name='Search saved content')
+    search.fill('older query')
+    page.wait_for_function("pendingSearch.has('/api/knowledge/search:older query')")
+    search.fill('newer query')
+    page.wait_for_function("pendingSearch.has('/api/knowledge/search:newer query')")
+    page.evaluate('''() => {
+        pendingSearch.get('/api/knowledge/search:newer query')(new Response(
+            '{"results":[{"id":"latest","type":"memory","label":"New memory"}]}'));
+    }''')
+    memory = page.get_by_role('option', name='New memory Saved memory')
+    expect(memory).to_have_attribute('aria-selected', 'true')
+    expect(page.get_by_role('status')).to_contain_text('Searching saved content')
+    page.evaluate('''() => {
+        pendingSearch.get('/api/artifacts:newer query')(new Response(
+            '{"artifacts":[{"id":"art-000000000001","title":"New search result"}]}'));
+    }''')
+    expect(page.get_by_role('option', name='New search result Document')).to_be_visible()
+    page.evaluate('''() => {
+        pendingSearch.get('/api/chats:older query')(new Response('[{"title":"Late result"}]'));
+        pendingSearch.get('/api/artifacts:older query')(new Response('{"artifacts":[]}'));
+        pendingSearch.get('/api/knowledge/search:older query')(new Response(
+            '{"results":[{"id":"stale","type":"memory","label":"Late memory"}]}'));
+        pendingSearch.get('/api/chats:newer query')(new Response('[]'));
+    }''')
+    expect(page.get_by_role('option', name='New search result Document')).to_be_visible()
+    expect(page.get_by_role('option', name='Late result Conversation')).to_have_count(0)
+    expect(page.get_by_role('option', name='Late memory Saved memory')).to_have_count(0)
+    expect(memory).to_have_attribute('aria-selected', 'true')
+    search.press('Enter')
+    memory_preview = page.get_by_role('dialog', name='Saved memory')
+    expect(memory_preview.locator('pre')).to_have_text('A saved <b>literal detail</b>')
+    expect(memory_preview.locator('pre b')).to_have_count(0)
+    memory_preview.get_by_role('button', name='Close preview').press('Escape')
+    expect(page.locator('#previousFocus')).to_be_focused()
+    print('PASS: global search keeps its selection as sources arrive, ignores stale results and opens scoped memory previews')
+
+
+def verify_palette_retry(page, url):
+    page.goto(url)
+    page.clock.install()
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><button id="returnFocus">Workspace</button>')
+    page.locator('#returnFocus').focus()
+    page.evaluate('''async () => {
+        window.palette = await import('/js/features/palette/palette.js');
+        window.searchCalls = [];
+        window.fetch = (url, {signal}) => new Promise(resolve => searchCalls.push({
+            path:new URL(url).pathname, signal, resolve,
+        }));
+        window.finishSearch = (index, response, status=200) => searchCalls[index]
+            .resolve(new Response(JSON.stringify(response), {status}));
+        await palette.openPalette({searchContent:true});
+    }''')
+    search = page.get_by_role('combobox', name='Search saved content')
+    search.fill('source timeout')
+    page.clock.run_for(200)
+    page.evaluate('''finishSearch(1, {artifacts:[]});
+        finishSearch(2, {results:[{type:'memory', id:'picked', label:'Keep selected'}]});''')
+    memory = page.get_by_role('option', name='Keep selected Saved memory')
+    expect(memory).to_have_attribute('aria-selected', 'true')
+    page.clock.fast_forward(12000)
+    expect(page.get_by_role('status')).to_have_text('Some results could not be loaded.')
+    assert page.evaluate('searchCalls[0].signal.aborted')
+    page.get_by_role('button', name='Retry missing results').press('Enter')
+    expect(search).to_be_focused()
+    assert page.evaluate('searchCalls.length === 4 && searchCalls[3].path.endsWith("/chats")')
+    page.evaluate("""finishSearch(0, [{id:'late', title:'Old timed-out conversation'}]);
+        finishSearch(3, [{id:'new', title:'Recovered conversation'}]);""")
+    expect(page.get_by_role('option', name='Recovered conversation Conversation')).to_be_visible()
+    expect(page.get_by_role('option', name='Old timed-out conversation Conversation')).to_have_count(0)
+    expect(memory).to_have_attribute('aria-selected', 'true')
+    expect(page.get_by_role('button', name='Retry missing results')).to_have_count(0)
+    page.evaluate('palette.closePalette()')
+    expect(page.locator('#returnFocus')).to_be_focused()
+    page.clock.resume()
+    print('PASS: Saved-content search times out an individual source, retries it and retains the selected result')
+
+
+def verify_sidebar_layout(page, url):
+    page.set_viewport_size({'width': 1280, 'height': 800})
+
+    def mount():
+        page.goto(url)
+        page.set_content('''
+            <link rel="stylesheet" href="/css/style.css">
+            <aside class="sidebar" id="sidebar" style="height: 400px;">
+              <button id="collapseSidebar">Collapse sidebar</button>
+              <div id="sidebarResize" class="sidebar-resize" role="separator" tabindex="0"
+                   aria-label="Resize sidebar" aria-valuenow="280"></div>
+            </aside>
+            <button id="mobileSidebarToggle">Mobile menu</button>
+        ''')
+        page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            const {initSidebar} = await import('/js/features/sidebar/sidebar.js');
+            initSidebar();
+        }''')
+
+    page.goto(url)
+    page.evaluate("localStorage.removeItem('sangam-sidebar-layout')")
+    mount()
+    handle = page.get_by_role('separator', name='Resize sidebar')
+    handle.press('End')
+    expect(handle).to_have_attribute('aria-valuenow', '420')
+    handle.press('Home')
+    expect(handle).to_have_attribute('aria-valuenow', '220')
+    handle.press('ArrowRight')
+    expect(handle).to_have_attribute('aria-valuenow', '232')
+    expect(page.locator('#sidebar')).to_have_css('width', '232px')
+    box = handle.bounding_box()
+    x, y = box['x'] + 5, box['y'] + 25
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 40, y)
+    page.mouse.up()
+    expect(handle).to_have_attribute('aria-valuenow', '272')
+    page.get_by_role('button', name='Collapse sidebar').click()
+    expect(handle).to_be_hidden()
+    mount()
+    expect(page.locator('#sidebar')).to_have_class(re.compile('collapsed'))
+    page.get_by_role('button', name='Expand navigation rail').click()
+    expect(handle).to_have_attribute('aria-valuenow', '272')
+    page.get_by_role('button', name='Collapse sidebar').click()
+    page.set_viewport_size({'width': 390, 'height': 800})
+    expect(page.locator('#sidebar')).not_to_have_class(re.compile('collapsed'))
+    expect(handle).to_be_hidden()
+    expect(page.locator('#sidebar')).to_have_attribute('inert', '')
+    toggle = page.get_by_role('button', name='Mobile menu')
+    toggle.press('Enter')
+    expect(page.get_by_role('button', name='Close menu')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(toggle).to_be_focused()
+    expect(page.locator('#sidebar')).to_have_attribute('inert', '')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    expect(page.locator('#sidebar')).to_have_class(re.compile('collapsed'))
+    expect(page.locator('#sidebar')).not_to_have_attribute('inert', '')
+    page.evaluate("localStorage.removeItem('sangam-sidebar-layout')")
+    print('PASS: sidebar width and collapse persist, with pointer, keyboard and mobile behavior')
+
+
+def verify_chat_attachment_drop(page, url):
+    page.goto(url)
+    page.set_content('''
+        <style>.hidden{display:none}</style>
+        <div id="messages"></div><div id="composer">
+          <textarea id="messageInput"></textarea><div id="fileChips"></div><button id="sendBtn">Send</button>
+        </div>
+    ''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        const {initChatEvents} = await import('/js/features/chat/chat.js');
+        window.chatState = await import('/js/core/state.js');
+        initChatEvents();
+        window.uploads = 0;
+        window.fetch = async () => new Response(JSON.stringify({file_id: 'fixture-' + ++window.uploads}));
+    }''')
+    composer = page.locator('#composer')
+    assert composer.evaluate('''root => {
+        const transfer = new DataTransfer();
+        transfer.setData('text/plain', 'Plain text stays a normal drop');
+        const textarea = root.querySelector('textarea');
+        const enter = textarea.dispatchEvent(new DragEvent('dragenter', {dataTransfer: transfer, cancelable: true, bubbles: true}));
+        const drop = textarea.dispatchEvent(new DragEvent('drop', {dataTransfer: transfer, cancelable: true, bubbles: true}));
+        return enter && drop && !root.hasAttribute('data-file-drag') && window.uploads === 0;
+    }''')
+    assert composer.evaluate('''root => {
+        const transfer = new DataTransfer();
+        for (let index = 0; index < 11; index++) {
+            transfer.items.add(new File(['fixture'], 'drop-' + index + '.txt', {type: 'text/plain'}));
+        }
+        transfer.items.add(new File(['audio'], 'clip.wav', {type: 'audio/wav'}));
+        const textarea = root.querySelector('textarea');
+        const event = (type) => new DragEvent(type, {dataTransfer: transfer, cancelable: true, bubbles: true});
+        root.dispatchEvent(event('dragenter'));
+        textarea.dispatchEvent(event('dragenter'));
+        textarea.dispatchEvent(event('dragleave'));
+        const highlighted = root.hasAttribute('data-file-drag');
+        const accepted = !textarea.dispatchEvent(event('drop'));
+        return highlighted && accepted && !root.hasAttribute('data-file-drag');
+    }''')
+    page.wait_for_function("uploads === 10 && chatState.getAttachedFiles().every(file => !file.uploading)")
+    expect(page.get_by_role('button', name='Transcribe clip.wav')).to_be_visible()
+    expect(page.get_by_role('button', name='Remove drop-10.txt')).to_have_count(0)
+    expect(page.locator('#fileChips')).to_contain_text('drop-9.txt')
+    print('PASS: Chat keeps native text drops and caps document drops at ten while preserving audio')
+
+
+def verify_chat_scroll_ownership(page, url):
+    page.goto(url)
+    page.set_content('''
+        <style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
+        <div id="first" class="scroller"><div class="messages"></div></div>
+        <button id="firstJump" class="hidden">Jump to first latest</button>
+        <div id="second" class="scroller"><div class="messages"></div></div>
+        <button id="secondJump" class="hidden">Jump to second latest</button>
+        <div id="emptyChat" class="scroller"><div id="welcome" class="messages"></div><div id="reply" class="messages hidden"></div></div>
+    ''')
+    page.evaluate('''async () => {
+        const {createAutoscroll} = await import('/js/features/chat/autoscroll.js');
+        window.controllers = {};
+        for (const id of ['first', 'second']) {
+            const chatScroll = document.getElementById(id);
+            const scrollBottomBtn = document.getElementById(id + 'Jump');
+            controllers[id] = createAutoscroll({chatScroll, scrollBottomBtn});
+            controllers[id].scrollToBottom(false);
+        }
+        document.getElementById('first').scrollTop = 0;
+        document.getElementById('first').dispatchEvent(new Event('scroll'));
+        for (const id of ['first', 'second']) {
+            document.querySelector('#' + id + ' .messages').style.height = '1000px';
+            controllers[id].scrollToBottomIfNearBottom();
+        }
+    }''')
+    expect(page.get_by_role('button', name='Jump to first latest')).to_be_visible()
+    expect(page.locator('#secondJump')).to_be_hidden()
+    assert page.locator('#first').evaluate('element => element.scrollTop') == 0
+    assert page.locator('#second').evaluate('element => element.scrollTop') == 900
+    page.get_by_role('button', name='Jump to first latest').click()
+    expect(page.locator('#firstJump')).to_be_hidden()
+    assert page.locator('#first').evaluate('element => element.scrollTop') == 900
+    page.evaluate('''() => {
+        controllers.first.dispose();
+        const first = document.getElementById('first');
+        first.scrollTop = 0;
+        first.dispatchEvent(new Event('scroll'));
+    }''')
+    expect(page.locator('#firstJump')).to_be_hidden()
+    print('PASS: Chat scroll following and jump controls belong to their own view')
+    result = page.evaluate('''async () => {
+        const {createAutoscroll} = await import('/js/features/chat/autoscroll.js');
+        const chatScroll = document.getElementById('emptyChat');
+        const welcomeScreen = document.getElementById('welcome');
+        const controller = createAutoscroll({chatScroll, welcomeScreen});
+        const afterLayout = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        chatScroll.scrollTop = 400;
+        controller.resetFollow();
+        const afterReset = chatScroll.scrollTop;
+        chatScroll.style.height = '80px';
+        await afterLayout();
+        const afterResize = chatScroll.scrollTop;
+        welcomeScreen.classList.add('hidden');
+        document.getElementById('reply').classList.remove('hidden');
+        controller.scrollToBottom(false);
+        const afterReply = chatScroll.scrollTop;
+        controller.dispose();
+        return [afterReset, afterResize, afterReply];
+    }''')
+    assert result == [0, 0, 820], result
+    print('PASS: Empty Chat keeps its welcome at the top and follows replies after sending')
+
+
+def verify_long_conversation(page, url):
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="welcomeScreen"></div><div id="messages"></div>
+        <div id="skeletonWrap" class="hidden"></div>
+        <div id="errorState" class="hidden"><strong></strong><p></p></div>
+        <textarea id="messageInput"></textarea><div id="fileChips"></div><button id="sendBtn">Send</button>
+        <button id="chatFindBtn">Find in chat</button>
+    ''')
+    elapsed = page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        const {initChatEvents, openConversation} = await import('/js/features/chat/chat.js');
+        initChatEvents();
+        const messages = Array.from({length: 1000}, (_, i) => ({
+            role: i % 2 ? 'assistant' : 'user', id: 'm' + i, content: 'History fixture message ' + i,
+        }));
+        const original = window.fetch;
+        window.fetch = async () => new Response(JSON.stringify({messages}));
+        try {
+            const start = performance.now();
+            await openConversation('fixture-long-history');
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return Math.round(performance.now() - start);
+        } finally { window.fetch = original; }
+    }''')
+    expect(page.locator('#messages > .msg')).to_have_count(1000)
+    page.get_by_role('button', name='Find in chat').click()
+    page.get_by_role('searchbox', name='Search messages').fill('History fixture message 0')
+    page.get_by_role('button', name='You · History fixture message 0').click()
+    expect(page.locator('[data-id="m0"]')).to_be_focused()
+    print(f'PASS: long conversation renders 1,000 messages in {elapsed} ms and Find jumps to its first message')
+
+
+def verify_conversation_scroll_restore(page, url):
+    page.goto(url)
+    page.set_content('''
+        <style>#chatScroll{height:180px;overflow:auto;overflow-anchor:none}.msg{min-height:50px}.hidden{display:none}</style>
+        <section id="chatPanel">
+          <div id="chatScroll"><div id="welcomeScreen"></div><div id="messages"></div></div>
+          <div id="skeletonWrap" class="hidden"></div>
+          <button id="scrollBottomBtn" class="hidden">Jump to latest</button>
+          <textarea id="messageInput"></textarea><button id="sendBtn">Send</button>
+        </section>
+    ''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        const {initChatEvents, openConversation} = await import('/js/features/chat/chat.js');
+        initChatEvents();
+        window.openScrollFixture = openConversation;
+        window.fetch = async (path) => {
+            const id = new URL(path).pathname.split('/').pop();
+            const messages = Array.from({length: 40}, (_, i) => ({
+                role: i % 2 ? 'assistant' : 'user', id: id + '-' + i, content: id + ' turn ' + i,
+            }));
+            return new Response(JSON.stringify({messages}));
+        };
+    }''')
+    scroll = page.locator('#chatScroll')
+    draft = page.locator('#messageInput')
+
+    def position():
+        return scroll.evaluate('(element) => element.scrollTop')
+
+    def set_position(top):
+        scroll.evaluate('(element, top) => { element.scrollTop = top; element.dispatchEvent(new Event("scroll")); }', top)
+
+    page.evaluate("openScrollFixture('alpha')")
+    assert position() == scroll.evaluate('(element) => element.scrollHeight - element.clientHeight')
+    set_position(150)
+    draft.fill('Keep the alpha draft')
+    jump = page.get_by_role('button', name='Jump to latest')
+    expect(jump).to_be_visible()
+    page.evaluate("openScrollFixture('beta')")
+    set_position(420)
+    page.evaluate("openScrollFixture('alpha')")
+    assert position() == 150
+    expect(draft).to_have_value('Keep the alpha draft')
+    expect(jump).to_be_visible()
+    page.evaluate("chatPanel.classList.add('hidden')")
+    expect(scroll).to_be_hidden()
+    page.evaluate("chatPanel.classList.remove('hidden')")
+    expect(scroll).to_be_visible()
+    assert position() == 150
+    page.evaluate("openScrollFixture('beta')")
+    assert position() == 420
+    jump.click()
+    expect(jump).to_be_hidden()
+    assert position() == scroll.evaluate('(element) => element.scrollHeight - element.clientHeight')
+    print('PASS: Conversation switching restores each reading position and draft')
+
+
+def verify_rich_chat_replies(page, url):
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: rich Markdown fixture needs the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    code = ('/* A comment\n   across lines */\n\n'
+            + '\n'.join(f'const value{i} = {i};' for i in range(30)))
+    markdown = ('# Heading\n\nParagraph with $x$ and a footnote[^source].\n\n## Evidence\n\n> Quoted\n\n---\n\n'
+                '- First\n  - Nested\n- [x] Done\n\n'
+                '3. Review the **mean value**.\n4. Record the *sampling rate* before testing `1 < 2`.\n\n'
+                '$$' + '+'.join(f'x_{{{index}}}' for index in range(28)) + '$$\n\n'
+                '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n\n'
+                '[See source](#cite-1)\n\n## Example\n\n```js\n' + code + '\n```\n\n'
+                '```mermaid\nflowchart LR\n A[Start] --> B[Review each section with the team] --> C[Finish]\n```\n\n'
+                'Repeat[^source], missing[^missing], and a literal `[^source]`.\n\n'
+                '[^source]: A **formatted** note.\n'
+                '    With a continuation.\n')
+    page.evaluate('''async (content) => {
+      const { createMessageRenderer } = await import('/js/features/chat/message_view.js');
+      const render = createMessageRenderer({ getSelectedModel: () => null });
+      document.getElementById('testReply').append(render({
+        role: 'assistant', content, citations: [
+          { title: '<i>Older file</i>', source_type: 'document', source_id: 'doc:old' },
+          { title: 'Reference', url: 'https://example.com/reference', snippet: '<b>Inert excerpt</b>' },
+          { title: 'Retrieved page', source_type: 'web_search', purpose: 'prompt_context', url: 'https://example.com/context' },
+          { title: 'Invalid link', url: 'javascript:0' },
+        ],
+      }), render({ role: 'user', content: 'Second message for selection' }));
+    }''', markdown)
+    expect(page.get_by_role('heading', name='Heading')).to_be_visible()
+    page.get_by_text('Response outline', exact=True).click()
+    page.get_by_role('button', name='Evidence', exact=True).press('Enter')
+    expect(page.get_by_role('heading', name='Evidence')).to_be_focused()
+    expect(page.locator('.assistant-response ul ul li')).to_have_text('Nested')
+    instructions = page.locator('.assistant-response ol[start="3"]')
+    expect(instructions.locator(':scope > li')).to_have_count(2)
+    expect(instructions.locator('strong')).to_have_text('mean value')
+    expect(instructions.locator('em')).to_have_text('sampling rate')
+    expect(instructions.locator('code')).to_have_text('1 < 2')
+    expect(page.locator('.assistant-response input[type=checkbox]')).to_be_checked()
+    expect(page.locator('.assistant-response blockquote')).to_contain_text('Quoted')
+    expect(page.locator('.assistant-response hr')).to_have_count(1)
+    expect(page.locator('.math-inline .katex')).to_have_count(1)
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 700})
+    equation = page.get_by_role('region', name='Scrollable equation')
+    expect(equation).to_be_visible()
+    assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    equation.press('ArrowRight')
+    page.wait_for_function('document.querySelector(".math-display").scrollLeft > 0')
+    page.set_viewport_size(viewport)
+    print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
+    notes = page.get_by_role('region', name='Footnotes')
+    expect(notes.locator('strong')).to_have_text('formatted')
+    expect(notes).to_contain_text('With a continuation.')
+    references = page.get_by_role('link', name='Footnote 1', exact=True)
+    expect(references).to_have_count(2)
+    expect(page.locator('.assistant-response')).to_contain_text('missing[^missing]')
+    expect(page.locator('p > code')).to_have_text('[^source]')
+    references.first.press('Enter')
+    expect(notes.locator('li')).to_be_focused()
+    notes.get_by_role('link', name='Return to footnote 1 reference 2').press('Enter')
+    expect(references.last).to_be_focused()
+    expect(page.locator('pre code .hljs-keyword').first).to_have_text('const')
+    code_view = page.get_by_role('region', name='Scrollable code sample')
+    code_view.press('PageDown')
+    expect(code_view).to_be_focused()
+    line_numbers = page.get_by_role('button', name='Line numbers')
+    line_numbers.press('Enter')
+    expect(line_numbers).to_have_attribute('aria-pressed', 'true')
+    expect(code_view.locator('.code-line-number')).to_have_count(33)
+    expect(code_view.locator('.code-line').nth(1).locator('.hljs-comment')).to_have_text('across lines */')
+    expect(code_view.locator('[data-line="33"]')).to_have_attribute('aria-hidden', 'true')
+    assert code_view.locator('code').text_content() == code + '\n'
+    page.get_by_role('button', name='Wrap', exact=True).click()
+    expect(page.get_by_role('button', name='Wrap', exact=True)).to_have_attribute('aria-pressed', 'true')
+    page.get_by_role('button', name='Expand').click()
+    expect(page.get_by_role('button', name='Collapse')).to_have_attribute('aria-expanded', 'true')
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    page.get_by_role('button', name='Copy code').press('Enter')
+    expect(page.get_by_role('button', name='Copied!')).to_be_focused()
+    assert page.evaluate('navigator.clipboard.readText()').replace('\r\n', '\n') == code + '\n'
+    with page.expect_download() as code_file:
+        page.get_by_role('button', name='Download code').click()
+    assert code_file.value.suggested_filename == 'code.js'
+    assert code_file.value.path().read_text(encoding='utf-8').strip() == code
+    line_numbers.press('Enter')
+    expect(line_numbers).to_have_attribute('aria-pressed', 'false')
+    expect(code_view.locator('.code-line-number')).to_have_count(0)
+    assert code_view.locator('code').text_content() == code + '\n'
+    page.evaluate('''() => {
+        const text = document.querySelector('.assistant-response > p').firstChild;
+        window.getSelection().setBaseAndExtent(text, 0, text, 9);
+    }''')
+    copy_selection = page.get_by_role('button', name='Copy selection', exact=True)
+    expect(copy_selection).to_have_count(1)
+    expect(page.locator('.msg.assistant').get_by_role('button', name='Copy selection')).to_be_visible()
+    copy_selection.click()
+    expect(page.get_by_text('Selection copied', exact=True)).to_be_visible()
+    assert page.evaluate('navigator.clipboard.readText()') == 'Paragraph'
+    page.evaluate('''() => {
+        const text = document.querySelector('.msg.user .msg-content').firstChild;
+        window.getSelection().setBaseAndExtent(text, 0, text, 6);
+    }''')
+    user_copy = page.locator('.msg.user').get_by_role('button', name='Copy selection')
+    expect(user_copy).to_be_visible()
+    user_copy.press('Enter')
+    assert page.evaluate('navigator.clipboard.readText()') == 'Second'
+    page.evaluate('''() => {
+        const reply = document.querySelector('.assistant-response > p').firstChild;
+        const prompt = document.querySelector('.msg.user .msg-content').firstChild;
+        window.getSelection().setBaseAndExtent(reply, 0, prompt, 6);
+    }''')
+    expect(copy_selection).to_have_count(0)
+    page.evaluate('window.getSelection().removeAllRanges()')
+    more = page.get_by_role('button', name='More message actions')
+    more.press('Enter')
+    page.get_by_role('button', name='Save as document').press('Escape')
+    expect(more).to_be_focused()
+    expect(more).to_have_attribute('aria-expanded', 'false')
+    with page.expect_download() as csv_file:
+        page.get_by_role('button', name='Download CSV').click()
+    assert '"Answer","\'=2+2"' in csv_file.value.path().read_text(encoding='utf-8')
+    page.get_by_role('link', name='See source').press('Enter')
+    expect(page.locator('[data-citation-index="1"]')).to_be_focused()
+    page.get_by_text('Preview source', exact=False).click()
+    expect(page.locator('.citation-preview p')).to_have_text('<b>Inert excerpt</b>')
+    expect(page.locator('.citation-preview p b')).to_have_count(0)
+    expect(page.get_by_role('link', name='Open source Invalid link')).to_have_count(0)
+    context = page.locator('.msg-prompt-sources')
+    context.get_by_text('Context supplied to the model (2)', exact=True).press('Enter')
+    expect(context.get_by_text('Attached file <i>Older file</i>')).to_be_visible()
+    expect(context.locator('i')).to_have_count(0)
+    expect(context.get_by_role('link', name='Retrieved page')).to_have_attribute('href', 'https://example.com/context')
+    expect(page.get_by_role('group', name='Citations').locator('.citation-item')).to_have_count(2)
+    preview_button = page.get_by_role('button', name='Preview diagram', exact=True)
+    page.evaluate('window.savedMermaid = window.mermaid; window.mermaid = null')
+    preview_button.press('Enter')
+    diagram_group = page.locator('.mermaid-diagram')
+    expect(diagram_group.get_by_role('status')).to_contain_text('Could not preview this diagram')
+    expect(preview_button).to_be_focused()
+    expect(preview_button).to_be_enabled()
+    page.evaluate('window.mermaid = window.savedMermaid')
+    preview_button.press('Enter')
+    expect(page.locator('.mermaid-diagram svg')).to_be_visible()
+    expect(page.locator('.mermaid-diagram svg')).to_contain_text('Finish')
+    expect(page.locator('.mermaid-diagram svg :is(style,foreignObject,image,a)')).to_have_count(0)
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 700})
+    diagram = diagram_group.get_by_role('region', name='Scrollable diagram preview')
+    assert diagram.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    diagram.press('ArrowRight')
+    page.wait_for_function('document.querySelector(".mermaid-diagram .diagrams-preview").scrollLeft > 0')
+    hide = page.get_by_role('button', name='Hide diagram preview')
+    hide.press('Enter')
+    expect(preview_button).to_be_focused()
+    expect(diagram).to_be_hidden()
+    preview_button.press('Enter')
+    expect(diagram).to_be_visible()
+    page.set_viewport_size(viewport)
+    print('PASS: Markdown diagram preview retries in place and scrolls by keyboard at 320 pixels')
+    assert page.evaluate('''async () => {
+      const {updateStreamMarkdown, renderMermaidSvg} = await import('/js/shared/markdown.js');
+      const container = document.createElement('article');
+      updateStreamMarkdown(container, '## Stable\\n\\nfirst', true);
+      const first = container.firstElementChild;
+      updateStreamMarkdown(container, '## Stable\\n\\nfirst paragraph', true);
+      try {
+        await renderMermaidSvg('---\\nconfig:\\n---\\nflowchart LR\\n A --> B');
+        return false;
+      } catch {
+        return container.firstElementChild === first && container.textContent === 'Stable\\nfirst paragraph\\n';
+      }
+    }''')
+    print('PASS: saved rich replies render math, code, CSV, citations, footnotes, diagrams, outlines and stable stream blocks')
+
+
+def verify_artifacts_workspace(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="artifactsTest"></main>')
+    pending_filter = []
+    failures = {'preview': 1, 'search': 1}
+
+    def route_artifacts(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path.startswith('/artifacts?'):
+            if 'q=older' in path:
+                pending_filter.append(route)
+                return
+            if 'q=Trials' in path:
+                assert 'type=chart' in path and 'search_content=true' in path
+                if failures['search']:
+                    failures['search'] -= 1
+                    route.fulfill(status=503, json={'detail': 'Fixture search unavailable'})
+                    return
+                route.fulfill(json={'artifacts': [{'id': 'art-chart', 'title': 'Saved chart', 'type': 'chart'}],
+                                    'pagination': {'total': 1}})
+                return
+            items = [
+                {'id': 'art-1', 'title': 'Saved note', 'type': 'doc'},
+                {'id': 'art-diagram', 'title': 'Saved flow', 'type': 'diagram'},
+                {'id': 'art-chart', 'title': 'Saved chart', 'type': 'chart'},
+                {'id': 'art-line-chart', 'title': 'Saved trend', 'type': 'chart'},
+            ]
+            if 'offset=50' in path:
+                items = [{'id': 'art-2', 'title': 'Second page', 'type': 'html'}]
+            route.fulfill(json={'artifacts': items, 'pagination': {'total': 51}})
+        elif path == '/artifacts/art-1':
+            if failures['preview']:
+                failures['preview'] -= 1
+                route.fulfill(status=503, json={'detail': 'Fixture preview unavailable'})
+                return
+            route.fulfill(json={'type': 'doc', 'content': 'A saved note.'})
+        elif path == '/artifacts/art-2':
+            route.fulfill(json={'type': 'html', 'content': '<b>Inert HTML</b>'})
+        elif path == '/artifacts/art-diagram':
+            route.fulfill(json={'type': 'diagram', 'title': 'Saved flow', 'content': 'A[Start & plan]\nB[End]\nA --> B'})
+        elif path == '/artifacts/art-chart':
+            route.fulfill(json={'type': 'chart', 'content': json.dumps({
+                'title': 'Saved chart values', 'rows': [{'label': 'Trials', 'value': 2}],
+            })})
+        elif path == '/artifacts/art-line-chart':
+            route.fulfill(json={'type': 'chart', 'content': json.dumps({
+                'kind': 'line', 'title': 'Saved trend values',
+                'rows': [{'label': 'Start', 'value': 0}, {'label': 'Finish', 'value': 7}],
+            })})
+        elif path == '/artifacts/art-1/signed-url?pin_revision=true':
+            route.fulfill(json={'url': '/api/artifacts/download?token=fixture',
+                                'version': 2, 'expires_in': 900})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+    page.route('**/api/artifacts**', route_artifacts)
+    try:
+        page.evaluate('''async () => {
+          const {resolveFeature, getFeatureRenderer} = await import('/js/features/tabs/features.js');
+          const feature = resolveFeature('work.artifacts');
+          const render = await getFeatureRenderer(feature.id);
+          await render(document.getElementById('artifactsTest'));
+        }''')
+        expect(page.get_by_role('heading', name='Artifacts')).to_be_visible()
+        viewport = page.viewport_size
+        page.set_viewport_size({'width': 320, 'height': 800})
+        first = page.get_by_role('button', name='Preview artifact Saved note')
+        first.press('Enter')
+        expect(first).to_have_attribute('aria-expanded', 'true')
+        note_preview = page.get_by_role('region', name='Artifact preview for Saved note')
+        expect(note_preview).to_have_attribute('id', first.get_attribute('aria-controls'))
+        expect(note_preview).to_be_focused()
+        bounds = note_preview.bounding_box()
+        assert bounds and bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= 320, bounds
+        expect(note_preview.get_by_role('status')).to_contain_text('Could not load artifact')
+        page.keyboard.press('Tab')
+        expect(note_preview.get_by_role('button', name='Retry preview')).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(note_preview).to_be_focused()
+        expect(note_preview.get_by_role('status')).to_have_text('Preview loaded.')
+        expect(note_preview.get_by_text('A saved note.', exact=True).first).to_be_visible()
+        page.keyboard.press('Tab')
+        expect(note_preview.get_by_text('View source', exact=True)).to_be_focused()
+        page.keyboard.press('Enter')
+        page.keyboard.press('Tab')
+        expect(note_preview.get_by_role('region', name='Artifact source')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(first).to_have_attribute('aria-expanded', 'false')
+        expect(first).to_be_focused()
+        first.press('Enter')
+        note_preview.get_by_role('button', name='Close preview').click()
+        expect(first).to_have_attribute('aria-expanded', 'false')
+        expect(first).to_be_focused()
+        page.set_viewport_size(viewport)
+        print('PASS: Artifact previews receive keyboard focus, announce retry and return focus on close at 320 pixels')
+        page.get_by_role('button', name='Preview artifact Saved flow').click()
+        diagram = page.get_by_role('img', name='Diagram preview')
+        expect(diagram).to_be_visible()
+        expect(diagram).to_contain_text('Start')
+        with page.expect_download() as downloaded:
+            page.get_by_role('button', name='Export diagram as SVG').click()
+        from xml.etree import ElementTree
+
+        svg_file = downloaded.value
+        assert svg_file.suggested_filename == 'Saved-flow.svg'
+        svg = ElementTree.parse(svg_file.path()).getroot()
+        assert svg.tag == '{http://www.w3.org/2000/svg}svg'
+        assert svg.get('width') and svg.get('height')
+        assert 'Start & plan' in ''.join(svg.itertext())
+        assert any('stroke-width' in el.get('style', '') for el in svg)
+        viewport = page.viewport_size
+        page.set_viewport_size({'width': 320, 'height': 800})
+        canvas = page.get_by_role('region', name='Scrollable diagram preview')
+        dimensions = canvas.evaluate('''(el) => {
+            const ancestors = [];
+            for (let current = el; current; current = current.parentElement) {
+                ancestors.push([current.tagName, current.id, current.clientWidth, getComputedStyle(current).display]);
+            }
+            return {width: el.clientWidth, scroll: el.scrollWidth, ancestors};
+        }''')
+        assert dimensions['scroll'] > dimensions['width'], dimensions
+        canvas.press('ArrowRight')
+        page.wait_for_function('document.querySelector(".create-diagram-scroll").scrollLeft > 0')
+        page.set_viewport_size(viewport)
+        print('PASS: Wide diagram previews retain readable scale and scroll with the keyboard on narrow screens')
+        page.get_by_role('button', name='Preview artifact Saved chart').click()
+        chart = page.get_by_role('table', name='Saved chart values')
+        expect(chart.get_by_role('rowheader', name='Trials')).to_be_visible()
+        page.locator('[data-art-preview="art-chart"]').get_by_text('View source', exact=True).click()
+        expect(page.locator('[data-art-preview="art-chart"] pre')).to_contain_text('"value": 2')
+        page.set_viewport_size({'width': 320, 'height': 800})
+        page.get_by_role('button', name='Preview artifact Saved trend').click()
+        line_plot = page.get_by_role('region', name='Scrollable line chart')
+        expect(line_plot).to_be_visible()
+        assert line_plot.evaluate('(el) => el.scrollWidth > el.clientWidth')
+        line_plot.press('ArrowRight')
+        page.wait_for_function('document.querySelector(".chart-line-scroll").scrollLeft > 0')
+        line_plot.evaluate('(el) => { el.scrollLeft = 0; }')
+        page.get_by_role('combobox', name='Highlight point').select_option('1')
+        expect(page.get_by_role('status').filter(has_text='Finish: 7')).to_be_visible()
+        assert line_plot.evaluate('(el) => el.scrollLeft > 0')
+        expect(page.get_by_role('table', name='Saved trend values').get_by_role('rowheader', name='Finish')).to_be_visible()
+        page.set_viewport_size(viewport)
+        print('PASS: A narrow line chart scrolls by keyboard and brings the selected point into view')
+        page.get_by_role('button', name='Next artifacts').click()
+        expect(page.get_by_role('region', name='Saved artifacts')).to_be_focused()
+        page.get_by_role('button', name='Preview artifact Second page').click()
+        expect(page.get_by_text('<b>Inert HTML</b>', exact=True)).to_be_visible()
+        expect(page.locator('[data-art-preview] b')).to_have_count(0)
+        page.get_by_role('button', name='Previous artifacts').click()
+        expect(first).to_be_visible()
+        share = page.get_by_role('button', name='Share artifact Saved note')
+        share.click()
+        dialog = page.get_by_role('dialog', name='Share artifact')
+        expect(dialog).to_contain_text('Anyone with this link')
+        expect(dialog.get_by_role('textbox', name='Download link')).to_have_count(0)
+        with page.expect_request('**/artifacts/art-1/signed-url?pin_revision=true'):
+            dialog.get_by_role('button', name='Create link').click()
+        expect(dialog.get_by_role('status')).to_have_text('Link created for revision 2.')
+        link = dialog.get_by_role('textbox', name='Download link')
+        expect(link).to_have_value(re.compile(r'/api/artifacts/download\?token=fixture$'))
+        expect(link).to_be_focused()
+        link.press('Escape')
+        expect(share).to_be_focused()
+        query = page.get_by_role('searchbox', name='Search artifacts')
+        query.fill('older')
+        with page.expect_request(lambda req: req.url.endswith('/artifacts?limit=50&q=older')):
+            query.press('Enter')
+        expect(page.get_by_role('region', name='Saved artifacts')).to_have_attribute('aria-busy', 'true')
+        expect(first).to_be_disabled()
+        query.fill('Trials')
+        page.get_by_role('combobox', name='Artifact type').select_option('chart')
+        page.get_by_role('checkbox', name='Include saved content').check()
+        query.press('Enter')
+        panel = page.get_by_role('region', name='Saved artifacts')
+        expect(panel.get_by_role('status').filter(has_text='Showing the previous results')).to_be_visible()
+        expect(first).to_be_enabled()
+        expect(page.get_by_role('button', name='Previous artifacts')).to_be_disabled()
+        expect(query).to_have_value('Trials')
+        panel.get_by_role('button', name='Retry artifacts').press('Enter')
+        expect(panel).to_be_focused()
+        expect(first).to_have_count(0)
+        expect(page.get_by_role('button', name='Preview artifact Saved chart')).to_be_visible()
+        pending_filter[0].fulfill(json={'artifacts': [{'id': 'art-stale', 'title': 'Stale filter result', 'type': 'doc'}]})
+        page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        expect(page.get_by_text('Stale filter result')).to_have_count(0)
+        page.get_by_role('button', name='Clear filters').click()
+        expect(query).to_have_value('')
+        expect(first).to_be_visible()
+        print('PASS: Artifacts previews saved charts and diagrams alongside source and leaves HTML inert')
+        print('PASS: Artifacts exports the rendered diagram as a standalone styled SVG')
+        print('PASS: Artifact sharing explains access, creates a pinned link and restores keyboard focus')
+        print('PASS: Artifact filters combine type and content while late results leave the current search intact')
+        print('PASS: Artifact lists and previews recover by keyboard and keep the previous results after a failed search')
+    finally:
+        page.unroute('**/api/artifacts**', route_artifacts)
+
+
+def verify_artifact_write_protection(page, url):
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+        const tabs = await import('/js/features/tabs/tabs.js');
+        const response = (data, status = 200) => new Response(JSON.stringify(data), {status});
+        const artifact = {id:'draft-note',title:'Fixture note',type:'doc'};
+        let artifacts = [artifact, {id:'neighbor-note',title:'Neighbor note',type:'doc'}];
+        window.artifactReads = 0;
+        window.artifactWrites = [];
+        window.fetch = (url, options = {}) => {
+            const path = new URL(url).pathname;
+            if (options.method === 'POST' || options.method === 'DELETE') {
+                return new Promise(resolve => artifactWrites.push({
+                    path, body: options.body && JSON.parse(options.body),
+                    finish: (data, status = 200) => {
+                        if (options.method === 'DELETE' && status === 200) {
+                            artifacts = artifacts.filter(item => !path.endsWith(`/${item.id}`));
+                        }
+                        resolve(response(data, status));
+                    },
+                }));
+            }
+            if (path.endsWith('/artifacts/draft-note')) return Promise.resolve(response({...artifact, content:'An intact preview.'}));
+            if (path.endsWith('/artifacts')) {
+                artifactReads++;
+                return Promise.resolve(response({artifacts}));
+            }
+            return Promise.resolve(response({runs:[],jobs:[],workflows:[]}));
+        };
+        tabs.initTabs();
+        tabs.openToolTab('work.activity');
+    }''')
+    prune = page.get_by_role('button', name='Delete stale artifacts')
+    days = page.get_by_role('spinbutton', name='Retention days for pruning artifacts')
+    remove = page.get_by_role('button', name='Delete artifact Fixture note')
+    panel = page.get_by_role('region', name='Artifacts', exact=True)
+    preview = page.get_by_role('button', name='Preview artifact Fixture note')
+    preview.click()
+    expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
+    days.fill('30')
+    confirmations = []
+
+    def capture(dialog, accept):
+        confirmations.append(dialog.message)
+        dialog.accept() if accept else dialog.dismiss()
+
+    page.once('dialog', lambda dialog: capture(dialog, False))
+    prune.press('Enter')
+    assert '30 days' in confirmations[-1] and 'Permanently delete' in confirmations[-1]
+    assert page.evaluate('artifactWrites.length') == 0
+    page.once('dialog', lambda dialog: capture(dialog, True))
+    prune.press('Enter')
+    page.wait_for_function('artifactWrites.length === 1')
+    assert page.evaluate('artifactWrites[0].body') == {'days': 30}
+    expect(remove).to_be_disabled()
+    expect(panel).to_have_attribute('data-workspace-pending-action', '')
+    page.once('dialog', lambda dialog: capture(dialog, False))
+    page.locator('#toolViewClose').click()
+    assert 'submitted server requests running' in confirmations[-1]
+    days.fill('45')
+    page.evaluate("artifactWrites[0].finish({detail:'Fixture prune failure'}, 503)")
+    expect(prune).to_be_enabled()
+    expect(days).to_have_value('45')
+    expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
+    assert page.evaluate('artifactReads') == 1
+
+    page.once('dialog', lambda dialog: capture(dialog, True))
+    remove.press('Enter')
+    page.wait_for_function('artifactWrites.length === 2')
+    assert 'Fixture note' in confirmations[-1]
+    expect(prune).to_be_disabled()
+    expect(panel).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("artifactWrites[1].finish({detail:'Fixture delete failure'}, 503)")
+    expect(remove).to_be_enabled()
+    expect(remove).to_be_focused()
+    expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
+    assert page.evaluate('artifactReads') == 1
+
+    page.once('dialog', lambda dialog: capture(dialog, True))
+    remove.press('Enter')
+    page.wait_for_function('artifactWrites.length === 3')
+    page.evaluate("artifactWrites[2].finish({ok:true})")
+    expect(panel.get_by_role('button', name='Preview artifact Neighbor note')).to_be_focused()
+    expect(remove).to_have_count(0)
+
+    page.once('dialog', lambda dialog: capture(dialog, True))
+    panel.get_by_role('button', name='Delete artifact Neighbor note').press('Enter')
+    page.wait_for_function('artifactWrites.length === 4')
+    page.evaluate("artifactWrites[3].finish({ok:true})")
+    expect(panel.get_by_text('No artifacts yet.', exact=False)).to_be_visible()
+    expect(panel).to_be_focused()
+    expect(prune).to_be_enabled()
+    expect(panel).not_to_have_attribute('data-workspace-pending-action', '')
+    assert page.evaluate('artifactReads') == 3
+    page.locator('#toolViewClose').click()
+    expect(panel).to_have_count(0)
+    print('PASS: Activity confirms destructive artifact actions and preserves the open preview on failure')
+    print('PASS: Artifact delete returns focus on failure and moves to a neighboring item or the empty results')
+
+
+def verify_files_recovery(page, url):
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 700})
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.evaluate('''async () => {
+        const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
+        window.fileCalls = [];
+        window.fetch = (url, options) => new Promise(resolve => fileCalls.push({
+            url:new URL(url), method:options?.method, resolve,
+        }));
+        window.finishRead = (index, data, status=200) => fileCalls[index]
+            .resolve(new Response(JSON.stringify(data), {status}));
+        renderFilesWorkspace(document.querySelector('#files-test'));
+    }''')
+    files = page.locator('#files-test')
+    status = files.get_by_role('status')
+    page.evaluate("finishRead(1, {detail:'Projects unavailable'}, 503)")
+    expect(files.get_by_role('button', name='Retry loading projects')).to_be_visible()
+    page.evaluate("finishRead(0, {detail:'Files unavailable'}, 503)")
+    expect(status).to_contain_text('Files unavailable')
+    filename = files.get_by_role('searchbox', name='Filename')
+    filename.fill('draft search')
+    files.get_by_role('button', name='Retry loading files').press('Enter')
+    assert page.evaluate("fileCalls[2].url.searchParams.get('q')") == ''
+    page.evaluate("finishRead(2, {files:[{id:'old',filename:'old.txt',size_bytes:3}],has_more:true})")
+    expect(filename).to_be_focused()
+    expect(filename).to_have_value('draft search')
+    files.get_by_role('button', name='Next files').press('Enter')
+    assert page.evaluate("fileCalls[3].url.searchParams.get('offset')") == '50'
+    filename.fill('latest.txt')
+    filename.press('Enter')
+    assert page.evaluate("fileCalls[4].url.searchParams.get('offset')") == '0'
+    page.evaluate("finishRead(4, {files:[{id:'latest',filename:'latest.txt',size_bytes:6}],has_more:false})")
+    expect(files.get_by_role('list')).to_contain_text('latest.txt')
+    page.evaluate("finishRead(3, {files:[{id:'older',filename:'older.txt',size_bytes:5}],has_more:false})")
+    expect(files.get_by_role('list')).not_to_contain_text('older.txt')
+    row = files.get_by_role('listitem')
+    row.locator('summary').press('Enter')
+    page.wait_for_function('fileCalls.length === 6')
+    page.evaluate("finishRead(5, {detail:'Preview unavailable'}, 503)")
+    retry_preview = row.get_by_role('button', name='Retry preview')
+    retry_preview.press('Enter')
+    page.evaluate("finishRead(6, {preview:'<script>literal</script>' + 'long'.repeat(200)})")
+    expect(row.locator('summary')).to_be_focused()
+    expect(row.locator('pre')).to_contain_text('<script>literal</script>')
+    expect(row.locator('pre script')).to_have_count(0)
+    row.locator('pre').press('ArrowDown')
+    expect(row.locator('pre')).to_be_focused()
+    project_retry = files.get_by_role('button', name='Retry loading projects')
+    project_retry.press('Enter')
+    page.evaluate("finishRead(7, {projects:[{id:'project',name:'A'.repeat(80)}]})")
+    scope = files.get_by_role('combobox', name='File scope')
+    expect(scope).to_contain_text('A' * 80)
+    expect(files.get_by_role('button', name='Refresh projects')).to_be_focused()
+    files.get_by_text('Upload a file', exact=True).click()
+    oversized = page.evaluate('''() => [...document.querySelectorAll('#files-test *')]
+        .filter(el => el.getBoundingClientRect().right > innerWidth)
+        .map(el => [el.tagName, el.getAttribute('class'), Math.round(el.getBoundingClientRect().right)])''')
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth'), oversized
+    scope.select_option('project')
+    assert page.evaluate("fileCalls[8].url.searchParams.get('project_id')") == 'project'
+    page.evaluate("finishRead(8, {files:[],has_more:false})")
+    expect(status).to_have_text('No matching files.')
+    destination = files.get_by_role('combobox', name='Upload destination')
+    expect(destination).to_have_value('project')
+    document = files.get_by_label('Choose a document')
+    document.set_input_files({'name': 'destination.txt', 'mimeType': 'text/plain', 'buffer': b'destination test'})
+    scope.select_option('')
+    page.evaluate("finishRead(9, {files:[],has_more:false})")
+    expect(destination).to_have_value('project')
+    button = files.get_by_role('button', name='Upload document')
+    button.press('Enter')
+    assert page.evaluate("fileCalls[10].method === 'POST' && fileCalls[10].url.searchParams.get('project_id') === 'project'")
+    expect(destination).to_be_disabled()
+    page.evaluate("finishRead(10, {detail:'Project not found'}, 404)")
+    page.wait_for_function("fileCalls.length === 12")
+    page.evaluate("finishRead(11, {projects:[]})")
+    expect(destination).to_have_value('project')
+    expect(destination).to_have_accessible_description('The selected project is unavailable. Choose an upload destination.')
+    expect(button).to_be_disabled()
+    assert document.evaluate("node => node.files[0].name") == 'destination.txt'
+    destination.select_option('')
+    expect(button).to_be_enabled()
+    button.press('Enter')
+    assert page.evaluate("fileCalls[12].method === 'POST' && !fileCalls[12].url.searchParams.has('project_id')")
+    page.evaluate("finishRead(12, {filename:'destination.txt'})")
+    page.wait_for_function('fileCalls.length === 14')
+    page.evaluate("finishRead(13, {files:[],has_more:false})")
+    expect(files.locator('[data-upload-status]')).to_have_text('destination.txt uploaded.')
+    expect(document).to_be_focused()
+    expect(document).to_have_value('')
+    page.set_viewport_size(viewport)
+    print('PASS: Files retries independent failures, preserves the latest query and fits a narrow viewport')
+    print('PASS: Files keeps the selected destination when browsing and requires a new choice if the project disappears')
+
+
+def verify_project_deletion_review(page, url):
+    page.goto(url)
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 750})
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    reviews = 0
+    submissions = []
+    pending = []
+
+    def project_route(route):
+        nonlocal reviews
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/projects?archived=false':
+            route.fulfill(json={'projects': [{'id': 'one', 'name': 'Review target'}]})
+        elif path == '/projects/one' and route.request.method == 'DELETE':
+            submissions.append(route.request.post_data_json)
+            if len(submissions) == 1:
+                route.fulfill(status=409, json={'detail': 'Project changed'})
+            else:
+                pending.append(route)
+        elif path == '/projects/one':
+            route.fulfill(json={'id': 'one', 'name': 'Review target', 'chats': [], 'files': [],
+                                'documents': [], 'notes': [], 'webpages': []})
+        elif path == '/projects/one/deletion-review':
+            reviews += 1
+            if reviews == 1:
+                route.fulfill(status=503, json={'detail': 'Review unavailable'})
+                return
+            changed = bool(submissions)
+            route.fulfill(json={'name': 'Review target', 'review_revision': 'b' * 64 if changed else 'a' * 64,
+                                'conversations': 2 if changed else 1, 'plan_items': 1,
+                                'source_links': 2, 'published_links': 0})
+        elif path == '/chats':
+            route.fulfill(json=[])
+        else:
+            route.fulfill(json={'items': [], 'files': [], 'notes': [], 'webpages': [], 'artifacts': []})
+
+    page.route('**/api/**', project_route)
+    try:
+        page.evaluate('''async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            await renderProjectsWorkspace(document.querySelector('#projectsTest'));
+        }''')
+        root = page.locator('#projectsTest')
+        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker.select_option('one')
+        name = root.get_by_role('textbox', name='Name', exact=True)
+        expect(name).to_have_value('Review target')
+        name.fill('An unsaved edit')
+        trigger = root.get_by_role('button', name='Delete project…')
+        trigger.press('Enter')
+        dialog = page.get_by_role('dialog', name='Delete project')
+        expect(dialog.get_by_role('button', name='Cancel')).to_be_focused()
+        expect(dialog.get_by_role('status')).to_contain_text('Review unavailable')
+        dialog.get_by_role('button', name='Retry deletion review').press('Enter')
+        field = dialog.get_by_role('textbox', name='Type the project name')
+        submit = dialog.get_by_role('button', name='Permanently delete project')
+        expect(dialog).to_contain_text('conversations stay private', ignore_case=True)
+        expect(dialog).to_contain_text('Unsaved project edits will be discarded.')
+        field.fill('Incorrect name')
+        expect(submit).to_be_disabled()
+        field.press('Escape')
+        expect(dialog).to_have_count(0)
+        expect(trigger).to_be_focused()
+        expect(name).to_have_value('An unsaved edit')
+        assert not submissions
+
+        trigger.press('Enter')
+        field.fill('Review target')
+        submit.press('Enter')
+        expect(dialog.get_by_role('status')).to_contain_text('The project changed')
+        expect(dialog).to_contain_text('2 conversations to keep')
+        expect(field).to_have_value('')
+        expect(submit).to_be_disabled()
+        field.fill('Review target')
+        with page.expect_request(lambda request: request.method == 'DELETE'):
+            submit.press('Enter')
+        expect(root).to_have_attribute('data-workspace-pending-action', '')
+        page.keyboard.press('Escape')
+        expect(dialog).to_be_visible()
+        assert submissions == [
+            {'confirmation_name': 'Review target', 'review_revision': 'a' * 64},
+            {'confirmation_name': 'Review target', 'review_revision': 'b' * 64},
+        ]
+        pending[0].fulfill(status=204)
+        expect(dialog).to_have_count(0)
+        expect(picker).to_be_focused()
+        expect(picker.get_by_role('option', name='Review target')).to_have_count(0)
+        expect(root).to_contain_text('Project deleted. Its conversations are in Chat.')
+        print('PASS: Projects reviews deletion at 320 pixels, preserves canceled edits and confirms the latest revision')
+    finally:
+        page.set_viewport_size(viewport)
+        page.unroute('**/api/**', project_route)
+
+
+def verify_project_member_drafts(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      window.$ = selector => document.querySelector(selector);
+      window.projectWrites = [];
+      window.projectLoads = 0;
+      const tabs = await import('/js/features/tabs/tabs.js');
+      const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname.replace('/api/', '/');
+        const method = options?.method || 'GET';
+        if ((path === '/files' || path === '/chats') && method === 'POST') {
+          return new Promise(resolve => projectWrites.push({url, options, resolve}));
+        }
+        if (path === '/projects') return Promise.resolve(Response.json({projects: [
+          {id:'first', name:'First project'}, {id:'other', name:'Other project'},
+        ]}));
+        if (path === '/projects/first' || path === '/projects/other') {
+          projectLoads += 1;
+          return Promise.resolve(Response.json({id:path.split('/').pop(), name:'Project fixture',
+            default_model:'fixture::text', chats:[], files:[], documents:[], notes:[], webpages:[]}));
+        }
+        if (path === '/chats') return Promise.resolve(Response.json([]));
+        if (path === '/files') return Promise.resolve(Response.json({
+          files:[{id:'existing', filename:'An earlier file.txt'}],
+        }));
+        return Promise.resolve(Response.json({items:[], files:[], artifacts:[], notes:[], webpages:[]}));
+      };
+      tabs.initTabs();
+      tabs.registerTabRenderer('knowledge', renderProjectsWorkspace);
+      tabs.openToolTab('knowledge');
+    }''')
+    root = page.locator('#tabbody-tool-knowledge')
+    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker.select_option('first')
+    title = root.get_by_role('textbox', name='Conversation title')
+    file = root.get_by_label('Upload a file to this project')
+    title.fill('First title draft')
+    file.set_input_files({'name':'local-draft.txt', 'mimeType':'text/plain', 'buffer':b'Local draft'})
+    expect(root.locator('[data-project-upload]')).to_have_attribute('data-workspace-draft', 'true')
+    root.get_by_role('combobox', name='Add uploaded file').select_option('existing')
+    root.get_by_role('button', name='Add file', exact=True).press('Enter')
+    page.wait_for_function('projectLoads === 2')
+    expect(title).to_be_visible()
+    expect(title).to_have_value('First title draft')
+    assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
+    prompts = []
+
+    def cancel(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', cancel)
+    picker.select_option('other')
+    assert 'Discard unsaved project edits' in prompts[-1]
+    expect(picker).to_have_value('first')
+    page.once('dialog', cancel)
+    page.locator('#toolViewClose').click()
+    assert 'discard unsaved workspace changes' in prompts[-1].lower()
+    assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
+
+    upload = root.get_by_role('button', name='Upload to project')
+    upload.press('Enter')
+    page.wait_for_function('projectWrites.length === 1')
+    assert page.evaluate("new URL(projectWrites[0].url).searchParams.get('project_id')") == 'first'
+    page.evaluate("projectWrites[0].resolve(Response.json({detail:'Fixture upload error'}, {status:503}))")
+    expect(root.locator('[data-project-upload] [role="status"]')).to_have_text('Fixture upload error')
+    expect(upload).to_be_focused()
+    assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
+    upload.press('Enter')
+    page.wait_for_function('projectWrites.length === 2')
+    page.evaluate("projectWrites[1].resolve(Response.json({filename:'local-draft.txt'}))")
+    expect(root.locator('[data-project-upload] [role="status"]')).to_have_text('File uploaded and linked.')
+    expect(file).to_be_focused()
+    expect(file).to_have_value('')
+    expect(title).to_have_value('First title draft')
+
+    root.get_by_role('button', name='Start project chat').press('Enter')
+    page.wait_for_function('projectWrites.length === 3')
+    assert page.evaluate("JSON.parse(projectWrites[2].options.body).title") == 'First title draft'
+    title.fill('Second title draft')
+    page.evaluate("projectWrites[2].resolve(Response.json({id:'fixture-chat'}))")
+    expect(root.locator('[data-new-chat] [role="status"]')).to_contain_text('Your edited title')
+    expect(title).to_have_value('Second title draft')
+    expect(title).to_be_focused()
+    title.fill('')
+    root.get_by_text('Import project snapshot', exact=True).click()
+    snapshot = root.get_by_label('Project snapshot')
+    snapshot.set_input_files({'name':'snapshot.json', 'mimeType':'application/json', 'buffer':b'{}'})
+    page.once('dialog', cancel)
+    page.locator('#toolViewClose').click()
+    assert 'discard unsaved workspace changes' in prompts[-1].lower()
+    assert snapshot.evaluate('node => node.files[0].name') == 'snapshot.json'
+    print('PASS: Projects preserves file, conversation title and import drafts through refresh, retry and canceled close')
+
+
+def verify_projects_recovery(page, url):
+    page.goto(url)
+    page.set_content('<style>[hidden]{display:none!important}</style><main id="projectsTest"></main>')
+    list_attempts = 0
+    detail_attempts = 0
+    chat_attempts = 0
+    old_documents = []
+    plan_updates = []
+    task = {'id': 'task-one', 'kind': 'task', 'title': 'Original task', 'state': 'todo',
+            'checkpoint': 'Original checkpoint', 'revision': 1}
+
+    def project_route(route):
+        nonlocal list_attempts, detail_attempts, chat_attempts, task
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/projects?archived=false':
+            list_attempts += 1
+            if list_attempts == 1:
+                route.fulfill(status=503, json={'detail': 'Project list is unavailable'})
+            else:
+                route.fulfill(json={'projects': [{'id': 'one', 'name': 'Planning fixture'}]})
+        elif path == '/projects/one':
+            detail_attempts += 1
+            if detail_attempts == 1:
+                route.fulfill(status=503, json={'detail': 'Project details are unavailable'})
+            else:
+                route.fulfill(json={'id': 'one', 'name': 'Planning fixture', 'chats': [], 'files': [],
+                                    'documents': [], 'notes': [], 'webpages': []})
+        elif path == '/projects/one/plan':
+            route.fulfill(json={'items': [task] if task else [], 'done': 0})
+        elif path == '/projects/one/plan/task-one':
+            payload = route.request.post_data_json
+            plan_updates.append(payload)
+            if len(plan_updates) == 1:
+                task = {**task, 'checkpoint': 'Updated checkpoint', 'revision': 2}
+                route.fulfill(status=409, json={'detail': 'Plan item changed'})
+            elif len(plan_updates) == 2:
+                task = {**task, **payload, 'revision': 3}
+                route.fulfill(json=task)
+            else:
+                task = None
+                route.fulfill(status=404, json={'detail': 'Plan item removed'})
+        elif path == '/chats':
+            chat_attempts += 1
+            if chat_attempts == 1:
+                route.fulfill(status=503, json={'detail': 'Chat list is unavailable'})
+            else:
+                route.fulfill(json=[{'id': 'chat-one', 'title': 'Chat candidate'}])
+        elif path == '/artifacts?type=doc':
+            old_documents.append(route)
+        elif path == '/artifacts?type=doc&q=latest':
+            route.fulfill(json={'artifacts': [{'id': 'latest', 'title': 'Latest document'}], 'pagination': {}})
+        elif path == '/projects/one/note-options':
+            route.fulfill(json={'notes': [{'id': 'note-one', 'title': 'Notebook note', 'notebook': 'Examples'}]})
+        elif path == '/projects/one/webpage-options':
+            route.fulfill(json={'webpages': []})
+        elif path == '/files':
+            route.fulfill(json={'files': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown Projects fixture path'})
+
+    page.route('**/api/**', project_route)
+    try:
+        page.evaluate('''async () => {
+            const { renderProjectsWorkspace } = await import('/js/features/knowledge/projects.js');
+            await renderProjectsWorkspace(document.querySelector('#projectsTest'));
+        }''')
+        root = page.locator('#projectsTest')
+        picker = root.get_by_role('combobox', name='Project', exact=True)
+        retry = root.get_by_role('button', name='Retry loading Projects')
+        expect(root.get_by_text('Project list is unavailable', exact=True)).to_be_visible()
+        retry.press('Enter')
+        expect(picker.get_by_role('option', name='Planning fixture')).to_have_count(1)
+        expect(picker).to_be_focused()
+        picker.select_option('one')
+        expect(root.get_by_text('Project details are unavailable', exact=True)).to_be_visible()
+        retry.press('Enter')
+        name = root.get_by_role('textbox', name='Name', exact=True)
+        expect(name).to_have_value('Planning fixture')
+        expect(name).to_be_focused()
+        expect(root.get_by_role('button', name='Add task')).to_be_enabled()
+        name.fill('Local edit')
+        expect(root.get_by_role('combobox', name='Add notebook note')).to_contain_text('Notebook note · Examples')
+        chat_retry = root.get_by_role('button', name='Retry loading conversations')
+        chat_retry.press('Enter')
+        chat_options = root.get_by_role('combobox', name='Add conversation')
+        expect(chat_options).to_contain_text('Chat candidate')
+        expect(chat_options).to_be_focused()
+        document_options = root.get_by_role('combobox', name='Add saved document')
+        root.get_by_role('searchbox', name='Find a saved document to add').fill('latest')
+        root.get_by_role('button', name='Find documents').press('Enter')
+        expect(document_options).to_contain_text('Latest document')
+        old_documents[0].fulfill(status=503, json={'detail': 'An older source lookup failed'})
+        page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        expect(document_options).to_contain_text('Latest document')
+        expect(root).not_to_contain_text('An older source lookup failed')
+        expect(name).to_have_value('Local edit')
+        print('PASS: Projects retries failed loads and isolates delayed source options from the editor and newer searches')
+
+        plan = root.get_by_role('region', name='Project plan')
+        plan.get_by_role('button', name='Edit task Original task').click()
+        title = plan.get_by_role('textbox', name='Title')
+        title.fill('Local plan title')
+        plan.get_by_role('button', name='Save task').click()
+        retry_plan = plan.get_by_role('button', name='Reload plan and keep edits')
+        retry_plan.press('Enter')
+        expect(plan.get_by_role('textbox', name='Checkpoint')).to_have_value('Updated checkpoint')
+        expect(title).to_have_value('Local plan title')
+        expect(title).to_be_focused()
+        plan.get_by_role('button', name='Save task').click()
+        expect(plan.get_by_role('button', name='Edit task Local plan title')).to_be_visible()
+        assert [payload['revision'] for payload in plan_updates] == [1, 2]
+        plan.get_by_role('button', name='Edit task Local plan title').click()
+        title.fill('Keep after removal')
+        plan.get_by_role('button', name='Save task').click()
+        retry_plan.press('Enter')
+        expect(title).to_have_value('Keep after removal')
+        expect(plan.get_by_role('button', name='Delete task')).to_be_hidden()
+        expect(plan.get_by_role('status')).to_contain_text('Review your edits before saving them as a new item')
+        expect(name).to_have_value('Local edit')
+        print('PASS: Project plan reload keeps independent edits and retains a removed task as an unsaved draft')
+    finally:
+        page.unroute('**/api/**', project_route)
+
+
+def verify_web_search_settings_recovery(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="webTest"></main>')
+    page.evaluate('''async () => {
+      window.manualQueries = [];
+      window.searchProvider = 'brave';
+      let failed = false;
+      const {renderWebSearchSection} = await import('/js/features/settings/sections.js');
+      window.fetch = url => {
+        const target = new URL(url, location.href);
+        if (target.pathname.endsWith('/research/search-provider')) {
+          if (!failed) {
+            failed = true;
+            return Promise.resolve(Response.json({}, {status:503}));
+          }
+          return Promise.resolve(Response.json({provider:searchProvider, enabled:false}));
+        }
+        return new Promise(resolve => manualQueries.push({params:Object.fromEntries(target.searchParams), resolve}));
+      };
+      await renderWebSearchSection(document.querySelector('#webTest'));
+    }''')
+    root = page.locator('#webTest')
+    draft = root.get_by_role('searchbox', name='Web search test query')
+    search = root.get_by_role('button', name='Search', exact=True)
+    status = root.get_by_role('status')
+    expect(search).to_be_disabled()
+    draft.fill('first fixture')
+    expect(root.locator('[data-workspace-draft]')).to_have_attribute('data-workspace-draft', 'true')
+    root.get_by_role('button', name='Refresh search setup').press('Enter')
+    expect(search).to_be_focused()
+    expect(root.locator('[data-search-provider]')).to_have_text('Brave Search receives the test query you submit.')
+    search.press('Enter')
+    page.wait_for_function('manualQueries.length === 1')
+    assert page.evaluate('manualQueries[0].params.expected_search_provider') == 'brave'
+    expect(root.locator('[data-workspace-pending-action]')).to_be_visible()
+    page.evaluate('''manualQueries[0].resolve(Response.json({results:[
+        {title:'First result', url:'https://example.test/first', snippet:'Fixture snippet'},
+        {title:'Unlinked result', url:'mailto:fixture@example.test', snippet:'Plain text'},
+    ]}))''')
+    expect(root.get_by_role('link', name=re.compile('First result'))).to_have_attribute('href', 'https://example.test/first')
+    expect(root.get_by_text('Unlinked result', exact=True)).to_be_visible()
+    expect(root.get_by_role('link', name=re.compile('Unlinked result'))).to_have_count(0)
+    draft.fill('second fixture')
+    draft.press('Enter')
+    page.wait_for_function('manualQueries.length === 2')
+    draft.fill('latest unsent query')
+    page.evaluate("manualQueries[1].resolve(Response.json({results:[]}))")
+    expect(status).to_contain_text('The query changed.')
+    expect(root.get_by_text('First result', exact=True)).to_be_visible()
+    draft.press('Enter')
+    page.wait_for_function('manualQueries.length === 3')
+    page.evaluate('''() => {
+      window.searchProvider = 'duckduckgo';
+      manualQueries[2].resolve(Response.json({detail:'The web search provider changed.'}, {status:409}));
+    }''')
+    expect(status).to_have_text('The web search provider changed.')
+    expect(root.locator('[data-search-provider]')).to_have_text('DuckDuckGo receives the test query you submit.')
+    expect(draft).to_have_value('latest unsent query')
+    expect(root.get_by_text('First result', exact=True)).to_be_visible()
+    assert page.evaluate('manualQueries.length') == 3
+    draft.press('Enter')
+    page.wait_for_function('manualQueries.length === 4')
+    assert page.evaluate('manualQueries[3].params.expected_search_provider') == 'duckduckgo'
+    page.evaluate("manualQueries[3].resolve(Response.json({results:[]}))")
+    expect(status).to_have_text('No results found.')
+    expect(root.locator('[data-workspace-draft]')).to_have_attribute('data-workspace-draft', 'false')
+    print('PASS: Settings discloses the test search recipient, retains prior results and waits for deliberate retry')
+
+
+def verify_research_workspace(page, url):
+    page.goto(url)
+    page.set_content('<main id="researchTest"></main>')
+    created = []
+    pending = []
+    search_setup = {'provider': 'duckduckgo', 'enabled': False}
+
+    def route_setup(route):
+        route.fulfill(json=search_setup)
+
+    def route_research(route):
+        request = route.request
+        job = {'id': 'rj-example', 'question': 'Fixture question', 'status': 'done'}
+        if request.url.endswith('/jobs') and request.method == 'GET':
+            route.fulfill(json={'jobs': [job, *created]})
+        elif request.url.endswith('/jobs') and request.method == 'POST':
+            created.append({'id': 'rj-draft', 'question': request.post_data_json['question'], 'status': 'queued'})
+            route.fulfill(status=201, json=created[-1])
+        elif request.url.endswith('/jobs/rj-draft/run') and request.method == 'POST':
+            pending.append(route)
+            page.evaluate('(count) => { document.body.dataset.researchPending = String(count); }', len(pending))
+        elif request.url.endswith('/jobs/rj-example') and request.method == 'GET':
+            route.fulfill(json={**job, 'queries': ['Fixture query'],
+                'sources': [{'source_id': 'src-1', 'title': 'Primary source', 'url': 'https://example.com/reference',
+                             'snippet': '<b>Inert excerpt</b>'}],
+                'learnings': [{'source_id': 'src-1', 'text': 'A finding'}],
+                'report': 'A cited finding [src-1].'})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+    page.route('**/api/research/jobs**', route_research)
+    page.route('**/api/research/search-provider', route_setup)
+    try:
+        page.evaluate('''async () => {
+          const {renderResearchWorkspace} = await import('/js/features/knowledge/research.js');
+          await renderResearchWorkspace(document.getElementById('researchTest'));
+        }''')
+        page.get_by_label('Recent research').select_option('rj-example')
+        expect(page.get_by_role('heading', name='Fixture question')).to_be_visible()
+        for group, content in [('Search log', 'Fixture query'), ('Sources', '<b>Inert excerpt</b>'),
+                               ('Source notes', '[src-1] A finding'), ('Cited report', 'A cited finding [src-1].')]:
+            page.get_by_text(group, exact=True).click()
+            expect(page.get_by_text(content, exact=True)).to_be_visible()
+        expect(page.get_by_role('link', name='Primary source')).to_have_attribute('href', 'https://example.com/reference')
+        expect(page.locator('[data-results] b')).to_have_count(0)
+        print('PASS: Research workspace reopens saved jobs with log, source links, notes and cited report')
+        question = page.get_by_role('textbox', name='Research question')
+        run = page.get_by_role('button', name='Run research')
+        form = page.locator('#researchTest form')
+        expect(run).to_be_disabled()
+        expect(form.locator('[data-search-provider]')).to_contain_text('Web search is off.')
+        question.fill('First research draft')
+        expect(form).to_have_attribute('data-workspace-draft', 'true')
+        search_setup['enabled'] = True
+        form.get_by_role('button', name='Refresh search setup').press('Enter')
+        expect(run).to_be_focused()
+        expect(form.locator('[data-search-provider]')).to_contain_text('DuckDuckGo receives your question')
+        run_route = '**/api/research/jobs/rj-draft/run'
+        with page.expect_request(run_route):
+            run.click()
+        page.wait_for_function("document.body.dataset.researchPending === '1'")
+        assert pending[0].request.post_data_json == {'expected_search_provider': 'duckduckgo'}
+        expect(form).to_have_attribute('data-workspace-pending-action', '')
+        question.fill('Keep this newer question')
+        search_setup['provider'] = 'brave'
+        pending[0].fulfill(status=409, json={'detail': 'The web search provider changed.'})
+        expect(page.get_by_role('status')).to_contain_text('The web search provider changed.')
+        expect(form.locator('[data-search-provider]')).to_contain_text('Brave Search receives your question')
+        expect(question).to_have_value('Keep this newer question')
+        expect(form).to_have_attribute('data-workspace-draft', 'true')
+        expect(form).not_to_have_attribute('data-workspace-pending-action', '')
+        question.fill('First research draft')
+        with page.expect_request(run_route):
+            run.click()
+        page.wait_for_function("document.body.dataset.researchPending === '2'")
+        assert pending[1].request.post_data_json == {'expected_search_provider': 'brave'}
+        pending[1].fulfill(json={**created[0], 'status': 'done'})
+        expect(page.get_by_role('status')).to_contain_text('done')
+        expect(form).to_have_attribute('data-workspace-draft', 'false')
+        assert len(created) == 1
+        print('PASS: Research discloses the provider, honors disabled web search and retries after a recipient change')
+    finally:
+        page.unroute('**/api/research/jobs**', route_research)
+        page.unroute('**/api/research/search-provider', route_setup)
+
+
+def verify_workflow_drafts(page, url):
+    page.goto(url)
+    page.set_content('<main id="workflowTest"></main>')
+    pending = []
+    pending_runs = []
+    pending_replays = []
+    pending_history = []
+    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'},
+             {'id': 'wf-two', 'name': 'Second workflow', 'trigger': 'manual'}]
+    definition = {'nodes': [{'id': 'first', 'type': 'text', 'config': {'template': 'Initial'}},
+                            {'id': 'second', 'type': 'text', 'config': {}}], 'edges': []}
+
+    def workflow_route(route):
+        request = route.request
+        if request.method == 'PUT':
+            pending.append(route)
+        elif request.method == 'POST' and request.url.endswith('/wf-one/run'):
+            pending_runs.append(route)
+        elif request.method == 'POST' and request.url.endswith('/wf-one/runs/wfr-one/replay'):
+            pending_replays.append(route)
+        elif request.url.endswith('/wf-one/runs'):
+            if not pending_history:
+                pending_history.append(route)
+            else:
+                route.fulfill(json={'runs': [{'id': 'wfr-one', 'status': 'succeeded',
+                                             'node_results': {'first-result': {'status': 'succeeded'}}}]})
+        elif request.url.endswith('/wf-two/runs'):
+            route.fulfill(json={'runs': [{'id': 'wfr-two', 'status': 'succeeded',
+                                         'node_results': {'second-result': {'status': 'succeeded'}}}]})
+        elif request.url.endswith('/workflows') and request.method == 'GET':
+            route.fulfill(json={'workflows': items})
+        elif request.url.endswith(('/wf-one', '/wf-two')):
+            item = next(item for item in items if request.url.endswith(item['id']))
+            route.fulfill(json={**item, 'definition': definition, 'version': 1})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/workflows**'
+    page.route(route_pattern, workflow_route)
+    try:
+        page.evaluate('''async () => {
+          const {renderWorkflowsTab} = await import('/js/features/workflows/workflows.js');
+          await renderWorkflowsTab(document.getElementById('workflowTest'));
+        }''')
+        creator = page.locator('[data-workflow-create]')
+        page.get_by_role('textbox', name='Workflow name').fill('Keep this draft')
+        expect(creator).to_have_attribute('data-workspace-draft', 'true')
+        first = page.locator('[data-id="wf-one"]').get_by_role('button', name='Canvas')
+        second = page.locator('[data-id="wf-two"]').get_by_role('button', name='Canvas')
+        first.click()
+        canvas = page.locator('#wfCanvas')
+        config = canvas.get_by_role('textbox', name='Config (JSON)')
+        config.fill('{"template":')
+        expect(canvas).to_have_attribute('data-workspace-draft', 'true')
+        expect(config).to_have_attribute('aria-invalid', 'true')
+        canvas.get_by_role('button', name='Node second').press('Enter')
+        canvas.get_by_role('button', name='Node first').press('Enter')
+        expect(config).to_have_value('{"template":')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        second.click()
+        expect(config).to_have_value('{"template":')
+        save = canvas.get_by_role('button', name='Save canvas')
+        save.click()
+        expect(canvas.get_by_role('status')).to_contain_text('Fix the invalid node configuration')
+        assert not pending
+        config.fill('{"template":"First save"}')
+        with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
+            save.click()
+        expect(canvas).to_have_attribute('data-workspace-pending-action', '')
+        config.fill('{"template":"Newer edit"}')
+        assert pending[0].request.post_data_json['definition']['nodes'][0]['config'] == {'template': 'First save'}
+        pending[0].fulfill(json={'version': 2})
+        expect(canvas.get_by_role('status')).to_have_text('Saved (v2).')
+        expect(canvas).to_have_attribute('data-workspace-draft', 'true')
+        expect(config).to_have_value('{"template":"Newer edit"}')
+        with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
+            save.click()
+        pending[1].fulfill(json={'version': 3})
+        expect(canvas).to_have_attribute('data-workspace-draft', 'false')
+        expect(creator).to_have_attribute('data-workspace-draft', 'true')
+        print('PASS: Workflow creation and canvas edits survive navigation and delayed saves')
+        first_row = page.get_by_role('group', name='First workflow')
+        second_row = page.get_by_role('group', name='Second workflow')
+        run_btn = first_row.get_by_role('button', name='Run', exact=True)
+        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        row_status = first_row.get_by_role('status')
+        list_root = page.locator('#wfList')
+        run_input.fill('[]')
+        run_btn.click()
+        expect(row_status).to_have_text('Use a JSON object for workflow input.')
+        expect(run_input).to_have_attribute('aria-invalid', 'true')
+        assert not pending_runs
+        run_input.fill('{"name":"First input"}')
+        with page.expect_request('**/workflows/wf-one/run'):
+            run_btn.click()
+        expect(run_btn).to_be_disabled()
+        expect(canvas.get_by_role('button', name='Run', exact=True)).to_be_disabled()
+        expect(list_root).to_have_attribute('data-workspace-pending-action', '')
+        assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
+        run_input.fill('{"name":"Newer input"}')
+        second_row.get_by_role('button', name='Runs').click()
+        second_history = page.get_by_role('region', name='Workflow runs · Second workflow')
+        expect(second_history).to_contain_text('second-result: succeeded')
+        pending_runs[0].fulfill(json={'status': 'succeeded'})
+        pending_history[0].fulfill(json={'runs': [{'id': 'stale', 'status': 'failed'}]})
+        expect(row_status).to_have_text('Run succeeded.')
+        expect(run_input).to_have_value('{"name":"Newer input"}')
+        expect(list_root).to_have_attribute('data-workspace-draft', 'true')
+        expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(second_history).to_contain_text('second-result: succeeded')
+        expect(run_btn).to_be_enabled()
+        print('PASS: Workflow runs keep newer input, prevent duplicate requests and preserve the selected history')
+        first_row.get_by_role('button', name='Runs').click()
+        first_history = page.get_by_role('region', name='Workflow runs · First workflow')
+        replay = first_history.get_by_role('button', name='Replay')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
+            replay.click()
+        expect(replay).to_be_disabled()
+        expect(run_btn).to_be_disabled()
+        pending_replays[0].fulfill(status=503, json={'detail': 'Replay fixture unavailable'})
+        expect(first_history).to_contain_text('Replay fixture unavailable')
+        expect(replay).to_be_enabled()
+        with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
+            replay.click()
+        second_row.get_by_role('button', name='Runs').click()
+        expect(second_history).to_contain_text('second-result: succeeded')
+        pending_replays[1].fulfill(json={'status': 'succeeded'})
+        expect(row_status).to_have_text('Replay succeeded.')
+        expect(second_history).to_contain_text('second-result: succeeded')
+        expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
+        print('PASS: Workflow replay reports failure, accepts retry and leaves later navigation intact')
+    finally:
+        page.unroute(route_pattern, workflow_route)
+
+
+def verify_design_draft_ownership(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="designTest" class="tool-tab-body"></main>')
+    saved_storage = page.evaluate('Object.entries(localStorage)')
+    requests = []
+    run_route = '**/api/code-agent/run'
+    asset_route = '**/api/designs/**'
+    frontend_origin = url.rsplit('/', 1)[0]
+
+    def capture_design_route(route):
+        requests.append(route)
+        page.evaluate('(count) => { window.designRequestCount = count; }', len(requests))
+
+    page.route(run_route, capture_design_route)
+    page.route(asset_route, lambda route: route.fulfill(
+        content_type='text/html', body='<h1>Fixture design</h1>',
+        headers={'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"},
+    ))
+    try:
+        page.evaluate('''async () => {
+          const {renderDesignTab} = await import('/js/features/design/design-studio.js');
+          const {setSetting} = await import('/js/shared/settings_store.js');
+          setSetting('requireApproval', ['write_file']);
+          renderDesignTab(document.getElementById('designTest'));
+        }''')
+        design = page.locator('#designTest')
+        brief = design.get_by_role('textbox', name='Design brief')
+        brief.fill('Make a small geometric prototype')
+        expect(design).to_have_attribute('data-workspace-draft', 'true')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        design.get_by_role('button', name='New', exact=True).click()
+        expect(brief).to_have_value('Make a small geometric prototype')
+        with page.expect_request(run_route):
+            design.get_by_role('button', name='Generate').click()
+        page.wait_for_function('window.designRequestCount === 1')
+        payload = requests[0].request.post_data_json
+        assert payload['require_approval'] == ['write_file']
+        assert re.search(r'designs/proj-[a-z0-9-]+/index\.html', payload['task'])
+        brief.fill('Keep this newer design draft')
+        requests[0].fulfill(content_type='text/event-stream',
+                            body='data: {"kind":"done","content":"Prototype ready"}\n\ndata: {"kind":"end"}\n\n')
+        expect(design.locator('#dsFrame')).to_have_attribute('sandbox', 'allow-scripts')
+        expect(design.frame_locator('iframe').get_by_role('heading', name='Fixture design')).to_be_visible()
+        expect(brief).to_have_value('Keep this newer design draft')
+        expect(design).to_have_attribute('data-workspace-draft', 'true')
+
+        refinement = design.get_by_role('textbox', name='Refinement request')
+        refinement.fill('Keep this refinement on failure')
+        with page.expect_request(run_route):
+            design.get_by_role('button', name='Refine', exact=True).click()
+        page.wait_for_function('window.designRequestCount === 2')
+        requests[1].fulfill(content_type='text/event-stream',
+                            body='data: {"kind":"error","content":"Fixture refinement failed"}\n\ndata: {"kind":"end"}\n\n')
+        expect(design.locator('#dsLog')).to_contain_text('Fixture refinement failed')
+        expect(refinement).to_have_value('Keep this refinement on failure')
+        print('PASS: Design sends an owned prototype request, keeps the sandbox and protects draft edits')
+    finally:
+        page.unroute(run_route)
+        page.unroute(asset_route)
+        page.evaluate('entries => { localStorage.clear(); entries.forEach(([key, value]) => localStorage.setItem(key, value)); }',
+                      saved_storage)
+
+
+def verify_voice_draft_and_capture_cleanup(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="voiceTest" class="tool-tab-body"></main>')
+    synthesis = []
+    page.route('**/api/voice/voices', lambda route: route.fulfill(json={'voices': []}))
+    page.route('**/api/voice/tts', lambda route: synthesis.append(route))
+    transcripts = []
+    page.route('**/api/voice/stt', lambda route: transcripts.append(route))
+    try:
+        page.evaluate('''async () => {
+          window.releasedTracks = 0;
+          const track = {stop: () => { window.releasedTracks++; }};
+          Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true, value: {getUserMedia: async () => ({getTracks: () => [track]})},
+          });
+          window.MediaRecorder = class {
+            start() { this.state = 'recording'; }
+            stop() { this.state = 'inactive'; queueMicrotask(() => this.onstop()); }
+          };
+          const {renderVoiceStudio} = await import('/js/features/voice/studio.js');
+          window.disposeVoice = renderVoiceStudio(document.getElementById('voiceTest'));
+        }''')
+        voice = page.locator('#voiceTest')
+        text = voice.get_by_role('textbox', name='Text to read aloud')
+        text.fill('A fixture voice script')
+        expect(text).to_have_attribute('data-workspace-draft', 'true')
+        with page.expect_request('**/api/voice/tts'):
+            voice.get_by_role('button', name='Speak').click()
+        expect(voice).to_have_attribute('data-workspace-pending-action', '')
+        text.fill('Keep my newer script')
+        synthesis[0].fulfill(content_type='audio/wav', body='fixture')
+        expect(voice.get_by_text('Audio ready.', exact=True)).to_be_visible()
+        expect(text).to_have_value('Keep my newer script')
+        expect(text).to_have_attribute('data-workspace-draft', 'true')
+        voice.get_by_role('button', name='Record', exact=True).click()
+        expect(voice.get_by_role('button', name='Stop recording')).to_be_enabled()
+        page.evaluate('disposeVoice()')
+        page.wait_for_function('releasedTracks === 1')
+        expect(voice.get_by_text('Recording stopped.', exact=True)).to_be_visible()
+        assert transcripts == []
+        print('PASS: Voice keeps newer script edits and releases its recording without uploading it on close')
+    finally:
+        page.unroute('**/api/voice/voices')
+        page.unroute('**/api/voice/tts')
+        page.unroute('**/api/voice/stt')
+
+
+def verify_skill_catalog_details(page, url):
+    page.goto(url)
+    page.set_content('<main id="skillsTest"></main>')
+    def route_skills(route):
+        endpoint = route.request.url.split('/api', 1)[1]
+        if endpoint == '/extensions':
+            payload = {'extensions': []}
+        elif endpoint == '/skills':
+            payload = [{'id': 'fixture-skill', 'name': 'Fixture skill', 'desc': 'Document helper', 'tags': ['documents']}]
+        elif endpoint == '/skills/fixture-skill':
+            payload = {'version': '2.4.1', 'compatibility': 'sangam>=1.0', 'model_invocation': False,
+                       'allowed_tools': ['read_file'], 'params': [{'n': 'file', 't': 'string', 'r': True}]}
+        elif endpoint == '/skills/packs':
+            payload = []
+        else:
+            payload = {'skills': [], 'recommendations': [], 'recommended': [], 'packs': []}
+        route.fulfill(json=payload)
+    page.route('**/api/**', route_skills)
+    try:
+        page.evaluate('''async () => {
+          const {renderLibrarySection} = await import('/js/features/library/library.js');
+          await renderLibrarySection(document.getElementById('skillsTest'), 'skills');
+        }''')
+        page.get_by_text('Advanced skill tools', exact=True).click()
+        search = page.get_by_role('searchbox', name='Search individual skills')
+        search.fill('missing')
+        expect(page.get_by_text('Fixture skill', exact=True)).to_be_hidden()
+        search.fill('documents')
+        page.get_by_role('button', name='Skill details').click()
+        for value in ['2.4.1', 'sangam>=1.0', 'Disabled', 'read_file', 'file (string, required)']:
+            expect(page.get_by_text(value, exact=True)).to_be_visible()
+        print('PASS: skill catalog filters by metadata and shows compatibility, tools, and typed inputs')
+    finally:
+        page.unroute('**/api/**', route_skills)
+
+
+def verify_engineering_drafts(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="engTest" class="tool-tab-body"></main>')
+    running = []
+    created = []
+    pipelines = [
+        {'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'grill', 'stages': []},
+        {'id': 'eng-two', 'title': 'Second pipeline', 'next_stage': 'design', 'stages': []},
+    ]
+    route_pattern = '**/api/engineering**'
+
+    def route_engineering(route):
+        if route.request.url.endswith('/advance'):
+            running.append(route)
+        elif route.request.method == 'POST':
+            created.append(route)
+        else:
+            route.fulfill(json=pipelines)
+
+    page.route(route_pattern, route_engineering)
+    try:
+        page.evaluate('''async () => {
+          const {renderEngineeringPage} = await import('/js/features/work/engineering.js');
+          await renderEngineeringPage(document.getElementById('engTest'));
+        }''')
+        body = page.locator('#engTest')
+        first = body.locator('[data-pipe="eng-one"]')
+        second = body.locator('[data-pipe="eng-two"]')
+        first.get_by_role('textbox', name='Stage artifact').fill('What should the prototype do?')
+        second.get_by_role('textbox', name='Stage artifact').fill('Keep the second design draft')
+        with page.expect_request('**/engineering/eng-one/advance'):
+            first.get_by_role('button', name='Advance pipeline stage').click()
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        pipelines[0]['next_stage'] = 'brainstorm'
+        running[0].fulfill(json={'stage': 'grill'})
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_have_value('')
+        expect(first.get_by_text('Advance to brainstorm')).to_be_visible()
+        expect(second.get_by_role('textbox', name='Stage artifact')).to_have_value('Keep the second design draft')
+        expect(body.locator('#engList')).to_have_attribute('data-workspace-draft', 'true')
+
+        title = body.get_by_role('textbox', name='Pipeline title')
+        title.fill('A third pipeline')
+        with page.expect_request(lambda req: req.url.endswith('/engineering') and req.method == 'POST'):
+            body.get_by_role('button', name='Create engineering pipeline').click()
+        title.fill('The next pipeline draft')
+        created[0].fulfill(json={'id': 'eng-three'})
+        expect(body.get_by_role('button', name='Create engineering pipeline')).to_be_enabled()
+        expect(title).to_have_value('The next pipeline draft')
+        expect(body.locator('#engCreateForm')).to_have_attribute('data-workspace-draft', 'true')
+        print('PASS: Engineering stage and pipeline drafts survive concurrent saves and list refresh')
+    finally:
+        page.unroute(route_pattern, route_engineering)
+
+
+def verify_diagram_drafts(page, url):
+    page.goto(url)
+    page.set_content('<main id="diagramsTest" class="tool-tab-body"></main>')
+    routes = []
+    route_pattern = '**/api/diagrams/**'
+
+    def route_diagrams(route):
+        if route.request.url.endswith('/catalogue'):
+            route.fulfill(json={'diagrams': [{'id': 'fixture', 'name': 'Fixture diagram', 'use': 'Test',
+                                              'template': 'flowchart LR\n  A --> B'}]})
+        elif route.request.method == 'GET':
+            route.fulfill(json={'brands': [{'id': 'blue', 'name': 'Blue', 'accent': '#2244AA'}]})
+        else:
+            routes.append(route)
+
+    page.route(route_pattern, route_diagrams)
+    try:
+        page.evaluate('''async () => {
+          const {renderDiagramsSection} = await import('/js/features/create/diagrams.js');
+          await renderDiagramsSection(document.getElementById('diagramsTest'));
+        }''')
+        body = page.locator('#diagramsTest')
+        source = body.get_by_role('textbox', name='Diagram source')
+        source.fill('flowchart TD\n  Draft --> Preview')
+        expect(source).to_have_attribute('data-workspace-draft', 'true')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        body.get_by_role('button', name='Fixture diagram').click()
+        expect(source).to_have_value('flowchart TD\n  Draft --> Preview')
+        body.get_by_role('combobox', name='Brand').select_option('blue')
+        with page.expect_request('**/diagrams/brands/apply'):
+            body.get_by_role('button', name='Apply brand').click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        newest = 'flowchart LR\n  Newer --> Draft'
+        source.fill(newest)
+        routes[0].fulfill(json={'mermaid': 'flowchart LR\n  Older --> Style'})
+        expect(body).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(source).to_have_value(newest)
+        with page.expect_download() as download:
+            body.get_by_role('button', name='Download source').click()
+        assert download.value.suggested_filename == 'diagram.mmd'
+        assert download.value.path().read_text(encoding='utf-8') == newest
+        expect(source).to_have_attribute('data-workspace-draft', 'false')
+        body.get_by_text('Advanced: brand style').click()
+        brand = body.get_by_role('textbox', name='Brand name')
+        brand.fill('First brand')
+        with page.expect_request(lambda req: req.url.endswith('/diagrams/brands') and req.method == 'POST'):
+            body.get_by_role('button', name='Create your brand').click()
+        brand.fill('Keep the newer brand draft')
+        routes[1].fulfill(json={'id': 'first-brand'})
+        expect(body.get_by_role('button', name='Create your brand')).to_be_enabled()
+        expect(brand).to_have_value('Keep the newer brand draft')
+        expect(body.locator('.diagrams-brand-row')).to_have_attribute('data-workspace-draft', 'true')
+        brand.fill('First brand')
+        expect(body.locator('.diagrams-brand-row')).to_have_attribute('data-workspace-draft', 'false')
+        print('PASS: Diagram drafts survive late styling and brand saves, and the exact source downloads')
+    finally:
+        page.unroute(route_pattern, route_diagrams)
+
+
+def verify_image_operation_draft(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="imageTest" class="tool-tab-body"></main>')
+    requests = []
+    status_route = '**/api/image/status'
+    describe_route = '**/api/image/describe'
+    page.route(status_route, lambda route: route.fulfill(json={'enabled': True, 'engine': 'fixture', 'styles': []}))
+
+    def capture_description(route):
+        requests.append(route)
+        page.evaluate('(count) => { window.descriptionRequestCount = count; }', len(requests))
+
+    page.route(describe_route, capture_description)
+    try:
+        page.evaluate('''async () => {
+          const {renderImageTab} = await import('/js/features/image/image.js');
+          await renderImageTab(document.getElementById('imageTest'));
+        }''')
+        body = page.locator('#imageTest')
+        body.get_by_text('Advanced: edit an image').click()
+        body.get_by_label('Source image').set_input_files({'name': 'fixture.png', 'mimeType': 'image/png', 'buffer': b'fixture'})
+        prompt = body.get_by_role('textbox', name='Image operation prompt')
+        prompt.fill('Describe the colors')
+        expect(body).to_have_attribute('data-workspace-draft', 'true')
+        describe = body.get_by_role('button', name='Describe', exact=True)
+        with page.expect_request(describe_route) as request:
+            describe.click()
+        assert request.value.post_data_json['prompt'] == 'Describe the colors'
+        page.wait_for_function('window.descriptionRequestCount === 1')
+        expect(describe).to_be_disabled()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        prompt.fill('Keep the newer prompt')
+        requests[0].fulfill(json={'description': 'A fixture image description', 'model_id': 'fixture'})
+        expect(body.get_by_text('A fixture image description')).to_be_visible()
+        expect(prompt).to_have_value('Keep the newer prompt')
+        expect(body).to_have_attribute('data-workspace-draft', 'true')
+        with page.expect_request(describe_route):
+            describe.click()
+        page.wait_for_function('window.descriptionRequestCount === 2')
+        requests[1].fulfill(json={'description': 'An updated description', 'model_id': 'fixture'})
+        expect(body).to_have_attribute('data-workspace-draft', 'false')
+        print('PASS: Image operations use their submitted file and prompt and preserve newer edits')
+    finally:
+        page.unroute(status_route)
+        page.unroute(describe_route, capture_description)
+
+
+def verify_media_job_draft(page, url):
+    page.goto(url)
+    page.set_content('<main id="mediaTest" class="tool-tab-body"></main>')
+    requests = []
+    route_pattern = '**/api/media-jobs'
+
+    def route_media(route):
+        if route.request.method == 'POST':
+            requests.append(route)
+        else:
+            route.fulfill(json={'jobs': []})
+
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          const {renderMediaTab} = await import('/js/features/media/media.js');
+          await renderMediaTab(document.getElementById('mediaTest'));
+        }''')
+        body = page.locator('#mediaTest')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        create.click()
+        expect(body.get_by_role('status')).to_have_text('Enter text or a prompt.')
+        assert requests == []
+        input_field.fill('First media script')
+        with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
+            create.click()
+        assert requests[0].request.post_data_json == {'kind': 'tts', 'text': 'First media script'}
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        input_field.fill('Keep my second media script')
+        requests[0].fulfill(json={'id': 'media-one', 'status': 'pending'})
+        expect(create).to_be_enabled()
+        expect(input_field).to_have_value('Keep my second media script')
+        expect(body).to_have_attribute('data-workspace-draft', 'true')
+        input_field.fill('First media script')
+        expect(body).to_have_attribute('data-workspace-draft', 'false')
+        print('PASS: Media job creation validates input and keeps later edits while a job submits')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_chat_preset_availability(page, url):
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div class="composer-popover-wrap">
+          <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
+        </div>
+        <section id="presetTest" class="tool-tab-body">
+          <div><button type="button" data-chat-field="chatWorkspaceModel">Choose a model</button></div>
+          <label>Task mode <select data-chat-field="chatWorkspaceMode">
+            <option value="chat">Chat</option><option value="think">Think</option>
+            <option value="analyze">Analyze</option><option value="research">Research</option>
+          </select></label>
+          <span data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
+          <label>Web search <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"></label>
+          <div data-chat-field="chatWorkspaceTune"></div>
+          <textarea aria-label="Draft" data-chat-field="messageInput"></textarea>
+          <div data-chat-field="messages"></div>
+        </section>''')
+    page.evaluate('''async () => {
+      const core = await import('/js/core/state.js');
+      const {setSetting} = await import('/js/shared/settings_store.js');
+      const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+      const {initPopovers} = await import('/js/features/composer/popovers.js');
+      window.presetSettings = setSetting;
+      core.setModels([
+        {id:'plain', name:'Plain model', provider:'fixture', capabilities:{reasoning_efforts:[]}},
+        {id:'reasoner', name:'Reasoning model', provider:'fixture', capabilities:{reasoning_efforts:['off','medium','high']}},
+        {id:'off', name:'Off-only model', provider:'fixture', capabilities:{reasoning_efforts:['off']}},
+      ]);
+      const workspace = createChatWorkspace(core.createChatWorkspaceState(),
+        () => document.getElementById('presetTest'), 'fixture', {initialTaskMode:'think'});
+      workspace.initChatEvents();
+      initPopovers();
+      window.selectPinnedFixture = id => core.setSelectedModel(core.getModels().find(model => model.id === id) ?? null);
+    }''')
+    mode = page.get_by_role('combobox', name='Task mode')
+    expect(mode).to_have_value('chat')
+    expect(mode.locator('option[value="think"]')).to_have_attribute('disabled', '')
+    expect(page.locator('#presetTest').get_by_role('status')).to_contain_text('Choose a model with adjustable reasoning.')
+    pinned = page.locator('#modeBtn')
+    pinned.press('Enter')
+    agent = page.locator('#modePopover [data-mode="agent"]')
+    expect(agent).to_be_disabled()
+    expect(agent).to_contain_text('Choose an available model first.')
+    agent.press('Enter')
+    expect(pinned).to_contain_text('Chat')
+    expect(agent).to_be_focused()
+    page.evaluate("selectPinnedFixture('reasoner')")
+    expect(pinned).to_be_focused()
+    pinned.press('Enter')
+    page.locator('#modePopover [data-mode="think"]').press('Enter')
+    expect(pinned).to_contain_text('Think')
+    page.evaluate("selectPinnedFixture('off')")
+    expect(pinned).to_contain_text('Chat')
+    model_button = page.get_by_role('button', name=re.compile('^Model:'))
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 560})
+    model_button.press('Enter')
+    picker = page.get_by_role('dialog', name='Choose a model')
+    search = picker.get_by_role('searchbox', name='Search models')
+    expect(search).to_be_focused()
+    bounds = picker.bounding_box()
+    assert bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= 320
+    assert bounds['y'] >= 0 and bounds['y'] + bounds['height'] <= 560
+    search.fill('reasoning model')
+    search.press('ArrowDown')
+    reasoning_choice = picker.get_by_role('button', name=re.compile('Reasoning model'))
+    expect(reasoning_choice).to_be_focused()
+    reasoning_choice.press('Enter')
+    expect(model_button).to_have_attribute('data-model-id', 'reasoner')
+    expect(model_button).to_be_focused()
+    page.set_viewport_size(viewport)
+    expect(mode).to_have_value('think')
+    page.get_by_role('button', name='Tune', exact=True).click()
+    expect(page.locator('[data-tune="effort"]')).to_have_value('medium')
+    page.get_by_role('textbox', name='Draft').fill('Keep this pending draft')
+    page.locator('[data-tune="effort"]').select_option('off')
+    expect(mode).to_have_value('chat')
+    expect(page.locator('[data-tune="effort"]')).to_have_value('off')
+    mode.select_option('think')
+    expect(page.locator('[data-tune="effort"]')).to_have_value('medium')
+    draft = page.get_by_role('textbox', name='Draft')
+    draft.fill('Keep this pending draft /research')
+    expect(page.locator('.slash-menu [data-cmd="research"]')).to_be_visible()
+    draft.press('Enter')
+    expect(mode).to_have_value('research')
+    expect(page.get_by_role('checkbox', name='Web search')).to_be_checked()
+    page.evaluate("presetSettings('webSearchEnabled', false)")
+    expect(mode).to_have_value('chat')
+    expect(mode.locator('option[value="research"]')).to_have_attribute('disabled', '')
+    expect(page.get_by_role('checkbox', name='Web search')).not_to_be_checked()
+    expect(draft).to_have_value('Keep this pending draft ')
+    expect(page.locator('#presetTest').get_by_role('status')).to_contain_text('Enable web search in Research settings.')
+    draft.fill('Keep this pending draft /code')
+    expect(page.locator('.slash-menu [data-cmd="code"]')).to_contain_text('Open the Code workspace')
+    draft.fill('')
+    page.evaluate('''async () => {
+      const {wireWorkspaceModelPicker} = await import('/js/features/models/models.js');
+      const trigger = document.createElement('button');
+      document.getElementById('presetTest').append(trigger);
+      const cleanup = new AbortController();
+      wireWorkspaceModelPicker(trigger, {selectedId: () => 'reasoner', choose: () => {}, signal: cleanup.signal});
+      trigger.click();
+      document.querySelector('.workspace-model-dialog').close();
+      cleanup.abort();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (document.querySelector('.workspace-model-dialog')) throw new Error('Model dialog remained mounted.');
+    }''')
+    print('PASS: both Chat composers follow model and search availability while keyboard presets retain drafts')
+
+
+def verify_runlog_approval_decision(page, url):
+    page.goto(url)
+    page.set_content('<div id="approvalLog"></div>')
+    decisions = []
+    endpoint = '**/api/agent/approve/appr-fixture'
+
+    def route_approval(route):
+        decisions.append(route.request.post_data_json)
+        if len(decisions) == 1:
+            route.fulfill(status=503, json={'detail': 'Approval service is unavailable'})
+        else:
+            route.fulfill(json={'ok': True, 'approved': False})
+
+    page.route(endpoint, route_approval)
+    try:
+        page.evaluate('''async () => {
+            const {appendStep} = await import('/js/shared/runlog.js');
+            const log = document.getElementById('approvalLog');
+            const gate = {kind:'approval_needed', approval_id:'appr-fixture', tool:'write_file',
+                          content:'Save the sample prototype'};
+            appendStep(log, gate, {signal:new AbortController().signal});
+            window.stopApproval = () => {
+              const ctrl = new AbortController();
+              appendStep(log, {...gate, approval_id:'appr-stopped'}, {signal:ctrl.signal});
+              ctrl.abort();
+            };
+        }''')
+        log = page.locator('#approvalLog')
+        log.get_by_role('button', name='Deny').click()
+        expect(log.get_by_role('status')).to_contain_text('Approval service is unavailable')
+        log.get_by_role('button', name='Deny').click()
+        expect(log.get_by_role('status')).to_have_text('Denied')
+        expect(log.get_by_role('button', name='Approve')).to_have_count(0)
+        assert decisions == [{'approved': False}, {'approved': False}]
+        page.evaluate('stopApproval()')
+        expect(log.get_by_role('button', name='Deny')).to_be_disabled()
+        expect(log.get_by_role('status').last).to_have_text('Request stopped.')
+        print('PASS: Code and Design approval controls show errors, allow retries and stop with their run')
+    finally:
+        page.unroute(endpoint, route_approval)
+
+
+def verify_workspace_reply_limits(page, url):
+    page.goto(url)
+    page.set_content('<div id="budgetFixture" class="tool-tab-body"><div id="tuneFixture"></div></div>')
+    page.evaluate('''async () => {
+      const {wireWorkspaceTune} = await import('/js/features/composer/popovers.js');
+      const model = {context_window:4096, capabilities:{max_output_tokens:8192}};
+      const tune = wireWorkspaceTune(document.getElementById('tuneFixture'), () => model, new AbortController().signal,
+        {initialValues:{tokens:'8192', temperature:null, effort:'none', style:'normal'}});
+      window.useSeparateOutput = () => {
+        model.capabilities.separate_output_budget = true;
+        tune.syncModel();
+      };
+    }''')
+    page.get_by_role('button', name='Tune', exact=True).click()
+    limit = page.locator('[data-tune="tokens"]')
+    expect(limit).to_have_attribute('max', '3839')
+    expect(limit).to_have_value('')
+    expect(page.get_by_text('Maximum within context: 3,839 tokens')).to_be_visible()
+    page.evaluate('useSeparateOutput()')
+    expect(limit).to_have_attribute('max', '8192')
+    expect(limit).to_have_value('8192')
+    expect(page.get_by_text('Model maximum: 8,192 tokens')).to_be_visible()
+    print('PASS: Additional Chat applies the shared context ceiling and restores the cap for separate budgets')
+
+
+def verify_openrouter_capability_defaults(page, url):
+    page.goto(url)
+    page.set_content('<div class="tool-tab-body"><div id="tuneFixture"></div></div>')
+    page.evaluate('''async () => {
+      const composer = await import('/js/features/composer/popovers.js');
+      const {getModelReasoningEfforts} = await import('/js/features/models/models.js');
+      const model = {provider:'openrouter', context_window:8192, capabilities:{
+        temperature_adjustable:true, max_tokens_adjustable:true, sampling_parameters:['top_p'],
+      }};
+      const tune = composer.wireWorkspaceTune(document.querySelector('#tuneFixture'), () => model,
+        new AbortController().signal, {initialValues:{tokens:'1024',temperature:0.3,effort:'none',style:'normal',sampling:{top_p:0.6}}});
+      window.setOpenRouterCapabilities = (capabilities) => {
+        model.capabilities = capabilities;
+        tune.syncModel();
+        return {
+          temperature:composer.canAdjustTemperature(model, null),
+          reply:composer.replyLimitForModel(model, 1024),
+          reasoning:getModelReasoningEfforts(model),
+        };
+      };
+    }''')
+    page.get_by_role('button', name='Tune', exact=True).press('Enter')
+    limit = page.locator('[data-tune="tokens"]')
+    temperature = page.locator('[data-tune="temperature"]')
+    expect(limit).to_have_value('1024')
+    expect(temperature).to_have_value('0.3')
+    assert page.evaluate('setOpenRouterCapabilities({reasoning:true})') == {
+        'temperature': False, 'reply': None, 'reasoning': [],
+    }
+    expect(temperature).to_be_hidden()
+    expect(limit).to_be_hidden()
+    expect(page.locator('[data-sampling="top_p"]')).to_be_hidden()
+    expect(page.get_by_text('Temperature support is unavailable in the catalog.')).to_be_visible()
+    expect(page.get_by_text('Reply limit support is unavailable in the catalog.')).to_be_visible()
+    assert page.evaluate('setOpenRouterCapabilities({temperature_adjustable:true,max_tokens_adjustable:true})') == {
+        'temperature': True, 'reply': 1024, 'reasoning': [],
+    }
+    expect(limit).to_have_value('1024')
+    expect(temperature).to_have_value('0.3')
+    print('PASS: OpenRouter Tune hides unverified controls and restores choices when support returns')
+
+
+def verify_deepseek_tune_follows_thinking_mode(page, url):
+    page.goto(url)
+    page.set_content('<div class="tool-tab-body"><div id="tuneFixture"></div></div>')
+    page.evaluate('''async () => {
+      const { canAdjustTemperature, wireWorkspaceTune, samplingForModel } = await import('/js/features/composer/popovers.js');
+      const { modelSupportsChatTools } = await import('/js/features/models/models.js');
+      const model = {provider:'deepseek', context_window:1048576, capabilities:{
+        reasoning:true, reasoning_efforts:['low','high','max','off'],
+        temperature_adjustable:true, max_tokens_adjustable:true, max_output_tokens:393216,
+        tools:true, chat_tools_requires_reasoning_off:true, sampling_requires_reasoning_off:true,
+        sampling_parameters:['presence_penalty','frequency_penalty'], thinking_top_p_min:0.95,
+      }};
+      const tune = wireWorkspaceTune(document.querySelector('#tuneFixture'), () => model,
+        new AbortController().signal, {initialValues:{tokens:'4096',temperature:0,effort:'none',style:'normal',
+          sampling:{top_p:0.8,presence_penalty:0}}});
+      window.changeToDeepSeekPro = () => {
+        model.capabilities.sampling_parameters.push('top_p');
+        model.capabilities.thinking_top_p_min = null;
+        tune.syncModel();
+      };
+      window.readDeepSeekTune = () => {
+        const { sampling, effort } = tune.read();
+        return { tools:modelSupportsChatTools(model, effort), sampling:samplingForModel(model, sampling, effort) };
+      };
+      window.canReuseOffForThinkingOnlyModel = () => canAdjustTemperature({provider:'fixture',capabilities:{
+        reasoning_efforts:['high'],temperature_adjustable:true,sampling_requires_reasoning_off:true,
+      }}, 'off');
+    }''')
+    page.get_by_role('button', name='Tune', exact=True).press('Enter')
+    thinking = page.locator('[data-tune="effort"]')
+    temperature = page.locator('[data-tune="temperature"]')
+    top_p = page.locator('[data-sampling="top_p"]')
+    presence = page.locator('[data-sampling="presence_penalty"]')
+    expect(page.locator('[data-tune="tokens"]')).to_have_value('4096')
+    expect(temperature).to_be_hidden()
+    expect(presence).to_be_hidden()
+    expect(top_p).to_be_visible()
+    expect(top_p).to_have_attribute('min', '0.95')
+    expect(top_p).to_have_value('')
+    assert page.evaluate('readDeepSeekTune()') == {'tools': False, 'sampling': {}}
+    assert not page.evaluate('canReuseOffForThinkingOnlyModel()')
+    top_p.fill('0.97')
+    assert page.evaluate('readDeepSeekTune()') == {'tools': False, 'sampling': {'top_p': 0.97}}
+    thinking.select_option('off')
+    expect(temperature).to_have_value('0')
+    expect(presence).to_have_value('0')
+    expect(top_p).to_be_hidden()
+    assert page.evaluate('readDeepSeekTune()') == {'tools': True, 'sampling': {'presence_penalty': 0}}
+    page.evaluate('changeToDeepSeekPro()')
+    expect(top_p).to_have_attribute('min', '0')
+    expect(top_p).to_have_value('0.97')
+    thinking.select_option('max')
+    expect(temperature).to_be_hidden()
+    expect(top_p).to_be_hidden()
+    assert page.evaluate('readDeepSeekTune()') == {'tools': False, 'sampling': {}}
+    print('PASS: DeepSeek Tune applies the active thinking mode and preserves settings between models')
+
+
+def verify_mistral_tune_profiles(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div style="position:absolute;top:60vh;left:20px" class="composer-popover-wrap">
+          <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
+        </div>
+        <div id="mistralWorkspace" class="tool-tab-body" style="left:60%">
+          <div id="tuneFixture"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      const composer = await import('/js/features/composer/popovers.js');
+      const core = await import('/js/core/state.js');
+      const sampling = ['top_p','top_k','frequency_penalty','presence_penalty'];
+      const shared = {temperature_adjustable:true, max_tokens_adjustable:true,
+        greedy_requires_full_top_p:true, sampling_parameters:sampling};
+      const model = {id:'mistral::mistral/mistral-large-4-0', provider:'mistral', context_window:1000000,
+        capabilities:{...shared, reasoning_efforts:['low','medium','high']}};
+      core.setSelectedModel(model);
+      core.setTemperature(0.4);
+      composer.initPopovers();
+      const workspace = composer.wireWorkspaceTune(document.querySelector('#tuneFixture'), () => model,
+        new AbortController().signal, {initialValues:{
+          tokens:'4096',temperature:0.4,effort:'none',style:'normal',sampling:{},
+        }});
+      window.switchMistralToSmall = () => {
+        model.capabilities = {...shared, reasoning_efforts:['high','off']};
+        core.setSelectedModel({...model});
+        workspace.syncModel();
+      };
+      window.switchMistralToUnverified = () => {
+        model.capabilities = {reasoning:true};
+        core.setSelectedModel({...model});
+        workspace.syncModel();
+      };
+    }''')
+
+    pinned = page.locator('#tunePopover')
+    extra = page.locator('#mistralWorkspace .workspace-tune-panel')
+    for button, panel in [(page.locator('#tuneBtn'), pinned), (page.locator('#tuneFixture > button'), extra)]:
+        button.press('Enter')
+        depth = panel.locator('[data-tune="effort"], #tuneEffort')
+        expect(depth.locator('option')).to_have_text(['Auto', 'Low', 'Medium', 'High'])
+        top_p = panel.locator('[data-sampling="top_p"]')
+        top_p.fill('0.75')
+        temperature = panel.locator('[data-tune="temperature"]')
+        temperature.press('Home')
+        expect(top_p).to_have_value('')
+        expect(top_p).to_have_attribute('min', '1')
+        expect(top_p).to_have_accessible_description(re.compile(r'Top-p must be 1 at temperature 0\.$'))
+        temperature.press('ArrowRight')
+        expect(top_p).to_have_value('0.75')
+        expect(panel.locator('[data-sampling="top_k"]')).to_be_visible()
+        expect(panel.locator('[data-sampling="repeat_penalty"]')).to_be_hidden()
+        temperature.press('Escape')
+
+    page.evaluate('switchMistralToSmall()')
+    page.locator('#tuneBtn').press('Enter')
+    expect(pinned.locator('#tuneEffort option')).to_have_text(['Auto', 'High', 'Off'])
+    page.evaluate('switchMistralToUnverified()')
+    expect(pinned.locator('#tuneEffort')).to_be_hidden()
+    expect(pinned.locator('[data-tune="temperature"]')).to_be_hidden()
+    expect(pinned.locator('#tuneTokens')).to_be_hidden()
+    expect(pinned.locator('[data-sampling="top_p"]')).to_be_hidden()
+    print('PASS: both Tune panels use the Mistral capability profile and keep Top-p compatible with temperature zero')
+
+
+def verify_diagnostics_preview(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="doctorFixture"></main>')
+    page.evaluate('''async () => {
+      const realFetch = window.fetch;
+      window.doctorRequests = [];
+      window.copiedDiagnostic = null;
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+        writeText: async (value) => { window.copiedDiagnostic = value; },
+      }});
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname;
+        doctorRequests.push(path);
+        if (path.endsWith('/health')) return Promise.resolve(Response.json({
+          app: 'person@example.test', version: '1.4.2', api_version: 'private-endpoint',
+          ollama: 'Failure from https://host.invalid/private', database: 'local-user/private-db.sqlite',
+        }));
+        if (path.endsWith('/providers')) return Promise.resolve(Response.json([
+          {state: 'online', label: 'private-provider-account'},
+          {state: 'local', label: 'local-machine-name'}, {state: 'offline'},
+        ]));
+        return realFetch(url, options);
+      };
+      const {renderDoctor} = await import('/js/features/home/home.js');
+      await renderDoctor(document.querySelector('#doctorFixture'));
+    }''')
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 640})
+    try:
+        review = page.get_by_role('button', name='Review diagnostics')
+        review.press('Enter')
+        dialog = page.get_by_role('dialog', name='Diagnostics preview')
+        expect(dialog.get_by_role('button', name='Close')).to_be_focused()
+        preview = dialog.locator('pre').text_content()
+        report = json.loads(preview)
+        assert set(report) == {'app', 'version', 'api_version', 'checks', 'providers'}
+        assert report['version'] == '1.4.2' and report['api_version'] == 'unknown'
+        assert report['providers'] == {'online': 1, 'local': 1}
+        assert all(set(check) == {'name', 'status'} for check in report['checks'])
+        assert not any(value in preview for value in (
+            'person@example.test', 'private-provider-account', 'private-db.sqlite',
+            'local-machine-name', 'https://host.invalid', 'private-endpoint',
+        ))
+        assert page.evaluate('copiedDiagnostic') is None
+        assert dialog.evaluate('(node) => node.scrollWidth <= node.clientWidth + 1')
+        dialog.get_by_role('button', name='Copy diagnostics').press('Enter')
+        expect(dialog.get_by_role('status')).to_have_text('Diagnostics copied.')
+        assert page.evaluate('copiedDiagnostic') == preview
+        with page.expect_download() as event:
+            dialog.get_by_role('button', name='Download JSON').press('Enter')
+        assert event.value.suggested_filename == 'sangam-diagnostics.json'
+        assert event.value.path().read_text(encoding='utf-8') == preview
+        assert page.evaluate('doctorRequests') == ['/api/health', '/api/providers']
+        page.keyboard.press('Escape')
+        expect(review).to_be_focused()
+    finally:
+        page.set_viewport_size(viewport)
+    print('PASS: Doctor previews identical redacted diagnostics for clipboard and JSON download at 320 pixels')
+
+
+def verify_groq_tune_profiles(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
+          <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
+        </div>
+        <div class="tool-tab-body" style="left:60%"><div id="tuneFixture"></div></div>''')
+    page.evaluate('''async () => {
+      const composer = await import('/js/features/composer/popovers.js');
+      const core = await import('/js/core/state.js');
+      const model = {id:'groq::groq/openai/gpt-oss-20b', provider:'groq', context_window:131072,
+        capabilities:{reasoning_efforts:['low','medium','high'], temperature_adjustable:true,
+          max_tokens_adjustable:true, max_output_tokens:65536, sampling_parameters:['top_p']}};
+      core.setSelectedModel(model);
+      core.setTemperature(0.25);
+      composer.initPopovers();
+      composer.wireWorkspaceTune(document.querySelector('#tuneFixture'), () => model,
+        new AbortController().signal, {initialValues:{
+          tokens:'auto',temperature:0.25,effort:'none',style:'normal',sampling:{},
+        }});
+    }''')
+    for button, panel in [
+        (page.locator('#tuneBtn'), page.locator('#tunePopover')),
+        (page.locator('#tuneFixture > button'), page.locator('.workspace-tune-panel')),
+    ]:
+        button.press('Enter')
+        depth = panel.locator('[data-tune="effort"], #tuneEffort')
+        expect(depth.locator('option')).to_have_text(['Auto', 'Low', 'Medium', 'High'])
+        depth.select_option('high')
+        limit_select = panel.locator('#tuneTokens')
+        if limit_select.count():
+            expect(limit_select.locator('option').last).to_have_text('65,536 (maximum)')
+        else:
+            expect(panel.locator('[data-tune="tokens"]')).to_have_attribute('max', '65536')
+        temperature = panel.locator('[data-tune="temperature"]')
+        temperature.press('Home')
+        top_p = panel.locator('[data-sampling="top_p"]')
+        top_p.fill('0.75')
+        expect(top_p).to_have_value('0.75')
+        for field in ('top_k', 'frequency_penalty', 'presence_penalty', 'repeat_penalty'):
+            expect(panel.locator(f'[data-sampling="{field}"]')).to_be_hidden()
+        top_p.press('Escape')
+        expect(button).to_be_focused()
+    print('PASS: both Tune panels apply the Groq GPT-OSS effort choices, output cap and Top-p only')
+
+
+def verify_live_activity(page, url):
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    requests = []
+    server_runs = [
+        {'run_id': 'ongoing', 'title': 'Server review', 'kind': 'agent', 'state': 'running', 'progress': 0.25},
+        {'run_id': 'finished', 'title': 'Finished review', 'kind': 'agent', 'state': 'succeeded'},
+    ]
+    route_pattern = '**/api/runs/live**'
+    history_requests = []
+    history_failures = {'q=missing', 'offset=50'}
+    pending_history = []
+    detail_requests = []
+    history_pattern = '**/api/runs?*'
+    detail_pattern = '**/api/runs/history-one'
+    workflow_pattern = '**/api/workflow-runs?*'
+
+    def route_live(route):
+        assert route.request.url.endswith('/runs/live?active_only=true')
+        requests.append(route.request.url)
+        route.fulfill(json={'runs': server_runs})
+
+    def route_history(route):
+        history_requests.append(route.request.url)
+        if 'q=queued-' in route.request.url:
+            pending_history.append(route)
+            return
+        failure = next((query for query in history_failures if query in route.request.url), None)
+        if failure:
+            history_failures.remove(failure)
+            route.fulfill(status=503, json={'detail': 'History fixture unavailable'})
+            return
+        run = {'id': 'history-one', 'title': 'Completed Review', 'kind': 'agent', 'status': 'done',
+               'created_at': '2026-11-16T18:00:00', 'tokens': 12}
+        if 'q=missing' in route.request.url:
+            route.fulfill(json={'runs': [], 'pagination': {'total': 0}})
+        elif 'offset=50' in route.request.url:
+            route.fulfill(json={'runs': [{**run, 'title': 'Earlier Review'}], 'pagination': {'total': 51}})
+        else:
+            route.fulfill(json={'runs': [run], 'pagination': {'total': 51}})
+
+    def route_details(route):
+        detail_requests.append(route.request.url)
+        if len(detail_requests) == 1:
+            route.fulfill(status=503, json={'detail': 'Details fixture unavailable'})
+        else:
+            route.fulfill(json={'steps': [{'name': 'Reviewed <draft>', 'status': 'done', 'input': 'fixture-hidden-input'}],
+                                'model': 'fixture::model'})
+
+    page.route(route_pattern, route_live)
+    page.route(history_pattern, route_history)
+    page.route(detail_pattern, route_details)
+    page.route(workflow_pattern, lambda route: route.fulfill(json={
+        'runs': [{'id': 'wfr-recent', 'workflow_name': 'Recent workflow', 'status': 'succeeded'}],
+    }))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            window.activityJobs = await import('/js/core/jobs.js');
+            const original = window.setInterval;
+            const originalClear = window.clearInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        live = page.get_by_role('region', name='Live runs')
+        expect(live.get_by_role('progressbar', name='Progress for Server review')).to_have_attribute('value', '0.25')
+        expect(live.get_by_text('Finished review')).to_have_count(0)
+        expect(page.get_by_role('region', name='Workflow runs')).to_contain_text('Recent workflow')
+        page.evaluate('''() => {
+            window.localActivity = activityJobs.startJob({kind:'research', title:'Local review'});
+            activityJobs.updateJob(localActivity, {status:'needs-you', progress:0.5});
+        }''')
+        expect(live.get_by_text('needs attention', exact=True)).to_be_visible()
+        expect(live.get_by_role('progressbar', name='Progress for Local review')).to_have_attribute('value', '0.5')
+        server_runs[0]['progress'] = 0.75
+        page.evaluate('activityTick()')
+        expect(live.get_by_role('progressbar', name='Progress for Server review')).to_have_attribute('value', '0.75')
+        assert len(requests) == 2
+        history = page.get_by_role('region', name='Run history', exact=True)
+        expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
+        expect(history.locator('time')).to_have_attribute('datetime', '2026-11-16T18:00:00.000Z')
+        assert not detail_requests
+        summary = history.locator('summary[aria-label="Details for Completed Review"]')
+        summary.press('Enter')
+        expect(history).to_contain_text('Details fixture unavailable')
+        history.get_by_role('button', name='Retry run details').press('Enter')
+        expect(summary).to_be_focused()
+        expect(history).to_contain_text('Reviewed <draft> · done')
+        expect(history).not_to_contain_text('fixture-hidden-input')
+        history.get_by_role('button', name='Next runs').press('Enter')
+        retry = history.get_by_role('button', name='Retry run history')
+        expect(history.get_by_role('status')).to_contain_text('Showing the previous results.')
+        expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
+        expect(history.get_by_text('Reviewed <draft> · done', exact=True)).to_be_visible()
+        expect(retry).to_be_focused()
+        retry.press('Enter')
+        expect(history).to_contain_text('Earlier Review')
+        expect(history).to_be_focused()
+        assert history_requests[-1] == history_requests[-2]
+        history.get_by_role('button', name='Previous runs').press('Enter')
+        expect(history).to_contain_text('Completed Review')
+        query = page.get_by_role('searchbox', name='Search run title')
+        query.fill('missing')
+        query.press('Enter')
+        expect(history.get_by_role('status')).to_contain_text('Showing the previous results.')
+        expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
+        expect(history.get_by_role('navigation', name='Run history pages')).to_be_hidden()
+        expect(query).to_have_value('missing')
+        expect(query).to_be_focused()
+        retry.press('Enter')
+        expect(history).to_contain_text('No runs match this search.')
+        expect(history).to_be_focused()
+        assert history_requests[-1] == history_requests[-2]
+        assert history_requests[-1].endswith('/runs?limit=50&q=missing')
+        page.get_by_role('button', name='Clear search').click()
+        expect(query).to_have_value('')
+        expect(history).to_contain_text('Completed Review')
+        with page.expect_request(lambda request: request.url.endswith('/runs?limit=50&q=queued-review')):
+            query.fill('queued-review')
+            query.press('Enter')
+        summary.focus()
+        expect(summary).to_be_focused()
+        pending_history.pop(0).fulfill(json={'runs': [
+            {'id': 'history-one', 'title': 'Renamed Review', 'kind': 'agent', 'status': 'done'},
+        ], 'pagination': {'total': 1}})
+        renamed = history.locator('summary[aria-label="Details for Renamed Review"]')
+        expect(renamed).to_be_focused()
+        with page.expect_request(lambda request: request.url.endswith('/runs?limit=50&q=queued-empty')):
+            query.fill('queued-empty')
+            query.press('Enter')
+        renamed.focus()
+        expect(renamed).to_be_focused()
+        pending_history.pop(0).fulfill(json={'runs': [], 'pagination': {'total': 0}})
+        expect(history).to_contain_text('No runs match this search.')
+        expect(history).to_be_focused()
+        print('PASS: Activity searches and pages run history, retries details and keeps raw step input out of the UI')
+        print('PASS: Run history preserves failed results, retries the same request, and safely restores focus after updates')
+        page.locator('#activityTest').evaluate('(el) => { el.hidden = true; }')
+        page.evaluate('activityTick()')
+        assert len(requests) == 2
+        page.evaluate('disposeActivity(); activityJobs.finishJob(localActivity);')
+        assert page.evaluate('activityCleared')
+        print('PASS: Activity follows server progress and local jobs, skips hidden polling, and disposes its timer')
+    finally:
+        page.unroute(route_pattern, route_live)
+        page.unroute(history_pattern, route_history)
+        page.unroute(detail_pattern, route_details)
+        page.unroute(workflow_pattern)
+
+
+def verify_service_settings_actions(page, url):
+    page.goto(url)
+    page.set_content('<main id="connections-test"></main><main id="gateway-test"></main>')
+    page.evaluate('''async () => {
+        const {renderConnectorsSection, renderGatewaySection} = await import('/js/features/settings/sections.js');
+        window.serviceCalls = [];
+        window.fetch = (url, options = {}) => new Promise(resolve => serviceCalls.push({
+            path:new URL(url).pathname, method:options.method || 'GET',
+            body:options.body && JSON.parse(options.body), resolve,
+        }));
+        window.finishService = (path, method, data, status=200) => serviceCalls
+            .filter(call => call.path.endsWith(path) && call.method === method).at(-1)
+            .resolve(new Response(JSON.stringify(data), {status}));
+        window.connections = document.querySelector('#connections-test');
+        renderConnectorsSection(connections);
+        renderGatewaySection(document.querySelector('#gateway-test'));
+    }''')
+    connections = page.locator('#connections-test')
+    status = connections.locator('[data-conn-status]')
+    page.evaluate("finishService('/connectors', 'GET', {}, 503)")
+    expect(status).to_have_text('Could not load connected services.')
+    connections.get_by_role('button', name='Retry loading services').press('Enter')
+    expect(status).to_be_focused()
+    page.evaluate('''finishService('/connectors', 'GET', {connectors:[
+        {name:'calendar',label:'Calendar',connected:true,configured:true},
+        {name:'drive',label:'Drive',connected:true,configured:true},
+    ]})''')
+    calendar = connections.get_by_role('group', name='Calendar')
+    drive = connections.get_by_role('group', name='Drive')
+    calendar.get_by_role('button', name='Disconnect Calendar').click()
+    drive.get_by_role('button', name='Disconnect Drive').press('Enter')
+    wrap = connections.locator('.sp-custom-section')
+    expect(wrap).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("finishService('/calendar', 'DELETE', {detail:'Fixture rejection'}, 503)")
+    expect(status).to_contain_text('Could not disconnect Calendar')
+    expect(calendar.get_by_role('button', name='Disconnect Calendar')).to_be_enabled()
+    expect(wrap).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("finishService('/drive', 'DELETE', {})")
+    page.wait_for_function("serviceCalls.filter(call => call.path.endsWith('/connectors')).length === 3")
+    page.evaluate('''finishService('/connectors', 'GET', {connectors:[
+        {name:'calendar',label:'Calendar',connected:true,configured:true},
+        {name:'drive',label:'Drive',connected:false,configured:true},
+    ]})''')
+    expect(drive.get_by_role('button', name='Connect Drive')).to_be_enabled()
+    expect(wrap).not_to_have_attribute('data-workspace-pending-action', '')
+    drive.get_by_role('button', name='Connect Drive').click()
+    page.evaluate('connections.hidden = true')
+    page.evaluate("finishService('/drive/authorize', 'GET', {authorize_url:new URL('/unexpected', location.href).href})")
+    expect(status).to_contain_text('Select Connect to continue with Drive')
+    assert page.url == url
+    page.evaluate('connections.hidden = false')
+    expect(drive.get_by_role('button', name='Connect Drive')).to_be_enabled()
+    print('PASS: Connected services offer keyboard retry, track individual disconnects, and keep late redirects in their own view')
+
+    gateway = page.locator('#gateway-test')
+    endpoint = gateway.get_by_role('textbox', name='Smart gateway endpoint')
+    key = gateway.get_by_label('Smart gateway API key')
+    endpoint.fill('https://example.test/v1')
+    key.fill('first-fixture-key')
+    gateway.get_by_role('button', name='Save', exact=True).click()
+    expect(gateway.locator('.sp-custom-section')).to_have_attribute('data-workspace-pending-action', '')
+    expect(gateway.get_by_role('button', name='Sync models')).to_be_disabled()
+    endpoint.fill('https://example.test/new/v1')
+    key.fill('later-fixture-key')
+    page.evaluate("finishService('/gateway/status', 'GET', {endpoint:'https://example.test/old/v1'})")
+    page.evaluate("finishService('/gateway/config', 'POST', {})")
+    page.wait_for_function("serviceCalls.filter(call => call.path.endsWith('/gateway/status')).length === 2")
+    page.evaluate("finishService('/gateway/status', 'GET', {endpoint:'https://example.test/v1', has_key:true})")
+    expect(endpoint).to_have_value('https://example.test/new/v1')
+    expect(key).to_have_value('later-fixture-key')
+    expect(gateway.locator('.sp-custom-section')).to_have_attribute('data-workspace-draft', 'true')
+    expect(gateway.locator('.sp-custom-section')).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(gateway.get_by_role('button', name='Sync models')).to_be_enabled()
+    print('PASS: Gateway saves protect later endpoint and key edits and keep syncing behind the submitted configuration')
+
+
+def verify_devices_drafts(page, url):
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+        const tabs = await import('/js/features/tabs/tabs.js');
+        const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+        const {setSetting} = await import('/js/shared/settings_store.js');
+        setSetting('LAN_ENABLED', true);
+        window.SangamQR = { drawToCanvas: () => true };
+        const response = (data, status = 200) => new Response(JSON.stringify(data), {status});
+        window.deviceWrites = [];
+        window.fetch = (url, options = {}) => {
+            const path = new URL(url).pathname;
+            if (options.method === 'POST' || options.method === 'DELETE') {
+                return new Promise(resolve => deviceWrites.push({
+                    path, body: options.body && JSON.parse(options.body),
+                    finish: (data, status) => resolve(response(data, status)),
+                }));
+            }
+            if (path.endsWith('/devices')) {
+                return Promise.resolve(response({devices:[{id:'existing',device_name:'Existing phone'}]}));
+            }
+            return Promise.resolve(response({}));
+        };
+        tabs.initTabs();
+        tabs.registerTabRenderer('settings', renderSettingsPage);
+        tabs.openToolTab('settings');
+    }''')
+    nav = page.get_by_role('navigation', name='Settings categories')
+    devices = nav.get_by_role('button', name='Devices')
+    general = nav.get_by_role('button', name='General', exact=True)
+    devices.click()
+    section = page.locator('[data-devices-section]')
+    name = section.get_by_role('textbox', name='Device name')
+    start = section.get_by_role('button', name='Pair a new device')
+    close = page.locator('#toolViewClose')
+    name.fill('Draft phone')
+    expect(section).to_have_attribute('data-workspace-draft', 'true')
+    general.click()
+    expect(name).to_be_hidden()
+    devices.click()
+    expect(name).to_have_value('Draft phone')
+    name.press('Enter')
+    page.wait_for_function('deviceWrites.length === 1')
+    assert page.evaluate('deviceWrites[0].body') == {'device_name': 'Draft phone'}
+    expect(start).to_be_disabled()
+    expect(section.get_by_role('button', name='Revoke', exact=True)).to_be_disabled()
+    prompts = []
+
+    def cancel_close(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', cancel_close)
+    close.click()
+    assert 'unsaved workspace changes' in prompts[-1]
+    assert 'submitted server requests running' in prompts[-1]
+    name.fill('Newer phone draft')
+    page.evaluate("deviceWrites[0].finish({detail:'Pairing unavailable'}, 503)")
+    expect(start).to_be_enabled()
+    expect(name).to_have_value('Newer phone draft')
+    expect(section).to_have_attribute('data-workspace-draft', 'true')
+    start.click()
+    page.wait_for_function('deviceWrites.length === 2')
+    general.click()
+    page.evaluate('''deviceWrites[1].finish({
+        code:'123456', expires_at:new Date(Date.now() + 300000).toISOString(),
+        lan_url:'https://example.test:8001', payload:'{"fingerprint":""}',
+    })''')
+    expect(section).to_have_attribute('data-workspace-draft', 'false')
+    expect(section.locator('[data-device-status]')).to_be_empty()
+    devices.click()
+    expect(section.locator('[data-pair-code]')).to_have_text('123456')
+    expect(name).to_have_value('Newer phone draft')
+    section.get_by_role('button', name='Revoke', exact=True).click()
+    page.wait_for_function('deviceWrites.length === 3')
+    general.click()
+    page.once('dialog', cancel_close)
+    close.click()
+    assert 'submitted server requests running' in prompts[-1]
+    assert 'unsaved workspace changes' not in prompts[-1]
+    page.evaluate('deviceWrites[2].finish({})')
+    expect(section.locator('[data-device-status]')).to_be_empty()
+    close.click()
+    expect(section).to_have_count(0)
+    print('PASS: Devices retain pairing drafts and live codes across Settings navigation and warn while server actions are pending')
+
+
+def verify_model_fit_recovery(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="fit-test"></main>')
+    page.evaluate('''async () => {
+        const {renderModelFitSection} = await import('/js/features/create/fit.js');
+        window.modelCalls = [];
+        window.fetch = (url, options = {}) => new Promise(resolve => modelCalls.push({
+            path:new URL(url).pathname, method:options.method || 'GET',
+            body:options.body && JSON.parse(options.body), resolve,
+        }));
+        window.finishModel = (index, data, status=200) => modelCalls[index]
+            .resolve(new Response(JSON.stringify(data), {status}));
+        renderModelFitSection(document.querySelector('#fit-test'));
+    }''')
+    fit = page.locator('.fit-section')
+    page.evaluate("finishModel(0, {detail:'Fixture unavailable'}, 503)")
+    fit.get_by_role('button', name='Retry hardware check').press('Enter')
+    page.evaluate("finishModel(1, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
+    expect(fit.locator('[data-fit-hardware]')).to_contain_text('RAM 8 GB · VRAM unknown')
+    expect(fit.get_by_role('combobox', name='Use case')).to_be_focused()
+    recommend = fit.get_by_role('button', name='Recommend models')
+    recommend.press('Enter')
+    fit.get_by_role('combobox', name='Use case').select_option('code')
+    recommend.press('Enter')
+    assert page.evaluate('modelCalls[3].body.use_case') == 'code'
+    page.evaluate("finishModel(3, {recommendations:[]})")
+    page.evaluate("finishModel(2, {recommendations:[{name:'Earlier recommendation'}]})")
+    expect(fit.locator('[data-fit-recommend-status]')).to_have_text('No models match those filters.')
+    expect(fit).not_to_contain_text('Earlier recommendation')
+    benchmark_model = fit.get_by_role('textbox', name='Benchmark model')
+    benchmark_model.fill('ollama:fixture')
+    benchmark_model.press('Enter')
+    expect(fit).to_have_attribute('data-workspace-pending-action', '')
+    assert page.evaluate('modelCalls[4].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
+    benchmark_model.fill('ollama:next')
+    page.evaluate("""finishModel(4, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
+        tokens:4,token_source:'provider-usage'})""")
+    expect(fit.locator('[data-fit-bench-out]')).to_contain_text('ollama:fixture · First text 0.1s')
+    expect(benchmark_model).to_have_value('ollama:next')
+    expect(fit).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(fit).to_have_attribute('data-workspace-draft', 'true')
+    model = fit.get_by_role('textbox', name='Ollama model')
+    model.fill('fixture:latest')
+    pull = fit.get_by_role('button', name='Pull model')
+    pull.press('Enter')
+    expect(pull).to_be_disabled()
+    assert page.evaluate('modelCalls[5].body.model') == 'fixture:latest'
+    page.evaluate("finishModel(5, {id:'fixture-id',status:'pulling'}, 202)")
+    page.wait_for_function('modelCalls.length === 7')
+    page.evaluate("finishModel(6, {detail:'Fixture status unavailable'}, 503)")
+    expect(fit).to_have_attribute('data-workspace-pending-action', '')
+    expect(fit.get_by_role('button', name='Delete model')).to_be_disabled()
+    retry = fit.get_by_role('button', name='Retry download status')
+    retry.press('Enter')
+    assert page.evaluate('modelCalls[7].path.endsWith("/pulls/fixture-id")')
+    page.evaluate("finishModel(7, {status:'success'})")
+    expect(pull).to_be_focused()
+    expect(fit.locator('[data-fit-ollama-out]')).to_have_text('fixture:latest downloaded.')
+    expect(fit).not_to_have_attribute('data-workspace-pending-action', '')
+    assert page.evaluate("modelCalls.filter(call => call.method === 'POST' && call.path.endsWith('/pull')).length") == 1
+    delete = fit.get_by_role('button', name='Delete model')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    delete.press('Enter')
+    assert page.evaluate('modelCalls.length') == 8
+    page.once('dialog', lambda dialog: dialog.accept())
+    delete.press('Enter')
+    assert page.evaluate('modelCalls[8].method') == 'DELETE'
+    page.evaluate("finishModel(8, {deleted:true})")
+    expect(fit.locator('[data-fit-ollama-out]')).to_have_text('Deleted fixture:latest.')
+    print('PASS: Model Fit tracks submitted benchmarks, retries the existing download and confirms removal')
+
+
+def verify_writing_preview_ordering(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip" role="tablist"><div id="mainTab" role="tab" data-tab-id="main">Chat</div>
+        <div id="toolTabList"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
+        <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+    page.evaluate('''async () => {
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        const {renderQualityPreview} = await import('/js/features/settings/sections.js');
+        window.checkCalls = [];
+        window.fetch = (url, options) => new Promise(resolve => {
+            checkCalls.push({ path:new URL(url).pathname, body:JSON.parse(options.body), signal:options.signal, resolve });
+        });
+        window.finishCheck = (index, data, status=200) => checkCalls[index]
+            .resolve(new Response(JSON.stringify(data), {status}));
+        tabs.initTabs();
+        tabs.registerTabRenderer('settings', renderQualityPreview);
+        tabs.showTool('settings');
+    }''')
+    settings = page.locator('#tabbody-tool-settings')
+    settings_tab = page.locator('[data-tab-id="tool-settings"]')
+    text = settings.get_by_role('textbox', name='Text to preview')
+    status = settings.get_by_role('status')
+    preview = settings.get_by_role('button', name='Preview cleanup')
+    lint = settings.get_by_role('button', name='Lint text')
+    preview.press('Enter')
+    expect(status).to_have_text('Enter text to check.')
+    expect(text).to_be_focused()
+    text.fill('\n\nOriginal cliché')
+    expect(settings_tab).to_have_attribute('data-unsaved-workspace', '')
+    preview.press('Enter')
+    assert page.evaluate('checkCalls[0].body.text') == '\n\nOriginal cliché'
+    lint.press('Enter')
+    assert page.evaluate('checkCalls[0].signal.aborted')
+    page.evaluate("finishCheck(1, {issues:[{rule:'repeat',line:3,quote:'<b>phrase</b>'}]})")
+    expect(status).to_have_text('One possible lint issue found.')
+    page.evaluate("finishCheck(0, {cleaned:'Obsolete result'})")
+    expect(settings.locator('[data-qp-out]')).not_to_contain_text('Obsolete result')
+    expect(settings.locator('[data-qp-out]')).to_contain_text('<b>phrase</b>')
+    expect(settings.locator('[data-qp-out] b')).to_have_count(0)
+    preview.press('Enter')
+    text.fill('Later draft')
+    assert page.evaluate('checkCalls[2].signal.aborted')
+    page.evaluate("finishCheck(2, {cleaned:'Another obsolete result'})")
+    expect(settings.locator('[data-qp-out]')).to_be_empty()
+    preview.press('Enter')
+    page.evaluate("finishCheck(3, {detail:'Fixture error'}, 503)")
+    expect(status).to_contain_text('Fixture error')
+    retry = settings.get_by_role('button', name='Retry check')
+    retry.press('Enter')
+    assert page.evaluate('checkCalls[4].body.text') == 'Later draft'
+    page.evaluate("finishCheck(4, {cleaned:'Edited draft'})")
+    expect(preview).to_be_focused()
+    expect(settings.locator('[data-qp-out] pre')).to_have_text('Edited draft')
+    page.locator('#mainTab').click()
+    settings_tab.click()
+    expect(text).to_have_value('Later draft')
+    dialogs = []
+
+    def keep_draft(dialog):
+        dialogs.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', keep_draft)
+    page.locator('#toolViewClose').press('Enter')
+    assert dialogs and 'discard unsaved workspace changes' in dialogs[0].lower()
+    expect(text).to_have_value('Later draft')
+    print('PASS: Writing preview preserves exact input, ignores stale results, supports retry and protects its draft')
+
+
+def verify_privacy_overview(page, url):
+    page.goto(url)
+    page.set_content('<main id="privacyTest"></main>')
+    requests = []
+    fixtures = {
+        '/api/projects?archived=false': {'projects': [{'name': 'Current project'}]},
+        '/api/projects?archived=true': {'projects': [{'name': 'Archived project'}]},
+        '/api/connectors': {'connectors': [
+            {'name': 'calendar', 'label': 'Fixture Calendar', 'connected': True},
+            {'name': 'drive', 'label': 'Disconnected fixture', 'connected': False},
+        ]},
+        '/api/settings/providers': [
+            {'label': 'Fixture Provider', 'linked': True, 'masked_key': 'fixture-masked-key-marker'},
+        ],
+        '/api/privacy/archive-review': {'conversations': [
+            {'id': '000000004242', 'title': 'Archived <review>', 'project_name': 'Fixture Project',
+             'archived_at': '2026-10-01T00:00:00+00:00', 'review_at': '2026-11-01T00:00:00+00:00'},
+        ]},
+    }
+
+    def serve_privacy(route):
+        path = route.request.url.split('/api/', 1)[-1]
+        path = f'/api/{path}'
+        assert route.request.method == 'GET'
+        requests.append(path)
+        if path == '/api/privacy/archive-review' and requests.count(path) == 1:
+            route.fulfill(status=503, json={'detail': 'Archive fixture unavailable'})
+            return
+        if path == '/api/memory/stats':
+            if requests.count(path) == 1:
+                route.fulfill(status=503, json={'detail': 'Fixture failure'})
+            else:
+                route.fulfill(json={'total': 3, 'by_kind': {'fact': 2}})
+            return
+        route.fulfill(json=fixtures[path])
+
+    pattern = '**/api/**'
+    page.route(pattern, serve_privacy)
+    try:
+        page.evaluate('''async () => {
+            const {initDraftRecovery} = await import('/js/features/chat/draft_recovery.js');
+            const {initDocumentDraftRecovery} = await import('/js/features/create/document_drafts.js');
+            const {renderPrivacySection} = await import('/js/features/settings/privacy.js');
+            initDraftRecovery('privacy-fixture');
+            initDocumentDraftRecovery('privacy-fixture');
+            await renderPrivacySection(document.getElementById('privacyTest'));
+        }''')
+        expect(page.locator('[data-privacy-memories]')).to_have_text('Could not load memory summary.')
+        expect(page.locator('[data-privacy-current]')).to_contain_text('Current project')
+        expect(page.locator('[data-privacy-archived]')).to_contain_text('Archived project')
+        expect(page.locator('[data-privacy-connectors]')).to_contain_text('Fixture Calendar')
+        expect(page.locator('[data-privacy-connectors]')).not_to_contain_text('Disconnected fixture')
+        expect(page.locator('[data-privacy-providers]')).to_contain_text('Fixture Provider')
+        expect(page.locator('#privacyTest')).not_to_contain_text('fixture-masked-key-marker')
+        assert '/api/privacy/archive-review' not in requests
+        page.get_by_text('Review archived conversations', exact=True).press('Enter')
+        expect(page.get_by_text('Could not load archive review.')).to_be_visible()
+        page.get_by_role('button', name='Refresh archive review').press('Enter')
+        expect(page.get_by_role('button', name='Archived <review>')).to_be_visible()
+        expect(page.get_by_text('Fixture Project · Review since', exact=False)).to_be_visible()
+        expect(page.locator('[data-archive-review-status]')).to_have_text('1 due for review.')
+        print('PASS: the archive review loads on request, retries failures and lists only metadata')
+        page.get_by_role('button', name='Refresh overview').click()
+        expect(page.locator('[data-privacy-memories]')).to_contain_text('3 saved memories on this installation')
+        assert requests.count('/api/memory/stats') == 2
+        for label, prefix in [('Chat', 'chat'), ('Documents', 'document')]:
+            checkbox = page.get_by_role('checkbox', name=f'Recover {label} drafts on reload')
+            key_count = '''(prefix) => Object.keys(sessionStorage).filter(key =>
+                key.startsWith(`sangam:${prefix}-drafts:`) && key.endsWith(':privacy-fixture')).length'''
+            checkbox.check()
+            expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+            assert page.evaluate(key_count, prefix) == 1
+            checkbox.uncheck()
+            assert page.evaluate(key_count, prefix) == 0
+        print('PASS: Privacy & Data recovers partial failures and controls account-scoped browser draft storage')
+    finally:
+        page.unroute(pattern, serve_privacy)
+
+
+def verify_settings_memory_browser(page, url):
+    page.goto(url)
+    page.set_content('<main id="memory-browser"></main>')
+    page.evaluate('''async () => {
+        const {renderMemorySection} = await import('/js/features/settings/memory-ui.js');
+        const response = (data, status = 200) => new Response(JSON.stringify(data), {status});
+        const row = {id:'record', kind:'semantic', content:'Latest memory'};
+        window.memorySearches = [];
+        window.memoryActions = {};
+        window.fetch = (url, options = {}) => {
+            const {pathname, searchParams} = new URL(url);
+            if (options.method === 'DELETE' || options.method === 'POST') {
+                return new Promise(resolve => { memoryActions[options.method] = resolve; });
+            }
+            if (pathname.endsWith('/stats')) return Promise.resolve(response({total:1, by_kind:{semantic:1}}));
+            if (!searchParams.has('q')) return Promise.resolve(response([row]));
+            return new Promise(resolve => memorySearches.push({
+                query: searchParams.get('q'),
+                finish: (content) => resolve(response([{...row, content}])),
+                fail: () => resolve(response({detail:'Search unavailable'}, 503)),
+            }));
+        };
+        renderMemorySection(document.querySelector('#memory-browser'));
+        memoryActions.failDelete = () => memoryActions.DELETE(response({detail:'Could not remove'}, 503));
+        memoryActions.finishTidy = () => memoryActions.POST(response({pruned:0, decayed:0}));
+    }''')
+    host = page.locator('#memory-browser')
+    search = host.get_by_role('textbox', name='Search memories')
+    expect(host.get_by_text('Latest memory')).to_be_visible()
+    search.fill('old query')
+    page.wait_for_function('memorySearches.length === 1')
+    search.fill('new query')
+    page.wait_for_function('memorySearches.length === 2')
+    page.evaluate('''async () => {
+        memorySearches[1].finish('New result');
+        await new Promise(requestAnimationFrame);
+        memorySearches[0].finish('Old result');
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(host.get_by_text('New result')).to_be_visible()
+    expect(host.get_by_text('Old result')).to_have_count(0)
+    search.fill('retry me')
+    page.wait_for_function('memorySearches.length === 3')
+    page.evaluate('memorySearches[2].fail()')
+    host.get_by_role('button', name='Retry memory search').press('Enter')
+    expect(search).to_be_focused()
+    page.wait_for_function('memorySearches.length === 4')
+    assert page.evaluate('memorySearches[3].query') == 'retry me'
+    page.evaluate("memorySearches[3].finish('Recovered search')")
+    expect(host.get_by_text('Recovered search')).to_be_visible()
+    forget = host.get_by_role('button', name='Forget this memory')
+    forget.click()
+    expect(forget).to_be_disabled()
+    tidy = host.get_by_role('button', name='Tidy up')
+    tidy.click()
+    expect(host).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate('memoryActions.failDelete()')
+    expect(forget).to_be_enabled()
+    expect(host).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate('memoryActions.finishTidy()')
+    expect(tidy).to_be_enabled()
+    expect(host).not_to_have_attribute('data-workspace-pending-action', '')
+    page.wait_for_function('memorySearches.length === 5')
+    page.evaluate("memorySearches[4].finish('Refreshed result')")
+    expect(host.get_by_text('Refreshed result')).to_be_visible()
+    print('PASS: Settings memory search rejects stale results, retries by keyboard and tracks overlapping writes')
+
+
+def verify_chat_message_actions(page, url):
+    page.goto(url)
+    page.set_content('<div id="alpha"></div><div id="beta"></div>')
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        window.chatViews = {};
+        window.calls = [];
+        for (const owner of ['alpha', 'beta']) {
+            const state = createChatWorkspaceState();
+            const root = document.getElementById(owner);
+            const rerender = () => root.replaceChildren(...state.getMessages().map(renderMessage));
+            const renderMessage = createMessageRenderer({
+                ...state,
+                getSelectedModel: () => null,
+                editMessage: (message, content) => {
+                    state.setMessages([{...message, content}]);
+                    state.setLastUserText(content);
+                    rerender();
+                    calls.push([owner, 'edit', content]);
+                    return true;
+                },
+                regenerate: ({content}) => calls.push([owner, 'regenerate', content]),
+                continueResponse: ({content}) => calls.push([owner, 'continue', content]),
+            });
+            state.setMessages([
+                {role: 'user', content: owner + ' prompt'},
+                {role: 'assistant', content: owner + ' answer'},
+            ]);
+            rerender();
+            chatViews[owner] = state;
+        }
+    }''')
+    alpha, beta = page.locator('#alpha'), page.locator('#beta')
+    alpha.get_by_role('button', name='Edit message').press('Enter')
+    editor = alpha.get_by_role('textbox', name='Edit message')
+    expect(editor).to_be_focused()
+    editor.fill('Revised alpha prompt')
+    editor.press('Enter')
+    expect(alpha).to_contain_text('Revised alpha prompt')
+    expect(beta).to_contain_text('beta prompt')
+    expect(beta).to_contain_text('beta answer')
+    beta.locator('.regenerate-btn').click()
+    assert page.evaluate('calls') == [
+        ['alpha', 'edit', 'Revised alpha prompt'], ['beta', 'regenerate', 'beta answer'],
+    ]
+    assert page.evaluate('chatViews.alpha.getLastUserText()') == 'Revised alpha prompt'
+    assert page.evaluate('chatViews.beta.getLastUserText()') == ''
+    print('PASS: Chat edit and regenerate dispatch only through the message view that owns them')
+
+
+def verify_chat_agent_stream(page, url):
+    page.goto(url)
+    page.set_content('<div id="alpha"></div><div id="beta"></div>')
+    result = page.evaluate(r'''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const requests = [];
+        window.fetch = async (url, options) => {
+            const request = JSON.parse(options.body);
+            requests.push(request.model);
+            const firstFrame = 'data: ' + JSON.stringify({kind:'answer', content:request.model});
+            const chunks = [firstFrame + '\r', '\n\r\n'];
+            if (request.message === 'complete') chunks.push('data: {"kind":"end"}\r\n\r\n');
+            return new Response(new ReadableStream({
+                start(controller) {
+                    for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+                    controller.close();
+                },
+            }));
+        };
+        const results = await Promise.all(['alpha', 'beta'].map((id) => runAgentGeneration({
+            content: id === 'alpha' ? 'complete' : 'interrupted',
+            model: {id, name: id},
+            messagesEl: document.getElementById(id),
+            scrollToBottom() {},
+            signal: new AbortController().signal,
+        })));
+        return {requests, results};
+    }''')
+    assert result == {'requests': ['alpha', 'beta'], 'results': ['alpha', '']}, result
+    expect(page.locator('#alpha .assistant-response')).to_have_text('alpha')
+    expect(page.locator('#beta')).to_contain_text('The Agent stream ended before completion.')
+    print('PASS: Chat Agent sends its owning model and commits only a complete stream')
+
+
+def verify_composer_menu_ownership(page, url):
+    page.goto(url)
+    page.set_content('''
+        <style>.hidden{display:none}</style>
+        <div id="composer" class="composer"><textarea aria-label="First draft"></textarea></div>
+        <div id="other" class="composer"><textarea aria-label="Second draft"></textarea></div>
+    ''')
+    page.evaluate('''async () => {
+        const {initSlashMenu} = await import('/js/features/composer/slash.js');
+        window.menuLifetime = new AbortController();
+        initSlashMenu(document.querySelector('#composer textarea'));
+        initSlashMenu(document.querySelector('#other textarea'), menuLifetime.signal);
+    }''')
+    second = page.get_by_role('textbox', name='Second draft')
+    second.fill('/')
+    expect(page.locator('#other').get_by_role('listbox', name='Slash commands')).to_be_visible()
+    expect(page.locator('#composer .slash-menu')).to_be_hidden()
+    page.evaluate('menuLifetime.abort()')
+    expect(page.locator('#other .slash-menu')).to_have_count(0)
+    second.fill('/web')
+    expect(page.locator('#other .slash-menu')).to_have_count(0)
+    page.get_by_role('textbox', name='First draft').fill('/')
+    expect(page.locator('#composer').get_by_role('listbox', name='Slash commands')).to_be_visible()
+    print('PASS: slash commands stay with their composer and detach when its listener lifetime ends')
+
+
+def verify_chat_clarification_retention(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="owner">
+          <div class="messages" data-chat-field="messages"></div>
+          <textarea data-chat-field="messageInput"></textarea>
+          <button data-chat-field="sendBtn">Send</button>
+          <button data-chat-field="stopBtn">Stop</button>
+        </div>
+    ''')
+    result = page.evaluate(r'''async () => {
+        const core = await import('/js/core/state.js');
+        const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+        core.setModels([{id:'mock::fixture', name:'Fixture'}]);
+        const state = core.createChatWorkspaceState();
+        const workspace = createChatWorkspace(state, () => document.getElementById('owner'), 'fixture');
+        workspace.initChatEvents();
+        state.setMessages([{role:'user', content:'explain it'}]);
+        workspace.renderMessages();
+        const events = [
+            {type:'message_start', sequence:0},
+            {type:'clarification_request', sequence:1, content:'Choose an interpretation',
+                metadata:{options:['First meaning', 'Second meaning']}},
+            {type:'message_end', sequence:2, finish_reason:'stop'},
+        ];
+        const frames = events.map(event => 'event: response_event\ndata: ' +
+            JSON.stringify({...event, message_id:'000000000002'}) + '\n\n').join('');
+        window.fetch = async (url) => new Response(new URL(url).pathname.endsWith('/chat/stream')
+            ? 'event: chat_id\ndata: 000000000001\n\n' + frames + 'data: [DONE]\n\n'
+            : '[]');
+        await workspace.runGeneration({content:'explain it', fileIds:[], regenerate:false});
+        return {chatId:state.getActiveChatId(), generating:state.getIsGenerating()};
+    }''')
+    assert result == {'chatId': '000000000001', 'generating': False}
+    expect(page.get_by_role('button', name='First meaning')).to_be_visible()
+    expect(page.get_by_role('button', name='Second meaning')).to_be_visible()
+    print('PASS: a completed clarification keeps its choices and saved conversation available')
+
+
+def verify_streaming_code_view(page, url):
+    libraries = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in libraries):
+        print('SKIP: streaming code needs the pinned parser and sanitizer')
+        return
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="owner" style="width:320px;max-width:100%">
+          <div data-chat-field="messages"></div>
+          <textarea data-chat-field="messageInput"></textarea>
+          <button data-chat-field="sendBtn">Send</button>
+          <button data-chat-field="stopBtn">Stop</button>
+        </div>''')
+    for path in libraries:
+        page.add_script_tag(path=str(path))
+    page.evaluate(r'''async () => {
+        const core = await import('/js/core/state.js');
+        const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+        core.setModels([{id:'mock::fixture', name:'Fixture'}]);
+        const state = core.createChatWorkspaceState();
+        const workspace = createChatWorkspace(state, () => document.getElementById('owner'), 'fixture');
+        workspace.initChatEvents();
+        state.setMessages([{role:'user', content:'Show two code samples.'}]);
+        workspace.renderMessages();
+        let controller;
+        let sequence = 0;
+        const encoder = new TextEncoder();
+        window.codeFrame = (type, extra = {}) => {
+            const frame = JSON.stringify({type, sequence:sequence++, message_id:'000000000002', ...extra});
+            controller.enqueue(encoder.encode('event: response_event\ndata: ' + frame + '\n\n'));
+        };
+        window.endCodeReply = () => {
+            codeFrame('text_end');
+            codeFrame('message_end', {finish_reason:'stop'});
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+        };
+        window.fetch = async url => new URL(url).pathname.endsWith('/chat/stream')
+            ? new Response(new ReadableStream({start(stream) {
+                controller = stream;
+                codeFrame('message_start');
+                codeFrame('text_start');
+                codeFrame('text_delta', {content:'```js\nconst baseline = true;\n```\n\n```js\nconst answer = "'
+                    + 'x'.repeat(180) + '$literal$'});
+            }}))
+            : new Response('[]');
+        window.codeJob = workspace.runGeneration({content:'Show two code samples.', fileIds:[], regenerate:false});
+    }''')
+    live = page.locator('#owner .assistant-response pre[data-stream-code]')
+    expect(live).to_have_count(2)
+    block = live.last
+    expect(block).to_contain_text('$literal$')
+    block.evaluate("node => node.addEventListener('scrollend', () => { window.liveCodeSettled = true; }, {once:true})")
+    block.press('ArrowRight')
+    page.wait_for_function('window.liveCodeSettled && document.querySelectorAll("pre[data-stream-code]")[1].scrollLeft > 0')
+    offset = page.evaluate('''() => {
+        window.originalCode = [...document.querySelectorAll('pre[data-stream-code]')];
+        const text = originalCode[1].querySelector('code').firstChild;
+        window.getSelection().setBaseAndExtent(text, 0, text, 5);
+        const left = originalCode[1].scrollLeft;
+        codeFrame('text_delta', {content:'";'});
+        return left;
+    }''')
+    expect(block.locator('code')).to_contain_text('$literal$";')
+    position = page.evaluate('''() => {
+        const next = document.querySelectorAll('pre[data-stream-code]');
+        return {first:next[0] === originalCode[0], growing:next[1] === originalCode[1],
+            left:next[1].scrollLeft, selection:window.getSelection().toString()};
+    }''')
+    assert position == {'first': True, 'growing': True, 'left': offset, 'selection': 'const'}, position
+    page.evaluate(r'''async () => {
+        window.getSelection().removeAllRanges();
+        originalCode[1].focus({preventScroll:true});
+        codeFrame('text_delta', {content:'\n```\n\nBoth samples are ready.'});
+        endCodeReply();
+        await codeJob;
+    }''')
+    final_block = page.locator('#owner .assistant-response .code-block pre').last
+    expect(final_block).to_be_focused()
+    assert final_block.evaluate('node => node.scrollLeft') == offset
+    expect(final_block.locator('code')).to_contain_text('$literal$";')
+    expect(page.get_by_role('button', name='Copy code')).to_have_count(2)
+    print('PASS: Growing code keeps the DOM, selection and keyboard scroll position through final rendering')
+
+
+def verify_streaming_evidence_view(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="owner" style="width:320px;max-width:100%">
+          <div data-chat-field="messages"></div>
+          <textarea data-chat-field="messageInput"></textarea>
+          <button data-chat-field="sendBtn">Send</button>
+          <button data-chat-field="stopBtn">Stop</button>
+        </div>''')
+    page.evaluate(r'''async () => {
+        const core = await import('/js/core/state.js');
+        const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+        core.setModels([{id:'fixture::evidence', name:'Evidence fixture', provider:'fixture'}]);
+        const state = core.createChatWorkspaceState();
+        const workspace = createChatWorkspace(state, () => document.getElementById('owner'), 'fixture');
+        workspace.initChatEvents();
+        state.setMessages([{role:'user', content:'Show the data and cite its source.'}]);
+        workspace.renderMessages();
+        let controller;
+        let sequence = 0;
+        const encoder = new TextEncoder();
+        const chart = JSON.stringify({title:'Fixture trend', kind:'line',
+          rows:[{label:'January',value:3},{label:'February',value:5},{label:'March',value:8}]});
+        const firstTool = {tool_call_id:'fixture"first', name:'Read values'};
+        const secondTool = {tool_call_id:'fixture-second', name:'Check values'};
+        window.evidenceFrame = (type, extra = {}) => {
+            const frame = JSON.stringify({type, sequence:sequence++, message_id:'000000000002', ...extra});
+            controller.enqueue(encoder.encode('event: response_event\ndata: ' + frame + '\n\n'));
+        };
+        window.finalizeEvidence = () => {
+            evidenceFrame('text_end');
+            evidenceFrame('message_end', {finish_reason:'stop'});
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+        };
+        window.completeChart = () => evidenceFrame('artifact_end', {content:chart});
+        window.completeTools = () => {
+            evidenceFrame('tool_result', {content:'The values are ready.', metadata:firstTool});
+            evidenceFrame('tool_result', {content:'Value check failed.', metadata:{...secondTool,is_error:true}});
+        };
+        window.updateCitation = () => evidenceFrame('citation', {content:'Updated source excerpt',
+            metadata:{citation:{index:1,title:'Sample source',url:'https://example.com/reference'}}});
+        window.fetch = async url => new URL(url).pathname.endsWith('/chat/stream')
+            ? new Response(new ReadableStream({start(stream) {
+                controller = stream;
+                evidenceFrame('message_start');
+                evidenceFrame('text_start');
+                evidenceFrame('text_delta', {content:'The trend is upward.'});
+                evidenceFrame('tool_start', {metadata:{...firstTool, arguments:{month:'Feb'}}});
+                evidenceFrame('tool_input_delta', {metadata:{...firstTool, arguments:{month:'February'}}});
+                evidenceFrame('tool_end', {metadata:firstTool});
+                evidenceFrame('tool_start', {metadata:secondTool});
+                evidenceFrame('tool_input_delta', {content:'{"month":"March"}', metadata:secondTool});
+                evidenceFrame('tool_end', {metadata:secondTool});
+                evidenceFrame('citation', {content:'malformed optional evidence'});
+                evidenceFrame('citation', {content:'First source excerpt',
+                    metadata:{index:1,title:'Sample source',url:'https://example.com/reference'}});
+                evidenceFrame('artifact_start', {
+                    content:chart, metadata:{title:'Fixture trend',mime:'application/vnd.sangam.line-chart+json'},
+                });
+            }}))
+            : new Response('[]');
+        window.evidenceJob = workspace.runGeneration({content:'Show the data and cite its source.', fileIds:[], regenerate:false});
+    }''')
+    citation = page.locator('.citation-item')
+    first_tool = page.locator('.tool-call').filter(has_text='Read values')
+    second_tool = page.locator('.tool-call').filter(has_text='Check values')
+    expect(first_tool.get_by_role('region', name='Tool input')).to_have_text('{ "month": "February" }')
+    expect(second_tool.get_by_role('region', name='Tool input')).to_have_text('{"month":"March"}')
+    expect(first_tool.get_by_role('status')).to_have_text('Running…')
+    first_tool.locator('summary').press('Enter')
+    page.evaluate('completeTools()')
+    expect(first_tool.get_by_role('status')).to_have_text('Completed')
+    expect(second_tool.get_by_role('status')).to_have_text('Failed')
+    expect(second_tool.get_by_role('region', name='Tool result')).to_contain_text('Value check failed')
+    preview = citation.locator('summary')
+    preview.press('Enter')
+    expect(citation).to_contain_text('First source excerpt')
+    page.evaluate('updateCitation()')
+    expect(citation).to_have_count(1)
+    expect(citation.locator('details')).to_have_attribute('open', '')
+    expect(citation).to_contain_text('Updated source excerpt')
+    expect(preview).to_be_focused()
+    point = page.get_by_role('combobox', name='Highlight point')
+    point.select_option(label='March: 8')
+    chart = page.get_by_role('region', name='Scrollable line chart')
+    scroll_left = chart.evaluate('(plot) => plot.scrollLeft')
+    assert scroll_left > 0
+    chart_filter = page.get_by_role('searchbox', name='Filter chart data')
+    chart_filter.fill('February')
+    chart_filter.evaluate("(input) => { window.liveFilter = input; input.setSelectionRange(1, 4); }")
+    page.evaluate('completeChart()')
+    expect(chart_filter).to_be_focused()
+    page.evaluate('async () => { finalizeEvidence(); await evidenceJob; }')
+    expect(page.get_by_role('button', name='Save chart')).to_be_visible()
+    expect(chart_filter).to_be_focused()
+    expect(chart_filter).to_have_value('February')
+    expect(point).to_have_value('2')
+    assert chart.evaluate('(plot) => plot.scrollLeft') == scroll_left
+    assert chart_filter.evaluate('(input) => input === liveFilter && input.selectionStart === 1 && input.selectionEnd === 4')
+    expect(page.get_by_text('1 of 3 values')).to_be_visible()
+    expect(citation).to_have_count(1)
+    expect(citation.locator('details')).to_have_attribute('open', '')
+    expect(citation).to_contain_text('Updated source excerpt')
+    expect(first_tool.locator('details')).not_to_have_attribute('open', '')
+    expect(second_tool.get_by_role('status')).to_have_text('Failed')
+    print('PASS: streamed tools, citations and charts keep their view state through final rendering')
+
+
+def verify_compare_and_arena(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderCompareTab} = await import('/js/features/compare/compare.js');
+        window.compareCalls = [];
+        window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+        });
+        window.finishCompare = (path, data, status=200, headers={}) => compareCalls
+            .filter(call => call.path.endsWith(path)).at(-1).resolve(new Response(JSON.stringify(data), {status, headers}));
+        window.finishComparisonStream = (frames) => compareCalls.filter(call => call.path.endsWith('/compare/stream')).at(-1)
+            .resolve(new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join('')));
+        renderCompareTab(document.querySelector('#compare-test'));
+    }''')
+    root = page.locator('#compare-test')
+    prompt = root.get_by_role('textbox', name='Compare prompt')
+    prompt.fill('Original comparison prompt')
+    page.evaluate("finishCompare('/models', {}, 503)")
+    expect(root.locator('[data-cmp-catalog-status]')).to_contain_text('Could not load models')
+    expect(root).to_have_attribute('data-workspace-draft', 'true')
+    root.get_by_role('button', name='Reload models').press('Enter')
+    page.evaluate('''() => {
+        window.compareFixtures = [
+            {id:'local::alpha', name:'Alpha', provider:'local', provider_label:'Local provider'},
+            {id:'cloud::beta', name:'Beta', provider:'cloud', provider_label:'Cloud provider'},
+        ];
+        finishCompare('/models', compareFixtures, 200, {'X-Sangam-Incomplete-Providers': 'cloud'});
+    }''')
+    expect(root.get_by_role('option', name='Beta (Cloud provider)')).to_have_count(2)
+    expect(root.locator('[data-cmp-catalog-status]')).to_contain_text('Earlier results remain available')
+    root.get_by_role('button', name='Reload models').press('Enter')
+    page.evaluate("finishCompare('/models', compareFixtures.slice(0, 1), 200, {'X-Sangam-Incomplete-Providers':'cloud'})")
+    expect(root.get_by_role('option', name='Beta (Cloud provider) · Last listed')).to_have_count(2)
+    expect(root.locator('[data-cmp-recipients]')).to_have_text('This prompt will be sent to Local provider and Cloud provider.')
+    root.get_by_role('button', name='Reload models').press('Enter')
+    page.evaluate("finishCompare('/models', {models: compareFixtures})")
+    expect(root.get_by_role('button', name='Reload models')).to_be_hidden()
+    first_model = root.get_by_role('combobox', name='Comparison model 1')
+    first_model.select_option('cloud::beta')
+    expect(root.locator('[data-cmp-recipients]')).to_be_hidden()
+    first_model.select_option('local::alpha')
+    expect(root.locator('[data-cmp-recipients]')).to_be_visible()
+    page.evaluate("finishCompare('/arena/leaderboard', {}, 503)")
+    retry_board = root.get_by_role('button', name='Retry leaderboard')
+    retry_board.press('Enter')
+    expect(root.locator('#cmpLeaderboard')).to_be_focused()
+    page.evaluate("finishCompare('/arena/leaderboard', {leaderboard:[], total_votes:0})")
+    run = root.get_by_role('button', name='Compare', exact=True)
+    status = root.locator('#cmpStatus')
+    run.press('Enter')
+    page.evaluate('''finishComparisonStream([
+        {type:'model_chunk', model:'local::alpha', text:'Partial Alpha'},
+        {type:'compare_done'},
+    ])''')
+    expect(status).to_have_text('Comparison ended before receiving all results.')
+    expect(root.locator('[data-model="local::alpha"]')).to_contain_text('Partial Alpha')
+    expect(root).to_have_attribute('data-workspace-draft', 'true')
+    run.press('Enter')
+    root.get_by_role('button', name='Stop', exact=True).press('Enter')
+    expect(status).to_contain_text('Comparison stopped')
+    run.press('Enter')
+    page.evaluate('''finishComparisonStream([
+        {type:'model_chunk', model:'local::alpha', text:'Alpha reply'},
+        {type:'model_done', model:'local::alpha', elapsed_s:1},
+        {type:'model_chunk', model:'local::alpha', text:'Ignore late chunk'},
+        {type:'model_chunk', model:'cloud::beta', text:'Beta reply'},
+        {type:'model_done', model:'cloud::beta', elapsed_s:1},
+        {type:'compare_done'},
+    ])''')
+    expect(status).to_have_text('2 of 2 models returned a reply.')
+    expect(root).not_to_contain_text('Ignore late chunk')
+    expect(root).to_have_attribute('data-workspace-draft', 'false')
+    winner = root.get_by_role('button', name='Pick winner · Alpha over Beta')
+    winner.press('Enter')
+    pending = root.locator('#cmpResults')
+    expect(pending).to_have_attribute('data-workspace-pending-action', '')
+    expect(run).to_be_disabled()
+    expect(root.get_by_role('button', name='Pick winner · Beta over Alpha')).to_be_disabled()
+    prompt.fill('Keep the next comparison draft')
+    page.evaluate("finishCompare('/arena/vote', {}, 503)")
+    expect(status).to_contain_text('Could not save the vote')
+    expect(winner).to_be_enabled()
+    winner.press('Enter')
+    assert page.evaluate('''() => {
+        const votes = compareCalls.filter(call => call.path.endsWith('/arena/vote'));
+        return votes.length === 2 && votes[0].body.idempotency_key === votes[1].body.idempotency_key
+            && /^[0-9a-f]{32}$/.test(votes[0].body.idempotency_key)
+            && votes[1].body.prompt === 'Original comparison prompt';
+    }''')
+    page.evaluate("finishCompare('/arena/vote', {id:'saved-vote'})")
+    expect(status).to_have_text('Vote saved for Alpha.')
+    expect(winner).to_be_disabled()
+    expect(pending).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(prompt).to_have_value('Keep the next comparison draft')
+    page.evaluate('''finishCompare('/arena/leaderboard', {leaderboard:[
+        {model:'Alpha',wins:1,losses:0,win_rate:1},
+        {model:'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces',wins:0,losses:1,win_rate:0},
+    ],total_votes:1})''')
+    expect(root.get_by_role('table', name='Arena leaderboard').get_by_role('rowheader', name='Alpha')).to_be_visible()
+    print('PASS: Compare recovers catalog and stream failures, preserves newer drafts, and retries one Arena vote')
+    original_viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 320, 'height': 640})
+        expect(prompt).to_be_visible()
+        assert root.locator('#cmpLeaderboard').evaluate('(board) => board.scrollWidth <= board.clientWidth')
+        assert root.locator('#cmpResults').evaluate('(results) => results.scrollWidth <= results.clientWidth')
+        print('PASS: Compare cards and Arena standings fit at 320 pixels')
+    finally:
+        page.set_viewport_size(original_viewport)
+
+
+def verify_rich_workspace_previews(page, url):
+    libraries = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in libraries):
+        print('SKIP: workspace Markdown previews need the pinned parser and sanitizer')
+        return
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <section id="documents-preview" class="tool-tab-body"></section>
+        <section id="comparison-preview" class="tool-tab-body" hidden></section>''')
+    for path in libraries:
+        page.add_script_tag(path=str(path))
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 320, 'height': 720})
+        columns = [f'Section {index}' for index in range(1, 9)]
+        def make_table(cell_text):
+            return '\n'.join('| ' + ' | '.join(cells) + ' |' for cells in (
+                columns, ['---'] * len(columns), [cell_text] * len(columns),
+            ))
+
+        page.evaluate('''async (content) => {
+            const {renderDocumentsView} = await import('/js/features/create/hub.js');
+            window.fetch = async (url) => {
+                const path = new URL(url).pathname;
+                const artifact = {id:'rich-doc',type:'doc',title:'Rich document',version:1,content};
+                return new Response(JSON.stringify(path.endsWith('/artifacts') ? {artifacts:[artifact]} : artifact));
+            };
+            await renderDocumentsView(document.querySelector('#documents-preview'), {artifactId:'rich-doc'});
+        }''', make_table('Saved'))
+        source = page.get_by_role('textbox', name='Document source')
+        document_preview = page.get_by_role('region', name='Document preview')
+        table = document_preview.get_by_role('region', name='Scrollable response table')
+        expect(table.get_by_role('columnheader', name='Section 1')).to_have_attribute('scope', 'col')
+        source.fill(make_table('Edited'))
+        source.press('Tab')
+        expect(table.get_by_role('cell', name='Edited').first).to_be_visible()
+        expect(document_preview.get_by_role('button', name='Copy table')).to_be_focused()
+        assert table.evaluate('(node) => node.scrollWidth > node.clientWidth')
+        table.press('ArrowRight')
+        page.wait_for_function('document.querySelector("#documents-preview .table-scroll").scrollLeft > 0')
+        assert page.locator('#documents-preview').evaluate('(node) => node.scrollWidth <= node.clientWidth')
+
+        page.evaluate('''async (content) => {
+            const {renderCompareTab} = await import('/js/features/compare/compare.js');
+            document.querySelector('#documents-preview').hidden = true;
+            const compare = document.querySelector('#comparison-preview');
+            compare.hidden = false;
+            const models = [{id:'fixture::first',name:'First'}, {id:'fixture::second',name:'Second'}];
+            window.fetch = async url => {
+                const path = new URL(url).pathname;
+                if (path.endsWith('/models')) return new Response(JSON.stringify(models));
+                if (path.endsWith('/leaderboard')) return new Response(JSON.stringify({leaderboard:[],total_votes:0}));
+                const frames = models.flatMap(({id}) => [
+                    {type:'model_chunk', model:id, text:content},
+                    {type:'model_done', model:id, elapsed_s:0.5},
+                ]);
+                frames.push({type:'compare_done'});
+                return new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join(''));
+            };
+            await renderCompareTab(compare);
+        }''', make_table('Compared'))
+        page.get_by_role('textbox', name='Compare prompt').fill('Compare the fixture tables')
+        page.get_by_role('button', name='Compare', exact=True).press('Enter')
+        first = page.get_by_role('region', name='First response')
+        table = first.get_by_role('region', name='Scrollable response table')
+        expect(table.get_by_role('columnheader', name='Section 8')).to_have_attribute('scope', 'col')
+        assert table.evaluate('(node) => node.scrollWidth > node.clientWidth')
+        table.press('ArrowRight')
+        page.wait_for_function('document.querySelector("#comparison-preview .table-scroll").scrollLeft > 0')
+        assert page.locator('#cmpResults').evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        print('PASS: Documents and Compare expose named Markdown tables and keyboard scrolling at 320 pixels')
+    finally:
+        page.set_viewport_size(viewport)
+
+
+def verify_study_and_team_rich_results(page, url):
+    libraries = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in libraries):
+        print('SKIP: Study and Teams previews need the pinned parser and sanitizer')
+        return
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <section id="study-rich" class="tool-tab-body"></section>
+        <section id="team-rich" class="tool-tab-body" hidden></section>''')
+    for path in libraries:
+        page.add_script_tag(path=str(path))
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 320, 'height': 720})
+        table = '\n'.join('| ' + ' | '.join(cells) + ' |' for cells in (
+            [f'Section {index}' for index in range(1, 9)], ['---'] * 8, ['Value'] * 8,
+        ))
+        page.evaluate(r'''async content => {
+            const {renderLearnTab} = await import('/js/features/learn/learn.js');
+            const {renderTeamsTab} = await import('/js/features/teams/teams.js');
+            window.fetch = async url => {
+                const path = new URL(url).pathname;
+                const json = data => new Response(JSON.stringify(data));
+                if (path.endsWith('/learn/lesson')) return json({topic:'Tables',
+                    lesson:content + '\n\n## Check yourself\nWhy?\nANSWER:\n```js\nconst value = 1;\n```'});
+                if (path.endsWith('/learn/feedback')) return json({feedback:content});
+                if (path.endsWith('/teams')) return json([{id:'fixture',name:'Fixture'}]);
+                const events = [
+                    {type:'team_start',run_id:'fixture'},
+                    {type:'specialist_start',agent_id:'review',role:'Reviewer'},
+                    {type:'specialist_chunk',agent_id:'review',text:content},
+                    {type:'specialist_done',agent_id:'review',output:content,elapsed_s:1},
+                    {type:'synthesis_start'},
+                    {type:'synthesis_done',output:content},
+                    {type:'team_done'},
+                ];
+                return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''));
+            };
+            renderLearnTab(document.querySelector('#study-rich'));
+            window.openRichTeam = async () => {
+                document.querySelector('#study-rich').hidden = true;
+                const team = document.querySelector('#team-rich');
+                team.hidden = false;
+                await renderTeamsTab(team);
+            };
+        }''', table)
+        study = page.locator('#study-rich')
+        study.get_by_role('textbox', name='Topic').fill('Tables')
+        study.get_by_role('button', name='Start lesson').press('Enter')
+        lesson_table = study.get_by_role('region', name='Scrollable response table')
+        expect(lesson_table.get_by_role('columnheader', name='Section 1')).to_have_attribute('scope', 'col')
+        lesson_table.press('ArrowRight')
+        page.wait_for_function('document.querySelector("#study-rich .table-scroll").scrollLeft > 0')
+        answer_code = study.get_by_role('region', name='Scrollable code sample', include_hidden=True)
+        expect(answer_code).to_be_hidden()
+        study.get_by_text('Show suggested answer', exact=True).press('Enter')
+        expect(answer_code).to_be_visible()
+        study.get_by_role('textbox', name='Your answer').fill('Try reading the table by column.')
+        study.get_by_role('button', name='Check my answer').press('Enter')
+        expect(study.locator('#learnFeedback').get_by_role('button', name='Download CSV')).to_be_visible()
+        assert study.evaluate('node => node.scrollWidth <= node.clientWidth')
+
+        page.evaluate('openRichTeam()')
+        team = page.locator('#team-rich')
+        team.get_by_role('textbox', name='Team task').fill('Summarize the table.')
+        team.get_by_role('button', name='Run team').press('Enter')
+        response = team.get_by_role('region', name='Reviewer response')
+        specialist_table = response.get_by_role('region', name='Scrollable response table')
+        expect(specialist_table.get_by_role('columnheader', name='Section 8')).to_have_attribute('scope', 'col')
+        specialist_table.press('ArrowRight')
+        page.wait_for_function('document.querySelector("#team-rich [data-body] .table-scroll").scrollLeft > 0')
+        expect(team.locator('#teamsSynthesis').get_by_role('button', name='Download CSV')).to_be_visible()
+        assert team.evaluate('node => node.scrollWidth <= node.clientWidth')
+        print('PASS: Study and Teams expose finalized Markdown controls and keyboard scrolling at 320 pixels')
+    finally:
+        page.set_viewport_size(viewport)
+
+
+def verify_chat_comparison_metadata(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
+        <div id="chatView"><button id="compare">Compare</button></div>
+        <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>''')
+    page.evaluate('''async () => {
+        const {openChatComparison} = await import('/js/features/chat/comparison.js');
+        const {initTabs} = await import('/js/features/tabs/tabs.js');
+        initTabs();
+        const leftId = '100000000011';
+        const fileChatId = '100000000012';
+        const prompt = {id:'100000000010', role:'user', content:'Same text', file_ids:['100000000001']};
+        const answer = {role:'assistant', content:'Same answer', model:'mock::first'};
+        const prefix = Array.from({length: 20}, (_, index) => ({role: 'user', content: `Shared turn ${index + 1}`}));
+        const chats = {
+            [leftId]: {id:leftId, title:'Current', messages:[...prefix, prompt, answer]},
+            [fileChatId]: {id:fileChatId, title:'Changed attachments', messages:[
+                ...prefix, {...prompt, id:'100000000020', file_ids:['100000000002']}, answer,
+            ]},
+            source: {title:'Changed evidence', messages:[...prefix, prompt, {...answer, citations:[{title:'Saved source'}]}]},
+            model: {title:'Changed model', messages:[...prefix, prompt, {...answer, model:'mock::second'}]},
+            revision: {title:'Changed artifact', messages:[...prefix, prompt, {...answer, artifacts:[
+                {title: 'Saved layout', saved_artifact: {id: 'art-100000000001', revision_id: 'ver-100000000002'}},
+            ]}]},
+            continuation: {title:'Extra message', messages:[...prefix, prompt, answer, {role:'assistant', content:'More detail'}]},
+        };
+        let laterFileAttempts = 0;
+        window.fetch = async url => {
+            const path = new URL(url);
+            if (path.pathname.includes('/attachments/')) {
+                const first = path.pathname === '/api/chats/100000000011/messages/100000000010/attachments/100000000001';
+                if (!first && path.pathname !== '/api/chats/100000000012/messages/100000000020/attachments/100000000002')
+                    throw new Error('Attachment requested outside its own message');
+                if (!first && laterFileAttempts++ === 0)
+                    return Response.json({detail:'File temporarily unavailable'}, {status:503});
+                return Response.json({filename: first ? 'earlier.txt' : 'later.txt',
+                    preview: first ? 'The prior file text.' : 'The replacement file text.'});
+            }
+            const id = path.pathname.split('/').at(-1);
+            if (id === 'art-100000000001') {
+                if (path.searchParams.get('revision_id') !== 'ver-100000000002')
+                    throw new Error('The comparison requested the latest revision');
+                return new Response(JSON.stringify({id, revision_id: 'ver-100000000002',
+                    title:'Saved layout', version:2, content:'<h1>Revision source</h1>'}));
+            }
+            return new Response(JSON.stringify(id === 'chats'
+                ? Object.entries(chats).map(([id, {title}]) => ({id, title})) : chats[id]));
+        };
+        const trigger = document.getElementById('compare');
+        trigger.addEventListener('click', () => openChatComparison(leftId, trigger));
+        trigger.click();
+    }''')
+    dialog = page.get_by_role('dialog', name='Compare conversations')
+    status = dialog.locator(':scope > [role="status"]')
+    selector = dialog.get_by_role('combobox', name='Compare with')
+    expect(status).to_have_text('Attachments differ at message 21.')
+    current = dialog.get_by_role('region', name='Current conversation')
+    other = dialog.get_by_role('region', name='Comparison conversation')
+    expect(current).to_contain_text('1 attached file')
+    current.locator('summary').press('Enter')
+    expect(current.locator('summary')).to_have_text('earlier.txt')
+    expect(current.locator('pre')).to_have_text('The prior file text.')
+    other.locator('summary').press('Enter')
+    expect(other.get_by_role('status')).to_contain_text('File temporarily unavailable')
+    other.get_by_role('button', name='Retry preview').press('Enter')
+    expect(other.locator('pre')).to_have_text('The replacement file text.')
+    expect(other.locator('summary')).to_be_focused()
+    selector.select_option('revision')
+    expect(status).to_have_text('Saved evidence differs at message 22.')
+    other.locator('summary').press('Enter')
+    expect(other.locator('summary')).to_have_text('Saved layout · Version 2')
+    expect(other.locator('pre')).to_have_text('<h1>Revision source</h1>')
+    expect(other.get_by_role('heading', name='Revision source')).to_have_count(0)
+    selector.select_option('source')
+    expect(status).to_have_text('Saved evidence differs at message 22.')
+    expect(dialog.get_by_role('region', name='Comparison conversation')).to_contain_text('Source: Saved source')
+    selector.select_option('model')
+    expect(status).to_have_text('The model differs at message 22.')
+    expect(dialog.locator('[data-first-difference]')).to_have_count(2)
+    jump = dialog.get_by_role('button', name='Jump to difference')
+    jump.press('Enter')
+    expect(dialog.get_by_role('listitem', name='First difference, message 22. Assistant.').first).to_be_focused()
+    assert dialog.locator('ol').evaluate_all('(lists) => lists.every((list) => list.scrollTop > 0)')
+    selector.select_option('continuation')
+    expect(status).to_have_text('The comparison conversation continues at message 23.')
+    expect(dialog.locator('[data-first-difference]')).to_have_count(1)
+    jump.press('Enter')
+    expect(dialog.get_by_role('listitem', name='First difference, message 23. Assistant.')).to_be_focused()
+    dialog.get_by_role('button', name='Close').click()
+    trigger = page.get_by_role('button', name='Compare')
+    expect(trigger).to_be_focused()
+    trigger.press('Enter')
+    expect(status).to_have_text('Attachments differ at message 21.')
+    other.locator('summary').press('Enter')
+    other.get_by_role('button', name='Open file in tab').press('Enter')
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role('tab', name='File attachment', exact=True)).to_be_focused()
+    expect(page.get_by_role('region', name='Extracted text preview')).to_have_text('The replacement file text.')
+    print('PASS: comparison previews exact message evidence, retries and opens a file in a focused tab')
+
+
+def verify_stream_frame_measurements(page, url):
+    page.goto(url)
+    page.set_content('<main id="reply"><p>Visible reply</p></main>')
+    feature_route = '**/api/features'
+    telemetry_route = '**/api/analytics/chat-stream'
+    received = []
+    page.route(feature_route, lambda route: route.fulfill(json={'features': {'analytics': True}}))
+
+    def report(route):
+        received.append(route.request.post_data_json)
+        route.fulfill(status=204)
+
+    page.route(telemetry_route, report)
+    try:
+        with page.expect_response(telemetry_route):
+            page.evaluate('''async () => {
+                const {initSettingsAccount, setSetting} = await import('/js/shared/settings_store.js');
+                const {refreshAnalyticsAvailability, startChatStreamMetrics} =
+                    await import('/js/features/analytics/stream_metrics.js');
+                initSettingsAccount('frame-fixture');
+                setSetting('analyticsOptIn', true);
+                await refreshAnalyticsAvailability();
+                const nativeRaf = window.requestAnimationFrame;
+                const nativeNow = performance.now;
+                const callbacks = [];
+                let clock = 100;
+                window.requestAnimationFrame = (callback) => callbacks.push(callback);
+                performance.now = () => clock;
+                try {
+                    const reply = document.getElementById('reply');
+                    const response = {terminal: true, sawNumberedEvent: true, missingEventCount: 0};
+                    const sample = startChatStreamMetrics();
+                    const quick = sample.startRender(reply);
+                    clock += 8;
+                    sample.finishRender(quick, reply);
+                    clock += 12;
+                    callbacks.shift()();
+
+                    const slow = sample.startRender(reply);
+                    clock += 22;
+                    sample.finishRender(slow, reply);
+                    sample.report(response, false);
+                    clock += 18;
+                    callbacks.shift()();
+
+                    const withdrawn = startChatStreamMetrics();
+                    const started = withdrawn.startRender(reply);
+                    withdrawn.finishRender(started, reply);
+                    withdrawn.report(response, false);
+                    setSetting('analyticsOptIn', false);
+                    callbacks.shift()();
+                } finally {
+                    window.requestAnimationFrame = nativeRaf;
+                    performance.now = nativeNow;
+                }
+            }''')
+        assert received == [{
+            'missing_events': 0, 'render_updates': 2, 'slow_render_updates': 1,
+            'frame_samples': 2, 'delayed_frames': 1,
+        }]
+    finally:
+        page.evaluate('''async () => {
+            const {getSettingsAccount, initSettingsAccount} = await import('/js/shared/settings_store.js');
+            const account = getSettingsAccount();
+            if (account) localStorage.removeItem(account.cacheKey);
+            initSettingsAccount(null);
+        }''')
+        page.unroute(telemetry_route)
+        page.unroute(feature_route)
+    print('PASS: visible reply frame measurements distinguish delay and discard withdrawn consent')
+
+
+def verify_chat_draft_storage(page, url):
+    page.goto(url)
+    page.evaluate('''async () => {
+        window.recovery = await import('/js/features/chat/draft_recovery.js');
+        const {getApiBaseUrl} = await import('/js/shared/http.js');
+        window.draftKey = `sangam:chat-drafts:${encodeURIComponent(getApiBaseUrl())}:`;
+        sessionStorage.setItem(draftKey + 'account-a', JSON.stringify({version:1, drafts:[[null, 'Private draft']]}));
+        sessionStorage.setItem(draftKey + 'account-b', '{malformed');
+        recovery.initDraftRecovery('account-b');
+    }''')
+    assert page.evaluate('recovery.getDraftRecoveryPreference()') == {'available': True, 'enabled': False}
+    assert page.evaluate("recovery.setDraftRecoveryEnabled(true)")
+    assert page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'Second account draft']]))")
+    assert page.evaluate("""recovery.saveRecoverableDrafts(new Map([['000000000001', 'Private workspace text']]),
+        {tabId:'chat-workspace-1', chatId:'000000000001'})""")
+    assert not page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'x'.repeat(200001)]]))")
+    assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-b')).drafts") == [
+        [None, 'Second account draft'],
+    ]
+    assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000002')") == []
+    assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-2', '000000000001')") == []
+    assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000001')") == [
+        ['000000000001', 'Private workspace text'],
+    ]
+    assert page.evaluate("""recovery.saveRecoverableDrafts([['000000000001', 'Restricted draft',
+        {toolNames: ['create_line_chart', 'unavailable'], skipModelTools: false, webSearch: false}]],
+        {tabId:'chat-workspace-1', chatId:'000000000001'})""")
+    assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000001')") == [
+        ['000000000001', 'Restricted draft', {
+            'toolNames': ['create_line_chart'], 'skipModelTools': False, 'webSearch': False,
+        }],
+    ]
+    page.evaluate("recovery.discardWorkspaceChatDrafts('chat-workspace-1')")
+    assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000001')") == []
+    assert page.evaluate("recovery.setDraftRecoveryEnabled(false)")
+    assert page.evaluate("sessionStorage.getItem(draftKey + 'account-b')") is None
+    assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-a')).drafts") == [[None, 'Private draft']]
+    print('PASS: Chat draft storage isolates accounts and workspaces, bounds snapshots and handles malformed data')
+
+
+def verify_chat_tool_selection(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><div id="extraChat" class="tool-tab-body"></div>')
+    page.evaluate(r'''async () => {
+        const source = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
+        for (const id of ['chatView', 'chatWorkspaceTemplate']) document.body.appendChild(source.getElementById(id));
+        const core = await import('/js/core/state.js');
+        const {initPopovers} = await import('/js/features/composer/popovers.js');
+        const chat = await import('/js/features/chat/chat.js');
+        const recovery = await import('/js/features/chat/draft_recovery.js');
+        window.toolModel = {id:'fixture::tools', provider:'fixture', name:'Tool fixture', capabilities:{tools:true}};
+        window.chartModel = {id:'fixture::charts', provider:'fixture', name:'Chart fixture', capabilities:{chart_tools:true}};
+        window.selectModel = core.setSelectedModel;
+        core.setModels([toolModel, chartModel]);
+        selectModel(toolModel);
+        initPopovers();
+        chat.initChatEvents();
+        recovery.initDraftRecovery('tool-selection-fixture');
+        recovery.setDraftRecoveryEnabled(true);
+        recovery.saveRecoverableDrafts([[null, 'Recovered Research draft', {
+            webSearch:false, toolNames:['create_bar_chart'],
+        }]], {tabId:'chat-workspace-1',chatId:null});
+        window.extra = chat.mountChatWorkspace(document.getElementById('extraChat'), {
+            tabId:'chat-workspace-1', modelId:toolModel.id, onConversationChange() {},
+            taskMode:'research', restoreDrafts:true, canRecover:() => true,
+        });
+        window.forgetLiveDraftOptions = () => core.setMessages(core.getMessages().map((message) =>
+            message.role === 'user' ? {role:message.role, content:message.content} : message));
+        window.toolRequests = [];
+        window.fetch = async (url, options) => {
+            const path = new URL(url).pathname;
+            if (!path.endsWith('/chat/stream')) return new Response('{}');
+            const request = JSON.parse(options.body);
+            toolRequests.push(request);
+            if (window.failToolRequest) return new Response('{"detail":"Fixture stream failed"}', {status:503});
+            const generation = {allow_tools:request.allow_tools ?? true, tool_names:request.tool_names,
+                web_search:request.web_search};
+            const frames = [
+                {type:'message_start'}, {type:'text_start'}, {type:'text_delta', content:'Fixture answer'},
+                {type:'text_end'}, {type:'message_end', finish_reason:'stop'},
+            ].map((event, sequence) => 'event: response_event\ndata: ' + JSON.stringify({
+                ...event, sequence, message_id:'000000000002',
+            }) + '\n\n').join('');
+            return new Response('event: chat_id\ndata: 000000000001\n\n' + frames
+                + 'event: generation_details\ndata: ' + JSON.stringify(generation) + '\n\ndata: [DONE]\n\n');
+        };
+    }''')
+    pinned = page.locator('#chatView')
+    tools = pinned.locator('#toolsBtn')
+    tools.press('Enter')
+    panel = pinned.locator('#toolsPopover')
+    web = panel.get_by_role('checkbox', name='Web search')
+    expect(web).to_be_focused()
+    web.check()
+    restrict = panel.get_by_role('checkbox', name='Only selected model tools for next reply')
+    restrict.check()
+    calculator = panel.get_by_role('checkbox', name='Calculator')
+    calculator.check()
+    page.evaluate('selectModel(chartModel)')
+    expect(calculator).to_be_hidden()
+    expect(restrict).to_be_focused()
+    panel.get_by_role('checkbox', name='Line chart').check()
+    page.evaluate('selectModel(toolModel)')
+    expect(calculator).to_be_checked()
+    page.keyboard.press('Escape')
+    expect(tools).to_be_focused()
+    pinned.locator('#messageInput').fill('Pinned selected tools')
+    pinned.locator('#sendBtn').click()
+    page.wait_for_function('toolRequests.length === 1')
+    body = page.evaluate('toolRequests[0]')
+    assert body['web_search'] is True and body['tool_names'] == ['calculate_arithmetic', 'create_line_chart']
+    expect(pinned.locator('#stopBtn')).to_be_hidden()
+    if panel.is_hidden():
+        pinned.locator('#toolsBtn').click()
+    expect(restrict).not_to_be_checked()
+    page.keyboard.press('Escape')
+    page.evaluate('forgetLiveDraftOptions()')
+    pinned.get_by_role('button', name='Regenerate response').press('Enter')
+    page.wait_for_function('toolRequests.length === 2')
+    replacement = page.evaluate('toolRequests[1]')
+    assert replacement['web_search'] is True and replacement['tool_names'] == body['tool_names']
+    expect(pinned.locator('#stopBtn')).to_be_hidden()
+
+    workspace = page.locator('#extraChat')
+    restrict = workspace.get_by_role('checkbox', name='Only selected model tools for next reply')
+    expect(restrict).to_be_checked()
+    bar = workspace.get_by_role('checkbox', name='Bar chart')
+    expect(bar).to_be_checked()
+    expect(workspace.get_by_role('checkbox', name='Search web for next reply')).not_to_be_checked()
+    expect(workspace.get_by_role('textbox', name='Message Sangam')).to_have_value('Recovered Research draft')
+    skip = workspace.get_by_role('checkbox', name='Skip model tools for next reply')
+    skip.check()
+    expect(bar).to_be_disabled()
+    skip.uncheck()
+    expect(bar).to_be_checked()
+    workspace.get_by_role('textbox', name='Message Sangam').fill('Workspace selected tools')
+    page.evaluate('window.failToolRequest = true')
+    workspace.get_by_role('button', name='Send message').click()
+    page.wait_for_function('toolRequests.length === 3')
+    expect(workspace.get_by_role('button', name='Stop generating')).to_be_hidden()
+    expect(restrict).not_to_be_checked()
+    page.evaluate('window.failToolRequest = false')
+    workspace.get_by_role('button', name='Retry', exact=True).press('Enter')
+    page.wait_for_function('toolRequests.length === 4')
+    for request in page.evaluate('toolRequests.slice(2)'):
+        assert request['web_search'] is False and request['tool_names'] == ['create_bar_chart']
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 680})
+    try:
+        tools.press('Enter')
+        panel.get_by_role('checkbox', name='Only selected model tools for next reply').check()
+        expect(panel.get_by_role('checkbox', name='Line chart')).to_be_visible()
+        assert panel.evaluate('''(node) => {
+          const bounds = node.getBoundingClientRect();
+          return bounds.left >= 0 && bounds.right <= window.innerWidth && bounds.top >= 0;
+        }''')
+        page.keyboard.press('Escape')
+        expect(tools).to_be_focused()
+    finally:
+        page.set_viewport_size(viewport)
+    print('PASS: pinned and additional Chat keep independent tool choices through send, model changes and retry')
+
+
+def verify_running_workspace_close(page, url):
+    page.goto(url)
+    page.set_content('''
+        <style>.hidden{display:none}</style>
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+    ''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        window.jobs = await import('/js/core/jobs.js');
+        const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+        window.fetch = (url, options) => new Promise((resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+            window.codePending = true;
+        });
+        tabs.initTabs();
+        tabs.registerTabRenderer('work', renderCodePage);
+        tabs.openToolTab('work');
+        window.otherJob = jobs.startJob({kind:'other',title:'Unrelated run'});
+    }''')
+    page.get_by_role('textbox', name='Coding task').fill('Hold a coding run')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('window.codePending === true')
+    close = page.locator('#toolViewClose')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    close.click()
+    expect(page.get_by_role('button', name='Stop', exact=True)).to_be_visible()
+    assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'running'
+    page.once('dialog', lambda dialog: dialog.accept())
+    close.click()
+    expect(page.locator('#tabbody-tool-work')).to_have_count(0)
+    assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'stopped'
+    assert page.evaluate("jobs.getJobs().find(j => j.id === otherJob).status") == 'running'
+    print('PASS: closing a running workspace confirms and stops only its own job')
+
+
+def verify_code_workspace_recovery(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      window.$ = selector => document.querySelector(selector);
+      const tabs = await import('/js/features/tabs/tabs.js');
+      const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+      tabs.initTabs();
+      tabs.registerTabRenderer('work', renderCodePage);
+      tabs.openToolTab('work');
+      const realFetch = window.fetch;
+      window.codeFixture = [];
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname;
+        if (!path.endsWith('/spec/to-task') && !path.endsWith('/code-agent/code-map')) return realFetch(url, options);
+        return new Promise(resolve => codeFixture.push({data: JSON.parse(options.body), resolve}));
+      };
+    }''')
+
+    def get_request(index):
+        page.wait_for_function('(index) => codeFixture.length > index', arg=index)
+        return page.evaluate('(index) => codeFixture[index].data', index)
+
+    def reply(index, packet, status=200):
+        page.evaluate('''({index, packet, status}) => {
+          codeFixture[index].resolve(new Response(JSON.stringify(packet), {
+            status, headers: {'Content-Type': 'application/json'},
+          }));
+        }''', {'index': index, 'packet': packet, 'status': status})
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 780})
+    try:
+        task = page.locator('#caTask')
+        task.fill('Keep this coding task')
+        page.get_by_role('tab', name='Spec Wizard').click()
+        spec = page.get_by_role('tabpanel', name='Spec Wizard')
+        spec.get_by_role('textbox', name='Title').fill('Fixture specification')
+        tasks = spec.get_by_role('textbox', name='Tasks')
+        tasks.fill('Normalize labels\n\n Review keyboard order ')
+        spec.get_by_role('textbox', name='Goals').fill('First goal\nSecond goal')
+        prepare = spec.get_by_role('button', name='Prepare Code Agent tasks')
+        prepare.press('Enter')
+        assert get_request(0) == {
+            'title': 'Fixture specification', 'problem': '', 'goals': ['First goal', 'Second goal'],
+            'constraints': [], 'plan': [], 'tasks': ['Normalize labels', 'Review keyboard order'],
+        }
+        expect(prepare).to_be_disabled()
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'leave submitted server requests running' in prompts[-1]
+        tasks.fill('Normalize labels\nReview updated keyboard order')
+        reply(0, {'task': 'Obsolete draft brief'})
+        expect(spec.get_by_role('status')).to_contain_text('The draft changed.')
+        expect(spec.get_by_text('Obsolete draft brief')).to_have_count(0)
+        prepare.press('Enter')
+        assert get_request(1)['tasks'][-1] == 'Review updated keyboard order'
+        reply(1, {'task': 'First brief', 'task_briefs': ['First brief', '<b>Second brief</b>']})
+        picker = spec.get_by_role('combobox', name='Task to review')
+        picker.select_option(label='Review updated keyboard order')
+        expect(spec.locator('pre')).to_have_text('<b>Second brief</b>')
+        expect(spec.locator('pre b')).to_have_count(0)
+        open_task = spec.get_by_role('button', name='Open in Code Agent')
+        prepare.click()
+        get_request(2)
+        reply(2, {'detail': 'Fixture error'}, status=503)
+        expect(spec.get_by_role('status')).to_have_text('Build failed. Try again.')
+        expect(spec.locator('pre')).to_have_text('<b>Second brief</b>')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        open_task.press('Enter')
+        expect(task).to_have_value('Keep this coding task')
+        page.once('dialog', lambda dialog: dialog.accept())
+        open_task.press('Enter')
+        expect(task).to_be_focused()
+        expect(task).to_have_value('<b>Second brief</b>')
+
+        page.get_by_text('Find code', exact=True).click()
+        target = page.get_by_role('textbox', name='Code symbol or path')
+        target.fill('outdatedSymbol')
+        target.press('Enter')
+        assert get_request(3)['target'] == 'outdatedSymbol'
+        page.get_by_role('tab', name='Spec Wizard').click()
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'leave submitted server requests running' in prompts[-1]
+        page.get_by_role('tab', name='Code Agent').click()
+        target.fill('currentSymbol')
+        reply(3, {'symbol': 'outdatedSymbol'})
+        expect(page.locator('#caMapStatus')).to_contain_text('The lookup changed.')
+        expect(page.locator('#caMapOut')).to_be_hidden()
+        target.press('Enter')
+        assert get_request(4) == {'query': 'explain', 'target': 'currentSymbol'}
+        reply(4, {'symbol': 'currentSymbol'})
+        expect(page.locator('#caMapOut')).to_contain_text('currentSymbol')
+        assert page.locator('.ca-explore').evaluate('(node) => node.scrollWidth <= node.clientWidth + 1')
+    finally:
+        page.set_viewport_size(viewport)
+    print('PASS: Code protects pending builds and lookups, retains retries and previews a selected brief at 320 pixels')
+
+
+def verify_devqa_draft_protection(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    lint_requests = []
+    service_requests = []
+    services = [{'id': 'existing', 'name': 'Existing fixture service', 'url': 'http://127.0.0.1:3333/health'}]
+    fail_service_read = False
+
+    def route_lint(route):
+        lint_requests.append(route)
+
+    def route_services(route):
+        if route.request.method == 'POST':
+            service_requests.append(route)
+        elif fail_service_read:
+            route.fulfill(status=503, json={'detail': 'Fixture list is temporarily unavailable'})
+        else:
+            route.fulfill(json={'services': services})
+
+    lint_path = '**/api/quality/lint'
+    services_path = '**/api/devqa/platform/services'
+    page.route(lint_path, route_lint)
+    page.route(services_path, route_services)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          const {renderDevQaPage} = await import('/js/features/work/devqa.js');
+          tabs.initTabs();
+          tabs.registerTabRenderer('work', renderDevQaPage);
+          tabs.openToolTab('work');
+        }''')
+        root = page.locator('#tabbody-tool-work .library')
+        writing = root.get_by_role('textbox', name='Text to check')
+        check = root.get_by_role('button', name='Check writing')
+        name = root.get_by_role('textbox', name='Service name')
+        address = root.get_by_role('textbox', name='Service URL')
+        expect(root.locator('#dqSvcOut')).to_contain_text('Existing fixture service')
+        expect(check).to_be_disabled()
+        writing.fill('First writing draft')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        with page.expect_request('**/api/quality/lint'):
+            check.press('Enter')
+        expect(root).to_have_attribute('data-workspace-pending-action', '')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.evaluate("tabs.closeTab('tool-work')")
+        assert 'unsaved workspace changes' in prompts[0] and 'submitted server requests' in prompts[0]
+        expect(writing).to_have_value('First writing draft')
+        writing.fill('Newer writing draft')
+        lint_requests[0].fulfill(json={'issues': [{'rule': 'Stale issue', 'quote': 'Original draft'}]})
+        expect(root.locator('#dqLintStatus')).to_have_text('The text changed during the check.')
+        expect(root).not_to_contain_text('Stale issue')
+        expect(check).to_be_enabled()
+        writing.fill('')
+
+        name.fill('First registration')
+        address.fill('http://127.0.0.1:3334/health')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/platform/services')):
+            address.press('Enter')
+        service_requests[0].fulfill(status=503, json={'detail': 'Fixture registration failed'})
+        expect(root.locator('#dqSvcStatus')).to_contain_text('Registration failed.')
+        expect(name).to_have_value('First registration')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/platform/services')):
+            root.get_by_role('button', name='Register').click()
+        expect(root).to_have_attribute('data-workspace-pending-action', '')
+        name.fill('Newer registration draft')
+        fail_service_read = True
+        service_requests[1].fulfill(status=201, json={'id': 'created'})
+        expect(root.locator('#dqSvcStatus')).to_contain_text('Service registered. Could not refresh')
+        expect(root.locator('#dqSvcOut')).to_contain_text('Existing fixture service')
+        expect(name).to_have_value('Newer registration draft')
+        assert service_requests[1].request.post_data_json['name'] == 'First registration'
+        fail_service_read = False
+        services.append({'id': 'created', 'name': 'First registration', 'url': 'http://127.0.0.1:3334/health'})
+        root.get_by_role('button', name='Retry loading services').press('Enter')
+        expect(root.locator('#dqSvcOut')).to_contain_text('First registration')
+        expect(name).to_have_value('Newer registration draft')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(root).not_to_have_attribute('data-workspace-pending-action', '')
+        viewport = page.viewport_size
+        page.set_viewport_size({'width': 320, 'height': 700})
+        try:
+            form = root.locator('#dqSvcForm')
+            expect(form.get_by_role('button', name='Register')).to_be_visible()
+            assert form.evaluate('(node) => node.scrollWidth <= node.clientWidth + 1')
+            expect(name).to_have_value('Newer registration draft')
+        finally:
+            page.set_viewport_size(viewport)
+        print('PASS: Dev & QA keeps drafts through canceled close, stale results, failure and a delayed registration')
+    finally:
+        page.unroute(lint_path, route_lint)
+        page.unroute(services_path, route_services)
+
+
+def verify_section_deep_links(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView"><h2 id="toolViewTitle"></h2><div id="toolViewBody"></div></div>
+        <button id="stray" data-libtab="extensions">Other workspace's Extensions</button>
+    ''')
+    page.evaluate('''async () => {
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        window.sectionClicks = [];
+        document.querySelector('#stray').onclick = () => sectionClicks.push('wrong workspace');
+        tabs.initTabs();
+        tabs.registerTabRenderer('library', async el => {
+            await new Promise(resolve => { window.releaseLibrary = resolve; });
+            for (const section of ['mcp', 'extensions']) {
+                const button = document.createElement('button');
+                button.dataset.libtab = section;
+                button.textContent = section;
+                button.onclick = () => sectionClicks.push(section);
+                el.appendChild(button);
+            }
+        });
+        tabs.showToolSub('library', 'data-libtab', 'mcp');
+        tabs.showToolSection('library', 'extensions');
+        releaseLibrary();
+    }''')
+    page.wait_for_function('sectionClicks.length > 0')
+    assert page.evaluate('sectionClicks') == ['extensions']
+    print('PASS: delayed section links use the selected workspace and latest request')
+
+
+def verify_nested_workspaces(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div>')
+    page.route('**/js/features/teams/teams.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='''export async function renderTeamsTab(el) {
+            window.teamMounts = (window.teamMounts || 0) + 1;
+            await new Promise(resolve => { window.finishTeams = resolve; });
+            el.innerHTML = '<input aria-label="Team draft">';
+            window.teamsFinished = true;
+        }'''))
+    page.route('**/js/features/automations/ui.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='''export function renderAutomations(el) {
+            window.automationMounts = (window.automationMounts || 0) + 1;
+            if (window.automationMounts === 1) throw new Error('<img src=x onerror=alert(1)>');
+            el.textContent = 'Automations recovered';
+        }'''))
+    page.evaluate('''async () => {
+        const original = window.fetch;
+        window.fetch = (url, options) => String(url).includes('/api/')
+            ? Promise.resolve(new Response(String(url).endsWith('/agents') ? '[]'
+                : String(url).endsWith('/spec/to-task') ? JSON.stringify({task:'Generated task'}) : '{}'))
+            : original(url, options);
+        const {renderAgentsPage} = await import('/js/features/agents/hub.js');
+        const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+        await renderAgentsPage(document.querySelector('#agents'));
+        await renderCodePage(document.querySelector('#code'));
+    }''')
+    agents, code = page.locator('#agents'), page.locator('#code')
+    agents.get_by_role('tab', name='Agents', exact=True).press('ArrowRight')
+    teams_tab = agents.get_by_role('tab', name='Teams', exact=True)
+    expect(teams_tab).to_be_focused()
+    teams_tab.press('Space')
+    expect(agents.get_by_role('tabpanel', name='Teams')).to_be_visible()
+    page.wait_for_function('typeof window.finishTeams === "function"')
+    agents.locator('[data-agentsub="runs"]').click()
+    page.evaluate('finishTeams()')
+    page.wait_for_function('window.teamsFinished === true')
+    expect(agents.get_by_role('button', name='See all runs in Activity')).to_be_visible()
+    expect(agents.get_by_role('textbox', name='Team draft')).to_be_hidden()
+    agents.locator('[data-agentsub="teams"]').click()
+    agents.get_by_role('textbox', name='Team draft').fill('Keep team draft')
+    agents.locator('[data-agentsub="runs"]').click()
+    agents.locator('[data-agentsub="teams"]').click()
+    expect(agents.get_by_role('textbox', name='Team draft')).to_have_value('Keep team draft')
+    assert page.evaluate('teamMounts') == 1
+    agents.locator('[data-agentsub="automations"]').click()
+    expect(agents.get_by_role('alert')).to_contain_text('<img src=x')
+    expect(agents.get_by_role('alert').locator('img')).to_have_count(0)
+    agents.get_by_role('button', name='Retry Automations').click()
+    expect(agents.get_by_text('Automations recovered', exact=True)).to_be_visible()
+    pending_compare = []
+    page.route('**/js/features/compare/compare.js', lambda route: pending_compare.append(route))
+    with page.expect_request('**/js/features/compare/compare.js'):
+        agents.locator('[data-agentsub="compare"]').click()
+    agents.evaluate('(el) => el.remove()')
+    pending_compare[0].fulfill(content_type='text/javascript', body='''
+        export function renderCompareTab(el) { window.closedAgentsRendered = true; }
+    ''')
+    page.evaluate("async () => { await import('/js/features/compare/compare.js'); }")
+    assert not page.evaluate('Boolean(window.closedAgentsRendered)')
+    print('PASS: Agents section ownership, retained drafts, safe retry and closed-import suppression')
+
+    code.locator('#caTask').fill('Keep coding draft')
+    code.locator('#caIters').select_option('20')
+    code.locator('#caTdd').check()
+    code.get_by_role('tab', name='Code Agent').press('End')
+    spec_tab = code.get_by_role('tab', name='Spec Wizard')
+    expect(spec_tab).to_be_focused()
+    spec_tab.press('Enter')
+    expect(code.get_by_role('tabpanel', name='Spec Wizard')).to_be_visible()
+    code.locator('[data-spec="title"]').fill('Keep spec draft')
+    code.locator('[data-codesub="agent"]').click()
+    expect(code.locator('#caTask')).to_have_value('Keep coding draft')
+    expect(code.locator('#caIters')).to_have_value('20')
+    expect(code.locator('#caTdd')).to_be_checked()
+    code.locator('[data-codesub="spec"]').click()
+    expect(code.locator('[data-spec="title"]')).to_have_value('Keep spec draft')
+    code.locator('[data-spec-task]').click()
+    expect(code.locator('[data-spec-output]')).to_contain_text('Generated task')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    code.locator('[data-spec-run]').click()
+    expect(code.locator('[data-codesub="spec"]')).to_have_attribute('aria-selected', 'true')
+    expect(code.locator('#caTask')).to_have_value('Keep coding draft')
+    page.once('dialog', lambda dialog: dialog.accept())
+    code.locator('[data-spec-run]').click()
+    expect(code.locator('#caTask')).to_be_visible()
+    expect(code.locator('#caTask')).to_have_value('Generated task')
+    expect(code.locator('#caRun')).to_be_visible()
+    expect(code.locator('[data-workspace-draft="true"]')).to_have_count(2)
+    code.locator('#caTask').fill('')
+    code.locator('[data-codesub="spec"]').click()
+    code.locator('[data-spec="title"]').fill('')
+    expect(code.locator('[data-workspace-draft="true"]')).to_have_count(0)
+    print('PASS: Code Agent and Spec Wizard retain independent drafts and controls across navigation')
+
+
+def verify_notebook_ownership(page, url):
+    page.goto(url)
+    page.set_content(''.join(f'''
+        <section id="{mount}">
+            <input id="nbName"><input id="nbDesc"><button id="nbCreateBtn">Create</button>
+            <div id="nbList"></div><div id="nbDetail"></div>
+        </section>''' for mount in ('notebooks-a', 'notebooks-b')))
+    page.evaluate('''async () => {
+        const {initNotebooks} = await import('/js/features/knowledge/notebooks.js');
+        window.notebookWrites = [];
+        const reply = data => new Response(JSON.stringify(data));
+        window.fetch = (url, options = {}) => {
+            const path = new URL(url).pathname;
+            if (options.method === 'POST') return new Promise(resolve => {
+                notebookWrites.push({path, payload: JSON.parse(options.body), finish: () => resolve(reply({})),
+                    fail: () => resolve(new Response('{"detail":"Fixture write failed"}', {status:503}))});
+            });
+            if (path.endsWith('/notebooks')) return Promise.resolve(reply({notebooks:[
+                {id:'alpha', name:'Alpha'}, {id:'beta', name:'Beta'}
+            ]}));
+            return Promise.resolve(reply({}));
+        };
+        initNotebooks(document.querySelector('#notebooks-a'));
+        initNotebooks(document.querySelector('#notebooks-b'));
+    }''')
+    a, b = page.locator('#notebooks-a'), page.locator('#notebooks-b')
+    a.locator('[data-nb-open="alpha"]').click()
+    b.locator('[data-nb-open="beta"]').click()
+    a.locator('#nbNoteTitle').fill('Save under Alpha')
+    a.locator('#nbNoteBtn').click()
+    assert page.evaluate('notebookWrites[0].path') == '/api/notebooks/alpha/notes'
+    a.locator('[data-nb-open="beta"]').click()
+    a.locator('#nbNoteTitle').fill('Keep the Beta draft')
+    page.evaluate('''async () => {
+        notebookWrites[0].finish();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(a.locator('#nbNoteTitle')).to_have_value('Keep the Beta draft')
+    a.locator('#nbNoteBtn').click()
+    a.locator('#nbNoteContent').fill('Edited during the save')
+    page.evaluate('''async () => {
+        notebookWrites[1].finish();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(a.locator('#nbNoteTitle')).to_have_value('Keep the Beta draft')
+    expect(a.locator('#nbNoteContent')).to_have_value('Edited during the save')
+    expect(a).to_have_attribute('data-notebook-dirty', 'true')
+    a.locator('[data-nb-open="alpha"]').click()
+    expect(a.locator('#nbNoteTitle')).to_have_value('')
+    a.locator('[data-nb-open="beta"]').click()
+    expect(a.locator('#nbNoteContent')).to_have_value('Edited during the save')
+    expect(b.locator('#nbNoteTitle')).to_have_value('')
+    a.locator('#nbNoteBtn').click()
+    a.locator('[data-nb-open="alpha"]').click()
+    a.locator('[data-nb-open="beta"]').click()
+    expect(a.locator('#nbNoteBtn')).to_be_disabled()
+    page.evaluate('notebookWrites[2].finish()')
+    expect(a.locator('#nbNoteContent')).to_have_value('')
+    expect(a).to_have_attribute('data-notebook-dirty', 'false')
+    print('PASS: notebook writes use their own selection and late saves preserve the next notebook draft')
+    a.locator('#nbTransformName').fill('Summary draft')
+    a.locator('#nbTransformPrompt').fill('First summary prompt')
+    a.locator('#nbTransformBtn').click()
+    a.locator('#nbTransformPrompt').fill('Keep my newer prompt')
+    a.locator('#nbSourceRef').fill('https://example.com/saved-source')
+    a.locator('#nbAddSourceBtn').click()
+    a.locator('[data-nb-open="alpha"]').click()
+    expect(a.locator('#nbSourceRef')).to_have_value('')
+    expect(a).to_have_attribute('data-workspace-pending-action', '')
+    expect(b).not_to_have_attribute('data-workspace-pending-action', '')
+    a.locator('[data-nb-open="beta"]').click()
+    expect(a.locator('#nbTransformBtn')).to_be_disabled()
+    expect(a.locator('#nbAddSourceBtn')).to_be_disabled()
+    expect(a.locator('#nbTransformPrompt')).to_have_value('Keep my newer prompt')
+    page.evaluate('notebookWrites[4].finish()')
+    expect(a.locator('#nbSourceRef')).to_have_value('')
+    expect(a).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate('notebookWrites[3].fail()')
+    expect(a).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(a).to_have_attribute('data-notebook-dirty', 'true')
+    expect(a.locator('#nbTransformPrompt')).to_have_value('Keep my newer prompt')
+    a.locator('#nbTransformBtn').click()
+    assert page.evaluate('notebookWrites[5].payload') == {'name': 'Summary draft', 'prompt': 'Keep my newer prompt'}
+    page.evaluate('notebookWrites[5].finish()')
+    expect(a).to_have_attribute('data-notebook-dirty', 'false')
+    expect(a).not_to_have_attribute('data-workspace-pending-action', '')
+    print('PASS: notebook source and transform writes track separate requests and retain drafts after a failure')
+
+
+def verify_knowledge_state(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="knowledge-a"></div><div id="knowledge-b"></div>')
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.knowledge = await import('/js/features/knowledge/knowledge.js');
+        window.graphRequests = [];
+        window.searchRequests = [];
+        window.memoryWrites = [];
+        window.memoryActions = [];
+        window.memoryExports = [];
+        window.knowledgeWrites = [];
+        let filePreviewAttempts = 0;
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url:path, resolve}));
+            if (path.includes('/knowledge/search?')) return new Promise(resolve => searchRequests.push({url:path, resolve}));
+            if (path.endsWith('/knowledge/memory/latest')) return Promise.resolve(new Response(JSON.stringify({
+                content: 'Saved <strong>literal text</strong> outside the visible graph.'
+            })));
+            if (path.endsWith('/memory/export')) return new Promise(resolve => memoryExports.push(resolve));
+            if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({
+                provider: 'tavily', enabled: true,
+            }));
+            if (path.endsWith('/files/doc-one/preview')) {
+                filePreviewAttempts += 1;
+                if (filePreviewAttempts === 1) {
+                    return Promise.resolve(new Response(JSON.stringify({detail: 'Preview temporarily unavailable'}), {status:503}));
+                }
+                return Promise.resolve(new Response(JSON.stringify({preview: 'Stored document excerpt.'})));
+            }
+            if (path.includes('/memory?') && options?.method !== 'PUT') return Promise.resolve(new Response(JSON.stringify([
+                {id:'memory-a', kind:'semantic', content:'First memory', importance:0.4, room:'Work', drawer:'Planning'},
+                {id:'memory-b', kind:'semantic', content:'Second memory', importance:0.3},
+            ])));
+            if (path.endsWith('/memory/memory-a') && options?.method === 'PUT') {
+                return new Promise(resolve => memoryWrites.push({payload:JSON.parse(options.body), resolve}));
+            }
+            if ((path.endsWith('/memory/memory-a') && options?.method === 'DELETE') ||
+                path.endsWith('/memory/consolidate')) {
+                return new Promise(resolve => memoryActions.push({path, resolve}));
+            }
+            if (path.endsWith('/knowledge/ingest-url') || path.endsWith('/memory/extract') ||
+                (path.endsWith('/memory/observations') && options?.method === 'POST') ||
+                path.endsWith('/research/jobs') || path.endsWith('/research/jobs/rj-fixture/run')) {
+                const payload = options?.body ? JSON.parse(options.body) : null;
+                return new Promise(resolve => knowledgeWrites.push({path:new URL(path).pathname, payload, resolve}));
+            }
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        window.finishGraph = async (index, label, fail = false) => {
+            graphRequests[index].resolve(new Response(JSON.stringify({
+                nodes:[{id:`mem:${label}`,label,type:'memory'}], edges:[], stats:{memories:1}
+            }), {status:fail ? 503 : 200}));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
+        window.firstKnowledge = knowledge.renderKnowledgeTab(document.querySelector('#knowledge-a'));
+        await finishGraph(0, 'Alpha');
+        await firstKnowledge;
+        window.secondKnowledge = knowledge.renderKnowledgeTab(document.querySelector('#knowledge-b'));
+        await finishGraph(1, 'Beta');
+        await secondKnowledge;
+    }''')
+    a, b = page.locator('#knowledge-a'), page.locator('#knowledge-b')
+    export = a.get_by_role('button', name='Export saved memories')
+    export.press('Enter')
+    expect(export).to_have_attribute('aria-disabled', 'true')
+    export.press('Enter')
+    assert page.evaluate('memoryExports.length') == 1
+    with page.expect_download() as exported:
+        page.evaluate("memoryExports[0](Response.json([{id:'saved',content:'Visible fixture memory'}]))")
+    assert exported.value.suggested_filename == 'sangam-memories.json'
+    assert json.loads(exported.value.path().read_bytes()) == [{'id': 'saved', 'content': 'Visible fixture memory'}]
+    expect(export).to_be_focused()
+    expect(export).to_be_enabled()
+    print('PASS: Knowledge exports a single JSON download and keeps the keyboard action focused')
+    a.locator('.kn-node').dispatch_event('click')
+    expect(a.locator('#knGraph')).to_contain_text('Alpha')
+    expect(a.locator('#knGraph')).not_to_contain_text('Beta')
+    a.locator('#knZoomIn').click()
+    b.locator('#knZoomIn').click()
+    expect(b.locator('#knGraphG')).to_have_attribute('transform', re.compile(r'scale\(1\.2\)'))
+    expect(a.locator('#knDetail')).to_contain_text('Alpha')
+    b.locator('.kn-node').dispatch_event('click')
+    expect(b.locator('#knDetail')).to_contain_text('Beta')
+    expect(a.locator('#knDetail')).to_contain_text('Alpha')
+    print('PASS: Knowledge graph data, selection and zoom stay independent across mounts')
+
+    a.locator('#knIncludeCode').check()
+    a.locator('#knIncludeCode').uncheck()
+    assert 'include_code=true' in page.evaluate('graphRequests[2].url')
+    assert 'include_code=false' in page.evaluate('graphRequests[3].url')
+    page.evaluate("async () => { await finishGraph(3, 'Latest'); await finishGraph(2, 'Old', true); }")
+    expect(a.locator('#knGraph')).to_contain_text('Latest')
+    expect(a.locator('#knDetail')).to_be_hidden()
+    expect(a.locator('#knGraph')).to_have_attribute('aria-busy', 'false')
+    page.evaluate('''() => {
+        for (const [id, query] of [['knowledge-a', 'alpha'], ['knowledge-b', 'beta']]) {
+            const input = document.querySelector(`#${id} #knSearch`);
+            input.value = query;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }''')
+    page.wait_for_function('searchRequests.length === 2')
+    assert sorted(page.evaluate('searchRequests.map(r => new URL(r.url, location.href).searchParams.get("q"))')) == ['alpha', 'beta']
+    a.locator('#knSearch').fill('latest')
+    page.wait_for_function('searchRequests.length === 3')
+    page.evaluate('''async () => {
+        searchRequests[2].resolve(new Response(JSON.stringify({results:[{id:'new',type:'memory',label:'New result'}]})));
+        await new Promise(requestAnimationFrame);
+        searchRequests[0].resolve(new Response(JSON.stringify({results:[{id:'old',type:'memory',label:'Old result'}]})));
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(a.locator('#knSearchResults')).to_contain_text('New result')
+    expect(a.locator('#knSearchResults')).not_to_contain_text('Old result')
+    b.locator('#knSearch').fill('')
+    page.evaluate('''async () => {
+        searchRequests[1].resolve(new Response(JSON.stringify({results:[{id:'stale',type:'memory',label:'Cleared query result'}]})));
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(b.locator('#knSearchResults')).to_be_hidden()
+    print('PASS: Knowledge ignores stale graph/search responses and debounces each mount independently')
+    search = a.get_by_role('searchbox', name='Search memories, documents, chats')
+    search.fill('retry')
+    search.press('Enter')
+    expect(a.get_by_role('region', name='Knowledge search results')).to_contain_text('Searching')
+    page.wait_for_function('searchRequests.length === 4')
+    page.evaluate("searchRequests[3].resolve(new Response('{}', {status:503}))")
+    expect(a.locator('#knSearchResults')).to_contain_text('Press Enter to retry')
+    search.press('Enter')
+    page.wait_for_function('searchRequests.length === 5')
+    page.evaluate('''searchRequests[4].resolve(new Response(JSON.stringify({
+        results:[{id:'latest', type:'memory', label:'Keyboard result'}]
+    })))''')
+    result = a.get_by_role('button', name='Keyboard result')
+    expect(result).to_be_visible()
+    search.press('Tab')
+    expect(result).to_be_focused()
+    result.press('Escape')
+    expect(search).to_be_focused()
+    expect(a.locator('#knSearchResults')).to_be_hidden()
+    print('PASS: Knowledge search announces failure, retries on Enter and keeps keyboard focus on results')
+    search.press('Enter')
+    page.wait_for_function('searchRequests.length === 6')
+    page.evaluate('''searchRequests[5].resolve(new Response(JSON.stringify({
+        results:[{id:'latest', type:'memory', label:'Saved memory excerpt'},
+                 {id:'doc-one', type:'document', label:'Fixture document.txt'}]
+    })))''')
+    a.get_by_role('button', name='Saved memory excerpt').click()
+    preview = a.get_by_role('dialog', name='Saved memory')
+    expect(preview.locator('pre')).to_have_text('Saved <strong>literal text</strong> outside the visible graph.')
+    expect(preview.locator('pre strong')).to_have_count(0)
+    preview.get_by_role('button', name='Close preview').press('Escape')
+    expect(search).to_be_focused()
+    search.press('Enter')
+    page.wait_for_function('searchRequests.length === 7')
+    page.evaluate('''searchRequests[6].resolve(new Response(JSON.stringify({
+        results:[{id:'doc-one', type:'document', label:'Fixture document.txt'}]
+    })))''')
+    a.get_by_role('button', name='Fixture document.txt').click()
+    document = a.get_by_role('dialog', name='Fixture document.txt')
+    expect(document.get_by_role('status')).to_have_text('Preview temporarily unavailable')
+    document.get_by_role('button', name='Retry preview').press('Enter')
+    expect(document.locator('pre')).to_have_text('Stored document excerpt.')
+    expect(document.locator('pre')).to_be_focused()
+    document.get_by_role('button', name='Close preview').press('Enter')
+    expect(search).to_be_focused()
+    print('PASS: Knowledge opens inert memory and file previews, retries failures and returns keyboard focus')
+    a.locator('.kn-mem[data-id="memory-a"]').get_by_role('button', name='Edit memory').click()
+    editor = a.get_by_role('form', name='Update saved memory')
+    content = editor.get_by_role('textbox', name='New memory content')
+    expect(content).to_have_value('First memory')
+    expect(editor).to_have_attribute('data-workspace-draft', 'false')
+    expect(editor.get_by_role('textbox', name='Memory id to update')).to_have_attribute('readonly', '')
+    content.fill('Submitted revision')
+    editor.get_by_role('button', name='Update memory').click()
+    expect(editor).to_have_attribute('data-workspace-pending-action', '')
+    content.fill('A newer draft')
+    assert page.evaluate('memoryWrites[0].payload') == {'content': 'Submitted revision'}
+    page.evaluate('''memoryWrites[0].resolve(new Response(JSON.stringify({
+        id:'memory-a',content:'Submitted revision',importance:0.6,room:'Work',drawer:'New folder'
+    })))''')
+    expect(editor.get_by_role('status')).to_contain_text('Your newer edits')
+    expect(content).to_have_value('A newer draft')
+    expect(editor.get_by_role('textbox', name='New folder')).to_have_value('New folder')
+    expect(editor).to_have_attribute('data-workspace-draft', 'true')
+    expect(editor).not_to_have_attribute('data-workspace-pending-action', '')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    a.locator('.kn-mem[data-id="memory-b"]').get_by_role('button', name='Edit memory').click()
+    expect(content).to_have_value('A newer draft')
+    editor.get_by_role('button', name='Clear editor').click()
+    expect(editor).to_have_attribute('data-workspace-draft', 'false')
+    print('PASS: Memory editing sends changed fields, retains newer edits and guards switching records')
+
+    first_memory = a.locator('.kn-mem[data-id="memory-a"]')
+    first_memory.get_by_role('button', name='Move memory').press('Enter')
+    group = editor.get_by_role('textbox', name='New group')
+    expect(group).to_be_focused()
+    expect(group).to_have_value('Work')
+    group.fill('Archive')
+    editor.get_by_role('button', name='Update memory').press('Enter')
+    assert page.evaluate('memoryWrites[1].payload') == {'room': 'Archive'}
+    page.evaluate('''memoryWrites[1].resolve(new Response(JSON.stringify({
+        id:'memory-a',content:'First memory',importance:0.4,room:'Archive',drawer:'Planning'
+    })))''')
+    expect(editor.get_by_role('status')).to_have_text('Memory saved.')
+    forget = first_memory.get_by_role('button', name='Forget memory')
+    page.once('dialog', lambda dialog: dialog.accept())
+    forget.press('Enter')
+    expect(forget).to_be_disabled()
+    tidy = a.get_by_role('button', name='Clean up old memories')
+    page.once('dialog', lambda dialog: dialog.accept())
+    tidy.click()
+    expect(a.locator('#knMemories')).to_have_attribute('data-workspace-pending-action', '')
+    expect(b.locator('#knMemories')).not_to_have_attribute('data-workspace-pending-action', '')
+    a.get_by_role('combobox', name='Memory kind').select_option('semantic')
+    expect(forget).to_be_disabled()
+    page.evaluate("memoryActions[0].resolve(new Response('{}', {status:503}))")
+    expect(forget).to_be_enabled()
+    expect(a.locator('#knMemories')).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("memoryActions[1].resolve(new Response('{}'))")
+    expect(tidy).to_be_enabled()
+    expect(a.locator('#knMemories')).not_to_have_attribute('data-workspace-pending-action', '')
+    print('PASS: Knowledge moves memories in the editor and protects independent pending memory actions')
+
+    ingest = a.locator('#knIngestForm')
+    url_field = ingest.get_by_role('textbox', name='URL to ingest')
+    url_field.fill('https://example.com/first')
+    expect(ingest).to_have_attribute('data-workspace-draft', 'true')
+    url_field.press('Enter')
+    expect(ingest).to_have_attribute('data-workspace-pending-action', '')
+    url_field.fill('https://example.com/latest')
+    extract = a.locator('#memv2ExtractForm')
+    text = extract.get_by_role('textbox', name='Text to extract facts from')
+    text.fill('Fixture research text')
+    extract.get_by_role('button', name='Extract facts').click()
+    expect(extract).to_have_attribute('data-workspace-pending-action', '')
+    assert page.evaluate('knowledgeWrites.map(x => x.payload)') == [
+        {'url': 'https://example.com/first'}, {'text': 'Fixture research text'},
+    ]
+    page.evaluate("knowledgeWrites[0].resolve(new Response(JSON.stringify({filename:'First page',chunks_indexed:2})))")
+    expect(a.locator('#knIngestStatus')).to_have_text('Ingested First page (2 chunks).')
+    expect(url_field).to_have_value('https://example.com/latest')
+    expect(ingest).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(extract).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("knowledgeWrites[1].resolve(new Response(JSON.stringify({model_used:false,saved:0})))")
+    expect(a.locator('#memv2ExtractResults')).to_contain_text('No model is configured')
+    expect(text).to_have_value('Fixture research text')
+    extract.get_by_role('button', name='Extract facts').press('Enter')
+    page.evaluate('''knowledgeWrites[2].resolve(new Response(JSON.stringify({
+        model_used:true,saved:1,facts:['One confirmed fact']
+    })))''')
+    expect(a.locator('#memv2ExtractResults')).to_contain_text('One confirmed fact')
+    expect(text).to_have_value('')
+    expect(extract).to_have_attribute('data-workspace-draft', 'false')
+    expect(extract).not_to_have_attribute('data-workspace-pending-action', '')
+    print('PASS: Knowledge tracks URL ingestion and fact extraction separately and preserves unacknowledged input')
+
+    observation = a.locator('#mrObsForm')
+    claim = observation.get_by_role('textbox', name='Observation claim')
+    kind = observation.get_by_role('combobox', name='Observation kind')
+    claim.fill('Fixture observation')
+    claim.press('Enter')
+    expect(observation).to_have_attribute('data-workspace-pending-action', '')
+    kind.select_option('preference')
+    assert page.evaluate('knowledgeWrites[3].payload') == {
+        'kind': 'fact', 'claim': 'Fixture observation', 'evidence': [],
+    }
+    page.evaluate("knowledgeWrites[3].resolve(new Response(JSON.stringify({created:true})))")
+    expect(a.locator('#mrObsStatus')).to_have_text('Observation saved.')
+    expect(claim).to_have_value('Fixture observation')
+    expect(observation).to_have_attribute('data-workspace-draft', 'true')
+    expect(observation).not_to_have_attribute('data-workspace-pending-action', '')
+    claim.press('Enter')
+    assert page.evaluate('knowledgeWrites[4].payload.kind') == 'preference'
+    page.evaluate("knowledgeWrites[4].resolve(new Response('{}', {status:503}))")
+    expect(a.locator('#mrObsStatus')).to_contain_text('Could not save observation')
+    expect(claim).to_have_value('Fixture observation')
+    expect(observation).not_to_have_attribute('data-workspace-pending-action', '')
+    print('PASS: An observation draft retains a later kind change and stays available after a failed save')
+
+    research = a.locator('#mrResearchForm')
+    expect(research.locator('[data-search-provider]')).to_contain_text('Tavily receives your question')
+    question = research.get_by_role('textbox', name='Research question')
+    question.fill('First research question')
+    question.press('Enter')
+    expect(research).to_have_attribute('data-workspace-pending-action', '')
+    question.fill('New draft while researching')
+    page.evaluate("knowledgeWrites[5].resolve(new Response(JSON.stringify({id:'rj-fixture'})))")
+    page.wait_for_function('knowledgeWrites.length === 7')
+    assert page.evaluate('knowledgeWrites[6].path') == '/api/research/jobs/rj-fixture/run'
+    assert page.evaluate('knowledgeWrites[6].payload.expected_search_provider') == 'tavily'
+    expect(research).to_have_attribute('data-workspace-draft', 'true')
+    expect(research).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("knowledgeWrites[6].resolve(new Response('{}', {status:503}))")
+    expect(a.locator('#mrResearchStatus')).to_contain_text('Research could not complete')
+    expect(question).to_have_value('New draft while researching')
+    question.fill('First research question')
+    question.press('Enter')
+    page.wait_for_function('knowledgeWrites.length === 8')
+    assert page.evaluate('knowledgeWrites[7].path') == '/api/research/jobs/rj-fixture/run'
+    page.evaluate('''knowledgeWrites[7].resolve(new Response(JSON.stringify({
+        status:'done', sources:[{title:'Fixture <source>', curator_score:0.9}]
+    })))''')
+    expect(a.locator('#mrResearchStatus')).to_contain_text('Fixture <source> (score 0.9)')
+    expect(research).to_have_attribute('data-workspace-draft', 'false')
+    expect(research).not_to_have_attribute('data-workspace-pending-action', '')
+    print('PASS: Inline Research tracks creation and execution and retries the saved job without duplicating it')
+    page.unroute('**/js/features/learn/learn.js')
+
+
+def verify_study_drafts(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="study-a"></main><main id="study-b"></main>')
+    page.evaluate('''async () => {
+        const {renderLearnTab} = await import('/js/features/learn/learn.js');
+        window.studyCalls = [];
+        window.fetch = (url, options) => new Promise(resolve => {
+            studyCalls.push({path:new URL(url).pathname, payload:JSON.parse(options.body), resolve});
+        });
+        window.finishStudy = (index, data, status=200) => {
+            studyCalls[index].resolve(new Response(JSON.stringify(data), {status}));
+        };
+        renderLearnTab(document.querySelector('#study-a'));
+        renderLearnTab(document.querySelector('#study-b'));
+    }''')
+    a, b = page.locator('#study-a .learn-tab'), page.locator('#study-b .learn-tab')
+    a_topic, b_topic = (root.get_by_role('textbox', name='Topic') for root in (a, b))
+    a_topic.fill('Alpha lesson')
+    a_topic.press('Enter')
+    a_topic.press('Enter')
+    expect(a).to_have_attribute('data-workspace-pending-action', '')
+    expect(b).not_to_have_attribute('data-workspace-pending-action', '')
+    assert page.evaluate('studyCalls.length') == 1
+    a_topic.fill('Keep a newer topic')
+    b_topic.fill('Beta lesson')
+    b_topic.press('Enter')
+    page.evaluate("finishStudy(1, {topic:'Beta lesson', lesson:'## Beta section\\n\\nBeta content'})")
+    alpha_lesson = '## Alpha section\n\nAlpha content\n\n## Check yourself\nWhy?\nANSWER: Fixture solution.'
+    page.evaluate("(lesson) => finishStudy(0, {topic:'Alpha lesson', lesson})", alpha_lesson)
+    expect(a.locator('#learnLesson')).to_contain_text('Alpha content')
+    solution = a.get_by_text('Fixture solution.', exact=True)
+    expect(solution).to_be_hidden()
+    a.get_by_text('Show suggested answer', exact=True).press('Enter')
+    expect(solution).to_be_visible()
+    expect(b.locator('#learnLesson')).to_contain_text('Beta content')
+    expect(a_topic).to_have_value('Keep a newer topic')
+    expect(a).to_have_attribute('data-workspace-draft', 'true')
+    a_answer = a.get_by_role('textbox', name='Your answer')
+    a_answer.fill('Submitted Alpha answer')
+    a.get_by_role('button', name='Check my answer').click()
+    a_answer.fill('A newer answer draft')
+    assert page.evaluate('studyCalls[2].payload') == {
+        'topic': 'Alpha lesson', 'lesson': alpha_lesson, 'answer': 'Submitted Alpha answer',
+    }
+    page.evaluate("finishStudy(2, {feedback:'Alpha feedback'})")
+    expect(a.locator('#learnFeedback')).to_contain_text('Alpha feedback')
+    expect(a_answer).to_have_value('A newer answer draft')
+    expect(a.get_by_role('button', name='Check my answer')).to_be_enabled()
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    a.get_by_role('button', name='Start lesson').click()
+    expect(a_answer).to_have_value('A newer answer draft')
+    assert page.evaluate('studyCalls.length') == 3
+
+    b.get_by_role('button', name='Take quiz').click()
+    assert page.evaluate('studyCalls[3].payload.topic') == 'Beta lesson'
+    page.evaluate("finishStudy(3, {questions:[{question:'Pick one', options:['Option A','Option B']}]})")
+    expect(b.get_by_role('group', name='Pick one')).to_be_visible()
+    option_a = b.get_by_role('radio', name='Option A')
+    option_a.check()
+    expect(b).to_have_attribute('data-workspace-draft', 'true')
+    b.get_by_role('button', name='Submit answers').click()
+    b.get_by_role('radio', name='Option B').check()
+    assert page.evaluate('studyCalls[4].payload.answers') == ['Option A']
+    page.evaluate("finishStudy(4, {score:1, total:1, percentage:100, results:[]})")
+    expect(b.locator('#learnQuizResult')).to_contain_text('1/1')
+    expect(b.get_by_role('radio', name='Option B')).to_be_checked()
+    expect(b).to_have_attribute('data-workspace-draft', 'true')
+    print('PASS: Study owns lessons per workspace and protects newer topics, answers and quiz choices')
+
+    a_answer.fill('')
+    a.get_by_role('button', name='Outline').click()
+    page.evaluate("finishStudy(5, {outline:[{title:'First section', points:['Initial point'], duration_min:5}]})")
+    title = a.get_by_role('textbox', name='Section title')
+    title.fill('Edited section')
+    a.get_by_role('button', name='Use this outline').click()
+    assert page.evaluate('studyCalls[6].payload') == {
+        'topic': 'Keep a newer topic',
+        'outline': [{'title': 'Edited section', 'points': ['Initial point'], 'duration_min': 5}],
+    }
+    page.evaluate("finishStudy(6, {detail:'Fixture unavailable'}, 503)")
+    expect(a.get_by_role('status')).to_contain_text('Lesson failed')
+    expect(title).to_have_value('Edited section')
+    expect(a).to_have_attribute('data-workspace-draft', 'true')
+    a.get_by_role('button', name='Use this outline').click()
+    title.fill('A later outline edit')
+    page.evaluate("finishStudy(7, {lesson:'## Lesson from the outline'})")
+    expect(a.locator('#learnLesson')).to_contain_text('Lesson from the outline')
+    expect(a).not_to_have_attribute('data-workspace-pending-action', '')
+    expect(title).to_have_value('A later outline edit')
+    expect(a).to_have_attribute('data-workspace-draft', 'true')
+    print('PASS: Edited Study outlines reach the lesson API and stay available through retries and later edits')
+
+
+def verify_skill_import_drafts(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="skill-test"></main>')
+    page.evaluate('''async () => {
+        window.learn = await import('/js/features/learn/learn.js');
+        window.skillReads = [];
+        window.fetch = (url) => new Promise(resolve => skillReads.push({url:String(url), resolve}));
+        window.originalSetItem = Storage.prototype.setItem;
+        learn.renderLearnTab(document.querySelector('#skill-test'));
+    }''')
+    button = page.get_by_role('button', name='Import skill')
+    button.press('Enter')
+    dialog = page.get_by_role('dialog', name='Import skill')
+    source = dialog.get_by_role('textbox', name='Skill URL')
+    content = dialog.get_by_role('textbox', name='Skill content')
+    source.fill('https://example.test/skill.md')
+    dialog.get_by_role('button', name='Fetch').click()
+    expect(dialog.get_by_role('status')).to_have_text('Reading skill…')
+    content.fill('# Keep draft\nThese are my newer notes.')
+    page.evaluate("skillReads[0].resolve(new Response('# Older response'))")
+    expect(dialog.get_by_role('status')).to_have_text('Your newer input was kept.')
+    expect(content).to_have_value('# Keep draft\nThese are my newer notes.')
+    expect(dialog.locator('xpath=..')).to_have_attribute('data-workspace-draft', 'true')
+    prompts = []
+
+    def keep_skill_draft(confirmation):
+        prompts.append(confirmation.message)
+        confirmation.dismiss()
+
+    page.once('dialog', keep_skill_draft)
+    with page.expect_event('dialog'):
+        content.press('Escape')
+    assert prompts == ['Discard this skill draft?']
+    expect(content).to_be_focused()
+
+    page.evaluate('''() => {
+        Storage.prototype.setItem = function(key, value) {
+            if (key === 'sangam:skill-drafts') throw new Error('fixture storage failure');
+            return originalSetItem.call(this, key, value);
+        };
+    }''')
+    try:
+        draft = dialog.get_by_role('button', name='Save draft')
+        draft.press('Enter')
+        expect(dialog.get_by_role('status')).to_contain_text('Your text is still here')
+        expect(content).to_have_value('# Keep draft\nThese are my newer notes.')
+    finally:
+        page.evaluate('() => { Storage.prototype.setItem = originalSetItem; }')
+    draft.press('Enter')
+    expect(dialog).to_have_count(0)
+    expect(button).to_be_focused()
+    assert page.evaluate("learn.getSkillDrafts().some(draft => draft.name === 'Keep draft')")
+    page.evaluate("localStorage.removeItem('sangam:skill-drafts')")
+    print('PASS: Skill Import protects late reads, confirms discard, and keeps text until browser storage succeeds')
+
+
+def verify_library_version_edits(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><main id="version-test"></main>')
+    page.evaluate('''async () => {
+        const {renderLibrary} = await import('/js/features/library/library.js');
+        const response = data => Promise.resolve(new Response(JSON.stringify(data)));
+        window.versionWrites = [];
+        window.libraryReads = [];
+        window.fetch = (url, options) => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/pin')) return new Promise(resolve => {
+                versionWrites.push({path, method:options.method, body:options.body && JSON.parse(options.body), resolve});
+            });
+            if (path.endsWith('/extensions')) return response({extensions:[
+                {id:'personal', name:'skill:personal', kind:'skill'}
+            ]});
+            if (path.endsWith('/skills/packs')) return response([
+                {name:'alpha', version:'1.0', pinned_version:'1.0', skills:['plain content']},
+                {name:'beta', version:'1.0'}
+            ]);
+            if (path.endsWith('/skills/personal')) return response({pinned_version:'1.0', skill_md:'# Personal skill'});
+            if (path.endsWith('/skills/personal/scan')) return response({findings:[]});
+            if (path.endsWith('/skills')) return response([{id:'individual', name:'Fixture skill'}]);
+            if (['/api/skills/lock', '/api/skills/recommend', '/api/skills/individual',
+                '/api/skills/individual/checks'].includes(path)) {
+                return new Promise(resolve => libraryReads.push({path, resolve}));
+            }
+            return response({});
+        };
+        window.finishVersion = (index, status=200) => versionWrites[index].resolve(new Response('{}', {status}));
+        window.finishLibraryRead = (suffix, data, status=200) => libraryReads
+            .filter(read => read.path.endsWith(suffix)).at(-1).resolve(new Response(JSON.stringify(data), {status}));
+        await renderLibrary(document.querySelector('#version-test'));
+    }''')
+    library = page.locator('#version-test')
+    host = library.locator('[data-library-state]')
+    advanced = library.get_by_text('Advanced skill tools', exact=True)
+    advanced.click()
+    alpha, beta = (library.locator(f'[data-pack="{name}"]') for name in ('alpha', 'beta'))
+    alpha_version, beta_version = (card.get_by_role('textbox', name='Pack pin version') for card in (alpha, beta))
+    alpha_version.fill('2.0')
+    alpha.get_by_role('button', name='Pin', exact=True).click()
+    alpha_version.fill('3.0')
+    beta_version.fill('4.0')
+    beta.get_by_role('button', name='Pin', exact=True).click()
+    expect(host).to_have_attribute('data-workspace-pending-action', '')
+    expect(host).to_have_attribute('data-workspace-draft', 'true')
+    library.get_by_role('tab', name='Extensions').press('Enter')
+    expect(host).to_have_attribute('data-workspace-pending-action', '')
+    library.get_by_role('tab', name='Skills').press('Enter')
+    advanced.click()
+    expect(alpha_version).to_have_value('3.0')
+    expect(beta_version).to_have_value('4.0')
+    expect(alpha.get_by_role('button', name='Pin', exact=True)).to_be_disabled()
+    page.evaluate("finishVersion(0)")
+    expect(alpha.locator('[data-saved-version]')).to_have_text('2.0')
+    expect(alpha_version).to_have_value('3.0')
+    expect(host).to_have_attribute('data-workspace-pending-action', '')
+    page.evaluate("finishVersion(1, 503)")
+    expect(beta.get_by_role('status')).to_contain_text('Could not save beta')
+    expect(beta_version).to_have_value('4.0')
+    expect(host).not_to_have_attribute('data-workspace-pending-action', '')
+    beta.get_by_role('button', name='Pin', exact=True).press('Enter')
+    page.evaluate("finishVersion(2)")
+    expect(beta.locator('[data-saved-version]')).to_have_text('4.0')
+    assert page.evaluate("versionWrites.map(write => write.body.version)") == ['2.0', '4.0', '4.0']
+
+    skill = library.locator('[data-skill="personal"]')
+    skill.get_by_role('button', name='Preview').click()
+    pin = skill.get_by_role('textbox', name='Skill pin version')
+    pin.fill('5.0')
+    skill.get_by_role('button', name='Hide').click()
+    skill.get_by_role('button', name='Preview').click()
+    expect(pin).to_have_value('5.0')
+    skill.get_by_role('button', name='Pin', exact=True).click()
+    assert page.evaluate('versionWrites[3].path') == '/api/skills/personal/pin'
+    page.evaluate("finishVersion(3)")
+    expect(skill.locator('[data-version-status]')).to_contain_text('v5.0')
+    alpha_version.fill('2.0')
+    expect(host).to_have_attribute('data-workspace-draft', 'false')
+    print('PASS: Library skill and pack pins preserve independent drafts and submitted writes through navigation and failure')
+    expect(library.locator('#libRecommend')).to_contain_text('Loading recommendations')
+    individual = library.locator('[data-ind-skill="individual"]')
+    expect(individual.locator('[data-lock-status]')).to_have_text('Loading lock status…')
+    individual.get_by_role('button', name='Skill details').click()
+    individual.get_by_role('button', name='Run checks').click()
+    page.evaluate("finishLibraryRead('/checks', {passed:1, failed:0, skipped:0, checks:[]})")
+    results = individual.locator('[data-ind-detail]')
+    expect(results).to_contain_text('Passed 1')
+    page.evaluate("finishLibraryRead('/individual', {detail:'Stale details error'}, 503)")
+    expect(individual.get_by_role('button', name='Skill details')).to_be_enabled()
+    expect(results).to_contain_text('Passed 1')
+    expect(results).not_to_contain_text('Stale details error')
+    page.evaluate("finishLibraryRead('/lock', {skills:[{name:'individual', status:'matched'}]})")
+    expect(individual.locator('[data-lock-status]')).to_have_text('Lock status matched')
+    print('PASS: Library packs and skills load independently and older preview responses leave the latest result visible')
+
+
+def verify_routing_rule_edits(page, url):
+    page.goto(url)
+    page.set_content('<main id="route-test"></main>')
+    page.evaluate('''async () => {
+        window.routing = await import('/js/features/routing/routes.js');
+        window.routeSettings = await import('/js/shared/settings_store.js');
+        window.evaluationRequests = [];
+        window.pendingRouteSaves = [];
+        window.fetch = (url) => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/routing/evaluate')) return new Promise(resolve => evaluationRequests.push(resolve));
+            if (path.endsWith('/user/settings')) return new Promise(resolve => pendingRouteSaves.push(resolve));
+            const data = path.endsWith('/models') ? [{id:'local::new', name:'New model'}] : {features:{}};
+            return Promise.resolve(new Response(JSON.stringify(data)));
+        };
+        routing.setRoutes([
+            {keywords:'shared, first', model_id:'local::first'},
+            {keywords:'shared, second', model_id:'local::second'},
+        ]);
+        await routing.renderRoutesTab(document.querySelector('#route-test'));
+    }''')
+    routes = page.locator('#route-test')
+    rows = routes.get_by_role('listitem')
+    assert page.evaluate("routing.evaluateRoutesLocal('a shared request')") == 'local::first'
+    rows.nth(1).get_by_role('button', name='Move rule earlier').press('Enter')
+    expect(rows.first).to_contain_text('local::second')
+    expect(rows.first.get_by_role('button', name='Edit rule')).to_be_focused()
+    expect(routes.locator('[data-route-list-status]')).to_contain_text('position 1 of 2')
+    assert page.evaluate("routing.evaluateRoutesLocal('a shared request')") == 'local::second'
+    rows.first.get_by_role('button', name='Edit rule').press('Enter')
+    form = routes.locator('[data-route-form]')
+    keywords = form.get_by_role('textbox', name='Keywords')
+    expect(keywords).to_be_focused()
+    expect(form.get_by_role('option', name='local::second (saved, unavailable)')).to_have_count(1)
+    expect(form.get_by_role('combobox', name='Model')).to_have_value('local::second')
+    keywords.fill('specific, second')
+    expect(form).to_have_attribute('data-workspace-draft', 'true')
+    form.get_by_role('button', name='Save').press('Enter')
+    expect(rows.first).to_contain_text('specific, second')
+    assert page.evaluate("routing.evaluateRoutesLocal('a shared request')") == 'local::first'
+    assert page.evaluate("routing.evaluateRoutesLocal('a specific request')") == 'local::second'
+
+    rows.first.get_by_role('button', name='Edit rule').click()
+    keywords.fill('My unsaved keyword')
+    page.evaluate('''() => {
+        const rules = routing.getRoutes();
+        rules[0].keywords = 'independent update';
+        routing.setRoutes(rules);
+    }''')
+    form.get_by_role('button', name='Save').press('Enter')
+    expect(form.get_by_role('alert')).to_contain_text('This rule changed')
+    expect(keywords).to_have_value('My unsaved keyword')
+    expect(rows.first).to_contain_text('independent update')
+    form.get_by_role('button', name='Cancel').press('Enter')
+    page.evaluate('routing.setRoutes(routing.getRoutes().reverse())')
+    rows.first.get_by_role('button', name='Delete rule').press('Enter')
+    expect(routes.locator('[data-route-list-status]')).to_contain_text('Review the refreshed list')
+    expect(rows).to_have_count(2)
+    print('PASS: Routing edits, keyboard priority and legacy model choices work, and stale controls preserve existing rules')
+
+    page.evaluate('''() => {
+        routeSettings.initSettingsAccount('route-fixture');
+        routing.setRoutes([{keywords:'priority', model_id:'local::saved'}]);
+    }''')
+    assert page.evaluate("routing.evaluateRoutes('priority request')") == 'local::saved'
+    assert page.evaluate('evaluationRequests.length') == 0
+    page.wait_for_function('pendingRouteSaves.length === 1')
+    page.evaluate("pendingRouteSaves[0](new Response('{}'))")
+    page.wait_for_function("routeSettings.getSettingsSaveState() === 'saved'")
+    page.evaluate("() => { window.staleEvaluation = routing.evaluateRoutes('priority request'); }")
+    page.wait_for_function('evaluationRequests.length === 1')
+    page.evaluate('''() => {
+        routing.setRoutes([{keywords:'priority', model_id:'local::new'}]);
+        evaluationRequests[0](new Response(JSON.stringify({matched:true, model_id:'local::saved'})));
+    }''')
+    assert page.evaluate('staleEvaluation') == 'local::new'
+    page.evaluate('''() => {
+        const {cacheKey} = routeSettings.getSettingsAccount();
+        routeSettings.initSettingsAccount(null);
+        localStorage.removeItem(cacheKey);
+    }''')
+    print('PASS: Pending routing changes take effect immediately and override stale evaluator responses')
+
+
+def verify_library_recovery(page, url):
+    page.goto(url)
+    page.set_content('<div id="recover-library"></div>')
+    page.evaluate('''async () => {
+        const {renderLibrary} = await import('/js/features/library/library.js');
+        const original = window.fetch;
+        window.extensionLoads = [];
+        window.fetch = (url, options) => String(url).endsWith('/extensions')
+            ? new Promise(resolve => extensionLoads.push(resolve)) : original(url, options);
+        window.libraryLoading = renderLibrary(document.querySelector('#recover-library'));
+    }''')
+    root = page.locator('#recover-library')
+    skills_tab = root.get_by_role('tab', name='Skills')
+    skills_tab.press('ArrowRight')
+    mcp_tab = root.get_by_role('tab', name='MCP Servers')
+    expect(mcp_tab).to_be_focused()
+    expect(skills_tab).to_have_attribute('aria-selected', 'true')
+    mcp_tab.press('Space')
+    expect(root.get_by_role('tabpanel', name='MCP Servers')).to_be_visible()
+    expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
+    expect(root).not_to_contain_text('No MCP')
+    mcp_tab.press('End')
+    prompts_tab = root.get_by_role('tab', name='Prompts')
+    expect(prompts_tab).to_be_focused()
+    prompts_tab.press('Enter')
+    expect(root.get_by_role('tabpanel', name='Prompts')).to_be_visible()
+    expect(root).to_contain_text('Prompt templates')
+    root.locator('[data-copy-tpl]').first.evaluate('(el) => { el.dataset.preserved = "yes"; }')
+    page.evaluate('''async () => {
+        extensionLoads[0](new Response(JSON.stringify({detail:'<img src=x onerror=alert(1)>'}), {status:503}));
+        await libraryLoading;
+    }''')
+    expect(root).to_contain_text('Prompt templates')
+    expect(root.locator('[data-preserved="yes"]')).to_have_count(1)
+    root.locator('[data-libtab="extensions"]').click()
+    expect(root.get_by_role('alert')).to_contain_text('Could not load extensions:')
+    expect(root.get_by_role('alert').locator('img')).to_have_count(0)
+    root.get_by_role('button', name='Retry loading extensions').click()
+    expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
+    expect(root.get_by_role('button', name='Retry loading extensions')).to_have_count(0)
+    assert page.evaluate('extensionLoads.length') == 2
+    root.locator('[data-libtab="templates"]').click()
+    root.locator('[data-copy-tpl]').first.evaluate('(el) => { el.dataset.preserved = "retry"; }')
+    page.evaluate('''async () => {
+        extensionLoads[1](new Response(JSON.stringify({extensions:[{name:'Recovered tool', kind:'tool', enabled:false}]})));
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(root.locator('[data-preserved="retry"]')).to_have_count(1)
+    root.locator('[data-libtab="extensions"]').click()
+    expect(root).to_contain_text('Recovered tool')
+    expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'false')
+    page.evaluate('''async () => {
+        const {renderLibrary, renderLibrarySection} = await import('/js/features/library/library.js');
+        const root = document.querySelector('#recover-library');
+        window.oldLibraryLoad = renderLibrary(root);
+        window.newLibraryLoad = renderLibrarySection(root, 'extensions');
+        extensionLoads[3](new Response(JSON.stringify({extensions:[{name:'Replacement tool', kind:'tool'}]})));
+        await newLibraryLoad;
+        extensionLoads[2](new Response('{}', {status:503}));
+        await oldLibraryLoad;
+    }''')
+    expect(root).to_contain_text('Replacement tool')
+    expect(root.get_by_role('alert')).to_have_count(0)
+    print('PASS: late Library failure/success preserve Prompts; failed data sections retry safely')
+
+
+def verify_library_isolation(page, url):
+    page.goto(url)
+    page.set_content('<div id="library-a"></div><div id="library-b"></div><div id="library-c"></div>')
+    page.evaluate('''async () => {
+        window.library = await import('/js/features/library/library.js');
+        const original = window.fetch;
+        window.fetch = async (url, options = {}) => {
+            if (String(url).endsWith('/extensions')) {
+                if (window.holdLibraryLoad) await new Promise(resolve => { window.finishLibraryLoad = resolve; });
+                return new Response(JSON.stringify({extensions:[
+                    {name:'Tool alpha',kind:'tool',enabled:false},
+                    {name:'Skill beta',kind:'skill',enabled:false},
+                    {name:'Server gamma',kind:'mcp_server',enabled:false}
+                ]}));
+            }
+            if (options.method === 'POST' && String(url).includes('/extensions/')) {
+                window.libraryToggleCalls = (window.libraryToggleCalls || 0) + 1;
+                await new Promise(resolve => { window.finishLibraryToggle = resolve; });
+                return new Response('{}', {status: window.failLibraryToggle ? 503 : 200});
+            }
+            return original(url, options);
+        };
+        library.renderLibrary(document.querySelector('#library-a'));
+    }''')
+    a, b = page.locator('#library-a'), page.locator('#library-b')
+    a.locator('[data-libtab="extensions"]').click()
+    a.get_by_role('combobox', name='Filter by kind').select_option('tool')
+    page.evaluate("async () => { await library.renderLibrarySection(document.querySelector('#library-b'), 'extensions'); }")
+    expect(b.get_by_role('combobox', name='Filter by kind')).to_have_value('all')
+    expect(b.locator('.lib-row')).to_have_count(3)
+    b.get_by_role('combobox', name='Filter by kind').select_option('skill')
+    a.locator('[data-libtab="templates"]').click()
+    a.locator('[data-libtab="extensions"]').click()
+    expect(a.get_by_role('combobox', name='Filter by kind')).to_have_value('tool')
+    expect(a.locator('.lib-row')).to_have_count(1)
+    expect(a.locator('.lib-row')).to_contain_text('Tool alpha')
+    b.get_by_role('combobox', name='Filter by kind').select_option('mcp_server')
+    page.evaluate('''() => {
+        window.holdLibraryLoad = true;
+        window.libraryLoadPromise = library.renderLibrarySection(document.querySelector('#library-c'), 'extensions');
+    }''')
+    page.wait_for_function('typeof window.finishLibraryLoad === "function"')
+    a.locator('[data-libtab="mcp"]').click()
+    a.locator('[data-mcp]').click()
+    page.wait_for_function('typeof window.finishLibraryToggle === "function"')
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_disabled()
+    expect(a.locator('[data-mcp]')).to_be_disabled()
+    a.locator('[data-libtab="templates"]').click()
+    page.evaluate('''async () => {
+        finishLibraryToggle();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    }''')
+    expect(a).to_contain_text('Prompt templates')
+    expect(a.locator('[data-mcp]')).to_have_count(0)
+    expect(b.get_by_role('combobox', name='Filter by kind')).to_have_value('mcp_server')
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_checked()
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_enabled()
+    page.evaluate('''async () => {
+        window.holdLibraryLoad = false;
+        finishLibraryLoad();
+        await libraryLoadPromise;
+    }''')
+    expect(page.locator('#library-c [data-toggle-ext="Server gamma"]')).to_be_checked()
+    a.locator('[data-libtab="mcp"]').click()
+    expect(a.locator('[data-mcp]')).to_have_text('Disconnect')
+    page.evaluate('window.failLibraryToggle = true; window.finishLibraryToggle = null')
+    b.locator('[data-toggle-ext="Server gamma"]').uncheck()
+    page.wait_for_function('typeof window.finishLibraryToggle === "function"')
+    expect(a.locator('[data-mcp]')).to_be_disabled()
+    page.evaluate('finishLibraryToggle()')
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_enabled()
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_checked()
+    expect(a.locator('[data-mcp]')).to_have_text('Disconnect')
+    assert page.evaluate('libraryToggleCalls') == 2
+    print('PASS: Library filters are independent and late MCP toggle keeps the selected section')
+    print('PASS: extension state and pending controls synchronize across mounts; failures roll back')
+    print('PASS: stale initial extension snapshot cannot undo a confirmed toggle')
+
+
+def verify_work_sections(page, url):
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="work"></div>')
+    page.route('**/js/features/agents/hub.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderAgentsPage(el) { el.textContent = "Agents ready"; }'))
+    page.route('**/js/features/code-agent/code-agent.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='''export async function renderCodePage(el) {
+            window.codeMounts = (window.codeMounts || 0) + 1;
+            await new Promise(resolve => { window.finishCode = resolve; });
+            el.innerHTML = '<input aria-label="Code draft">';
+            window.codeFinished = true;
+        }'''))
+    page.route('**/js/features/workflows/workflows.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='''export function renderWorkflowsTab(el) {
+            window.workflowAttempts = (window.workflowAttempts || 0) + 1;
+            if (window.workflowAttempts === 1) throw new Error('<img src=x onerror=alert(1)>');
+            el.textContent = 'Workflows ready';
+        }'''))
+    page.evaluate('''async () => {
+        const {renderWorkPage} = await import('/js/features/work/work.js');
+        await renderWorkPage(document.querySelector('#work'));
+    }''')
+    agents_tab = page.locator('[data-worksection="agents"]')
+    code_tab = page.locator('[data-worksection="code"]')
+    agents_tab.press('ArrowRight')
+    expect(code_tab).to_be_focused()
+    expect(agents_tab).to_have_attribute('aria-selected', 'true')
+    assert page.evaluate('window.codeMounts || 0') == 0
+    code_tab.press('Enter')
+    expect(page.get_by_role('tabpanel', name='Code')).to_be_visible()
+    page.wait_for_function('typeof window.finishCode === "function"')
+    page.locator('[data-worksection="agents"]').click()
+    page.evaluate('finishCode()')
+    page.wait_for_function('window.codeFinished === true')
+    expect(page.get_by_text('Agents ready', exact=True)).to_be_visible()
+    expect(page.get_by_role('textbox', name='Code draft')).to_be_hidden()
+    expect(page.locator('[data-worksection="agents"]')).to_have_attribute('aria-selected', 'true')
+    page.locator('[data-worksection="code"]').click()
+    page.get_by_role('textbox', name='Code draft').fill('Keep code state')
+    page.locator('[data-worksection="agents"]').click()
+    page.locator('[data-worksection="code"]').click()
+    expect(page.get_by_role('textbox', name='Code draft')).to_have_value('Keep code state')
+    assert page.evaluate('codeMounts') == 1
+    page.locator('[data-worksection="workflows"]').click()
+    expect(page.get_by_role('alert')).to_contain_text('<img src=x')
+    expect(page.locator('[role="alert"] img')).to_have_count(0)
+    page.get_by_role('button', name='Retry Workflows').click()
+    expect(page.get_by_text('Workflows ready', exact=True)).to_be_visible()
+    assert page.evaluate('workflowAttempts') == 2
+    pending_security = []
+    page.route('**/js/features/security/security.js', lambda route: pending_security.append(route))
+    with page.expect_request('**/js/features/security/security.js'):
+        page.locator('[data-worksection="security"]').click()
+    page.locator('#work').evaluate('(el) => el.remove()')
+    pending_security[0].fulfill(content_type='text/javascript', body='''
+        export function renderSecurityPage(el) { window.closedWorkMounted = true; }
+    ''')
+    page.evaluate("async () => { await import('/js/features/security/security.js'); }")
+    assert not page.evaluate('Boolean(window.closedWorkMounted)')
+    print('PASS: Work selection survives delayed completion, preserves drafts, and retries inert load errors')
+
+
+def verify_saved_attachment_and_revision_tabs(page, url):
+    from base64 import b64encode
+    from io import BytesIO
+    import wave
+
+    artifact = 'art-012345678904'
+    revision = 'ver-fixture'
+    attachment = {'chatId': '012345678901', 'messageId': '012345678902',
+                  'attachmentId': '012345678903', 'kind': 'file'}
+    audio_attachment = {**attachment, 'attachmentId': '012345678905', 'kind': 'audio'}
+    recording = BytesIO()
+    with wave.open(recording, 'wb') as audio:
+        audio.setparams((1, 2, 8_000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(b'\0' * 1_600)
+    audio_bytes = b64encode(recording.getvalue()).decode('ascii')
+
+    def boot(user):
+        page.goto(url)
+        page.set_content('''<link rel="stylesheet" href="/css/style.css">
+            <div id="tabStrip"><div id="mainTab" data-tab-id="main" role="tab">Chat</div>
+            <div id="toolTabList"></div><button id="tabAdd">+</button></div>
+            <div id="workspaceViews"><div id="chatView"><textarea aria-label="Chat draft">Keep this draft</textarea></div>
+            <div id="toolView"><h2 id="toolViewTitle"></h2>
+            <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div></div>''')
+        page.evaluate('''async ({user, artifact, revision, audioBytes}) => {
+            window.tabs = await import('/js/features/tabs/tabs.js');
+            window.requests = [];
+            window.fetch = async input => {
+                const url = new URL(input, location.href);
+                const request = url.pathname + url.search;
+                requests.push(request);
+                if (url.pathname.endsWith('/attachments/012345678905')) {
+                    const wav = Uint8Array.from(atob(audioBytes), letter => letter.charCodeAt(0));
+                    return new Response(wav, {headers: {'Content-Type': 'audio/wav'}});
+                }
+                const data = url.pathname.includes('/attachments/')
+                    ? {filename: 'Saved attachment.txt', preview: '<img src=x> Original excerpt'}
+                    : {id: artifact, revision_id: revision, title: 'Saved revision', type: 'doc',
+                       version: 2, content: 'Original revision content'};
+                return Response.json(data);
+            };
+            tabs.initTabs();
+            tabs.restoreWorkspaceSession(user);
+        }''', {'user': user, 'artifact': artifact, 'revision': revision, 'audioBytes': audio_bytes})
+
+    try:
+        boot('saved-evidence')
+        page.locator('#tabAdd').click()
+        page.get_by_role('menuitemcheckbox', name='Remember open workspaces').click()
+        page.keyboard.press('Escape')
+        revision_tab = page.evaluate('([a, r]) => tabs.openArtifactWorkspace(a, {revisionId: r})',
+                                     [artifact, revision])
+        expect(page.get_by_role('textbox', name='Document revision source')).to_have_value('Original revision content')
+        attachment_tab = page.evaluate('attachment => tabs.openChatAttachmentWorkspace(attachment)', attachment)
+        expect(page.get_by_role('region', name='Extracted text preview')).to_have_text('<img src=x> Original excerpt')
+        assert page.locator('.chat-attachment-view img').count() == 0
+        assert page.evaluate('attachment => tabs.openChatAttachmentWorkspace(attachment)', attachment) == attachment_tab
+        boot('saved-evidence')
+        expect(page.locator(f'[data-tab-id="{attachment_tab}"]')).to_have_attribute('aria-selected', 'true')
+        expect(page.get_by_role('heading', name='Saved attachment.txt')).to_be_visible()
+        assert page.evaluate('requests') == [
+            '/api/chats/012345678901/messages/012345678902/attachments/012345678903']
+        page.locator(f'[data-tab-id="{attachment_tab}"]').press('Shift+F10')
+        page.get_by_role('menuitem', name='Show Chat beside current tab').press('Enter')
+        expect(page.locator('#chatView')).to_have_attribute('data-split-pane', 'secondary')
+        expect(page.get_by_role('textbox', name='Chat draft')).to_have_value('Keep this draft')
+        expect(page.get_by_role('region', name='Extracted text preview')).to_be_visible()
+        page.locator(f'[data-tab-id="{revision_tab}"]').click()
+        expect(page.get_by_role('textbox', name='Document revision source')).to_have_attribute('readonly', '')
+        assert page.evaluate('requests.at(-1)') == f'/api/artifacts/{artifact}?revision_id={revision}'
+        boot('other-evidence-account')
+        expect(page.locator('#toolTabList [role="tab"]')).to_have_count(0)
+        assert page.evaluate('requests') == []
+        boot('saved-evidence')
+        page.evaluate('attachment => tabs.openChatAttachmentWorkspace(attachment)', audio_attachment)
+        player = page.locator('audio[aria-label="Audio from the saved message"]')
+        expect(player).to_be_visible()
+        expect(player).to_have_attribute('controls', '')
+        page.wait_for_function('Number.isFinite(document.querySelector("audio")?.duration)')
+        assert player.evaluate('audio => audio.duration') == 0.1
+        player.evaluate('''audio => {
+            window.audioReleased = false;
+            const pause = audio.pause.bind(audio);
+            audio.pause = () => { window.audioReleased = true; pause(); };
+        }''')
+        page.get_by_role('tab', name='Audio attachment', exact=True).press('Delete')
+        expect(player).to_have_count(0)
+        assert page.evaluate('audioReleased')
+    finally:
+        page.evaluate("""() => Object.keys(localStorage)
+            .filter(key => key.startsWith('sangam:workspaces:') && key.endsWith(':saved-evidence'))
+            .forEach(key => localStorage.removeItem(key))""")
+    print('PASS: saved evidence restores by account and splits with Chat, and closing audio pauses playback')
+
+
+def verify_restoration(page, url):
+    shell = '''<style>#toolTabList{display:flex}.tab{width:120px;height:30px}</style>
+        <div id="tabStrip"><div id="mainTab" data-tab-id="main" role="tab">Chat</div>
+        <div id="toolTabList"></div><button id="tabAdd">+</button></div>
+        <p id="tabOrderStatus" role="status"></p>
+        <div id="chatView">Chat</div><div id="toolView"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>
+        <div id="toastContainer"></div>'''
+
+    def boot(user='alice'):
+        page.goto(url)
+        page.set_content(shell)
+        page.evaluate('''async user => {
+            window.tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+            window.mounts = [];
+            for (const id of ['work', 'create']) tabs.registerTabRenderer(id, el => {
+                mounts.push(id); el.textContent = id;
+            });
+            tabs.restoreWorkspaceSession(user);
+        }''', user)
+
+    def memory_toggle():
+        page.locator('#tabAdd').click()
+        return page.get_by_role('menuitemcheckbox', name='Remember open workspaces')
+
+    boot()
+    page.evaluate("tabs.openToolTab('work')")
+    assert page.evaluate('localStorage.length') == 0
+    toggle = memory_toggle()
+    expect(toggle).to_have_attribute('aria-checked', 'false')
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-checked', 'true')
+    page.locator('#tabAdd').click()
+    page.evaluate("tabs.openToolTab('create'); tabs.switchTab('tool-work')")
+    key = page.evaluate('Object.keys(localStorage)[0]')
+    saved = page.evaluate('(key) => JSON.parse(localStorage.getItem(key))', key)
+    assert saved == {'version': 1, 'tabs': ['work', 'create'], 'active': 'tool-work'}
+    work = page.locator('[data-tab-id="tool-work"]')
+    create = page.locator('[data-tab-id="tool-create"]')
+    page.locator('#tabbody-tool-work').evaluate("(el) => { el.dataset.retained = 'yes'; }")
+    work.focus()
+    page.keyboard.press('Control+Shift+ArrowRight')
+    expect(work).to_be_focused()
+    expect(work).to_have_attribute('aria-selected', 'true')
+    expect(page.get_by_role('status')).to_contain_text('Work moved to position 3 of 3')
+    assert page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).tabs', key) == ['create', 'work']
+    create.drag_to(work, target_position={'x': 110, 'y': 12})
+    assert page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).tabs', key) == ['work', 'create']
+    expect(work).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('#tabbody-tool-work')).to_have_attribute('data-retained', 'yes')
+    work.focus()
+    page.keyboard.press('Control+Shift+ArrowLeft')
+    assert page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).tabs', key) == ['work', 'create']
+    page.keyboard.press('Control+Shift+ArrowRight')
+    work.click(button='right')
+    page.get_by_role('menuitem', name='Pin tab').click()
+    expect(work).to_have_attribute('aria-label', 'Work, pinned')
+    expect(page.locator('#toolViewClose')).to_be_disabled()
+    boot()
+    expect(page.locator('[data-tab-id="tool-work"]')).to_have_attribute('aria-selected', 'true')
+    assert page.locator('#toolTabList [role="tab"]').evaluate_all('(els) => els.map(el => el.dataset.tabId)') == [
+        'tool-create', 'tool-work']
+    print('PASS: mouse and keyboard tab order preserves mounts and restores without moving pinned Chat')
+    expect(work).to_have_attribute('aria-label', 'Work, pinned')
+    work.focus()
+    page.keyboard.press('Delete')
+    expect(work).to_have_count(1)
+    expect(page.locator('#toolViewClose')).to_be_disabled()
+    page.keyboard.press('Shift+F10')
+    expect(page.get_by_role('menuitem', name='Unpin tab')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(work).to_be_focused()
+    page.keyboard.press('Shift+F10')
+    page.keyboard.press('Enter')
+    expect(page.locator('#toolViewClose')).to_be_enabled()
+    print('PASS: pinning restores and protects a tab until it is unpinned by keyboard')
+    assert page.evaluate('mounts') == ['work']
+    page.evaluate("tabs.switchTab('tool-create'); tabs.openToolTab('library'); tabs.openToolTab('knowledge')")
+    knowledge = page.locator('[data-tab-id="tool-knowledge"]')
+    knowledge.click(button='right')
+    page.get_by_role('menuitem', name='Pin tab').click()
+    page.evaluate("tabs.switchTab('tool-work'); document.querySelector('#tabbody-tool-work').dataset.documentDirty = 'true'")
+    for confirm_close in (False, True):
+        create.click(button='right')
+        page.once('dialog', lambda dialog: dialog.accept() if confirm_close else dialog.dismiss())
+        page.get_by_role('menuitem', name='Close other tabs').click()
+        expect(work).to_have_count(0 if confirm_close else 1)
+        expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(0 if confirm_close else 1)
+        expect(knowledge).to_have_count(1)
+    expect(create).to_have_attribute('aria-selected', 'true')
+    knowledge.click(button='right')
+    page.get_by_role('menuitem', name='Unpin tab').click()
+    page.evaluate("tabs.closeTab('tool-knowledge')")
+    print('PASS: Close other tabs confirms once, keeps pins and preserves the requested tab')
+    assert page.evaluate('mounts') == ['work', 'create']
+    assert page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).tabs', key) == ['create']
+    boot('bob')
+    expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('#toolTabList')).to_be_empty()
+    boot()
+    memory_toggle().click()
+    assert page.evaluate('(key) => localStorage.getItem(key)', key) is None
+    boot()
+    expect(page.locator('#toolTabList')).to_be_empty()
+    for bad in ['{broken', json.dumps({'version': 2, 'tabs': ['work']}),
+                json.dumps({'version': 1, 'tabs': ['work'] * 33})]:
+        page.evaluate('([key, value]) => localStorage.setItem(key, value)', [key, bad])
+        boot()
+        expect(page.locator('#toolTabList')).to_be_empty()
+    page.evaluate('([key, value]) => localStorage.setItem(key, value)', [key, json.dumps({
+        'version': 1, 'tabs': ['work', 'work', '__proto__', 'unknown', None], 'active': 'missing'})])
+    boot()
+    expect(page.locator('#toolTabList [role="tab"]')).to_have_count(1)
+    expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
+    assert page.evaluate('mounts') == []
+    memory_toggle().click()
+    page.locator('#tabAdd').click()
+    page.evaluate('() => { Storage.prototype.setItem = () => { throw new Error("Storage blocked"); }; }')
+    toggle = memory_toggle()
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-checked', 'false')
+    expect(page.locator('#toastContainer')).to_contain_text('Could not remember workspaces')
+    print('PASS: opt-in restoration, lazy mount, account isolation, disable, schema bounds and storage failure')
+
+
+class Handler(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_args):
+        pass
+
+    def do_GET(self):
+        changed = ('features/tabs/features.js', 'features/tabs/tabs.js', 'features/library/library.js')
+        if BASELINE and any(self.path.endswith(p) for p in changed):
+            content = subprocess.check_output(['git', 'show', ':mainfiles/frontend' + self.path], cwd=ROOT)
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/javascript')
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+        else:
+            super().do_GET()
+
+
+class FrontendServer(ThreadingHTTPServer):
+    request_queue_size = 64
+
+
+def verify_settings_portability(page, url):
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 700})
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>')
+    page.evaluate('''async () => {
+        window.store = await import('/js/shared/settings_store.js');
+        window.writes = [];
+        window.fetch = async (url, options) => {
+            if (String(url).endsWith('/user/settings') && options?.method === 'PUT') {
+                writes.push(JSON.parse(options.body).settings);
+                return Response.json({});
+            }
+            return Response.json({});
+        };
+        store.initSettingsAccount('portability-alice');
+        const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+        renderSettingsPage(document.getElementById('settings-test'));
+    }''')
+    fixture = page.locator('#settings-test')
+    trigger = fixture.get_by_role('button', name='Import', exact=True)
+    with page.expect_download() as exported:
+        fixture.get_by_role('button', name='Export', exact=True).press('Enter')
+    assert exported.value.suggested_filename == 'sangam-settings.json'
+    original = exported.value.path().read_bytes()
+    exported_settings = __import__('json').loads(original)
+    assert exported_settings['fontFamily'] == 'default'
+    assert exported_settings['reduceMotion'] is False
+    assert 'apiKey' not in exported_settings
+
+    chooser = fixture.locator('input#spImportFile')
+    incoming = {'name': 'preferences.json', 'mimeType': 'application/json', 'buffer': b'''{
+        "fontFamily": "serif", "reduceMotion": true, "fontSize": 100,
+        "requireApproval": ["unsupported"], "apiKey": "<b>fixture key</b>"
+    }'''}
+    dialog = page.get_by_role('dialog', name='Review settings import')
+    apply = dialog.get_by_role('button', name='Apply settings')
+    chooser.set_input_files(incoming)
+    expect(dialog.get_by_role('button', name='Cancel')).to_be_focused()
+    expect(dialog).to_contain_text('Skipped 3 unknown or invalid values.')
+    expect(dialog.get_by_role('region', name='Preferences to change')).to_contain_text('Current Sangam. Imported Serif.')
+    box = dialog.bounding_box()
+    assert box and 0 <= box['x'] and box['x'] + box['width'] <= 320
+    page.keyboard.press('Escape')
+    expect(trigger).to_be_focused()
+    assert page.evaluate("store.getSetting('fontFamily')") == 'default'
+    assert not page.evaluate('writes')
+
+    chooser.set_input_files(incoming)
+    expect(apply).to_be_enabled()
+    page.evaluate("store.setSetting('fontFamily', 'system')")
+    apply.press('Enter')
+    expect(dialog.get_by_role('status')).to_contain_text('changed while this review was open')
+    expect(apply).to_be_disabled()
+    page.keyboard.press('Escape')
+    expect(trigger).to_be_focused()
+    chooser.set_input_files(incoming)
+    expect(dialog).to_contain_text('Current System. Imported Serif.')
+    apply.press('Enter')
+    expect(dialog).to_have_count(0)
+    expect(trigger).to_be_focused()
+    page.wait_for_function("writes.at(-1)?.fontFamily === 'serif' && writes.at(-1)?.reduceMotion === true")
+    assert page.evaluate("writes.at(-1).fontSize === 14 && !('apiKey' in writes.at(-1))")
+    chooser.set_input_files({'name': 'sangam-settings.json', 'mimeType': 'application/json', 'buffer': original})
+    expect(dialog).to_contain_text('Current Serif. Imported Sangam.')
+    apply.press('Enter')
+    page.wait_for_function("writes.at(-1)?.fontFamily === 'default' && writes.at(-1)?.reduceMotion === false")
+    chooser.set_input_files(incoming)
+    expect(dialog).to_be_visible()
+    page.evaluate("store.initSettingsAccount('portability-bob')")
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("store.getSetting('fontFamily')") == 'default'
+    page.set_viewport_size(viewport)
+    print('PASS: JSON settings exports round-trip through reviewed imports, stale edits and account switching at 320 pixels')
+
+
+def verify_settings_account_cache(page, url):
+    page.goto(url)
+    result = page.evaluate('''async () => {
+        const store = await import('/js/shared/settings_store.js');
+        const originalFetch = window.fetch;
+        const writes = [];
+        let oldRead = null;
+        let delayRead = false;
+        localStorage.setItem('sangam:settings-cache', JSON.stringify({fontFamily:'system'}));
+        window.fetch = async (url, options = {}) => {
+            if (!String(url).endsWith('/user/settings')) return originalFetch(url, options);
+            if (options.method === 'PUT') {
+                writes.push(JSON.parse(options.body).settings.fontFamily);
+                return new Response('{}', {status:200});
+            }
+            if (delayRead) return new Promise(resolve => { oldRead = resolve; });
+            return new Response('{"detail":"Fixture unavailable"}', {status:503});
+        };
+        try {
+            store.initSettingsAccount('cache-alice');
+            const empty = (await store.loadSettings()).fontFamily;
+            store.setSetting('fontFamily', 'serif');
+            await new Promise(resolve => document.addEventListener('sangam:settings-save-state', resolve, {once:true}));
+            delayRead = true;
+            const stale = store.loadSettings();
+            delayRead = false;
+            store.initSettingsAccount('cache-bob');
+            oldRead(new Response('{"settings":{"fontFamily":"system"}}', {status:200}));
+            await stale;
+            const other = (await store.loadSettings()).fontFamily;
+            store.initSettingsAccount('cache-alice');
+            const own = (await store.loadSettings()).fontFamily;
+            store.initSettingsAccount(null);
+            return {empty, other, own, signedOut:store.getSetting('fontFamily'), writes};
+        } finally {
+            window.fetch = originalFetch;
+            localStorage.removeItem('sangam:settings-cache');
+        }
+    }''')
+    assert result == {'empty': 'default', 'other': 'default', 'own': 'serif',
+                      'signedOut': 'default', 'writes': ['serif']}, result
+    print('PASS: Settings cache is account-scoped and an old response cannot cross the account switch')
+
+
+def verify_workspace_preset_account(page):
+    result = page.evaluate('''async () => {
+        const store = await import('/js/shared/settings_store.js');
+        const presets = await import('/js/features/presets/presets.js');
+        const originalFetch = window.fetch;
+        const originalSelector = window.$;
+        window.$ = (selector) => document.querySelector(selector);
+        let respond;
+        let requests = 0;
+        window.fetch = async () => {
+            requests++;
+            return new Promise((resolve) => { respond = resolve; });
+        };
+        try {
+            store.initSettingsAccount('preset-alice');
+            const applied = await presets.applyPreset('focus');
+            const firstStyle = store.getSetting('outputStyle');
+            const pending = presets.applyPreset('studio');
+            store.initSettingsAccount('preset-bob');
+            respond(new Response('{"enabled":true,"features":{"voice":true}}', {status:200}));
+            const stale = await pending;
+            const other = presets.getLastAppliedPreset();
+            const otherStyle = store.getSetting('outputStyle');
+            store.initSettingsAccount('preset-alice');
+            return {applied, stale, firstStyle, other, otherStyle, own:presets.getLastAppliedPreset(), requests};
+        } finally {
+            store.initSettingsAccount(null);
+            window.fetch = originalFetch;
+            window.$ = originalSelector;
+        }
+    }''')
+    assert result == {
+        'applied': True, 'stale': False, 'firstStyle': 'concise', 'other': None,
+        'otherStyle': 'normal', 'own': 'focus', 'requests': 1,
+    }, result
+    print('PASS: workspace presets apply real settings and stay with the owning account')
+
+
+def main():
+    selected = []
+    if '--only' in sys.argv:
+        names = sys.argv[sys.argv.index('--only') + 1:]
+        if not names:
+            raise SystemExit('Pass one or more verify_* names after --only.')
+        for name in names:
+            check = globals().get(name)
+            if not name.startswith('verify_') or not callable(check) or list(signature(check).parameters) != ['page', 'url']:
+                raise SystemExit(f'Unknown standalone browser check {name}.')
+            selected.append(check)
+    server = FrontendServer(('127.0.0.1', 0), functools.partial(Handler, directory=str(FRONTEND)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={'width': 1280, 'height': 800})
+            errors = []
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.route('**/api/**', lambda route: route.fulfill(
+                content_type='application/json', body=json.dumps({'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})))
+            if selected:
+                url = f'http://127.0.0.1:{server.server_port}/package.json'
+                for check in selected:
+                    check(page, url)
+                assert not errors, errors
+                browser.close()
+                return
+            page.goto(f'http://127.0.0.1:{server.server_port}/package.json')
+            # Real stylesheet and modules in a minimal shell, without auth/provider side effects.
+            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+                <div id="tabStrip" class="tab-strip" role="tablist">
+                <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
+                <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
+                <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
+                <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+                <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+            page.evaluate('''async () => { window.tabs = await import('/js/features/tabs/tabs.js'); tabs.initTabs(); }''')
+            add_tab = page.locator('#tabAdd')
+            add_tab.press('ArrowDown')
+            picker = page.get_by_role('menu', name='Open a new tab')
+            first_item = picker.get_by_role('menuitem', name='New Chat tab')
+            expect(first_item).to_be_focused()
+            expect(add_tab).to_have_attribute('aria-expanded', 'true')
+            page.keyboard.press('ArrowDown')
+            expect(picker.get_by_role('menuitem', name='Agents', exact=True)).to_be_focused()
+            page.keyboard.press('End')
+            expect(picker.get_by_role('menuitem', name='Settings', exact=True)).to_be_focused()
+            page.keyboard.press('Home')
+            expect(first_item).to_be_focused()
+            page.keyboard.press('Escape')
+            expect(picker).to_have_count(0)
+            expect(add_tab).to_be_focused()
+            add_tab.press('ArrowUp')
+            expect(picker.get_by_role('menuitem', name='Settings', exact=True)).to_be_focused()
+            page.keyboard.press('Shift+Tab')
+            expect(picker).to_have_count(0)
+            add_tab.press('Enter')
+            picker.get_by_role('menuitem', name='Prompts', exact=True).press('Enter')
+            expect(page.get_by_role('tab', name='Prompts')).to_be_focused()
+            expect(picker).to_have_count(0)
+            print('PASS: the new-tab picker supports keyboard navigation and deliberate focus transfer')
+            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No MCP servers configured.'),
+                                  ('extensions', 'No extensions.'), ('skills', 'No skills registered.')]:
+                page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
+                expect(page.locator(f'#tabbody-feat-library\\.{section}')).to_contain_text(text)
+            print('PASS: all four Library tabs render real section content')
+            page.evaluate("tabs.openToolTab('library.templates')")
+            assert page.locator('[data-tab-id="feat-library.templates"]').count() == 1
+            page.locator('#mainTab').click()
+            expect(page.get_by_role('textbox', name='Chat draft')).to_have_value('keep my draft')
+            page.locator('#mainTab').focus()
+            page.keyboard.press('ArrowRight')
+            expect(page.locator('[data-tab-id="feat-library.templates"]')).to_be_focused()
+            page.keyboard.press('ArrowRight')
+            expect(page.locator('[data-tab-id="feat-library.mcp"]')).to_be_focused()
+            page.keyboard.press('Delete')
+            expect(page.locator('[data-tab-id="feat-library.mcp"]')).to_have_count(0)
+            expect(page.locator('#mainTab')).to_be_focused()
+            page.keyboard.press('Delete')
+            expect(page.locator('#mainTab')).to_have_count(1)
+            templates_tab = page.get_by_role('tab', name='Prompts', exact=True)
+            expect(templates_tab).to_have_attribute('aria-controls', 'tabbody-feat-library.templates')
+            templates_tab.click()
+            page.get_by_role('button', name='Close workspace').press('Enter')
+            expect(templates_tab).to_have_count(0)
+            expect(page.get_by_role('tab', name='Chat', exact=True)).to_be_focused()
+            print('PASS: singleton tabs, preserved Chat draft, consecutive arrow keys, Delete and pinned Chat')
+            # Resolve simultaneous section requests in reverse order to expose shared selection races.
+            page.evaluate('''async () => {
+                const {renderLibrarySection} = await import('/js/features/library/library.js');
+                const original = window.fetch;
+                const pending = [];
+                window.fetch = () => new Promise(resolve => pending.push(resolve));
+                const a = document.createElement('div'), b = document.createElement('div');
+                a.id = 'race-a'; b.id = 'race-b'; document.body.append(a,b);
+                try {
+                    const first = renderLibrarySection(a, 'mcp');
+                    const second = renderLibrarySection(b, 'templates');
+                    pending[1](new Response(JSON.stringify({extensions: []})));
+                    await second;
+                    pending[0](new Response(JSON.stringify({extensions: []})));
+                    await first;
+                } finally { window.fetch = original; }
+            }''')
+            expect(page.locator('#race-a')).to_contain_text('No MCP servers configured.')
+            expect(page.locator('#race-b')).to_contain_text('Prompt templates')
+            page.locator('#race-a').evaluate('(el) => el.remove()')
+            page.locator('#race-b').evaluate('(el) => el.remove()')
+            print('PASS: concurrent Library section loads keep independent identity')
+            page.evaluate('''() => {
+                tabs.registerTabRenderer('work', container => { container.innerHTML = '<input aria-label="Work draft">'; });
+                tabs.showTool('work');
+            }''')
+            page.get_by_role('textbox', name='Work draft').fill('Keep work state')
+            page.evaluate("tabs.switchTab('main'); tabs.openToolTab('work', {newTab: true});")
+            expect(page.locator('[data-tab-id="tool-work"]')).to_have_count(1)
+            expect(page.get_by_role('textbox', name='Work draft')).to_have_value('Keep work state')
+            expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'false')
+            page.evaluate("tabs.switchTab('missing-tab')")
+            expect(page.locator('[data-tab-id="tool-work"]')).to_have_attribute('aria-selected', 'true')
+            page.evaluate("tabs.closeTab('tool-work')")
+            print('PASS: destination singleton state and invalid tab selection protection')
+            page.evaluate('''async () => {
+                const {renderDocumentsView} = await import('/js/features/create/hub.js');
+                window.originalFetch = window.fetch;
+                window.documentSaves = [];
+                window.failDocumentSave = false;
+                window.fetch = async (url, options = {}) => {
+                    if (!String(url).includes('/artifacts')) return originalFetch(url, options);
+                    if (String(url).endsWith('/versions')) return new Response(JSON.stringify({versions:[{version:1},{version:2}]}));
+                    if (String(url).includes('?version=1')) {
+                        if (window.holdHistory) await new Promise(resolve => { window.releaseHistory = resolve; });
+                        return new Response(JSON.stringify({content:'Historical content'}));
+                    }
+                    if (window.holdDocumentOpens && /artifacts\/(sample|second)$/.test(String(url)) && !options.method) {
+                        await new Promise(resolve => { (window.pendingOpens ||= {})[String(url).split('/').at(-1)] = resolve; });
+                    }
+                    if (/artifacts\/(sample|second)$/.test(String(url)) && !options.method) {
+                        window.documentReadCount = (window.documentReadCount || 0) + 1;
+                    }
+                    if (options.method === 'PUT') {
+                        documentSaves.push(JSON.parse(options.body));
+                        if (window.holdDocumentSave) await new Promise(resolve => { window.releaseDocumentSave = resolve; });
+                        return new Response(JSON.stringify(failDocumentSave ? {detail:'Save unavailable'} : {version:2}),
+                            {status:failDocumentSave ? 503 : 200});
+                    }
+                    return new Response(JSON.stringify(String(url).endsWith('/artifacts')
+                        ? {artifacts:[{id:'sample', title:'Sample', type:'doc'}, {id:'second', title:'Second', type:'doc'}]}
+                        : {id:String(url).endsWith('/second') ? 'second' : 'sample',
+                           title:String(url).endsWith('/second') ? 'Second' : 'Sample', type:'doc', content:'Original', version:1}));
+                };
+                tabs.registerTabRenderer('work', renderDocumentsView);
+                tabs.registerTabRenderer('create', renderDocumentsView);
+                tabs.openToolTab('work');
+            }''')
+            work = page.locator('#tabbody-tool-work')
+            page.evaluate('window.holdDocumentOpens = true')
+            work.locator('[data-id="sample"]').click()
+            work.locator('[data-id="second"]').click()
+            page.wait_for_function('Boolean(window.pendingOpens?.second && window.pendingOpens?.sample)')
+            page.evaluate('pendingOpens.second()')
+            expect(work.locator('#ceTitle')).to_have_value('Second')
+            page.evaluate('pendingOpens.sample(); window.holdDocumentOpens = false')
+            expect(work.locator('#ceTitle')).to_have_value('Second')
+            work.locator('#ceBack').click()
+            work.locator('[data-id="sample"]').click()
+            expect(work.locator('#ceTitle')).to_have_value('Sample')
+            print('PASS: reversed document-open responses keep the latest selection')
+            work.locator('#ceContent').fill('Work draft')
+            page.evaluate("tabs.openToolTab('create')")
+            create = page.locator('#tabbody-tool-create')
+            create.locator('[data-id="sample"]').click()
+            create.locator('#ceContent').fill('Create draft')
+            page.evaluate("tabs.switchTab('tool-work')")
+            expect(work.locator('#ceContent')).to_have_value('Work draft')
+            page.once('dialog', lambda dialog: dialog.dismiss())
+            page.evaluate("tabs.closeTab('tool-work')")
+            expect(work.locator('#ceContent')).to_have_value('Work draft')
+            page.evaluate('window.failDocumentSave = true')
+            work.locator('#ceSave').click()
+            expect(work.locator('#ceSave')).to_be_enabled()
+            expect(work).to_have_attribute('data-document-dirty', 'true')
+            page.evaluate('window.failDocumentSave = false')
+            work.locator('#ceSave').click()
+            expect(work).to_have_attribute('data-document-dirty', 'false')
+            assert page.evaluate('documentSaves.at(-1).content') == 'Work draft'
+            work.locator('#ceContent').fill('Submitted draft')
+            page.evaluate('window.holdDocumentSave = true')
+            work.locator('#ceSave').click()
+            page.wait_for_function('typeof window.releaseDocumentSave === "function"')
+            work.locator('#ceContent').fill('Newer draft typed during save')
+            expect(work.locator('#ceSave')).to_be_disabled()
+            page.evaluate('window.holdDocumentSave = false; releaseDocumentSave()')
+            expect(work.locator('#ceSave')).to_be_enabled()
+            expect(work).to_have_attribute('data-document-dirty', 'true')
+            expect(work.locator('#ceContent')).to_have_value('Newer draft typed during save')
+            assert page.evaluate('documentSaves.at(-1).content') == 'Submitted draft'
+            work.locator('#ceSave').click()
+            expect(work).to_have_attribute('data-document-dirty', 'false')
+            work.locator('#ceContent').fill('Draft before history')
+            page.evaluate('window.holdHistory = true')
+            work.locator('#ceVersions').click()
+            work.locator('[data-ver="1"]').click()
+            page.wait_for_function('typeof window.releaseHistory === "function"')
+            work.locator('#ceVersions').click()
+            work.locator('[data-ver="2"]').click()
+            page.evaluate('releaseHistory(); window.holdHistory = false')
+            expect(work.locator('#ceContent')).to_have_value('Draft before history')
+            expect(work.locator('#ceBackToCurrent')).to_have_count(0)
+            print('PASS: late historical version cannot override a newer current-version selection')
+            page.evaluate('window.holdHistory = true; window.releaseHistory = null')
+            work.locator('#ceVersions').click()
+            work.locator('[data-ver="1"]').click()
+            page.wait_for_function('typeof window.releaseHistory === "function"')
+            work.locator('#ceContent').fill('New edit while history is loading')
+            page.evaluate('''async () => {
+                releaseHistory(); window.holdHistory = false;
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+            }''')
+            expect(work.locator('#ceContent')).to_have_value('New edit while history is loading')
+            expect(work.locator('#ceBackToCurrent')).to_have_count(0)
+            work.locator('#ceContent').fill('Draft before history')
+            work.locator('#ceVersions').click()
+            work.locator('[data-ver="1"]').click()
+            expect(work.locator('#ceContent')).to_have_value('Historical content')
+            expect(work.locator('#ceContent')).to_have_attribute('readonly', '')
+            expect(work.locator('#ceSave')).to_be_disabled()
+            work.locator('#ceBackToCurrent').click()
+            expect(work.locator('#ceContent')).to_have_value('Draft before history')
+            work.locator('#ceVersions').click()
+            work.locator('[data-ver="1"]').click()
+            page.once('dialog', lambda dialog: dialog.dismiss())
+            work.locator('#ceRestore').click()
+            expect(work.locator('#ceBackToCurrent')).to_be_visible()
+            page.once('dialog', lambda dialog: dialog.accept())
+            work.locator('#ceRestore').click()
+            expect(work.locator('#ceSave')).to_be_enabled()
+            expect(work).to_have_attribute('data-document-dirty', 'true')
+            work.locator('#ceSave').click()
+            expect(work).to_have_attribute('data-document-dirty', 'false')
+            assert page.evaluate('documentSaves.at(-1).content') == 'Historical content'
+            print('PASS: history preview preserves drafts; version replacement confirms and saves')
+            for old_save_fails in [False, True]:
+                work.locator('#ceContent').fill('First document pending save')
+                page.evaluate('window.holdDocumentSave = true; window.releaseDocumentSave = null')
+                work.locator('#ceSave').click()
+                page.wait_for_function('typeof window.releaseDocumentSave === "function"')
+                page.evaluate('window.holdDocumentSave = false')
+                page.once('dialog', lambda dialog: dialog.accept())
+                work.locator('#ceBack').click()
+                work.locator('[data-id="second"]').click()
+                work.locator('#ceContent').fill('Second document independent edit')
+                expect(work.locator('#ceSave')).to_be_enabled()
+                work.locator('#ceSave').click()
+                expect(work).to_have_attribute('data-document-dirty', 'false')
+                assert page.evaluate('documentSaves.at(-1).content') == 'Second document independent edit'
+                page.evaluate('window.failDocumentSave = ' + ('true' if old_save_fails else 'false'))
+                page.evaluate('''async () => {
+                    releaseDocumentSave();
+                    await new Promise(requestAnimationFrame);
+                    await new Promise(requestAnimationFrame);
+                }''')
+                expect(work.locator('#ceTitle')).to_have_value('Second')
+                expect(work.locator('#ceContent')).to_have_value('Second document independent edit')
+                expect(work).to_have_attribute('data-document-dirty', 'false')
+                page.evaluate('window.failDocumentSave = false')
+                work.locator('#ceBack').click()
+                work.locator('[data-id="sample"]').click()
+            print('PASS: pending save success/failure cannot block or overwrite another document')
+            work.locator('#ceContent').fill('Save before reopening this artifact')
+            page.evaluate('window.holdDocumentSave = true; window.releaseDocumentSave = null')
+            work.locator('#ceSave').click()
+            page.wait_for_function('typeof window.releaseDocumentSave === "function"')
+            page.once('dialog', lambda dialog: dialog.accept())
+            work.locator('#ceBack').click()
+            reads_before_reopen = page.evaluate('documentReadCount')
+            work.locator('[data-id="sample"]').click()
+            page.evaluate('''async () => {
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+            }''')
+            assert page.evaluate('documentReadCount') == reads_before_reopen
+            expect(work.locator('#ceContent')).to_have_count(0)
+            page.evaluate('window.holdDocumentSave = false; releaseDocumentSave()')
+            expect(work.locator('#ceTitle')).to_have_value('Sample')
+            assert page.evaluate('documentReadCount') == reads_before_reopen + 1
+            print('PASS: reopening the same document waits for its submitted save before reading')
+            page.evaluate("tabs.closeTab('tool-work'); tabs.switchTab('tool-create')")
+            expect(create.locator('#ceContent')).to_have_value('Create draft')
+            page.once('dialog', lambda dialog: dialog.accept())
+            page.evaluate("tabs.closeTab('tool-create')")
+            expect(create).to_have_count(0)
+            page.evaluate('''async () => {
+                const {renderCreateHub} = await import('/js/features/create/hub.js');
+                tabs.registerTabRenderer('create', renderCreateHub);
+                tabs.openToolTab('create');
+            }''')
+            create.locator('[data-id="sample"]').click()
+            create.locator('#ceContent').fill('Keep when switching sections')
+            page.once('dialog', lambda dialog: dialog.dismiss())
+            documents_section = create.get_by_role('tab', name='Documents', exact=True)
+            image_section = create.get_by_role('tab', name='Image', exact=True)
+            documents_section.press('ArrowRight')
+            expect(create.get_by_role('tab', name='Diagrams', exact=True)).to_be_focused()
+            page.keyboard.press('ArrowRight')
+            expect(image_section).to_be_focused()
+            expect(documents_section).to_have_attribute('aria-selected', 'true')
+            image_section.press('Enter')
+            expect(create.locator('[data-createsub="documents"]')).to_have_attribute('aria-selected', 'true')
+            expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
+            page.once('dialog', lambda dialog: dialog.dismiss())
+            with page.expect_event('dialog') as warning:
+                page.evaluate('() => { window.location.reload(); }')
+            assert warning.value.type == 'beforeunload'
+            expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
+            print('PASS: browser reload warns and cancellation preserves unsaved document')
+            pending_import = []
+            page.route('**/js/features/image/image.js', lambda route: pending_import.append(route))
+            page.once('dialog', lambda dialog: dialog.accept())
+            with page.expect_request('**/js/features/image/image.js'):
+                create.locator('[data-createsub="image"]').click()
+            create.locator('[data-createsub="documents"]').click()
+            pending_import[0].fulfill(content_type='text/javascript', body='''
+                export async function renderImageTab(container) {
+                    window.imageRenderCount = (window.imageRenderCount || 0) + 1;
+                    await new Promise(resolve => { window.finishImageRender = resolve; });
+                    container.textContent = 'Late image result';
+                    window.imageRenderFinished = true;
+                }
+            ''')
+            page.unroute('**/js/features/image/image.js')
+            page.evaluate("async () => { await import('/js/features/image/image.js'); }")
+            page.wait_for_function('window.imageRenderCount === 1')
+            expect(create.locator('#createNewBtn')).to_be_visible()
+            create.locator('[data-createsub="image"]').click()
+            create.locator('[data-createsub="documents"]').click()
+            create.locator('[data-id="sample"]').click()
+            create.locator('#ceContent').fill('Draft after quick section switch')
+            page.evaluate('finishImageRender()')
+            page.wait_for_function('window.imageRenderFinished === true')
+            expect(create.locator('#ceContent')).to_have_value('Draft after quick section switch')
+            expect(create.locator('[data-createsub="documents"]')).to_have_attribute('aria-selected', 'true')
+            expect(create.get_by_text('Late image result')).to_be_hidden()
+            print('PASS: delayed section import and render stay hidden behind the selected document')
+            page.once('dialog', lambda dialog: dialog.accept())
+            page.evaluate("tabs.closeTab('tool-create')")
+            pipeline_requests = []
+            media_route = '**/api/media-jobs'
+
+            def route_media_studio(route):
+                if route.request.method == 'POST':
+                    pipeline_requests.append(route)
+                else:
+                    route.fulfill(json={'jobs': []})
+
+            page.route(media_route, route_media_studio)
+            try:
+                page.evaluate("tabs.openToolTab('create')")
+                create.locator('[data-createsub="studio"]').click()
+                studio = create.locator('[data-create-panel="studio"]')
+                studio.get_by_text('Advanced: combine steps').click()
+                script = studio.get_by_role('textbox', name='Pipeline script or prompt')
+                script.fill('A benign audiobook story')
+                studio.locator('#studioKind').select_option('audiobook')
+                studio.get_by_role('checkbox', name='Pause for my approval between steps').check()
+                subtitles = studio.get_by_role('textbox', name='Timed subtitle segments and script')
+                subtitles.fill('Unfinished subtitle source')
+                with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
+                    studio.get_by_role('button', name='Create pipeline job').click()
+                expect(studio).to_have_attribute('data-workspace-pending-action', '')
+                payload = pipeline_requests[0].request.post_data_json
+                assert payload['pipeline']['stages'][0]['checkpoint_required'] is True
+                script.fill('Keep a newer script')
+                create.locator('[data-createsub="documents"]').click()
+                expect(studio).to_be_hidden()
+                pipeline_requests[0].fulfill(json={'id': 'pipeline-fixture', 'status': 'pending'})
+                create.locator('[data-createsub="studio"]').click()
+                expect(script).to_have_value('Keep a newer script')
+                expect(subtitles).to_have_value('Unfinished subtitle source')
+                expect(studio.get_by_role('button', name='Create pipeline job')).to_be_enabled()
+                expect(create.locator('[data-workspace-draft="true"]')).to_have_count(2)
+                page.once('dialog', lambda dialog: dialog.dismiss())
+                page.evaluate("tabs.closeTab('tool-create')")
+                expect(script).to_have_value('Keep a newer script')
+                page.once('dialog', lambda dialog: dialog.accept())
+                page.evaluate("tabs.closeTab('tool-create')")
+                expect(create).to_have_count(0)
+                print('PASS: Media Studio keeps distinct drafts when sections switch and a submitted job finishes')
+            finally:
+                page.unroute(media_route, route_media_studio)
+                page.evaluate('window.fetch = originalFetch')
+            print('PASS: independent document drafts, canceled close, failed save protection, saved close and discard')
+            page.evaluate("tabs.registerTabRenderer('work', () => { throw new Error('<img src=x onerror=alert(1)>'); }); tabs.openToolTab('work')")
+            expect(page.get_by_role('alert')).to_contain_text('<img src=x')
+            expect(page.locator('[role="alert"] img')).to_have_count(0)
+            print('PASS: renderer errors are text, never executable markup')
+            page.evaluate('''async () => {
+                const {resolveFeature} = await import('/js/features/tabs/features.js');
+                const diagrams = resolveFeature('create.diagrams');
+                let attempts = 0;
+                diagrams.load = async () => {
+                    if (!attempts++) throw new Error('Fixture module is temporarily unavailable.');
+                    return (target) => { target.textContent = 'Diagrams recovered'; };
+                };
+                tabs.openToolTab('create.diagrams');
+                window.retryMount = document.getElementById('tabbody-feat-create.diagrams');
+            }''')
+            diagrams = page.get_by_role('tabpanel', name='Diagrams', exact=True)
+            expect(diagrams.get_by_role('alert')).to_contain_text('Fixture module is temporarily unavailable.')
+            diagrams.get_by_role('button', name='Retry Diagrams').press('Enter')
+            expect(diagrams).to_have_text('Diagrams recovered')
+            expect(diagrams).to_be_focused()
+            assert page.evaluate("retryMount === document.getElementById('tabbody-feat-create.diagrams')")
+            print('PASS: a failed feature loader can retry in the same workspace and retain keyboard focus')
+            page.route('**/api/extensions', lambda route: route.fulfill(
+                status=503, content_type='application/json', body='{"detail":"Temporarily unavailable"}'))
+            page.evaluate("tabs.openToolTab('library.mcp')")
+            expect(page.locator('#tabbody-feat-library\\.mcp')).to_contain_text('Could not load extensions:')
+            print('PASS: API failure displays an error instead of indefinite loading')
+            page.evaluate("tabs.openToolTab('library.templates')")
+            screenshots = ROOT / 'test-results/workspace-tabs'
+            screenshots.mkdir(parents=True, exist_ok=True)
+            for width in [1280, 390]:
+                page.set_viewport_size({'width': width, 'height': 800})
+                page.screenshot(path=str(screenshots / f'tabs-{width}.png'), full_page=True)
+            assert not errors, errors
+            verify_model_picker_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_team_catalog(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agent_stream_outcomes(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_team_specialist_retries(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_sidebar_archive_menu(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_history_project_filters(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_history_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_workspace_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_palette_retry(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_scroll_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_attachment_drop(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_conversation_scroll_restore(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_message_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_long_conversation(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_rich_chat_replies(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_artifacts_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_artifact_write_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_files_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_projects_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_member_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_deletion_review(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_web_search_settings_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_workflow_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_design_draft_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_voice_draft_and_capture_cleanup(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_engineering_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_diagram_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_image_operation_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_preset_availability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_runlog_approval_decision(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_workspace_reply_limits(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_openrouter_capability_defaults(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_deepseek_tune_follows_thinking_mode(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_mistral_tune_profiles(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_groq_tune_profiles(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_model_fit_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_writing_preview_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_privacy_overview(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_settings_memory_browser(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_skill_catalog_details(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_agent_stream(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_composer_menu_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_comparison_metadata(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_rich_workspace_previews(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_study_and_team_rich_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_streaming_code_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_streaming_evidence_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_stream_frame_measurements(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_draft_storage(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_tool_selection(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_running_workspace_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_workspace_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_devqa_draft_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_skill_import_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_library_version_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_routing_rule_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_library_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_library_isolation(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_work_sections(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_saved_attachment_and_revision_tabs(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_restoration(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_settings_account_cache(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_settings_portability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_workspace_preset_account(page)
+            assert not errors, errors
+            browser.close()
+            print('PASS: zero uncaught browser errors; desktop/mobile component screenshots saved')
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+if __name__ == '__main__':
+    main()

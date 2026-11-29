@@ -9,7 +9,7 @@
  */
 import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] engineering.js loaded');
 
@@ -25,15 +25,47 @@ export async function renderEngineeringPage(bodyEl) {
         <button type="submit" class="btn" aria-label="Create engineering pipeline">Create pipeline</button>
       </form>
       <h3>Pipelines</h3>
+      <p id="engListStatus" class="settings-hint" role="status"></p>
+      <button type="button" id="engReload" class="btn-secondary btn-sm hidden">Reload pipelines</button>
       <div id="engList" role="region" aria-label="Engineering pipelines"><p class="settings-hint">Loading…</p></div>
     </section>`;
 
   const listEl = bodyEl.querySelector('#engList');
+  const listStatus = bodyEl.querySelector('#engListStatus');
+  const reload = bodyEl.querySelector('#engReload');
+  const createForm = bodyEl.querySelector('#engCreateForm');
+  const titleInput = createForm.querySelector('#engTitleInput');
+  const goalInput = createForm.querySelector('#engGoalInput');
+  const createButton = createForm.querySelector('button');
+  const stageDrafts = new Map();
+  const pendingStages = new Set();
+  const completedStages = new Set();
+  let creating = false;
+  let listRevision = 0;
+  const updatePending = () => bodyEl.toggleAttribute('data-workspace-pending-action', creating || pendingStages.size > 0);
+  const updateCreationDraft = () => setWorkspaceDraftStatus(createForm, Boolean(titleInput.value || goalInput.value));
+  createForm.addEventListener('input', updateCreationDraft);
+  reload.addEventListener('click', () => load());
+
+  function refreshStageControls() {
+    for (const form of listEl.querySelectorAll('[data-advance]')) {
+      const { stageKey } = form.dataset;
+      const disabled = pendingStages.has(stageKey) || completedStages.has(stageKey);
+      form.querySelectorAll('textarea, select, button').forEach((control) => { control.disabled = disabled; });
+    }
+  }
 
   async function load() {
+    const revision = ++listRevision;
     try {
       const data = await (await apiGet('/engineering')).json();
+      if (revision !== listRevision || !bodyEl.isConnected) return;
       const pipes = Array.isArray(data) ? data : [];
+      const byId = new Map(pipes.map((pipe) => [pipe.id, pipe]));
+      const liveStages = new Set(pipes.map((pipe) => `${pipe.id}:${pipe.next_stage}`));
+      for (const key of completedStages) if (!liveStages.has(key)) completedStages.delete(key);
+      listStatus.textContent = '';
+      reload.classList.add('hidden');
       listEl.innerHTML = pipes.map((p) => `
         <div class="lib-card eng-card" data-pipe="${escapeHtml(p.id)}">
           <div class="lib-card-head">
@@ -72,44 +104,114 @@ export async function renderEngineeringPage(bodyEl) {
           </form>` : '<p class="settings-hint">Pipeline finished.</p>'}
         </div>`).join('') || '<p class="settings-hint">No pipelines yet.</p>';
       listEl.querySelectorAll('[data-advance]').forEach((form) => {
+        const pipeId = form.closest('.eng-card').dataset.pipe;
+        const pipe = byId.get(pipeId);
+        const artifact = form.querySelector('[data-artifact]');
+        const verdict = form.querySelector('[data-verdict]');
+        const prerequisite = form.querySelector('[data-prereq]');
+        const key = `${pipeId}:${pipe.next_stage}`;
+        form.dataset.stageKey = key;
+        const read = () => ({
+          stage: pipe.next_stage,
+          artifact: artifact.value,
+          ...(verdict && { verdict: verdict.value }),
+          ...(prerequisite && { prerequisite_artifact_id: prerequisite.value }),
+        });
+        const defaults = JSON.stringify(read());
+        const draft = stageDrafts.get(key);
+        if (draft) {
+          artifact.value = draft.artifact;
+          if (verdict) verdict.value = draft.verdict;
+          if (prerequisite && Array.from(prerequisite.options).some((option) => option.value === draft.prerequisite_artifact_id)) {
+            prerequisite.value = draft.prerequisite_artifact_id;
+          }
+        }
+        const updateStageDraft = () => {
+          const values = read();
+          const dirty = JSON.stringify(values) !== defaults;
+          if (dirty) stageDrafts.set(key, { ...values, title: pipe.title });
+          else stageDrafts.delete(key);
+          setWorkspaceDraftStatus(listEl, stageDrafts.size > 0);
+        };
+        form.addEventListener('input', updateStageDraft);
+        form.addEventListener('change', updateStageDraft);
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          const card = form.closest('.eng-card');
-          const pipeId = card.dataset.pipe;
-          const pipe = pipes.find((x) => x.id === pipeId);
-          const body = {
-            stage: pipe.next_stage,
-            artifact: form.querySelector('[data-artifact]').value,
-          };
-          const verdictEl = form.querySelector('[data-verdict]');
-          const prereqEl = form.querySelector('[data-prereq]');
-          if (verdictEl) body.verdict = verdictEl.value;
-          if (prereqEl) body.prerequisite_artifact_id = prereqEl.value;
+          if (pendingStages.has(key) || completedStages.has(key)) return;
+          const body = read();
+          pendingStages.add(key);
+          updatePending();
+          refreshStageControls();
           try {
             await apiPost(`/engineering/${encodeURIComponent(pipeId)}/advance`, body);
+            completedStages.add(key);
+            stageDrafts.delete(key);
+            setWorkspaceDraftStatus(listEl, stageDrafts.size > 0);
+            if (!bodyEl.isConnected) return;
             showToast({ type: 'success', title: `Advanced to ${pipe.next_stage}` });
             await load();
           } catch (err) {
-            showToast({ type: 'error', title: 'Advance failed', message: err?.message || String(err) });
+            if (bodyEl.isConnected) showToast({ type: 'error', title: 'Advance failed', message: err?.message || String(err) });
+          } finally {
+            pendingStages.delete(key);
+            updatePending();
+            refreshStageControls();
           }
         });
       });
+      for (const [key, draft] of stageDrafts) {
+        if (liveStages.has(key)) continue;
+        const recovery = document.createElement('section');
+        recovery.innerHTML = `<p class="settings-hint"></p><textarea class="create-ed-input" readonly></textarea>
+          <button type="button" class="btn-secondary btn-sm">Discard draft</button>`;
+        const label = `Draft for ${draft.title} · ${draft.stage}. This stage has changed. Copy any text you need.`;
+        recovery.querySelector('p').textContent = label;
+        recovery.querySelector('textarea').setAttribute('aria-label', label);
+        recovery.querySelector('textarea').value = draft.artifact;
+        recovery.querySelector('button').addEventListener('click', () => {
+          stageDrafts.delete(key);
+          recovery.remove();
+          setWorkspaceDraftStatus(listEl, stageDrafts.size > 0);
+        });
+        listEl.append(recovery);
+      }
+      refreshStageControls();
     } catch (err) {
-      listEl.innerHTML = `<p class="team-error">Could not load pipelines: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (revision !== listRevision || !bodyEl.isConnected) return;
+      listStatus.textContent = `Could not load pipelines: ${err?.message || String(err)}`;
+      reload.classList.remove('hidden');
+      listEl.querySelector('p:only-child')?.remove();
     }
   }
 
-  bodyEl.querySelector('#engCreateForm').addEventListener('submit', async (ev) => {
+  createForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    if (creating) return;
+    const titleDraft = titleInput.value;
+    const goalDraft = goalInput.value;
+    if (!titleDraft.trim()) {
+      showToast({ type: 'error', title: 'Enter a pipeline title' });
+      return;
+    }
+    creating = true;
+    createButton.disabled = true;
+    updatePending();
     try {
       await apiPost('/engineering', {
-        title: bodyEl.querySelector('#engTitleInput').value.trim(),
-        goal: bodyEl.querySelector('#engGoalInput').value.trim(),
+        title: titleDraft.trim(),
+        goal: goalDraft.trim(),
       });
+      if (!bodyEl.isConnected) return;
+      if (titleInput.value === titleDraft && goalInput.value === goalDraft) createForm.reset();
+      updateCreationDraft();
       showToast({ type: 'success', title: 'Pipeline created' });
       await load();
     } catch (err) {
-      showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
+      if (bodyEl.isConnected) showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
+    } finally {
+      creating = false;
+      createButton.disabled = false;
+      updatePending();
     }
   });
 

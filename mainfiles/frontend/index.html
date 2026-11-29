@@ -62,7 +62,7 @@ if (location.protocol === 'file:') {
 
 <!-- ============ MOBILE TOPBAR ============ -->
 <header class="mobile-topbar">
-  <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu">
+  <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
     <i class="fa-solid fa-bars" aria-hidden="true"></i>
   </button>
   <div class="mobile-brand">
@@ -71,7 +71,7 @@ if (location.protocol === 'file:') {
     </span>
     <span>Sangam</span>
   </div>
-  <button class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat">
+  <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat">
     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
   </button>
 </header>
@@ -96,15 +96,19 @@ if (location.protocol === 'file:') {
         </div>
       </div>
 
-      <button class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)">
+      <button type="button" class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
         <span>New chat</span>
-        <kbd class="kbd-hint">Ctrl K</kbd>
+        <kbd class="kbd-hint" aria-hidden="true">Ctrl K</kbd>
       </button>
 
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-        <input type="text" id="searchChats" placeholder="Search chats…" autocomplete="off" aria-label="Search chats">
+        <input type="search" id="searchChats" placeholder="Search chats…" maxlength="200" autocomplete="off" aria-label="Search chat history">
+      </div>
+      <div class="sidebar-history-actions">
+        <button type="button" id="showArchivedChats" class="btn-secondary btn-sm" aria-pressed="false">Archived chats</button>
+        <button type="button" id="chatHistoryFilters" class="btn-secondary btn-sm" aria-haspopup="dialog">Filters</button>
       </div>
 
       <nav class="rail-nav" id="railNav" aria-label="Studio navigation">
@@ -116,6 +120,10 @@ if (location.protocol === 'file:') {
       </nav>
 
       <div class="sidebar-footer">
+        <button class="sidebar-footer-btn" id="openContentSearch" type="button" aria-label="Search saved content"
+                title="Search saved content (Ctrl+Shift+F)">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search saved content</span>
+        </button>
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
@@ -127,6 +135,8 @@ if (location.protocol === 'file:') {
       </div>
 
     </div>
+    <div id="sidebarResize" class="sidebar-resize" role="separator" tabindex="0" aria-label="Resize sidebar"
+      aria-controls="sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="420" aria-valuenow="280"></div>
   </aside>
 
   <div class="sidebar-scrim" id="sidebarScrim"></div>
@@ -167,9 +177,19 @@ if (location.protocol === 'file:') {
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
       </button>
     </div>
+    <p id="tabOrderStatus" class="sr-only" role="status"></p>
 
+    <div class="workspace-content">
+    <div class="workspace-views" id="workspaceViews">
     <!-- Chat view (main tab) -->
-    <div class="chat-view" id="chatView">
+    <div class="chat-view" id="chatView" role="tabpanel" aria-labelledby="mainTab" tabindex="-1">
+    <div class="chat-compare-bar" id="chatCompareBar" hidden>
+      <button type="button" class="btn-secondary btn-sm" id="chatFindBtn" aria-haspopup="dialog">Find in chat</button>
+      <button type="button" class="btn-secondary btn-sm" id="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory">Chat instructions</button>
+      <button type="button" class="btn-secondary btn-sm" id="chatCompareBtn">
+        <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
+      </button>
+    </div>
 
     <!-- Chat scroll region -->
     <div class="chat-scroll" id="chatScroll">
@@ -248,6 +268,8 @@ if (location.protocol === 'file:') {
           </div>
         </div>
 
+        <button type="button" class="btn-secondary btn-sm chat-failed-turn" id="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden>Inspect last failed attempt</button>
+
         <!-- Backend-down state (the whole app can't reach the server) -->
         <div class="error-state backend-down hidden" id="backendDownState" role="alert">
         </div>
@@ -287,7 +309,8 @@ if (location.protocol === 'file:') {
             id="messageInput"
             class="composer-textarea"
             aria-label="Message Sangam"
-            placeholder="Message Sangam… (Shift+Enter for a new line)"
+            placeholder="Message Sangam…"
+            title="Ctrl+Enter or Command+Enter to send"
             rows="1"
           ></textarea>
 
@@ -299,42 +322,43 @@ if (location.protocol === 'file:') {
 
         <div class="composer-controls">
           <div class="model-selector" id="modelSelector">
-            <button class="model-selector-btn" id="modelSelectorBtn" aria-haspopup="listbox" aria-expanded="false">
+            <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown">
               <span class="provider-dot" style="--dot-color:#D97757"></span>
               <span class="model-name">Loading models…</span>
               <span class="model-provider">Checking providers</span>
-              <span class="status-dot offline" title="Not linked"></span>
+              <span class="status-dot" role="img" hidden></span>
               <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
 
-            <div class="model-dropdown" id="modelDropdown" role="listbox">
+            <div class="model-dropdown" id="modelDropdown" role="group" aria-label="Choose a model">
               <div class="model-dropdown-search">
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                 <input type="text" id="modelSearch" placeholder="Search models or providers…" aria-label="Search models or providers">
                 <button class="search-clear hidden" id="modelSearchClear" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               </div>
+              <div class="model-connection-status" id="connPulse" role="status">Checking providers…</div>
               <div class="model-provider-filters" id="modelProviderFilters" aria-label="Filter models by provider"></div>
               <div class="model-list" id="modelList"><!-- Populated by JS --></div>
             </div>
           </div>
 
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="modeBtn" title="Composer mode" aria-haspopup="true">
+            <button type="button" class="pill-control" id="modeBtn" title="Composer mode" aria-expanded="false" aria-controls="modePopover">
               <i class="fa-solid fa-comment" aria-hidden="true"></i><span>Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
-            <div class="composer-popover hidden" id="modePopover" role="menu"></div>
+            <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="toolsBtn" title="Tools for this message" aria-haspopup="true">
+            <button class="pill-control" id="toolsBtn" title="Tools for this message" aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
-            <div class="composer-popover hidden" id="toolsPopover" role="menu"></div>
+            <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="tuneBtn" title="Tune generation" aria-haspopup="true">
-              <i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            <button class="pill-control" id="tuneBtn" title="Tune generation" aria-controls="tunePopover" aria-expanded="false">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i><span data-tune-summary>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
-            <div class="composer-popover hidden" id="tunePopover" role="menu"></div>
+            <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="runsBtn" title="Open Runs centre" aria-label="Open Runs centre">
@@ -342,22 +366,121 @@ if (location.protocol === 'file:') {
             </button>
           </div>
 
-          <span class="token-counter" id="tokenCounter" title="Estimated token count"></span>
+          <label class="settings-hint" data-chat-field="chatReplyMediaControl" hidden> Next reply format
+            <select class="provider-key-input" data-chat-field="chatReplyMedia" disabled>
+              <option value="">Text</option>
+              <option value="image">Image</option>
+              <option value="audio">Audio</option>
+            </select>
+          </label>
+          <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
+          <span class="composer-provider" id="chatProviderNotice" hidden></span>
+          <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog"></button>
         </div>
       </div>
     </div>
     </div><!-- /chat-view -->
 
+    <template id="chatWorkspaceTemplate">
+      <div class="chat-view chat-workspace">
+        <div class="chat-compare-bar" data-chat-field="chatCompareBar" hidden>
+          <button type="button" class="btn-secondary btn-sm" data-chat-field="chatFindBtn" aria-haspopup="dialog">Find in chat</button>
+          <button type="button" class="btn-secondary btn-sm" data-chat-field="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory">Chat instructions</button>
+          <button type="button" class="btn-secondary btn-sm" data-chat-field="chatCompareBtn">
+            <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
+          </button>
+        </div>
+        <div class="chat-scroll" data-chat-field="chatScroll">
+          <div class="chat-column" data-chat-field="chatColumn">
+            <div class="welcome-screen" data-chat-field="welcomeScreen">
+              <h1>Start a conversation</h1>
+              <p class="welcome-sub">Choose a model and send a message in this tab.</p>
+            </div>
+            <div class="messages" data-chat-field="messages" aria-live="polite" aria-relevant="additions"></div>
+            <p class="settings-hint hidden" data-chat-field="skeletonWrap" role="status">Loading conversation…</p>
+            <div class="error-state hidden" data-chat-field="errorState" role="alert">
+              <div><strong>Could not load the reply</strong><p></p><span class="error-detail"></span></div>
+              <div class="error-btns"><button type="button" class="btn-secondary" data-chat-field="retryBtn">Retry</button></div>
+            </div>
+            <button type="button" class="btn-secondary btn-sm chat-failed-turn" data-chat-field="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden>Inspect last failed attempt</button>
+          </div>
+        </div>
+        <button type="button" class="scroll-bottom-btn hidden" data-chat-field="scrollBottomBtn" aria-label="Scroll to latest">
+          <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+        </button>
+        <div class="composer-wrap">
+          <div class="composer" data-chat-field="composer">
+            <div class="file-chips" data-chat-field="fileChips"></div>
+            <div class="composer-row">
+              <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files">
+                <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+              </button>
+              <input type="file" data-chat-field="fileInput" multiple hidden>
+              <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
+                        aria-label="Message Sangam" placeholder="Message Sangam…"></textarea>
+              <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message">
+                <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="send-btn chat-stop-btn" data-chat-field="stopBtn"
+                      style="display:none" aria-label="Stop generating">
+                <i class="fa-solid fa-stop" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="composer-controls">
+              <div class="chat-workspace-model">
+                <button type="button" class="btn-secondary" data-chat-field="chatWorkspaceModel"
+                        aria-haspopup="dialog" disabled>Choose a model</button>
+              </div>
+              <label class="settings-hint">
+                <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
+              </label>
+              <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
+                <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply
+              </label>
+              <div data-chat-field="chatWorkspaceToolSelection" hidden></div>
+              <label class="settings-hint">Mode
+                <select class="provider-key-input" data-chat-field="chatWorkspaceMode" aria-label="Task mode">
+                  <option value="chat">Chat</option>
+                  <option value="think">Think</option>
+                  <option value="analyze">Analyze</option>
+                  <option value="research">Research</option>
+                </select>
+              </label>
+              <span class="settings-hint" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
+              <div data-chat-field="chatWorkspaceTune"></div>
+              <label class="settings-hint" data-chat-field="chatReplyMediaControl" hidden> Next reply format
+                <select class="provider-key-input" data-chat-field="chatReplyMedia" disabled>
+                  <option value="">Text</option>
+                  <option value="image">Image</option>
+                  <option value="audio">Audio</option>
+                </select>
+              </label>
+              <button type="button" class="pill-control chat-project-source" data-chat-field="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
+              <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
+              <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
     <!-- Tool tab view -->
     <div class="tool-view hidden" id="toolView">
       <div class="tool-view-header" id="toolViewHeader">
         <h2 id="toolViewTitle">Tool</h2>
-        <button class="icon-btn ghost" id="toolViewClose" title="Close tab" aria-label="Close tab">
-          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-        </button>
+        <div class="tool-view-actions">
+          <button type="button" class="btn-secondary btn-sm hidden" id="toolViewSplitClose">Close split</button>
+          <button class="icon-btn ghost" id="toolViewClose" title="Close tab" aria-label="Close tab">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
       </div>
-      <div class="tool-view-body" id="toolViewBody"></div>
+      <div class="tool-view-body" id="toolViewBody">
+      </div>
     </div>
+    <div id="documentsSplitDrop" class="documents-split-drop hidden" aria-hidden="true">Drop to open beside</div>
+    </div><!-- /workspace-views -->
+    </div><!-- /workspace-content -->
 
   </main>
 </div>

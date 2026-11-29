@@ -5,18 +5,49 @@
  * Persistence: PUT /api/user/settings (server), localStorage (cache).
  * Emits 'sangam:settings-changed' { key, value } on change.
  */
-import { apiFetch } from './http.js';
+import { apiFetch, getApiBaseUrl } from './http.js';
 import { showToast } from './toast.js';
 import { getAllDefaults, SETTINGS_SCHEMA } from './settings_schema.js';
 
 console.log('[Module] settings_store.js loaded');
 
-const CACHE_KEY = 'sangam:settings-cache';
+let cacheKey = null;
+let accountController = null;
 let settings = { ...getAllDefaults() };
 let loaded = false;
 let saveTimer = null;
 let saveRetries = 0;
+let revision = 0;
+let savedRevision = 0;
+let saving = false;
+let saveState = 'idle';
+let removeLegacyAfterSave = false;
 const MAX_SAVE_RETRIES = 3;
+
+export function initSettingsAccount(username) {
+  const next = username
+    ? `sangam:settings-cache:${encodeURIComponent(getApiBaseUrl())}:${encodeURIComponent(username)}`
+    : null;
+  if (next === cacheKey) return;
+  accountController?.abort();
+  accountController = next ? new AbortController() : null;
+  cacheKey = next;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveRetries = 0;
+  revision = 0;
+  savedRevision = 0;
+  saving = false;
+  removeLegacyAfterSave = false;
+  loaded = false;
+  settings = { ...getAllDefaults() };
+  setSaveState('idle');
+}
+
+function cacheSettings() {
+  if (!cacheKey) return;
+  try { localStorage.setItem(cacheKey, JSON.stringify(settings)); } catch {}
+}
 
 function validate(key, value) {
   const def = SETTINGS_SCHEMA.find((s) => s.key === key);
@@ -33,6 +64,8 @@ function validate(key, value) {
   }
 }
 
+export { validate as validateSettingValue };
+
 export function getSetting(key) {
   return settings[key];
 }
@@ -41,15 +74,27 @@ export function getAllSettings() {
   return { ...settings };
 }
 
+export function getSettingsAccount() {
+  return accountController ? { cacheKey, signal: accountController.signal } : null;
+}
+
+export function getSettingsSaveState() { return saveState; }
+
+function setSaveState(state) {
+  if (saveState === state) return;
+  saveState = state;
+  document.dispatchEvent(new Event('sangam:settings-save-state'));
+}
+
 export function setSetting(key, value) {
   if (!validate(key, value)) {
-    console.warn('[settings] invalid value for', key, value);
+    console.warn('[settings] invalid value for', key);
     return false;
   }
   settings[key] = value;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(settings)); } catch {}
+  cacheSettings();
   document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key, value } }));
-  scheduleSave();
+  queueSettingsSave();
   return true;
 }
 
@@ -60,63 +105,112 @@ export function resetSetting(key) {
 
 export function resetAllSettings() {
   settings = { ...getAllDefaults() };
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(settings)); } catch {}
+  cacheSettings();
   document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key: '*' } }));
+  queueSettingsSave();
+}
+
+function queueSettingsSave() {
+  if (!accountController) return;
+  revision++;
+  saveRetries = 0;
+  setSaveState('saving');
   scheduleSave();
 }
 
-function scheduleSave() {
+export function retrySettingsSave() {
+  if (revision === savedRevision || saving) return;
+  saveRetries = 0;
+  setSaveState('saving');
+  scheduleSave(0);
+}
+
+function scheduleSave(delay = 800) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 800);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveNow();
+  }, delay);
 }
 
 async function saveNow() {
+  if (!accountController || saving || savedRevision === revision) return;
+  const signal = accountController.signal;
+  const submitted = revision;
+  saving = true;
+  let failure = null;
   try {
     await apiFetch('/user/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings }),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings }), signal,
     });
+    if (signal.aborted) return;
+    savedRevision = submitted;
     saveRetries = 0;
+    if (removeLegacyAfterSave) {
+      try { localStorage.removeItem('sangam-settings'); } catch {}
+      removeLegacyAfterSave = false;
+    }
   } catch (e) {
-    // Never fail silently: the UI applied the value optimistically, so tell
-    // the user it didn't persist (they'd otherwise discover the revert later).
-    console.warn('[settings] save failed', e);
-    showToast({ type: 'error', title: 'Settings not saved', message: 'Will retry on your next change.' });
-    // Bounded retry — a dead backend must not spin the save loop forever.
-    if (++saveRetries <= MAX_SAVE_RETRIES) scheduleSave();
-    else saveRetries = 0;
+    if (signal.aborted) return;
+    failure = e;
+  } finally {
+    if (!signal.aborted) saving = false;
   }
+  if (submitted !== revision) {
+    if (saveTimer === null) scheduleSave(0);
+    return;
+  }
+  if (!failure) {
+    setSaveState('saved');
+    return;
+  }
+  const status = failure.status;
+  if ((!status || status >= 500 || status === 408 || status === 429) && saveRetries < MAX_SAVE_RETRIES) {
+    saveRetries++;
+    setSaveState('retrying');
+    scheduleSave();
+    return;
+  }
+  setSaveState('failed');
+  showToast({ type: 'error', title: 'Settings not saved', message: 'Open Settings to retry the save.' });
 }
 
 /** Load settings: server first, cache fallback. */
 export async function loadSettings() {
+  if (!accountController || revision !== savedRevision) return getAllSettings();
+  const signal = accountController.signal;
+  const loadRevision = revision;
   // Cache first for instant paint
   try {
-    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || '{}');
     for (const [k, v] of Object.entries(cached)) {
       if (validate(k, v)) settings[k] = v;
     }
   } catch {}
   // Then server (source of truth)
   let serverSettings = {};
+  let serverRead = false;
   try {
-    const data = await (await apiFetch('/user/settings')).json();
+    const data = await (await apiFetch('/user/settings', { signal })).json();
+    if (signal.aborted || revision !== loadRevision) return getAllSettings();
     serverSettings = data.settings || {};
+    serverRead = true;
     for (const [k, v] of Object.entries(serverSettings)) {
       if (validate(k, v)) settings[k] = v;
     }
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(settings)); } catch {}
+    cacheSettings();
   } catch (e) {
+    if (signal.aborted) return getAllSettings();
     console.warn('[settings] load failed, using cache', e);
   }
   // Phase 8 B3: one-time migration from the legacy localStorage blob.
   // If the server has no settings but the legacy key exists, push the mapped
   // values once, then delete the legacy key.
-  if (Object.keys(serverSettings).length === 0) {
-    await migrateLegacyBlob();
+  if (serverRead && revision === loadRevision && Object.keys(serverSettings).length === 0) {
+    await migrateLegacyBlob(signal, loadRevision);
   }
-  loaded = true;
+  if (!signal.aborted) loaded = true;
   return { ...settings };
 }
 
@@ -124,7 +218,7 @@ export async function loadSettings() {
  * One-time migration from legacy `localStorage 'sangam-settings'`.
  * Maps old keys onto the schema, pushes to the server, clears the old key.
  */
-async function migrateLegacyBlob() {
+async function migrateLegacyBlob(signal, loadRevision) {
   let legacy = null;
   try {
     legacy = JSON.parse(localStorage.getItem('sangam-settings') || 'null');
@@ -145,27 +239,22 @@ async function migrateLegacyBlob() {
   // Opportunistic: pull formality/expertise from the dying /user/preferences
   // endpoint before it is removed (B3 deletes it).
   try {
-    const pref = await (await apiFetch('/user/preferences')).json();
+    const pref = await (await apiFetch('/user/preferences', { signal })).json();
     if (pref) {
       if (validate('formality', pref.formality)) mapped.formality = pref.formality;
       if (validate('expertise', pref.expertise_level)) mapped.expertise = pref.expertise_level;
     }
   } catch { /* endpoint gone or offline — skip */ }
 
+  if (signal.aborted || revision !== loadRevision) return;
   for (const [k, v] of Object.entries(mapped)) settings[k] = v;
   if (Object.keys(mapped).length) {
-    try {
-      await apiFetch('/user/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings }),
-      });
-      console.log('[settings] migrated legacy settings:', Object.keys(mapped).join(', '));
-    } catch (e) {
-      console.warn('[settings] migration push failed', e);
-    }
+    cacheSettings();
+    removeLegacyAfterSave = true;
+    queueSettingsSave();
+  } else {
+    try { localStorage.removeItem('sangam-settings'); } catch {}
   }
-  try { localStorage.removeItem('sangam-settings'); } catch {}
 }
 
 export function isSettingsLoaded() { return loaded; }

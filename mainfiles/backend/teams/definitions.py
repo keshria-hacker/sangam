@@ -1,5 +1,5 @@
 """
-teams/definitions.py — built-in agent teams (munder-difflin "office" style).
+teams/definitions.py — built-in agent teams (the teams design "office" style).
 
 A team is a set of specialist agents run in parallel (fan-out) plus a
 coordinator that synthesizes their outputs (fan-in). Definitions are plain

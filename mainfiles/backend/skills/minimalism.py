@@ -1,5 +1,5 @@
 """
-skills/minimalism.py — ponytail minimalism ladder, shortcut debt ledger,
+skills/minimalism.py — ranked findings minimalism ladder, shortcut debt ledger,
 and reviewer discipline (deep-read Wave 2).
 
 Ladder (a mode / prompt discipline for the engineering path, NOT a
@@ -133,7 +133,7 @@ def persist_shortcut_ledger(workspace_root: Path, output_path: Path,
 
 def format_review_finding(severity: str, check: str, what: str,
                           problem: str, fix: str, if_we_skip_it: str) -> dict:
-    """One reviewer finding in ponytail format.
+    """One reviewer finding in ranked findings format.
 
     severity: Must / Should / Nice. check: one of REVIEW_CHECK_ORDER.
     Concrete case or no finding: callers must not emit vague findings.

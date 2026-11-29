@@ -3,7 +3,7 @@
 One route family for the four combined surfaces in qa/devqa.py. Every
 endpoint is authenticated (shared router); nothing here executes a VM,
 installs a tool, runs a Windows tweak, sends an external push, or
-launches an autonomous pentest. Persistence for services / health
+launches an autonomous security-testing. Persistence for services / health
 history / notifications / folders / presets is the SQLite sidecar in
 qa/devqa.py (uploads/devqa.db, SANGAM_DEVQA_DB override for tests) —
 single-user, no new shared-model tables, so parallel batches sharing
@@ -69,7 +69,7 @@ def _payload(payload: AnyIn) -> dict:
 
 @router.get("/devqa/node-catalogue")
 async def get_node_catalogue(user=Depends(get_current_user)):
-    """Typed node catalogue (langflow contract shape, Sangam node set)."""
+    """Typed node catalogue (node catalogue contract shape, Sangam node set)."""
     return {"nodes": devqa.node_catalogue(),
             "notes": ["Fan-out is DAG edges (one node feeding several downstream nodes).",
                       "A sub-flow is a workflow run referenced by id; no fake subflow node type exists."]}
@@ -391,7 +391,7 @@ class WebhookIn(BaseModel):
 
 @router.post("/devqa/platform/notifications/webhook", status_code=201)
 async def platform_webhook(payload: WebhookIn, user=Depends(get_current_user)):
-    """Gotify-shaped webhook-in: requires the SANGAM_DEVQA_WEBHOOK_SECRET
+    """webhook inbox-shaped webhook-in: requires the SANGAM_DEVQA_WEBHOOK_SECRET
     env secret to be configured and matched. No external push service."""
     import os
 
@@ -441,9 +441,9 @@ async def platform_vm_profiles(user=Depends(get_current_user)):
             "note": "Documented external-tool configs only. Sangam never launches a VM."}
 
 
-@router.get("/devqa/platform/winutil-catalog")
-async def platform_winutil(user=Depends(get_current_user)):
-    return {"entries": devqa.WINUTIL_CATALOG,
+@router.get("/devqa/platform/platform-checks-catalog")
+async def platform_checks_catalog(user=Depends(get_current_user)):
+    return {"entries": devqa.PLATFORM_CHECKS_CATALOG,
             "note": "Read-only checks + documented-only tweaks. Nothing here is executed by the server; "
                     "the user runs checks on their own Windows machine."}
 

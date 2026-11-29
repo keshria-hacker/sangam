@@ -1,5 +1,5 @@
 """
-backend/model_fit.py — model fit advisor (AlexsJones/llmfit analogue).
+backend/model_fit.py — model fit advisor (hardware-aware model scoring).
 
 Answers "which model will actually run well on this machine?" with
 honest, documented estimates — never fake measurements.
@@ -280,7 +280,7 @@ def fit_score(
 
 
 # ------------------------------------------------------- Batch 13: weights
-# llmfit per-use-case weights (quality / speed / fit / context).
+# per-use-case scoring weights (quality / speed / fit / context).
 # Weights are SHOWN in every recommend() row, so a ranking can be
 # audited — a different use case must be able to change the winner,
 # and the caller can see why.
@@ -291,11 +291,11 @@ USE_CASE_WEIGHTS: dict[str, dict[str, float]] = {
     "reasoning": {"quality": 0.55, "speed": 0.15, "fit": 0.15, "context": 0.15},
 }
 
-ESTIMATION_CTX_CAP = 8192  # llmfit's estimation-context cap (see below)
+ESTIMATION_CTX_CAP = 8192  # estimation-context cap (see below)
 _SPEED_CLASS_SCORE = {"fast": 1.0, "balanced": 0.7, "moderate": 0.45,
                       "slow": 0.25, "very-slow": 0.1}
 _QUALITY_CLASS_SCORE = {"basic": 0.25, "decent": 0.5, "good": 0.75, "high": 1.0}
-MEASURED_TOK_S_CAP = 10000.0  # llmfit plausibility cap; above it, ignore
+MEASURED_TOK_S_CAP = 10000.0  # plausibility cap; above it, ignore
 
 
 def estimate_speed_tok_s(params_b: float, quant: str,
@@ -371,7 +371,7 @@ def recommend(
     ranked below every fitting model. Non-runnable embeddings models are
     only returned for use_case='embeddings', never for generation.
 
-    Batch 13: rows carry the llmfit weighted score (quality/speed/
+    Batch 13: rows carry the weighted fit score (quality/speed/
     fit/context x per-use-case weights, weights shown) and a
     bandwidth speed estimate; a caller-supplied ``benchmarks``
     mapping (model_id -> measured tok/s) replaces the estimate and
@@ -379,7 +379,7 @@ def recommend(
     score descending — a different use case can now change the
     winner, which fits-first-then-largest could not.
     Estimation-context honesty: the KV figure uses the requested
-    context; when it exceeds llmfit's 8192-token estimation cap the
+    context; when it exceeds the 8192-token estimation cap the
     row says the figure is an upper bound, not a capped estimate.
     """
     budget = available_memory_gb(hardware)
@@ -440,7 +440,7 @@ def recommend(
             "speed_note": wscore["speed_note"] or speed_est["bandwidth_source"],
             "measured_tok_s": measured if wscore["speed_source"] == "measured" else None,
             "estimation_note": (
-                "KV estimated at the full requested context; llmfit caps "
+                "KV estimated at the full requested context; the estimator caps "
                 "estimation at 8192 tokens, so this figure is an upper bound."
                 if context > ESTIMATION_CTX_CAP else
                 "KV estimated at the requested context (within the 8192-token estimation cap)."),
@@ -448,7 +448,7 @@ def recommend(
                          "are lower, so speed/quality figures are total-param "
                          "approximations.") if is_moe else "",
             "kernel_note": ("AWQ/GPTQ quant: some backends need a dequantising "
-                            "fallback kernel — llmfit penalises this; Sangam "
+                            "fallback kernel — the scorer penalises this; Sangam "
                             "flags it instead of inventing a penalty.")
             if chosen in ("AWQ-4bit", "GPTQ-4bit") else "",
         })

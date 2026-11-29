@@ -1,10 +1,10 @@
 """
-api_routes/omniroute_routes.py — Sangam-native OmniRoute management.
+api_routes/gateway_routes.py — Sangam-native Smart gateway management.
 
-OmniRoute is a self-hosted AI gateway (or cloud) that aggregates 290+
+Smart gateway is a self-hosted AI gateway (or cloud) that aggregates 290+
 providers behind one OpenAI-compatible endpoint. Sangam uses it to
 auto-discover LLMs: once configured here, its models appear in the model
-selector automatically. This is Sangam's own UI/API — not OmniRoute's
+selector automatically. This is Sangam's own UI/API — not Smart gateway's
 dashboard.
 """
 from fastapi import Depends, HTTPException
@@ -15,7 +15,7 @@ from .. import llm
 from ..database import get_db
 from ..models import ProviderKey
 from ..providers.model_discovery import fetch_models_from_provider
-from ..omniroute_config import (
+from ..gateway_config import (
     DEFAULT_CLOUD_ENDPOINT,
     DEFAULT_LOCAL_ENDPOINT,
     get_endpoint,
@@ -24,12 +24,12 @@ from ..omniroute_config import (
 from .common import router
 
 
-class OmniRouteConfigIn(BaseModel):
+class GatewayConfigIn(BaseModel):
     endpoint: str | None = None
     api_key: str | None = None
 
 
-class OmniRouteStatusOut(BaseModel):
+class GatewayStatusOut(BaseModel):
     endpoint: str
     has_key: bool
     reachable: bool
@@ -47,11 +47,11 @@ def _get_key(db_key: ProviderKey | None) -> str | None:
     return None
 
 
-@router.get("/omniroute/status", response_model=OmniRouteStatusOut)
-async def omniroute_status(db: AsyncSession = Depends(get_db)):
-    """Return OmniRoute configuration + reachability + model count."""
+@router.get("/gateway/status", response_model=GatewayStatusOut)
+async def gateway_status(db: AsyncSession = Depends(get_db)):
+    """Return Smart gateway configuration + reachability + model count."""
     endpoint = get_endpoint()
-    db_key = await db.get(ProviderKey, "omniroute")
+    db_key = await db.get(ProviderKey, "gateway")
     has_key = _get_key(db_key) is not None
 
     reachable = False
@@ -72,7 +72,7 @@ async def omniroute_status(db: AsyncSession = Depends(get_db)):
         except Exception:
             pass
 
-    return OmniRouteStatusOut(
+    return GatewayStatusOut(
         endpoint=endpoint,
         has_key=has_key,
         reachable=reachable,
@@ -81,9 +81,9 @@ async def omniroute_status(db: AsyncSession = Depends(get_db)):
     )
 
 
-@router.post("/omniroute/config", response_model=OmniRouteStatusOut)
-async def omniroute_config(payload: OmniRouteConfigIn, db: AsyncSession = Depends(get_db)):
-    """Set the OmniRoute endpoint and/or API key (Sangam-native, stored locally)."""
+@router.post("/gateway/config", response_model=GatewayStatusOut)
+async def gateway_config(payload: GatewayConfigIn, db: AsyncSession = Depends(get_db)):
+    """Set the Smart gateway endpoint and/or API key (Sangam-native, stored locally)."""
     if payload.endpoint:
         try:
             set_endpoint(payload.endpoint)
@@ -91,26 +91,26 @@ async def omniroute_config(payload: OmniRouteConfigIn, db: AsyncSession = Depend
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.api_key:
         from ..security import encrypt_field
-        existing = await db.get(ProviderKey, "omniroute")
+        existing = await db.get(ProviderKey, "gateway")
         enc = encrypt_field(payload.api_key.strip())
         if existing:
             existing.api_key_encrypted = enc
         else:
-            db.add(ProviderKey(provider_id="omniroute", api_key_encrypted=enc))
+            db.add(ProviderKey(provider_id="gateway", api_key_encrypted=enc))
         await db.commit()
-    return await omniroute_status(db)
+    return await gateway_status(db)
 
 
-@router.post("/omniroute/sync")
-async def omniroute_sync(db: AsyncSession = Depends(get_db)):
-    """Force a model sync from OmniRoute; returns the discovered models."""
-    config = llm.registry.get_config("omniroute")
+@router.post("/gateway/sync")
+async def gateway_sync(db: AsyncSession = Depends(get_db)):
+    """Force a model sync from Smart gateway; returns the discovered models."""
+    config = llm.registry.get_config("gateway")
     if config is None:
-        raise HTTPException(status_code=404, detail="OmniRoute provider not registered")
-    db_key = await db.get(ProviderKey, "omniroute")
+        raise HTTPException(status_code=404, detail="Smart gateway provider not registered")
+    db_key = await db.get(ProviderKey, "gateway")
     api_key = _get_key(db_key)
     if not api_key:
-        raise HTTPException(status_code=400, detail="No OmniRoute API key saved")
+        raise HTTPException(status_code=400, detail="No Smart gateway API key saved")
     try:
         models = await fetch_models_from_provider(api_key, config)
     except Exception as exc:
