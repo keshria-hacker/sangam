@@ -487,7 +487,8 @@ async def chat_stream(  # noqa: PLR0912
     if chat is None:
         first_user_msg = next((m.content for m in payload.messages if m.role == "user"), "New chat")
         use_saved_memory = not payload.disable_saved_memory and await new_chat_uses_saved_memory(db, current_user.id)
-        chat = Chat(title=first_user_msg[:60], model=payload.model, use_saved_memory=use_saved_memory)
+        chat = Chat(title=first_user_msg[:60], model=payload.model,
+                    owner_id=current_user.id, use_saved_memory=use_saved_memory)
         db.add(chat)
         await db.flush()
         await db.commit()

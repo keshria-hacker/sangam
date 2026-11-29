@@ -91,8 +91,10 @@ class Chat(Base):
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     key_topics: Mapped[str | None] = mapped_column(String(500), nullable=True)  # comma-separated
     summarized_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC),
+    )
 
     messages: Mapped[list["Message"]] = relationship(
         back_populates="chat", cascade="all, delete-orphan", order_by="Message.created_at"
@@ -157,7 +159,7 @@ class Message(Base):
     artifacts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     generation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     labels_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
     chat: Mapped["Chat"] = relationship(back_populates="messages")
 

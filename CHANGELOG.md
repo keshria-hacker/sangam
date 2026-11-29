@@ -31,6 +31,7 @@
 - Fenced Chat code opens as an editable Document with its original language. Conversation comparison moves keyboard focus to the first changed or added message.
 - History validates and serializes saved replies in batches, reducing the data held at once for large conversations.
 - Conversation comparison previews the first changed message's attachments and opens saved evidence in its own tab.
+- New conversations and branches belong to the signed-in account, including project restores. New chat and message timestamps use their creation time.
 - Chat opens saved files, images and audio in dedicated tabs that can sit beside Chat. Opted-in workspaces restore these tabs for the same account.
 - Generated charts and source artifacts keep their original saved revision when reopened from a conversation or branch.
 - Documents opens a saved revision read-only and compares its source with another saved revision.

@@ -197,7 +197,8 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
     use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
         db, current_user.id
     )
-    chat = Chat(title=title[:60], model=model_id, project_id=project_id, use_saved_memory=use_saved_memory)
+    chat = Chat(title=title[:60], model=model_id, project_id=project_id,
+                owner_id=current_user.id, use_saved_memory=use_saved_memory)
     db.add(chat)
     await db.flush()
     await db.commit()
@@ -361,7 +362,7 @@ async def branch_chat(
     title = content if content is not None else source.title
     branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
                   instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
-                  owner_id=source.owner_id,
+                  owner_id=current_user.id,
                   use_saved_memory=source.use_saved_memory,
                   archive_retention_days=source.archive_retention_days,
                   created_at=now, updated_at=now)

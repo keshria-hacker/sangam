@@ -496,7 +496,7 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
     for index, conversation in enumerate(snapshot.conversations):
         # Export lists the newest conversations first and messages oldest first.
         updated = now - timedelta(microseconds=index)
-        chat = Chat(project_id=project.id, title=conversation.title, model=conversation.model,
+        chat = Chat(project_id=project.id, owner_id=user.id, title=conversation.title, model=conversation.model,
                     instructions=conversation.instructions, use_saved_memory=conversation.use_saved_memory,
                     archive_retention_days=conversation.archive_retention_days,
                     created_at=updated, updated_at=updated)

@@ -17,6 +17,12 @@ This checkpoint records the integration work accumulated through November 29, 20
 
 The [changelog](../../CHANGELOG.md) records user-visible changes, the [traceability index](FEATURE_TRACEABILITY.json) records coverage and acceptance evidence, and the [handoff](RESUME.md) records the current continuation point. Test log paths identify the original local runs.
 
+## November 29 conversation ownership and timestamps
+
+Explicitly created conversations, first-send conversations, branches and project restores record the signed-in account. The existing visibility policy still applies to legacy ownerless conversations. New conversations and messages use per-record timestamp defaults.
+
+The isolated Chat, Projects and route suite passed 97 tests. A two-account fixture verified History and transcript access for all four creation paths, date filters and legacy visibility.
+
 ## November 29 full memory export performance
 
 The export selects visible IDs once and reads subsequent batches by ID. It rechecks each fetched record's ownership, chat scope and requested kind. The isolated suite passed 43 tests, including a saved record changing owners after the initial selection.

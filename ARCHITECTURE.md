@@ -1098,7 +1098,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/designs/{project_id}/{filename}` | Yes | Design Studio generated file serving |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID |
-| POST | `/api/chats` | Yes | Create a chat |
+| POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | GET | `/api/chats/{id}` | Yes | Get chat with messages |
 | PATCH | `/api/chats/{id}` | Yes | Rename or group a conversation |
 | PUT | `/api/chats/{id}/archive` | Yes | Archive or restore a conversation |
@@ -1117,7 +1117,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/chats/{id}/messages/{message_id}/code-document` | Yes | Save or reopen the same rendered code selection as a private Documents artifact |
 | GET | `/api/chats/{id}/messages/{message_id}/attachments/{attachment_id}` | Yes | Read an uploaded-file preview or stored input or generated media linked to a visible chat message |
 | GET | `/api/chats/{id}/messages/{message_id}/last-failure` | Yes | Read the current account's last failed regeneration of a saved reply |
-| POST | `/api/chats/{id}/branches` | Yes | Create a conversation from a saved message prefix, with an optional edited prompt |
+| POST | `/api/chats/{id}/branches` | Yes | Create an account-owned conversation from a visible saved message prefix, with an optional edited prompt |
 | GET | `/api/chats/{id}/instructions` | Yes | Read conversation instructions, saved memory and archive review preferences |
 | PUT | `/api/chats/{id}/instructions` | Yes | Update conversation preferences with the previously read values |
 | GET | `/api/privacy/archive-review` | Yes | List archived conversations due for manual retention review |

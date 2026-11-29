@@ -89,6 +89,90 @@ async def auth_client(client):
     return client
 
 
+@pytest.mark.asyncio
+async def test_new_conversations_use_the_creators_account_and_request_time(auth_client, monkeypatch):
+    import secrets
+    from datetime import UTC, datetime
+
+    from backend import llm
+    from backend.auth import _hash_password
+    from backend.models import Chat, Message, User
+    from backend.response_events import ResponseEventBuilder
+    from sqlalchemy import select
+
+    async def stream_fixture(**request):
+        builder = ResponseEventBuilder("ollama", request["model_id"], request["message_id"])
+        yield builder.message_start()
+        for event in builder.text_delta("Saved fixture reply"):
+            yield event
+        yield builder.text_end()
+        yield builder.message_end()
+
+    monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
+    reader_credentials = {"username": "other_conversation_reader", "password": "ReaderPassword123"}
+    model = "ollama::test-model"
+
+    async with AsyncSessionLocal() as db:
+        salt = secrets.token_hex(16)
+        db.add(User(username=reader_credentials["username"], password_salt=salt,
+                    password_hash=_hash_password(reader_credentials["password"], salt)))
+        legacy = Chat(title="Legacy installation conversation", model=model)
+        db.add(legacy)
+        await db.flush()
+        first = Message(chat_id=legacy.id, role="user", content="Legacy saved prompt")
+        db.add(first)
+        await db.flush()
+        second = Message(chat_id=legacy.id, role="assistant", content="Legacy saved reply")
+        db.add(second)
+        await db.flush()
+        assert first.created_at < second.created_at
+        legacy_id, source_message_id = legacy.id, first.id
+        await db.commit()
+
+    before = datetime.now(UTC)
+    explicit = await auth_client.post("/api/chats", json={"title": "Account draft", "model": model})
+    assert explicit.status_code == 200, explicit.text
+    created = explicit.json()
+    assert before <= datetime.fromisoformat(created["created_at"]).replace(tzinfo=UTC) <= datetime.now(UTC)
+
+    streamed = await auth_client.post("/api/chat/stream", json={
+        "model": model, "messages": [{"role": "user", "content": "Explain context windows in one short paragraph."}],
+    })
+    assert streamed.status_code == 200, streamed.text
+    streamed_id = next(data for name, data in _sse_frames(streamed.text) if name == "chat_id")
+
+    branch = await auth_client.post(f"/api/chats/{legacy_id}/branches", json={
+        "message_id": source_message_id, "model": model,
+    })
+    assert branch.status_code == 201, branch.text
+
+    imported = await auth_client.post("/api/projects/import", json={
+        "version": 1, "project": {"name": "Restored project"},
+        "conversations": [{"title": "Restored conversation", "model": model, "messages": []}],
+    })
+    assert imported.status_code == 201, imported.text
+    project_id = imported.json()["project"]["id"]
+    project_history = await auth_client.get("/api/chats", params={"project_id": project_id})
+    assert [row["title"] for row in project_history.json()] == ["Restored conversation"]
+    new_ids = {created["id"], streamed_id, branch.json()["id"], project_history.json()[0]["id"]}
+
+    async with AsyncSessionLocal() as db:
+        owner_id = await db.scalar(select(User.id).where(User.username == "tester"))
+        assigned = (await db.execute(select(Chat.id, Chat.owner_id).where(Chat.id.in_(new_ids)))).all()
+        assert dict(assigned) == dict.fromkeys(new_ids, owner_id)
+
+    owner_history = await auth_client.get("/api/chats", params={"updated_since": before.date().isoformat()})
+    assert new_ids <= {row["id"] for row in owner_history.json()}
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as reader:
+        login = await reader.post("/api/auth/login", json=reader_credentials)
+        assert login.status_code == 200, login.text
+        assert {row["id"] for row in (await reader.get("/api/chats")).json()} == {legacy_id}
+        assert (await reader.get(f"/api/chats/{legacy_id}")).status_code == 200
+        for chat_id in new_ids:
+            assert (await reader.get(f"/api/chats/{chat_id}")).status_code == 404
+            assert (await reader.get(f"/api/chats/{chat_id}/export")).status_code == 404
+
+
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     """Minimal SSE frame parser for assertions (event line + data)."""
     frames = []
