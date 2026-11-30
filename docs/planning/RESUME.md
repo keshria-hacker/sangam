@@ -9,9 +9,9 @@ This is the starting document for the next AI agent. It states what is verified,
 | Item | Verified state |
 | --- | --- |
 | Working branch | `integration/full-program` |
-| Local checkpoint | `9974286 docs(sangam): record verified release and working history` |
+| Verified implementation checkpoint | `9974286 docs(sangam): record verified release and working history` |
 | Remote branch tip last checked | `origin/integration/full-program` at `56f9e64` |
-| Divergence at handoff | local branch was 35 commits ahead and 0 behind |
+| Divergence before this handoff update | local branch was 35 commits ahead and 0 behind |
 | Working tree at handoff | clean |
 | Git policy | Preserve existing work. Do not reset, rebase, force-push, switch branches, or push without explicit user direction. |
 
