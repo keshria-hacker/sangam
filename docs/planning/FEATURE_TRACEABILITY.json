@@ -502,12 +502,17 @@
       "mainfiles/frontend/js/features/tabs/features.js",
       "mainfiles/frontend/js/features/library/library.js",
       "mainfiles/frontend/js/features/media/media.js",
-      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 media-job announcements"
+      "mainfiles/frontend/js/features/settings/settings_page.js",
+      "mainfiles/frontend/js/shared/focus_trap.js",
+      "mainfiles/frontend/js/shared/utils.js",
+      "mainfiles/frontend/js/features/design/design-studio.js",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 media-job announcements",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 settings dialog, reduced motion and Design Studio announcements"
     ],
     "dependencies": [],
     "decision": "The drawer restores focus to its toggle. The new-tab picker, tab actions and Work, Create, Library, Agents and Code sections support keyboard navigation. At 200% zoom, Chat and Projects retain keyboard access. Screen-reader and wider workspace acceptance remain open.",
     "acceptance": "Respect screen-reader semantics, keyboard focus, reduced motion and zoom up to 200%.",
-    "tests": ["2026-11-15: isolated Chromium verifies actual 200% zoom, keyboard drawer focus, split collapse and first-run focus. Reduced-motion preference checks passed.", "2026-11-16: Chromium verifies keyboard traversal, focus restoration and viewport bounds for the new-tab picker at 200% zoom.", "2026-12-03: Chromium verifies a Media job announces its outcome in the live region and a toast, naming job id, kind and status (succeeded, failed with its error, awaiting approval announced once while polling continues), and that a Media list refresh restores keyboard focus to the same job id, the same clamped index, or the create button when the list is empty; focused re-run 6/6 PASS (4 new checks plus verify_media_job_draft and verify_media_job_close), and the full isolated suite passes 1,854 with 101 skipped and 0 failed."],
+    "tests": ["2026-11-15: isolated Chromium verifies actual 200% zoom, keyboard drawer focus, split collapse and first-run focus. Reduced-motion preference checks passed.", "2026-11-16: Chromium verifies keyboard traversal, focus restoration and viewport bounds for the new-tab picker at 200% zoom.", "2026-12-03: Chromium verifies a Media job announces its outcome in the live region and a toast, naming job id, kind and status (succeeded, failed with its error, awaiting approval announced once while polling continues), and that a Media list refresh restores keyboard focus to the same job id, the same clamped index, or the create button when the list is empty; focused re-run 6/6 PASS (4 new checks plus verify_media_job_draft and verify_media_job_close), and the full isolated suite passes 1,854 with 101 skipped and 0 failed.", "2026-12-03: Chromium verifies the Settings reset-all confirm traps Tab focus (Tab/Shift+Tab wrap between Cancel and Reset all) and restores focus to Reset all on Escape and on confirm (which still resets settings and toasts 'Settings reset'); the 7 JS smooth-scroll sites use 'auto' under reduced motion (OS preference or the in-app data-reduce-motion setting) and 'smooth' otherwise, proven by a scrollIntoView spy on the Library scan link; and Design Studio announces only terminal outcomes ('Design ready' / 'Design failed: ...') in an sr-only role=status region, staying silent mid-run. 3 new checks plus 15 regression guards (39 PASS lines), 91 frontend modules, and the full isolated suite passes 1,930 with 101 skipped and 0 failed."],
     "commits": []
   },
   {
