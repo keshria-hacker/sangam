@@ -7,7 +7,7 @@ enable_geo_routing: false
 enable_model_routing: true
 enable_quality_optimization: true
 enable_time_based_routing: false
-enabled: true
+enabled: false
 health_check_interval_seconds: 30.0
 metrics_window_size: 100
 policies:
