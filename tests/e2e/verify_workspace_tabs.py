@@ -2561,13 +2561,13 @@ def verify_design_draft_ownership(page, url):
 
         download = design.get_by_role('button', name='Download HTML')
         download.press('Enter')
-        expect(design.get_by_role('status')).to_have_text('Could not download HTML. Try again.')
+        expect(design.locator('#dsDownloadStatus')).to_have_text('Could not download HTML. Try again.')
         expect(download).to_be_focused()
         with page.expect_download() as result:
             download.press('Enter')
         assert result.value.suggested_filename == 'index.html'
         assert result.value.path().read_text(encoding='utf-8') == prototype
-        expect(design.get_by_role('status')).to_have_text('HTML downloaded.')
+        expect(design.locator('#dsDownloadStatus')).to_have_text('HTML downloaded.')
 
         preview_available = False
         page.evaluate('''() => {
@@ -2613,6 +2613,82 @@ def verify_design_draft_ownership(page, url):
         page.evaluate('disposeCreate()')
         expect(design.locator('iframe')).to_have_attribute('src', 'about:blank')
         print('PASS: closing the Create hub disposes its nested Design preview')
+    finally:
+        page.unroute(run_route)
+        page.unroute(asset_route)
+        page.unroute('**/api/user/settings')
+        page.unroute('**/api/artifacts')
+        if previous_viewport:
+            page.set_viewport_size(previous_viewport)
+        page.evaluate('entries => { localStorage.clear(); entries.forEach(([key, value]) => localStorage.setItem(key, value)); }',
+                      saved_storage)
+
+
+def verify_design_log_announces(page, url):
+    previous_viewport = page.viewport_size
+    page.set_viewport_size({'width': 1280, 'height': 850})
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+    saved_storage = page.evaluate('Object.entries(localStorage)')
+    requests = []
+    run_route = '**/api/code-agent/run'
+    asset_route = '**/api/designs/**'
+    frontend_origin = url.rsplit('/', 1)[0]
+    prototype = '<h1>Fixture design</h1>'
+
+    def capture_design_route(route):
+        requests.append(route)
+        page.evaluate('(count) => { window.designRequestCount = count; }', len(requests))
+
+    page.route(run_route, capture_design_route)
+    page.route('**/api/user/settings', lambda route: route.fulfill(json={'settings': {}}))
+    page.route('**/api/artifacts', lambda route: route.fulfill(json={'artifacts': []}))
+
+    def design_file(route):
+        headers = {'Access-Control-Allow-Origin': frontend_origin, 'Access-Control-Allow-Credentials': 'true',
+                   'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"}
+        if route.request.method == 'HEAD':
+            route.fulfill(status=200, headers=headers)
+            return
+        route.fulfill(content_type='text/html', body=prototype, headers=headers)
+
+    page.route(asset_route, design_file)
+    try:
+        page.evaluate('''async () => {
+          const {renderDesignTab} = await import('/js/features/design/design-studio.js');
+          const {initSettingsAccount} = await import('/js/shared/settings_store.js');
+          initSettingsAccount('design-account');
+          window.disposeDesign = renderDesignTab(document.getElementById('designTest'));
+        }''')
+        design = page.locator('#designTest')
+        status = design.locator('#dsRunStatus')
+        expect(status).to_have_attribute('role', 'status')
+        expect(status).to_have_text('')
+        brief = design.get_by_role('textbox', name='Design brief')
+        brief.fill('Make a small geometric prototype')
+        with page.expect_request(run_route):
+            design.get_by_role('button', name='Generate').click()
+        page.wait_for_function('window.designRequestCount === 1')
+        # Mid-run, before any terminal outcome, the live region stays
+        # silent: steps are appended to #dsLog only, never announced.
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('')
+        requests[0].fulfill(content_type='text/event-stream',
+                            body='data: {"kind":"done","content":"Prototype ready"}\n\ndata: {"kind":"end"}\n\n')
+        expect(status).to_have_text('Design ready')
+        expect(design.locator('#dsLog')).to_contain_text('Prototype ready')
+        print('PASS: Design Studio announces a finished design in its live region and stays silent mid-run')
+        # A failed run announces the failure with its error.
+        with page.expect_request(run_route):
+            design.get_by_role('button', name='Generate').click()
+        page.wait_for_function('window.designRequestCount === 2')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('Design ready')
+        requests[1].fulfill(content_type='text/event-stream',
+                            body='data: {"kind":"error","content":"Fixture design failed"}\n\ndata: {"kind":"end"}\n\n')
+        expect(status).to_have_text('Design failed: Fixture design failed')
+        expect(design.locator('#dsLog')).to_contain_text('Fixture design failed')
+        print('PASS: Design Studio announces a failed design with its error in its live region')
     finally:
         page.unroute(run_route)
         page.unroute(asset_route)
@@ -5769,6 +5845,94 @@ def verify_media_job_refresh_keeps_focus(page, url):
         print('PASS: refreshing the media job list keeps keyboard focus on the same job, falling back by index when it disappears')
     finally:
         page.unroute(route_pattern, route_media)
+
+
+def verify_settings_reset_confirm_traps_focus(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    page.evaluate('''async () => {
+        window.store = await import('/js/shared/settings_store.js');
+        window.fetch = async (url, options) => {
+            if (String(url).endsWith('/user/settings') && options?.method === 'PUT') return Response.json({});
+            return Response.json({});
+        };
+        store.initSettingsAccount('reset-confirm-test');
+        store.setSetting('fontFamily', 'serif');
+        const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+        renderSettingsPage(document.getElementById('settings-test'));
+    }''')
+    settings = page.locator('#settings-test')
+    reset_all = settings.get_by_role('button', name='Reset all', exact=True)
+    reset_all.click()
+    dialog = page.locator('.confirm-dialog')
+    cancel = dialog.get_by_role('button', name='Cancel', exact=True)
+    confirm = dialog.get_by_role('button', name='Reset all', exact=True)
+    expect(cancel).to_be_focused()
+    # Tab wraps inside the dialog instead of leaving it. Drive the keys
+    # through the focused control (locator.press) — page.keyboard.press
+    # right after an expect() poll intermittently drops the key event
+    # in this harness (focus frozen for the whole 5s poll), while
+    # locator.press is the pattern the other keyboard checks here use.
+    cancel.press('Tab')
+    expect(confirm).to_be_focused()
+    confirm.press('Tab')
+    expect(cancel).to_be_focused()
+    cancel.press('Shift+Tab')
+    expect(confirm).to_be_focused()
+    # Escape closes and returns focus to the opener.
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    expect(reset_all).to_be_focused()
+    print('PASS: the Settings reset-all confirm traps Tab focus and restores focus to Reset all on Escape')
+    # The confirm path still resets and reports it.
+    reset_all.click()
+    expect(dialog.get_by_role('button', name='Cancel', exact=True)).to_be_focused()
+    dialog.get_by_role('button', name='Reset all', exact=True).click()
+    expect(dialog).to_have_count(0)
+    expect(reset_all).to_be_focused()
+    assert page.evaluate("store.getSetting('fontFamily')") == 'default'
+    expect(page.locator('#toastContainer')).to_contain_text('Settings reset')
+    print('PASS: confirming the Settings reset-all dialog resets settings, toasts, and restores focus')
+
+
+def verify_smooth_scroll_respects_reduced_motion(page, url):
+    page.goto(url)
+    page.set_content('<div id="motion-library"></div>')
+    page.evaluate('''async () => {
+        window.scrollCalls = [];
+        const original = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (options) {
+            window.scrollCalls.push({id: this.id || null, behavior: options?.behavior});
+            return original.call(this, options);
+        };
+        window.restoreScrollSpy = () => { Element.prototype.scrollIntoView = original; };
+        window.fetch = (fetchUrl, options) => String(fetchUrl).endsWith('/extensions')
+            ? Promise.resolve(Response.json({extensions: []}))
+            : Promise.resolve(Response.json({}));
+        const {renderLibrary} = await import('/js/features/library/library.js');
+        await renderLibrary(document.querySelector('#motion-library'));
+    }''')
+    root = page.locator('#motion-library')
+    scan = root.get_by_role('button', name='Check for skills on this page')
+    expect(scan).to_be_visible()
+    try:
+        page.emulate_media(reduced_motion='reduce')
+        scan.click()
+        assert page.evaluate("scrollCalls.filter(c => c.id === 'libSkillsV2').at(-1)?.behavior") == 'auto'
+        page.evaluate('scrollCalls.length = 0')
+        page.emulate_media(reduced_motion='no-preference')
+        scan.click()
+        assert page.evaluate("scrollCalls.filter(c => c.id === 'libSkillsV2').at(-1)?.behavior") == 'smooth'
+        # The in-app setting is honoured too, even without the OS preference.
+        page.evaluate("document.body.setAttribute('data-reduce-motion', '')")
+        page.evaluate('scrollCalls.length = 0')
+        scan.click()
+        assert page.evaluate("scrollCalls.filter(c => c.id === 'libSkillsV2').at(-1)?.behavior") == 'auto'
+        print('PASS: Library smooth-scroll uses auto under reduced motion (OS preference or in-app setting) and smooth otherwise')
+    finally:
+        page.evaluate("restoreScrollSpy(); document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='no-preference')
 
 
 def verify_workflow_run_close(page, url):

@@ -8,7 +8,7 @@
  */
 import { apiFetch, apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] library.js loaded');
@@ -317,7 +317,7 @@ function renderSkills(wrap, state) {
   wrap.querySelector('[data-lib-scan]')?.addEventListener('click', () => {
     const advanced = wrap.querySelector('[data-lib-advanced]');
     if (advanced) advanced.open = true;
-    wrap.querySelector('#libSkillsV2')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    wrap.querySelector('#libSkillsV2')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
   });
   // Phase 7: SKILL.md preview + risk scan + version pin
   wrap.querySelectorAll('[data-preview]').forEach((btn) => {

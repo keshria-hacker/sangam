@@ -85,6 +85,7 @@ export function renderDesignTab(bodyEl) {
           <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
         </div>
         <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears on the right.</div></div>
+        <p class="sr-only" id="dsRunStatus" role="status"></p>
         <div class="ds-refine-row hidden" id="dsRefineRow">
           <input type="text" id="dsRefine" class="provider-key-input" aria-label="Refinement request" placeholder="Refine — e.g. 'make the header sticky and darker'…">
           <button class="btn-secondary" id="dsRefineBtn" type="button">Refine</button>
@@ -119,6 +120,15 @@ export function renderDesignTab(bodyEl) {
   const genBtn = bodyEl.querySelector('#dsGenerate');
   const stopBtn = bodyEl.querySelector('#dsStop');
   const logEl = bodyEl.querySelector('#dsLog');
+  const runStatusEl = bodyEl.querySelector('#dsRunStatus');
+  // SG-0033: announce only terminal outcomes, in this sr-only live
+  // region — never role="log" on #dsLog, which would announce every
+  // tool call/result (results are truncated at 3000 chars). Mid-stream
+  // steps stay silent; runAgent sets the text on done / failed only,
+  // mirroring media.js announceJobOutcome() / #mjCreateStatus.
+  function announceRunOutcome(text) {
+    if (runStatusEl) runStatusEl.textContent = text;
+  }
   const frame = bodyEl.querySelector('#dsFrame');
   const previewViewport = bodyEl.querySelector('.ds-preview-viewport');
   const previewWidth = bodyEl.querySelector('.ds-preview-width select');
@@ -274,6 +284,7 @@ export function renderDesignTab(bodyEl) {
       if (!refining) completedBrief = description;
       else if (field.value.trim() === description) field.value = '';
       syncDraft();
+      announceRunOutcome('Design ready');
       showCompletedPreview();
       finishJob(jobId, 'done');
     } catch (err) {
@@ -281,6 +292,7 @@ export function renderDesignTab(bodyEl) {
       else if (bodyEl.isConnected) {
         const message = String(err?.message || err);
         appendStep(logEl, { kind: 'error', content: message });
+        announceRunOutcome(`Design failed: ${message}`);
         finishJob(jobId, 'failed', message);
       } else finishJob(jobId, 'stopped');
     } finally {

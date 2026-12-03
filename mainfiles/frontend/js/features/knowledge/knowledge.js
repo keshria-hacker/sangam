@@ -14,7 +14,7 @@ import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
 import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from './research.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] knowledge.js loaded');
@@ -211,7 +211,7 @@ export async function renderKnowledgeTab(bodyEl) {
   // Batch 1: Study section (Learn) + section activator for palette/aliases.
   import('../tabs/tabs.js').then((m) => m.registerSectionActivator('knowledge', bodyEl, (section) => {
     if (section === 'study') {
-      bodyEl.querySelector('[data-study-section]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      bodyEl.querySelector('[data-study-section]')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }
   })).catch(() => {});
   import('../learn/learn.js').then((m) => {
@@ -410,7 +410,7 @@ function layoutAndRender(bodyEl) {
       emptyBox.innerHTML = `<button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>`;
       emptyBox.querySelector('#knEmptyAdd').addEventListener('click', () => {
         const input = bodyEl.querySelector('#knIngestUrl');
-        input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
         input?.focus();
       });
     }

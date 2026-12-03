@@ -9,7 +9,7 @@
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 import { loadProvidersAndModels } from '../models/models.js';
 import { getSetting } from '../../shared/settings_store.js';
@@ -554,7 +554,7 @@ export function renderMemorySection(container) {
       m.showTool('knowledge');
       // Memories is an in-page section of Knowledge; land on it.
       setTimeout(() => {
-        document.querySelector('#knMemories')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.querySelector('#knMemories')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
       }, 300);
     }).catch(() => {});
   });
