@@ -2,6 +2,8 @@ const FOLLOW_THRESHOLD_PX = 220;
 const REENGAGE_THRESHOLD_PX = 60;
 const SMOOTH_SCROLL_SETTLE_MS = 400;
 
+import { prefersReducedMotion } from '../../shared/utils.js';
+
 export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen }) {
   let following = true;
   let settling = false;
@@ -24,12 +26,24 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
 
   function scrollToBottom(smooth = true) {
     if (showingWelcome()) return;
-    if (smooth) {
+    // SG-0033: a JS scrollTo({ behavior: 'smooth' }) is NOT covered by the
+    // CSS prefers-reduced-motion guard, so downgrade to an instant jump
+    // when reduced motion is requested (OS preference or the in-app
+    // data-reduce-motion setting) — same pattern as the trio batch's
+    // scrollIntoView sites. This is the single choke point: every chat
+    // scrollToBottom(true) caller (send, typing node, clarify, error,
+    // agent steps) flows through here. The per-token streaming path
+    // already passes smooth=false via scrollToBottomIfNearBottom.
+    // Downgrading also skips the settle window, so a user scroll-up
+    // during a generation start is honoured immediately instead of
+    // being ignored for SMOOTH_SCROLL_SETTLE_MS.
+    const effectiveSmooth = smooth && !prefersReducedMotion();
+    if (effectiveSmooth) {
       settling = true;
       clearTimeout(settleTimer);
       settleTimer = setTimeout(finishScroll, SMOOTH_SCROLL_SETTLE_MS);
     }
-    chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: effectiveSmooth ? 'smooth' : 'auto' });
   }
 
   function onScroll() {

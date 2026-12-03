@@ -1105,6 +1105,85 @@ def verify_chat_scroll_ownership(page, url):
     print('PASS: Empty Chat keeps its welcome at the top and follows replies after sending')
 
 
+def verify_chat_autoscroll_reduced_motion(page, url):
+    # SG-0033: chat streaming autoscroll must not smooth-scroll under
+    # reduced motion. The per-token path (scrollToBottomIfNearBottom) was
+    # already instant; the smooth calls fire at generation start (send,
+    # typing node, agent steps) through autoscroll.scrollToBottom(true),
+    # and an explicit JS scrollTo({ behavior: 'smooth' }) is NOT covered
+    # by the CSS prefers-reduced-motion guard — hence the spy here.
+    page.goto(url)
+    page.set_content('''
+        <style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
+        <div id="chatScroll" class="scroller"><div class="messages"></div></div>
+        <button id="jumpBtn" class="hidden">Jump to latest</button>
+    ''')
+    page.evaluate('''async () => {
+        const {createAutoscroll} = await import('/js/features/chat/autoscroll.js');
+        window.scrollCalls = [];
+        const original = Element.prototype.scrollTo;
+        Element.prototype.scrollTo = function (options) {
+            window.scrollCalls.push({behavior: options?.behavior, top: options?.top});
+            return original.call(this, options);
+        };
+        window.restoreScrollSpy = () => { Element.prototype.scrollTo = original; };
+        const chatScroll = document.getElementById('chatScroll');
+        const scrollBottomBtn = document.getElementById('jumpBtn');
+        window.autoscroll = createAutoscroll({chatScroll, scrollBottomBtn});
+        window.autoscroll.scrollToBottom(false);
+    }''')
+    assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
+    try:
+        # OS reduced-motion preference: a generation-start scroll is instant.
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottom(true)')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
+        print('PASS: Chat autoscroll uses auto under the OS reduced-motion preference')
+        # The in-app setting is honoured too, even without the OS preference.
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("document.body.setAttribute('data-reduce-motion', '')")
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottom(true)')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        print('PASS: Chat autoscroll uses auto under the in-app reduce-motion setting')
+        # Reduced motion also skips the smooth settle window, so a scroll-up
+        # right after a generation-start scroll is honoured immediately:
+        # following flips off, the jump button appears, and the near-bottom
+        # streaming path does not yank the user back down.
+        page.evaluate('''() => {
+            const scroller = document.getElementById('chatScroll');
+            scroller.scrollTop = 0;
+            scroller.dispatchEvent(new Event('scroll'));
+            scrollCalls.length = 0;
+            autoscroll.scrollToBottomIfNearBottom();
+        }''')
+        expect(page.get_by_role('button', name='Jump to latest')).to_be_visible()
+        assert page.evaluate('scrollCalls.length') == 0
+        assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 0
+        print('PASS: Chat autoscroll under reduced motion does not yank the user back down after scrolling up')
+        # The jump button resumes following instantly under reduced motion.
+        page.evaluate("document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate('scrollCalls.length = 0')
+        page.get_by_role('button', name='Jump to latest').click()
+        expect(page.locator('#jumpBtn')).to_be_hidden()
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
+        print('PASS: Chat jump-to-latest resumes following instantly under reduced motion')
+        # The per-token streaming path stays instant even without reduced
+        # motion, and smooth behaviour is unchanged there.
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottomIfNearBottom()')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottom(true)')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'smooth'
+        print('PASS: Chat autoscroll keeps smooth behaviour without reduced motion and the streaming path stays instant')
+        page.evaluate('autoscroll.dispose()')
+    finally:
+        page.evaluate("restoreScrollSpy(); document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='no-preference')
+
+
 def verify_long_conversation(page, url):
     page.goto(url)
     page.set_content('''
@@ -9015,6 +9094,7 @@ def main():
             verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_retry(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_scroll_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_autoscroll_reduced_motion(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_attachment_drop(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_conversation_scroll_restore(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_message_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
