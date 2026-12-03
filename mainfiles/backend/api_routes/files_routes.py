@@ -207,6 +207,36 @@ async def delete_owned_upload(
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+@router.post("/files/{file_id}/claim")
+async def claim_file(
+    file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Claim a legacy (ownerless) upload for the signed-in account.
+
+    Mirrors ``POST /designs/{project_id}/claim``: claiming a row
+    that already belongs to another account returns 403 and never
+    changes its owner; claiming your own row, or a legacy row,
+    returns its owner and whether it was legacy before this call.
+    A row that does not exist returns 404. Only the claiming
+    account's future access changes — after the claim the row is
+    visible, previewable, downloadable (when original bytes exist)
+    and deletable only by the claimer, via the existing
+    ``visible_to`` / owner checks; no historic row is rewritten and
+    nothing is claimed implicitly by merely reading a preview or
+    download. The claim is recorded in the audit log
+    (``file.claim``) as well as on the row itself.
+    """
+    from ..file_ownership import claim_uploaded_file
+
+    record = await db.get(UploadedFile, file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    claimed = await claim_uploaded_file(db, file_id, user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Uploaded file belongs to another account")
+    return claimed
+
+
 @router.post("/files", response_model=FileUploadOut)
 async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Depends(get_db),
                       project_id: str | None = None, user=Depends(get_current_user)):
