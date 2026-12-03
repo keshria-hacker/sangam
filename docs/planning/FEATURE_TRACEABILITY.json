@@ -138,10 +138,11 @@
       "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
       "docs/planning/CODEX_PROGRESS.md: Continuous pass on graph caching, run outcomes, and conversation drafts",
       "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
-      "docs/planning/CODEX_PROGRESS.md: November 16 continuation"
+      "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance"
     ],
     "dependencies": [],
-    "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Other editable surfaces still need audit.",
+    "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Security allowlist, run and scope-check inputs now also mark the workspace draft. Other editable surfaces still need audit: the Chat import picker is dialog-scoped and the Studio pipeline form already marks its own drafts.",
     "acceptance": "Show unsaved-change indicators on editable tabs.",
     "tests": [
       "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -158,7 +159,8 @@
       "2026-11-27: Chromium verifies a device-name edit through category navigation and a failed pairing request.",
       "2026-11-28: Dev & QA retains writing and registration drafts through canceled close, outdated results and delayed submissions.",
       "2026-11-29: Code retains newer spec inputs and pending lookup drafts at 320 pixels.",
-      "2026-11-29: Projects keeps staged document, title and import drafts through refresh and retries. Files keeps a selected document when browsing or recovering its upload destination."
+      "2026-11-29: Projects keeps staged document, title and import drafts through refresh and retries. Files keeps a selected document when browsing or recovering its upload destination.",
+      "2026-12-03: Chromium verified a Security allowlist draft survives a canceled close, clears only its own group on a successful save, and stays dirty with its text kept on a failed run save; scope-check inputs also mark the draft. Voice auto-speak and Chat share review were confirmed immediate-persist / not drafts, so they need no indicator."
     ],
     "commits": []
   },
@@ -173,10 +175,11 @@
       "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
       "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
       "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
-      "mainfiles/frontend/js/features/chat/message_view.js"
+      "mainfiles/frontend/js/features/chat/message_view.js",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance"
     ],
     "dependencies": [],
-    "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. Additional editors and server actions still need audit.",
+    "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA, Security forms and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. A Media tab now warns while its job runs after submit, and workflow runs warn while their run request is in flight. Additional server actions still need audit: Knowledge crawls, Engineering chain runs and Teams debates have no frontend caller, so the close dialog cannot warn about them; debate jobs and Ollama pulls are not owner-scoped.",
     "acceptance": "Confirm closing tabs with unsaved work or running actions.",
     "tests": [
       "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -192,7 +195,8 @@
       "2026-11-28: Chromium cancels close for a Dev & QA draft with a submitted writing check and verifies registration field recovery.",
       "2026-11-29: The Projects deletion dialog protects a submitted request and verifies Cancel, Escape, focus restoration and fresh confirmation after a conflict.",
       "2026-11-29: Code warns before closing during a spec build or Find Code lookup across Code section switches.",
-      "2026-11-29: A Projects tab warns before closing with a file, title or snapshot draft, and changing projects requires discarding that project's staged inputs."
+      "2026-11-29: A Projects tab warns before closing with a file, title or snapshot draft, and changing projects requires discarding that project's staged inputs.",
+      "2026-12-03: Chromium verified a Media tab warns while its job runs after submit, keeps the tab on cancel, and closes once the job finishes; and a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes. Backend checks proved a media job survives after submit and is readable only by its owner (404 for another account), a workflow run completes and persists after submit, and the Teams debate stop control ends a running debate with a partial transcript and no synthesis."
     ],
     "commits": []
   },
@@ -496,12 +500,14 @@
     "evidence": [
       "mainfiles/frontend/js/features/tabs/tabs.js",
       "mainfiles/frontend/js/features/tabs/features.js",
-      "mainfiles/frontend/js/features/library/library.js"
+      "mainfiles/frontend/js/features/library/library.js",
+      "mainfiles/frontend/js/features/media/media.js",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 media-job announcements"
     ],
     "dependencies": [],
     "decision": "The drawer restores focus to its toggle. The new-tab picker, tab actions and Work, Create, Library, Agents and Code sections support keyboard navigation. At 200% zoom, Chat and Projects retain keyboard access. Screen-reader and wider workspace acceptance remain open.",
     "acceptance": "Respect screen-reader semantics, keyboard focus, reduced motion and zoom up to 200%.",
-    "tests": ["2026-11-15: isolated Chromium verifies actual 200% zoom, keyboard drawer focus, split collapse and first-run focus. Reduced-motion preference checks passed.", "2026-11-16: Chromium verifies keyboard traversal, focus restoration and viewport bounds for the new-tab picker at 200% zoom."],
+    "tests": ["2026-11-15: isolated Chromium verifies actual 200% zoom, keyboard drawer focus, split collapse and first-run focus. Reduced-motion preference checks passed.", "2026-11-16: Chromium verifies keyboard traversal, focus restoration and viewport bounds for the new-tab picker at 200% zoom.", "2026-12-03: Chromium verifies a Media job announces its outcome in the live region and a toast, naming job id, kind and status (succeeded, failed with its error, awaiting approval announced once while polling continues), and that a Media list refresh restores keyboard focus to the same job id, the same clamped index, or the create button when the list is empty; focused re-run 6/6 PASS (4 new checks plus verify_media_job_draft and verify_media_job_close), and the full isolated suite passes 1,854 with 101 skipped and 0 failed."],
     "commits": []
   },
   {
@@ -619,9 +625,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/frontend/js/features/composer/popovers.js", "mainfiles/frontend/js/features/chat/chat.js", "mainfiles/backend/api_routes/models_routes.py", "mainfiles/backend/providers/ollama.py", "tests/test_providers.py"],
     "dependencies": [],
-    "decision": "Think and Tune use the model's adjustable reasoning choices. Ollama uses installed-model metadata. Known Gemini, OpenAI, Claude, DeepSeek, Mistral, Groq GPT-OSS and hosted NVIDIA models use adapter-specific mappings. Claude supports requested charts with signed adaptive continuation. DeepSeek maps Off to the provider value. Groq GPT-OSS uses Low, Medium and High and delegates Auto. Other model families and live acceptance remain open.",
+    "decision": "Think and Tune use the model's adjustable reasoning choices. Ollama uses installed-model metadata. Known Gemini, OpenAI, Claude, DeepSeek, Mistral, Groq GPT-OSS and hosted NVIDIA models use adapter-specific mappings. Claude supports requested charts with signed adaptive continuation. DeepSeek maps Off to the provider value. Groq GPT-OSS uses Low, Medium and High and delegates Auto. 2026-12-03 (SG-0043 guard): the frontend no longer invents low/medium/high/extra_high for a model that only advertises reasoning without listing efforts, and the Chat API clears any reasoning effort no provider mapping validated before forwarding to LiteLLM — the guard skips Ollama (re-probe is the source of truth), OpenAI-profile efforts already accepted by the profile, non-empty Claude effort lists, and Gemini (validated against gemini_reasoning_options). Live acceptance remains open: Together, Smart Gateway, NVIDIA, OpenAI non-profile, Claude, DeepSeek non-slug, Mistral non-profile, Gemini-unlisted and OpenRouter-cold models need live provider calls to prove which efforts each provider actually accepts; unblocked only by a live account per provider. Other model families and live acceptance remain open.",
     "acceptance": "Expose reasoning effort or thinking modes only for capable models.",
-    "tests": ["The isolated app checks the advertised choices and switches to a model without adjustable effort.", "Adapter fixtures check the Ollama, Gemini, NVIDIA and OpenAI wire values.", "Claude and Gemini catalog, request and saved reply fixtures verify model-specific effort choices, Auto and provider defaults for unsupported efforts.", "Claude chart fixtures verify signed continuation and that private provider blocks stay server-side.", "2026-11-24: DeepSeek catalog, Chat and Chromium fixtures exercise Auto, High, Maximum and Off.", "2026-11-28: Mistral Small and Medium accept Off or High. Large accepts Medium and defaults to Auto for unsupported values. Chromium exercises both Tune panels."],
+    "tests": ["The isolated app checks the advertised choices and switches to a model without adjustable effort.", "Adapter fixtures check the Ollama, Gemini, NVIDIA and OpenAI wire values.", "Claude and Gemini catalog, request and saved reply fixtures verify model-specific effort choices, Auto and provider defaults for unsupported efforts.", "Claude chart fixtures verify signed continuation and that private provider blocks stay server-side.", "2026-11-24: DeepSeek catalog, Chat and Chromium fixtures exercise Auto, High, Maximum and Off.", "2026-11-28: Mistral Small and Medium accept Off or High. Large accepts Medium and defaults to Auto for unsupported values. Chromium exercises both Tune panels.", "2026-12-03: catalog fixtures verify Together QwQ-32B, NVIDIA DeepSeek-R1 and OpenAI o1-mini advertise reasoning=True with reasoning_efforts None (the guard's input); Chat API fixtures verify a Together effort is cleared before the provider stream while an OpenAI gpt-5 profile effort is kept; Chromium verifies both Tune panels offer no effort choices and Think is unavailable for a heuristic-reasoning mock model. Full isolated suite 1,857 passed, 101 skipped, 0 failed (test-results/isolated-pytest-dec03-sg0043-reasoning-guard.log)."],
     "commits": []
   },
   {
@@ -641,11 +647,11 @@
     "feature_name": "Task mode presets (Chat, Research, Code, Write, Analyze, Create, Agent) with truthful availability.",
     "priority": "P0",
     "observed_status": "Partially implemented",
-    "evidence": ["mainfiles/frontend/js/features/composer/popovers.js", "mainfiles/frontend/js/features/chat/chat.js", "mainfiles/frontend/js/shared/settings_schema.js", "mainfiles/frontend/js/features/composer/slash.js", "mainfiles/frontend/js/features/image/image.js"],
+    "evidence": ["mainfiles/frontend/js/features/composer/popovers.js", "mainfiles/frontend/js/features/chat/chat.js", "mainfiles/frontend/js/shared/settings_schema.js", "mainfiles/frontend/js/features/composer/slash.js", "mainfiles/frontend/js/features/image/image.js", "mainfiles/frontend/js/features/chat/agent_mode.js", "mainfiles/frontend/js/features/agents/hub.js", "mainfiles/backend/api_routes/code_agent_routes.py", "tests/test_sg0045_sg0054_agent_truthfulness.py"],
     "dependencies": [],
-    "decision": "Chat, Think, Analyze and Research can be selected as the default in both Chat composers. Think requires an active reasoning choice and Research needs web search enabled. Both composers offer Code navigation by keyboard. Pinned Agent and Council require an available model. Live Agent and Code execution readiness and additional Chat Agent parity remain open.",
+    "decision": "Chat, Think, Analyze and Research can be selected as the default in both Chat composers. Think requires an active reasoning choice and Research needs web search enabled. Both composers offer Code navigation by keyboard. Pinned Agent and Council require a model that supports tool calling: the frontend disables the modes with 'Choose a model that supports tool calling.' (or 'Set Thinking depth to Off to use Agent mode.' when tool calling needs reasoning off) and falls back to Chat on model change, and the backend POST /api/agent/run rejects a tool-less model with 422 before any work starts (a tool-free run with an explicit empty tool list is still allowed). The 'Default max steps' setting is now honoured by Chat Agent and Agents Hub built-in runs, clamped to the 15-step /agent/run limit. Live Agent and Code execution readiness and additional Chat Agent parity remain open.",
     "acceptance": "Task mode presets (Chat, Research, Code, Write, Analyze, Create, Agent) with truthful availability.",
-    "tests": ["Browser smoke opens Write, Create, Code and Image Studio from the mode chooser while retaining the Chat draft. It checks Studio's disabled and ready states and verifies Analyze guidance reaches the test provider.", "2026-11-16: Chromium verifies the saved Analyze default in both new Chat composers and the request payload. Fixtures verify Think availability and the Research fallback without draft loss."],
+    "tests": ["Browser smoke opens Write, Create, Code and Image Studio from the mode chooser while retaining the Chat draft. It checks Studio's disabled and ready states and verifies Analyze guidance reaches the test provider.", "2026-11-16: Chromium verifies the saved Analyze default in both new Chat composers and the request payload. Fixtures verify Think availability and the Research fallback without draft loss.", "2026-12-03: SG-0045/SG-0054 batch — 6 new backend checks (tests/test_sg0045_sg0054_agent_truthfulness.py) and browser check verify_agent_mode_truthfulness prove Agent/Council unavailability for a tool-less model, availability for a tool-capable model, fallback to Chat on model change, Tune disclosure of the actual fixed parameters, and the wired Default max steps setting; full isolated suite 1,863 passed, 101 skipped, 0 failed."],
     "commits": []
   },
   {
@@ -749,11 +755,11 @@
     "feature_name": "Provide model parameter descriptions and sensible defaults instead of raw controls everywhere.",
     "priority": "P0",
     "observed_status": "Partially implemented",
-    "evidence": ["mainfiles/frontend/js/features/composer/popovers.js", "mainfiles/frontend/js/shared/settings_schema.js", "mainfiles/backend/api_routes/chat_stream_routes.py"],
+    "evidence": ["mainfiles/frontend/js/features/composer/popovers.js", "mainfiles/frontend/js/shared/settings_schema.js", "mainfiles/backend/api_routes/chat_stream_routes.py", "mainfiles/frontend/js/features/chat/agent_mode.js", "mainfiles/frontend/js/features/agents/hub.js", "mainfiles/backend/api_routes/code_agent_routes.py", "tests/test_sg0045_sg0054_agent_truthfulness.py"],
     "dependencies": [],
-    "decision": "Both Chat Tune panels explain generation controls and defaults. Auto displays the expected reply reservation for known Gemini 4 and Claude 5.5 models. Agent and Council disclose tuning availability. Other surfaces and provider defaults remain open.",
+    "decision": "Both Chat Tune panels explain generation controls and defaults. Auto displays the expected reply reservation for known Gemini 4 and Claude 5.5 models. Agent and Council disclose their actual fixed parameters in Tune (Agent: provider-default temperature and reply limit, up to the Default max steps tool steps, fixed tool set of web search, read/list files, run code and code map; Council: classic 3-lens panel, temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman). Other surfaces and provider defaults remain open.",
     "acceptance": "Provide model parameter descriptions and sensible defaults instead of raw controls everywhere.",
-    "tests": ["Isolated Chromium verifies accessible descriptions in both Chat types, keyboard access to Tune help, the active 16,384-token limit and output style at the test provider boundary."],
+    "tests": ["Isolated Chromium verifies accessible descriptions in both Chat types, keyboard access to Tune help, the active 16,384-token limit and output style at the test provider boundary.", "2026-12-03: SG-0045/SG-0054 batch — 6 new backend checks (tests/test_sg0045_sg0054_agent_truthfulness.py) and browser check verify_agent_mode_truthfulness prove Agent/Council unavailability for a tool-less model, availability for a tool-capable model, fallback to Chat on model change, Tune disclosure of the actual fixed parameters, and the wired Default max steps setting; full isolated suite 1,863 passed, 101 skipped, 0 failed."],
     "commits": []
   },
   {
@@ -1063,9 +1069,9 @@
     "observed_status": "Implemented",
     "evidence": ["mainfiles/frontend/js/features/create/hub.js", "mainfiles/frontend/js/features/runs/runs.js", "mainfiles/frontend/js/shared/artifact_preview.js", "tests/e2e/verify_workspace_tabs.py", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. The Design sandbox embeds supported project assets with or without a session cookie. Download HTML preserves the saved entry file.",
+    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. The Design sandbox embeds supported project assets with or without a session cookie. Download HTML preserves the saved entry file. Design previews, downloads, and linked assets are owner-scoped: a project with a recorded owner is served only to that account, while a legacy project with no ownership record stays readable by any authenticated account. A legacy project can be claimed explicitly, and a Code Agent write claims it for the writer.",
     "acceptance": "Provide interactive artifact previews alongside source-code or editor views when safely supported.",
-    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies linked Design assets with a session cookie and with bearer authentication across local hosts, the sandboxed popup, oversized preview recovery, and exact HTML download. Backend checks cover authentication, sandbox and cache headers, CSS asset scoping and byte limits."],
+    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies linked Design assets with a session cookie and with bearer authentication across local hosts, the sandboxed popup, oversized preview recovery, and exact HTML download. Backend checks cover authentication, sandbox and cache headers, CSS asset scoping and byte limits.", "2026-12-03: Two-account API fixtures verify legacy Design reads, explicit claim, owner-only preview/download/assets with 403 for the other account, and Code Agent write-claim with a denied write and read by the other account. Chromium verifies the second account sees the owned Design as belonging to another account and the owner still opens it, across the frontend/API origin pair."],
     "commits": []
   },
   {
@@ -1135,9 +1141,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/frontend/css/style.css", "tests/e2e/verify_workspace_tabs.py"],
     "dependencies": [],
-    "decision": "Rich replies use focusable controls, responsive layouts and keyboard jumps. Chat, Documents, Compare, Study and Teams use shared keyboard-ready Markdown previews. Attachments and saved artifacts support keyboard preview and retry. Saved flow diagrams expose nodes and labeled connections in a keyboard-accessible text view. Tables retain headers. Live Chat evidence keeps chart, citation and tool state through final rendering. Full format and assistive-technology acceptance remains open.",
+    "decision": "Rich replies use focusable controls, responsive layouts and keyboard jumps. Chat, Documents, Compare, Study and Teams use shared keyboard-ready Markdown previews. Attachments and saved artifacts support keyboard preview and retry. Saved flow diagrams expose nodes and labeled connections in a keyboard-accessible text view. Tables retain headers. Live Chat evidence keeps chart, citation and tool state through final rendering. Wide inline equations are focusable named scroll regions with equation-specific Copy LaTeX names, matching display math. Full format and assistive-technology acceptance remains open.",
     "acceptance": "Support responsive rendering and keyboard navigation for rich content.",
-    "tests": ["Chromium verifies outline and citation keyboard navigation and horizontal diagram scrolling at 320 pixels.", "Chromium verifies line-chart point selection and table filtering with native keyboard controls.", "2026-11-24: Chromium verifies Documents and Compare table headings and scrolling, keyboard focus after editing Markdown, and diagram retry and collapse at 320 pixels.", "2026-11-26: Chromium verifies keyboard scrolling of Study and Teams Markdown tables at 320 pixels and keeps partial specialist output through errors and retries.", "2026-11-27: Chromium opens an image by keyboard, resolves its accessible filename, downloads the original bytes and keeps the Chat draft.", "2026-11-28: Chromium preserves chart highlight, filter, caret and scroll at a narrow width and keeps expanded citations and collapsed tool details."],
+    "tests": ["Chromium verifies outline and citation keyboard navigation and horizontal diagram scrolling at 320 pixels.", "Chromium verifies line-chart point selection and table filtering with native keyboard controls.", "2026-11-24: Chromium verifies Documents and Compare table headings and scrolling, keyboard focus after editing Markdown, and diagram retry and collapse at 320 pixels.", "2026-11-26: Chromium verifies keyboard scrolling of Study and Teams Markdown tables at 320 pixels and keeps partial specialist output through errors and retries.", "2026-11-27: Chromium opens an image by keyboard, resolves its accessible filename, downloads the original bytes and keeps the Chat draft.", "2026-11-28: Chromium preserves chart highlight, filter, caret and scroll at a narrow width and keeps expanded citations and collapsed tool details.", "2026-12-03: Chromium verifies a wide inline equation is a focusable named scroll region at 320 pixels (ArrowRight moves scrollLeft), Copy LaTeX buttons for the inline and display equations have distinct accessible names and copy their own LaTeX source, and the full workspace-tabs suite passes 168 checks with zero uncaught browser errors."],
     "commits": []
   },
   {
@@ -1231,9 +1237,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/frontend/js/features/chat/message_view.js", "mainfiles/frontend/js/features/chat/attachment_view.js", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Chat opens replies and fenced code in Documents and opens saved images, audio and documents in dedicated tabs. Owners can download the exact bytes of new document uploads. Eligible OpenRouter images and OpenAI WAV replies retain their saved identity after reload or branching. Live hosted acceptance, third-party URLs and wider generated formats remain open.",
+    "decision": "Chat opens replies and fenced code in Documents and opens saved images, audio and documents in dedicated tabs. Owners can download the exact bytes of new document uploads. Eligible OpenRouter images and OpenAI WAV replies retain their saved identity after reload or branching. Live hosted acceptance, third-party URLs and wider generated formats remain open. Legacy ownership is inventoried read-only (known/inferable/unknown) in docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md; no historic record is changed by the inventory.",
     "acceptance": "Allow opening any result or artifact from a chat in a new tab without replacing Chat.",
-    "tests": ["The real app checks exact code and language, save retry, keyboard focus, saved line-chart reopening and its immutable revision.", "2026-11-26: Chromium verifies authenticated image and audio tabs, retry, tab restoration and draft preservation.", "2026-11-27: Chromium opens a fixture OpenRouter image and a playable OpenAI WAV with matching bytes.", "2026-11-28: Chromium downloads original bytes from a saved Chat attachment and from Files. The API checks byte-for-byte DOCX download and denies a second account."],
+    "tests": ["The real app checks exact code and language, save retry, keyboard focus, saved line-chart reopening and its immutable revision.", "2026-11-26: Chromium verifies authenticated image and audio tabs, retry, tab restoration and draft preservation.", "2026-11-27: Chromium opens a fixture OpenRouter image and a playable OpenAI WAV with matching bytes.", "2026-11-28: Chromium downloads original bytes from a saved Chat attachment and from Files. The API checks byte-for-byte DOCX download and denies a second account.", "2026-12-03: Read-only legacy ownership inventory (mainfiles/backend/legacy_inventory.py) counts legacy records as known/inferable/unknown per category on a seeded fixture DB (tests/test_legacy_ownership_inventory.py, 4 passed, incl. SHA-256 non-mutation proof); reversible migration plan recorded in docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md. No migration code, no schema change, no enforcement change."],
     "commits": []
   },
   {
@@ -1243,9 +1249,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/api_routes/projects_routes.py", "tests/test_clarification.py"],
     "dependencies": [],
-    "decision": "Chat History, streaming, export, project membership and saved sources enforce project ownership. Newly created, streamed, branched and restored conversations record their account owner. Conversations retained after project deletion stay private to the former project owner. New file, image and audio uploads, Image Studio and image edits, media-job audio and images, graph images, Chat image tool output and saved memories have account-level checks. Legacy installation data and remaining deployment-level isolation are open.",
+    "decision": "Chat History, streaming, export, project membership and saved sources enforce project ownership. Newly created, streamed, branched and restored conversations record their account owner. Conversations retained after project deletion stay private to the former project owner. New file, image and audio uploads, Image Studio and image edits, media-job audio and images, graph images, Chat image tool output and saved memories have account-level checks. Design projects follow the same rule: generated designs are owner-scoped, legacy designs stay installation-readable until claimed, and a Code Agent write or read of another account's design is denied before any file is touched. Legacy installation data and remaining deployment-level isolation are open.",
     "acceptance": "Keep tab permissions and data boundaries consistent with project ownership.",
-    "tests": ["A two-account fixture checks project chat access across Chat, Knowledge and Notebook.", "2026-11-28: Two-account API fixtures cover new document downloads, hosted image access and saved-memory search, export and mutation.", "2026-11-29: Two-account fixtures check deleted-project conversations through Chat, History, search, export, branching and saved-memory recall.", "2026-11-29: A two-account fixture verifies direct, streamed, branched and imported conversation ownership and History dates.", "2026-11-29: Two-account image and audio fixtures check uploads, transcription, Image Studio, image edits, jobs and graph outputs."],
+    "tests": ["A two-account fixture checks project chat access across Chat, Knowledge and Notebook.", "2026-11-28: Two-account API fixtures cover new document downloads, hosted image access and saved-memory search, export and mutation.", "2026-11-29: Two-account fixtures check deleted-project conversations through Chat, History, search, export, branching and saved-memory recall.", "2026-11-29: A two-account fixture verifies direct, streamed, branched and imported conversation ownership and History dates.", "2026-11-29: Two-account image and audio fixtures check uploads, transcription, Image Studio, image edits, jobs and graph outputs.", "2026-12-03: Two-account API and Chromium fixtures cover Design ownership (see SG-0080)."],
     "commits": []
   },
   {
@@ -1867,9 +1873,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/api_routes/chats_routes.py", "tests/test_chat_export.py", "tests/test_memory_plus.py"],
     "dependencies": [],
-    "decision": "Chat and saved memories support export and deletion. A standalone saved-memory download streams the full visible inventory. Projects export versioned snapshots, support archiving and offer reviewed deletion that preserves private conversations and original files. New uploads support owner-only original download and deletion with a retryable cleanup state. Cleanup of older uploads without ownership records remains open.",
+    "decision": "Chat and saved memories support export and deletion. A standalone saved-memory download streams the full visible inventory. Projects export versioned snapshots, support archiving and offer reviewed deletion that preserves private conversations and original files. New uploads support owner-only original download and deletion with a retryable cleanup state. Cleanup of older uploads without ownership records remains open. A read-only legacy ownership inventory and reversible migration plan are recorded in docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md; no historic record is changed by the inventory.",
     "acceptance": "Offer export and deletion of local chats, files, memories and project information.",
-    "tests": ["Evidence in test_chat_export.py.", "2026-11-28: API and Chromium verify owner-scoped original-file downloads, retryable cleanup after a search error and project or notebook detachment on success.", "2026-11-29: API and Chromium verify reviewed project deletion with private conversation retention, original file preservation and public link revocation.", "2026-11-29: The Files API distinguishes pending cleanup from a generic service outage. A project removed during upload indexing leaves no new file or index entry.", "2026-11-29: A real Chroma fixture exports 206 visible memories and keeps other-account and inaccessible-chat records out."],
+    "tests": ["Evidence in test_chat_export.py.", "2026-11-28: API and Chromium verify owner-scoped original-file downloads, retryable cleanup after a search error and project or notebook detachment on success.", "2026-11-29: API and Chromium verify reviewed project deletion with private conversation retention, original file preservation and public link revocation.", "2026-11-29: The Files API distinguishes pending cleanup from a generic service outage. A project removed during upload indexing leaves no new file or index entry.", "2026-11-29: A real Chroma fixture exports 206 visible memories and keeps other-account and inaccessible-chat records out.", "2026-12-03: Read-only legacy ownership inventory (mainfiles/backend/legacy_inventory.py) counts legacy records as known/inferable/unknown per category on a seeded fixture DB (tests/test_legacy_ownership_inventory.py, 4 passed, incl. SHA-256 non-mutation proof); reversible migration plan recorded in docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md. No migration code, no schema change, no enforcement change."],
     "commits": []
   },
   {
@@ -1927,9 +1933,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/main.py", "tests/integration/test_security.py"],
     "dependencies": [],
-    "decision": "API authentication and cross-origin policies have fixture coverage. Production deployment review remains open.",
+    "decision": "API authentication and cross-origin policies have fixture coverage. An owned Design is verified across a production-style frontend/API origin pair (different hosts and ports, bearer authentication, no session cookie) in the isolated Chromium smoke check. Hosted production deployment review remains open.",
     "acceptance": "Prevent insecure cross-origin exposure and unauthorized access to local application APIs.",
-    "tests": ["Evidence in test_security.py."],
+    "tests": ["Evidence in test_security.py.", "2026-12-03: Chromium smoke verifies an owned Design preview and download across the frontend/API origin pair, with a second account denied."],
     "commits": []
   },
   {
@@ -7924,13 +7930,13 @@
     "feature_id": "SG-0652",
     "feature_name": "Download and organize authorized files.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "mainfiles/backend/security_guardrails.py", "tests/test_batch2_security.py", "tests/test_sg0652_browser_downloads.py"],
     "dependencies": [],
-    "decision": "The driver records screenshots. Authorized download handling and file organization are absent.",
+    "decision": "Server-side authorized downloads are implemented: the browser route validates every navigate/download URL (http/https, no credentials, allowlisted host) before anything runs, download actions are fetched server-side into <profile_root>/<run.id>/downloads/ with a 25 MB cap, extension/MIME allowlist and magic sniff, and saved files are listed/served owner-checked only as octet-stream with no-store + nosniff. The driver itself still cannot download, and click-triggered navigation/downloads are not pre-gated.",
     "acceptance": "Download and organize authorized files.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.", "2026-12-03: 21 new fake-driver/fake-fetcher checks (tests/test_sg0652_browser_downloads.py) prove the route gate, the server-side fetch, the size/type gates, owner-only list/serve, and the driver never receiving a download action; full isolated suite 1,906 passed / 101 skipped / 0 failed."],
+    "commits": ["273c70f"]
   },
   {
     "feature_id": "SG-0653",
@@ -7948,37 +7954,37 @@
     "feature_id": "SG-0654",
     "feature_name": "Display a live view of agent browser activity.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py", "mainfiles/backend/api_routes/runs_routes.py", "mainfiles/frontend/js/features/runs/runs.js", "tests/test_sg0654_browser_live_view.py", "tests/e2e/verify_workspace_tabs.py"],
     "dependencies": [],
-    "decision": "The API can return screenshots once a run finishes. A live view is absent.",
+    "decision": "Snapshot live view implemented 2026-12-03: an in-process registry flags a browser run in flight (mode + started_at) while the driver runs via asyncio.to_thread, GET /security/runs/{run_id}/browser/live returns the flag plus on-disk PNG screenshots (owner-checked only, no extracted/typed text, no server paths), GET /security/runs/{run_id}/browser/screenshots/{filename} serves one PNG as image/png with no-store + nosniff, GET /api/runs/live?active_only=true includes the terminal security run while in flight, and the Runs centre shows a Live badge + latest screenshot on its existing 5s poll. No per-action current action/URL is exposed (the driver has no progress channel), so the slice stays Partially implemented by design.",
     "acceptance": "Display a live view of agent browser activity.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.", "2026-12-03: 11 new fake-driver-only tests in tests/test_sg0654_browser_live_view.py (live registry, seeded-PNG list/serve with owner 200 / other-account 404 / unauthenticated 401 / traversal/symlink/non-PNG 404, no text/results/server paths in the payload, browser_running true with a mid-run screenshot during a slow fake driver run via a concurrent poll, runs/live inclusion while in flight and exclusion after, failed-driver flag clear, browser POST + downloads + run-detail regression guards) plus a mocked Runs-centre browser check in tests/e2e/verify_workspace_tabs.py (Live badge visible, screenshot src updates on the existing 5s poll, no full URL/typed text); full isolated suite 1,917 passed, 101 skipped, 0 failed."],
+    "commits": ["70f1740"]
   },
   {
     "feature_id": "SG-0655",
     "feature_name": "Allow users to intervene during execution.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "mainfiles/backend/api_routes/runs_routes.py", "mainfiles/frontend/js/features/runs/runs.js", "tests/test_sg0655_browser_cancel.py", "tests/e2e/verify_workspace_tabs.py"],
     "dependencies": [],
-    "decision": "The driver runs a finite action list and returns a result at completion. Pause, resume and interactive control are absent.",
+    "decision": "Cancel implemented 2026-12-03 as stop-after-current-action with partial results kept and cancelled:true on the invocation: POST /security/runs/{run_id}/browser/cancel (owner-checked, 200 while in flight, 409 when none) sets an in-process flag + an on-disk marker the driver polls between actions; the route checks the flag between download fetches and before the driver, and reads it synchronously when the driver returns. Pause/resume and interactive steering are absent, and the run itself is never cancelled (run.status unchanged, no new SecurityRun column), so the slice stays Partially implemented by design.",
     "acceptance": "Allow users to intervene during execution.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.", "2026-12-03: 13 new fake-driver / fake-fetcher checks in tests/test_sg0655_browser_cancel.py (cancel registry + on-disk marker helpers, wrapper cancelled marking from the driver marker result and from the marker file alone, owner mid-run cancel with partial results + screenshot kept, other-account 404 / unauthenticated 401, cancel-when-nothing-running 409, cancel-after-driver-returns 409, cancel-during-downloads skips the driver with saved files kept, cancelled run cannot resume / fresh POST is a new list, no-cancel completion, live cancel_requested flag, runs/live browser_cancel_requested enrichment, failed driver clears live + cancel state) plus a mocked Runs-centre Cancel check in tests/e2e/verify_workspace_tabs.py verify_live_activity; full isolated suite 1,930 passed, 101 skipped, 0 failed."],
+    "commits": ["8e75326"]
   },
   {
     "feature_id": "SG-0656",
     "feature_name": "Detect login, CAPTCHA, and access restrictions.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/api_routes/security_routes.py", "tests/test_sg0656_browser_access_detection.py", "ARCHITECTURE.md"],
     "dependencies": [],
-    "decision": "The browser driver reports generic action results and errors. Detection and a user handoff are absent.",
+    "decision": "Detection-only: detect_access_barrier() spots login/CAPTCHA/access-denied barriers in driver output and the browser route stops with a browser.barrier_detected audit row and hands off to the user; no bypass, no login, no auto-retry. Full user handoff UI and early-stop between actions remain open.",
     "acceptance": "Detect login, CAPTCHA, and access restrictions.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-12-03: 9 new fake-driver-only checks in tests/test_sg0656_browser_access_detection.py (login redirect/title, password prompt, CAPTCHA stop/handoff, access-denied, no false positive on login/account prose, timeout is not a barrier, no credential/full-text echo, run stops via fake driver, route-level barrier + audit row); full isolated suite 1,876 passed, 101 skipped, 0 failed (test-results/isolated-pytest-dec03-sg0656-full.log)."],
+    "commits": ["b0a9a19"]
   },
   {
     "feature_id": "SG-0657",

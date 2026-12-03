@@ -519,17 +519,28 @@ function enhanceTables(container) {
 }
 
 function enhanceMath(container) {
-  for (const math of container.querySelectorAll('.math-display, .math-inline')) {
+  const equations = Array.from(container.querySelectorAll('.math-display, .math-inline'));
+  for (const [index, math] of equations.entries()) {
     if (math.dataset.enhanced || math.children.length) continue;
     const source = math.textContent;
     if (!source.trim() || source.length > 4000) continue;
     math.dataset.enhanced = 'true';
     const display = math.classList.contains('math-display');
-    if (display) {
-      math.tabIndex = 0;
-      math.setAttribute('role', 'region');
-      math.setAttribute('aria-label', 'Scrollable equation');
-    }
+    // Equation-specific label: the index keeps identical sources distinct and
+    // the truncated source identifies the equation. Display keeps the
+    // established "Scrollable equation" prefix; inline uses its own prefix so
+    // the two kinds never share an accessible name. KaTeX renders after
+    // sanitisation, so this label describes what Sangam exposes, not a
+    // screen-reader rendering of the KaTeX output itself.
+    const labelSource = source.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const regionLabel = `${display ? 'Scrollable equation' : 'Scrollable inline equation'} ${index + 1}: ${labelSource}`;
+    // Display and inline get the same treatment: a focusable scroll region.
+    // Inline is not gated on measured overflow because enhanceMath runs
+    // before the reply is attached to the document, when clientWidth is 0;
+    // the CSS overflow rule means only a wide equation actually scrolls.
+    math.tabIndex = 0;
+    math.setAttribute('role', 'region');
+    math.setAttribute('aria-label', regionLabel);
     if (window.katex?.render) {
       try {
         window.katex.render(source, math, {
@@ -551,6 +562,7 @@ function enhanceMath(container) {
       }
     });
     copy.classList.add('copy-latex-btn');
+    copy.setAttribute('aria-label', `Copy LaTeX for equation ${index + 1}: ${labelSource}`);
     math.after(copy);
   }
 }

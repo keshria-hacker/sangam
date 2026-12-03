@@ -5,6 +5,7 @@
  * The calling Chat view owns the request and its cancellation signal.
  */
 import { apiFetch, parseSSE } from '../../shared/http.js';
+import { getSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { appendStep } from '../../shared/runlog.js';
@@ -42,7 +43,9 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
       body: JSON.stringify({
         message: content,
         model: model?.id || '',
-        max_steps: 8,
+        // SG-0045: honour the "Default max steps" setting instead of the
+        // old hardcoded 8. Clamped to the /agent/run backend limit of 15.
+        max_steps: Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8)),
       }),
       signal,
     });

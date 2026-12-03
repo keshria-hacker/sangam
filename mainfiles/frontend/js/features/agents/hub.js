@@ -4,6 +4,7 @@
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
 import { apiFetch, parseSSE } from '../../shared/http.js';
+import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -379,7 +380,10 @@ function openRunPanel(bodyEl, target) {
       } else {
         // Built-in: map to the generic agent endpoint with the builtin's tools
         url = '/agent/run';
-        body = { message: task, tools: target.builtin.tools, max_steps: 8 };
+        // SG-0045: honour the "Default max steps" setting instead of the
+        // old hardcoded 8. Clamped to the /agent/run backend limit of 15.
+        body = { message: task, tools: target.builtin.tools,
+          max_steps: Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8)) };
       }
       const res = await apiFetch(url, {
         method: 'POST',

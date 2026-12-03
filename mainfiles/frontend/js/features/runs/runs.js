@@ -266,7 +266,7 @@ async function refreshLive(bodyEl, snapshot) {
     const data = await (await apiFetch('/runs/live?active_only=true', { signal: snapshot.controller.signal })).json();
     if (!Array.isArray(data.runs)) throw new Error('Invalid live runs response.');
     snapshot.ready = true;
-    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state));
+    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state) || run.browser_running);
     snapshot.error = '';
   } catch (err) {
     if (snapshot.controller.signal.aborted) return;
@@ -284,10 +284,26 @@ function renderLive(bodyEl, snapshot) {
   const renderRun = (run) => {
     const title = escapeHtml(run.title || run.kind || 'Run');
     const progress = Number(run.progress);
+    // SG-0654: a security run is already terminal (succeeded) before
+    // browsing starts, so a browser run in flight is shown by its
+    // browser_running flag, not its state. Mode word only, never an
+    // action, URL, or typed/extracted text. The screenshot refreshes
+    // via the existing 5s poll — no new timer.
+    const liveBadge = run.browser_running
+      ? ` <span class="lib-kind" role="status">Live — browser running${run.browser_mode ? ` (${escapeHtml(run.browser_mode)})` : ''}</span>` : '';
+    const liveShot = run.browser_running && run.browser_latest_screenshot
+      ? ` <img src="${getApiBaseUrl()}/security/runs/${encodeURIComponent(run.run_id)}/browser/screenshots/${encodeURIComponent(run.browser_latest_screenshot)}?v=${encodeURIComponent(run.updated_at || '')}" alt="Live browser view">` : '';
+    // SG-0655: Cancel is offered only for a server record with a
+    // browser run in flight (run_id + browser_running); local jobs
+    // from getActiveJobs() have neither and never get one. Once a
+    // cancel has been requested the button is disabled and reads
+    // "Cancelling…" until the next poll drops the row.
+    const cancelButton = run.browser_running && run.run_id
+      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-cancel="${escapeHtml(run.run_id)}" aria-label="Cancel browser run ${title}"${run.browser_cancel_requested ? ' disabled' : ''}>${run.browser_cancel_requested ? 'Cancelling…' : 'Cancel browser run'}</button>` : '';
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
-      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}`;
+      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveShot}${cancelButton}`;
   };
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
@@ -297,8 +313,50 @@ function renderLive(bodyEl, snapshot) {
   if (html === snapshot.html) return;
   snapshot.html = html;
   wrap.dataset.empty = String(snapshot.ready && !snapshot.error && !runs.length);
+  // SG-0655: the innerHTML wipe drops focus; remember a focused
+  // Cancel button (by run id) so it can be restored below, copying
+  // the SG-0033 media-job / loadHistory focus-restore pattern.
+  const focusedCancel = document.activeElement?.dataset?.browserCancel
+    && wrap.contains(document.activeElement)
+    ? document.activeElement.dataset.browserCancel : null;
   wrap.innerHTML = html;
+  attachBrowserCancelButtons(wrap);
+  if (focusedCancel && document.activeElement === document.body) {
+    const same = wrap.querySelector(`[data-browser-cancel="${CSS.escape(focusedCancel)}"]`);
+    if (same && !same.disabled) same.focus({ preventScroll: true });
+    else {
+      // The row is gone, or its button is now disabled ("Cancelling…"
+      // — a disabled button cannot take focus): fall back to the
+      // next enabled Cancel button, then to the stable Refresh control.
+      const next = wrap.querySelector('[data-browser-cancel]:not([disabled])');
+      if (next) next.focus({ preventScroll: true });
+      else bodyEl.querySelector('#runsRefresh')?.focus({ preventScroll: true });
+    }
+  }
   updateEmptyRunActions(bodyEl);
+}
+
+// SG-0655: Cancel buttons are rendered as HTML strings by renderRun
+// (like the artifact [data-art-delete] buttons), so listeners are
+// attached after each innerHTML render. Confirm → POST the cancel
+// endpoint → toast; the next 5s poll removes the badge/button — no
+// manual DOM surgery.
+function attachBrowserCancelButtons(wrap) {
+  for (const button of wrap.querySelectorAll('[data-browser-cancel]')) {
+    button.addEventListener('click', async () => {
+      const runId = button.dataset.browserCancel;
+      if (!runId) return;
+      if (!window.confirm('Stop this browser run after the current action? Partial results and screenshots will be kept.')) return;
+      try {
+        const data = await (await apiPost(`/security/runs/${encodeURIComponent(runId)}/browser/cancel`, {})).json();
+        if (!wrap.isConnected) return;
+        if (data.cancelled_requested) showToast({ type: 'info', title: 'Browser run cancel requested — stopping after the current action' });
+        else showToast({ type: 'info', title: 'Browser run already finished' });
+      } catch (err) {
+        if (wrap.isConnected) showToast({ type: 'error', title: 'Could not cancel browser run', message: err?.message || String(err) });
+      }
+    });
+  }
 }
 
 const runDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });

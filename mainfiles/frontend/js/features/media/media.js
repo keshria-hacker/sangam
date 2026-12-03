@@ -54,6 +54,91 @@ export async function renderMediaTab(bodyEl) {
   kindInput.addEventListener('change', syncDraft);
   textInput.addEventListener('input', syncDraft);
 
+  // SG-0010: a media job keeps running server-side after its POST
+  // returns 202, so the tab must keep warning about it until the job
+  // reaches a terminal state. Poll the created job and clear the
+  // pending marker only then (succeeded / failed). A job paused for
+  // approval stays pending: it still needs the user. If the poll
+  // cannot see a job status at all (e.g. a fixture list response),
+  // treat that as terminal so the marker cannot stick forever.
+  // Closing the tab never cancels the job: closeTabs() only stops
+  // jobs-store jobs, and media jobs are deliberately not registered
+  // there — the confirm says "leave submitted server requests
+  // running", which is exactly what happens.
+  const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed']);
+  // SG-0033: announce a job outcome once, in the tab's persistent
+  // live region and as a global toast, so a screen-reader user hears
+  // the completion without watching the list. Announced only from
+  // watchJob — never from loadJobs, which also runs on Refresh and
+  // initial load. The text always names the job id and status so a
+  // repeated announcement is not suppressed as identical.
+  function announceJobOutcome(jobId, kind, jobStatus, error) {
+    const label = kind ? `${kind} job ${jobId}` : `Job ${jobId}`;
+    let text;
+    let type;
+    let title;
+    if (jobStatus === 'succeeded') {
+      text = `${label} succeeded.`;
+      type = 'success';
+      title = 'Media job finished';
+    } else if (jobStatus === 'failed') {
+      text = error ? `${label} failed: ${error}` : `${label} failed.`;
+      type = 'error';
+      title = 'Media job failed';
+    } else if (jobStatus === 'awaiting_approval') {
+      text = `${label} is awaiting approval.`;
+      type = 'info';
+      title = 'Media job awaiting approval';
+    } else {
+      return;
+    }
+    status.textContent = text;
+    showToast({ type, title, message: text });
+  }
+
+  function watchJob(jobId) {
+    let approvalAnnounced = false;
+    const timer = setInterval(async () => {
+      if (!bodyEl.isConnected) { clearInterval(timer); return; }
+      try {
+        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+        if (!data || typeof data.status !== 'string') {
+          // Cannot see a job status at all (e.g. a fixture list
+          // response): treat as terminal so the marker cannot stick
+          // forever. Nothing to announce without a status.
+          clearInterval(timer);
+          if (bodyEl.isConnected) {
+            bodyEl.removeAttribute('data-workspace-pending-action');
+            loadJobs(bodyEl);
+          }
+          return;
+        }
+        if (data.status === 'awaiting_approval' && !approvalAnnounced) {
+          // Paused for approval: not terminal — keep polling — but
+          // announce once and re-render so the paused state is
+          // visible in the list.
+          approvalAnnounced = true;
+          if (bodyEl.isConnected) {
+            announceJobOutcome(jobId, data.kind, data.status, data.error);
+            loadJobs(bodyEl);
+          }
+          return;
+        }
+        if (TERMINAL_JOB_STATUSES.has(data.status)) {
+          clearInterval(timer);
+          if (bodyEl.isConnected) {
+            announceJobOutcome(jobId, data.kind, data.status, data.error);
+            bodyEl.removeAttribute('data-workspace-pending-action');
+            loadJobs(bodyEl);
+          }
+        }
+      } catch {
+        // Transient poll failure: keep watching; the marker stays
+        // until a later poll proves the job finished.
+      }
+    }, 2000);
+  }
+
   create.addEventListener('click', async () => {
     if (create.disabled) return;
     const submitted = readDraft();
@@ -71,19 +156,25 @@ export async function renderMediaTab(bodyEl) {
     create.disabled = true;
     bodyEl.setAttribute('data-workspace-pending-action', '');
     status.textContent = 'Submitting job…';
+    let createdJobId = null;
     try {
       const data = await (await apiPost('/media-jobs', payload)).json();
       if (!bodyEl.isConnected) return;
+      createdJobId = data.id || null;
       saved = submitted;
       syncDraft();
       status.textContent = `Job ${data.id} created (${data.status}).`;
       showToast({ type: 'success', title: 'Media job created' });
       loadJobs(bodyEl);
+      if (createdJobId) watchJob(createdJobId);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
     } finally {
       create.disabled = false;
-      bodyEl.removeAttribute('data-workspace-pending-action');
+      // Keep the pending marker while a created job is still running;
+      // watchJob() clears it at a terminal state. Only a failed
+      // submit (no job created) clears it here.
+      if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
     }
   });
 
@@ -94,6 +185,18 @@ async function loadJobs(bodyEl) {
   const box = bodyEl.querySelector('#mjList');
   const current = String(Number(box.dataset.loadVersion || '0') + 1);
   box.dataset.loadVersion = current;
+  // SG-0033: capture focus before the wipe destroys the focused row,
+  // so the re-render can restore it by job id — the list is
+  // newest-first, so indexes shift when a job is added. The capture
+  // is stashed on the list: a stale load that returns early leaves it
+  // for the winning load to honour.
+  if (box.contains(document.activeElement)) {
+    const focusedRow = document.activeElement.closest('[data-job-id]');
+    if (focusedRow) box.dataset.focusJobId = focusedRow.dataset.jobId;
+    const buttons = [...box.querySelectorAll('.mj-refresh-btn')];
+    box.dataset.focusJobIndex = String(Math.max(0, buttons.indexOf(document.activeElement)));
+    box.dataset.restoreListFocus = '1';
+  }
   box.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     const data = await (await apiFetch('/media-jobs')).json();
@@ -101,6 +204,7 @@ async function loadJobs(bodyEl) {
     const jobs = data.jobs || [];
     if (!jobs.length) {
       box.innerHTML = '<p class="settings-hint">No media jobs yet.</p>';
+      restoreListFocus(bodyEl, box);
       return;
     }
     box.innerHTML = jobs.map((j) => {
@@ -110,15 +214,37 @@ async function loadJobs(bodyEl) {
       if (j.status === 'succeeded' && r.url) resultHtml = `<br><audio controls src="${escapeHtml(r.url)}"></audio>`;
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" style="max-width:240px">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
-      return `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}${resultHtml}</span>
-        <button class="btn-secondary mj-refresh-btn">Refresh</button></div>`;
+      return `<div class="kn-mem" data-job-id="${escapeHtml(j.id)}"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}${resultHtml}</span>
+        <button class="btn-secondary mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div>`;
     }).join('');
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
       btn.addEventListener('click', () => loadJobs(bodyEl));
     });
+    restoreListFocus(bodyEl, box);
   } catch {
     if (bodyEl.isConnected && box.dataset.loadVersion === current) {
       box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>';
+      restoreListFocus(bodyEl, box);
     }
   }
+}
+
+// SG-0033: after a list re-render, return focus to the same job's
+// Refresh control by job id, falling back to the same index (clamped)
+// when that job is gone, and to the Create button when the list has
+// no focusable row. Only restores focus the wipe itself dropped — if
+// the user has already moved on, focus stays where they put it.
+function restoreListFocus(bodyEl, box) {
+  if (box.dataset.restoreListFocus !== '1') return;
+  delete box.dataset.restoreListFocus;
+  const jobId = box.dataset.focusJobId;
+  const index = Number(box.dataset.focusJobIndex || '0');
+  delete box.dataset.focusJobId;
+  delete box.dataset.focusJobIndex;
+  if (document.activeElement !== document.body) return;
+  const buttons = [...box.querySelectorAll('.mj-refresh-btn')];
+  const target = (jobId && buttons.find((b) => b.dataset.jobId === jobId))
+    || buttons[Math.min(Math.max(index, 0), buttons.length - 1)]
+    || bodyEl.querySelector('#mjCreateBtn');
+  target?.focus({ preventScroll: true });
 }

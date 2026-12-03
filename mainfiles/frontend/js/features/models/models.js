@@ -228,8 +228,11 @@ export const REASONING_EFFORT_LABELS = new Map([
 export function getModelReasoningEfforts(model) {
   const advertised = model?.capabilities?.reasoning_efforts;
   if (Array.isArray(advertised)) return advertised.filter((effort) => REASONING_EFFORT_LABELS.has(effort));
-  if (model?.provider === 'openrouter' || model?.provider === 'mistral') return [];
-  return modelSupportsReasoning(model) ? ['low', 'medium', 'high', 'extra_high'] : [];
+  // SG-0043: never invent effort choices for a model that only advertises
+  // reasoning without listing its efforts. Callers treat an empty list as
+  // "no adjustable reasoning", so Think becomes unavailable for such models
+  // instead of sending a made-up effort to the provider.
+  return [];
 }
 
 // Format context window nicely

@@ -538,8 +538,18 @@ export function modeUnavailableReason(mode, model = getSelectedModel()) {
   if (mode === 'research' && getSetting('webSearchEnabled') === false) {
     return 'Enable web search in Research settings.';
   }
-  if ((mode === 'agent' || mode === 'council') && !model) {
-    return 'Choose an available model first.';
+  if (mode === 'agent' || mode === 'council') {
+    // SG-0045: Agent/Council are tool-using modes, so they need a model
+    // that supports tool calling — the same check normal Chat uses for
+    // model tools (modelSupportsChatTools), not just "any model exists".
+    if (!model) return 'Choose an available model first.';
+    if (!modelSupportsChatTools(model, getReasoningEffort())) {
+      if (model?.capabilities?.chat_tools_requires_reasoning_off
+        && !modelReasoningIsOff(model, getReasoningEffort())) {
+        return 'Set Thinking depth to Off to use Agent mode.';
+      }
+      return 'Choose a model that supports tool calling.';
+    }
   }
   return '';
 }
@@ -666,6 +676,10 @@ export function initPopovers() {
       if (modeUnavailableReason('think', model)) setMode('chat');
       else if (getReasoningEffort() === 'off' || !getModelReasoningEfforts(model).includes(getReasoningEffort())) setMode('think');
     }
+    // SG-0045: like Think above, Agent/Council fall back to Chat when the
+    // new model cannot call tools — the mode must not survive a model change.
+    if ((getMode() === 'agent' || getMode() === 'council')
+      && modeUnavailableReason(getMode(), model)) setMode('chat');
     if (modePop && !modePop.classList.contains('hidden')) {
       const restoreFocus = modePop.contains(document.activeElement);
       closeAllPopovers();
@@ -799,8 +813,15 @@ export function initPopovers() {
     closeAllPopovers();
     if (wasHidden) {
       const runsOutsideChat = getAgentModeEnabled() || getMode() === 'council';
+      // SG-0054: disclose the actual fixed parameters instead of the generic
+      // "uses its own settings" line — there is nothing to tune in these
+      // modes, and the old sentence implied tunable settings that do not exist.
+      const agentSteps = Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8));
+      const outsideChatHint = getMode() === 'council'
+        ? 'Council uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
+        : `Agent mode uses provider-default temperature and reply limit. Fixed: up to ${agentSteps} tool steps; tools web search, read/list files, run code, code map.`;
       tunePop.innerHTML = `
-        ${runsOutsideChat ? '<p class="settings-hint">Generation tuning is available for Chat replies. This mode uses its own settings.</p>' : ''}
+        ${runsOutsideChat ? `<p class="settings-hint">${outsideChatHint}</p>` : ''}
         <div class="tune-row"><label for="tuneEffort">Thinking depth (reasoning effort)</label>
           <select id="tuneEffort"></select></div>
         ${reasoningHint}

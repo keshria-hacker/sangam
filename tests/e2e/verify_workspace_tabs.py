@@ -1210,10 +1210,12 @@ def verify_rich_chat_replies(page, url):
         page.add_script_tag(path=str(fixture_root / name))
     code = ('/* A comment\n   across lines */\n\n'
             + '\n'.join(f'const value{i} = {i};' for i in range(30)))
-    markdown = ('# Heading\n\nParagraph with $x$ and a footnote[^source].\n\n## Evidence\n\n> Quoted\n\n---\n\n'
+    display_math = '+'.join(f'x_{{{index}}}' for index in range(28))
+    inline_math = '+'.join(f'x_{{{index}}}' for index in range(28))
+    markdown = ('# Heading\n\nParagraph with $x$ and a footnote[^source].\n\nA long inline equation $' + inline_math + '$ follows.\n\n## Evidence\n\n> Quoted\n\n---\n\n'
                 '- First\n  - Nested\n- [x] Done\n\n'
                 '3. Review the **mean value**.\n4. Record the *sampling rate* before testing `1 < 2`.\n\n'
-                '$$' + '+'.join(f'x_{{{index}}}' for index in range(28)) + '$$\n\n'
+                '$$' + display_math + '$$\n\n'
                 '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n\n'
                 '[See source](#cite-1)\n\n## Example\n\n```js\n' + code + '\n```\n\n'
                 '```mermaid\nflowchart LR\n A[Start] --> B[Review each section with the team] --> C[Finish]\n```\n\n'
@@ -1245,7 +1247,7 @@ def verify_rich_chat_replies(page, url):
     expect(page.locator('.assistant-response input[type=checkbox]')).to_be_checked()
     expect(page.locator('.assistant-response blockquote')).to_contain_text('Quoted')
     expect(page.locator('.assistant-response hr')).to_have_count(1)
-    expect(page.locator('.math-inline .katex')).to_have_count(1)
+    expect(page.locator('.math-inline .katex')).to_have_count(2)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
     equation = page.get_by_role('region', name='Scrollable equation')
@@ -1253,8 +1255,20 @@ def verify_rich_chat_replies(page, url):
     assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
     equation.press('ArrowRight')
     page.wait_for_function('document.querySelector(".math-display").scrollLeft > 0')
+    inline_equation = page.get_by_role('region', name='Scrollable inline equation 2')
+    expect(inline_equation).to_be_visible()
+    assert inline_equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    inline_equation.press('ArrowRight')
+    page.wait_for_function('document.querySelectorAll(".math-inline")[1].scrollLeft > 0')
+    inline_copy = page.get_by_role('button', name='Copy LaTeX for equation 2')
+    display_copy = page.get_by_role('button', name='Copy LaTeX for equation 3')
+    expect(inline_copy).to_have_count(1)
+    expect(display_copy).to_have_count(1)
+    expect(page.locator('.copy-latex-btn')).to_have_count(3)
+    assert inline_copy.get_attribute('aria-label') != display_copy.get_attribute('aria-label')
     page.set_viewport_size(viewport)
     print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
+    print('PASS: Wide inline math scrolls using the keyboard at 320 pixels and Copy LaTeX buttons have distinct equation names')
     notes = page.get_by_role('region', name='Footnotes')
     expect(notes.locator('strong')).to_have_text('formatted')
     expect(notes).to_contain_text('With a continuation.')
@@ -1282,6 +1296,11 @@ def verify_rich_chat_replies(page, url):
     page.get_by_role('button', name='Expand').click()
     expect(page.get_by_role('button', name='Collapse')).to_have_attribute('aria-expanded', 'true')
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    inline_copy.click()
+    assert page.evaluate('navigator.clipboard.readText()') == inline_math
+    display_copy.click()
+    assert page.evaluate('navigator.clipboard.readText()') == display_math
+    print('PASS: Copy LaTeX buttons copy their own equation source')
     page.get_by_role('button', name='Copy code').press('Enter')
     expect(page.get_by_role('button', name='Copied!')).to_be_focused()
     assert page.evaluate('navigator.clipboard.readText()').replace('\r\n', '\n') == code + '\n'
@@ -3002,6 +3021,117 @@ def verify_chat_preset_availability(page, url):
     print('PASS: both Chat composers follow model and search availability while keyboard presets retain drafts')
 
 
+def verify_agent_mode_truthfulness(page, url):
+    # SG-0045/SG-0054: Agent/Council are tool-using modes, so they must be
+    # unavailable for a model that cannot call tools, re-validated when the
+    # model changes (like Think), and Tune must disclose the actual fixed
+    # parameters instead of "uses its own settings". The "Default max steps"
+    # setting must also reach /agent/run instead of the old hardcoded 8.
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
+          <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
+          <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
+        </div>
+        <section id="agentTest" class="tool-tab-body">
+          <div><button type="button" data-chat-field="chatWorkspaceModel">Choose a model</button></div>
+          <label>Task mode <select data-chat-field="chatWorkspaceMode">
+            <option value="chat">Chat</option><option value="think">Think</option>
+            <option value="analyze">Analyze</option><option value="research">Research</option>
+          </select></label>
+          <span data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
+          <div data-chat-field="chatWorkspaceTune"></div>
+          <textarea aria-label="Draft" data-chat-field="messageInput"></textarea>
+          <div data-chat-field="messages"></div>
+        </section>
+        <div id="agentRun"></div>''')
+    page.evaluate('''async () => {
+      const core = await import('/js/core/state.js');
+      const {setSetting} = await import('/js/shared/settings_store.js');
+      const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+      const composer = await import('/js/features/composer/popovers.js');
+      window.agentSettings = setSetting;
+      core.setModels([
+        {id:'plain', name:'Plain model', provider:'fixture', capabilities:{}},
+        {id:'tooler', name:'Tool model', provider:'fixture', capabilities:{tools:true, reasoning_efforts:['off','medium']}},
+      ]);
+      const workspace = createChatWorkspace(core.createChatWorkspaceState(),
+        () => document.getElementById('agentTest'), 'fixture', {initialTaskMode:'chat'});
+      workspace.initChatEvents();
+      composer.initPopovers();
+      window.selectAgentFixture = id => core.setSelectedModel(core.getModels().find(model => model.id === id) ?? null);
+      window.agentReason = (mode) => composer.modeUnavailableReason(mode);
+      window.agentMode = () => composer.getMode();
+    }''')
+    pinned = page.locator('#modeBtn')
+    page.evaluate("selectAgentFixture('plain')")
+    assert page.evaluate("agentReason('agent')") == 'Choose a model that supports tool calling.'
+    assert page.evaluate("agentReason('council')") == 'Choose a model that supports tool calling.'
+    pinned.press('Enter')
+    agent = page.locator('#modePopover [data-mode="agent"]')
+    expect(agent).to_be_disabled()
+    expect(agent).to_contain_text('Choose a model that supports tool calling.')
+    council = page.locator('#modePopover [data-mode="council"]')
+    expect(council).to_be_disabled()
+    expect(council).to_contain_text('Choose a model that supports tool calling.')
+    agent.press('Enter')
+    expect(pinned).to_contain_text('Chat')
+    page.evaluate("selectAgentFixture('tooler')")
+    assert page.evaluate("agentReason('agent')") == ''
+    assert page.evaluate("agentReason('council')") == ''
+    pinned.press('Enter')
+    page.locator('#modePopover [data-mode="agent"]').press('Enter')
+    expect(pinned).to_contain_text('Agent')
+    # Tune in Agent mode discloses the fixed parameters, with controls disabled.
+    page.locator('#tuneBtn').press('Enter')
+    tune = page.locator('#tunePopover')
+    expect(tune.locator('.settings-hint').first).to_contain_text('up to 8 tool steps')
+    expect(tune.locator('.settings-hint').first).to_contain_text('web search')
+    expect(tune.locator('#tuneTokens')).to_be_disabled()
+    page.keyboard.press('Escape')
+    # Tune in Council discloses its fixed parameters.
+    pinned.press('Enter')
+    page.locator('#modePopover [data-mode="council"]').press('Enter')
+    expect(pinned).to_contain_text('Council')
+    page.locator('#tuneBtn').press('Enter')
+    expect(tune.locator('.settings-hint').first).to_contain_text('temperature 0.7')
+    expect(tune.locator('.settings-hint').first).to_contain_text('classic panel')
+    page.keyboard.press('Escape')
+    # Changing to a model without tool calling falls back to Chat.
+    page.evaluate("selectAgentFixture('plain')")
+    expect(pinned).to_contain_text('Chat')
+    # The "Default max steps" setting reaches /agent/run.
+    result = page.evaluate(r'''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const {setSetting} = await import('/js/shared/settings_store.js');
+        const requests = [];
+        window.fetch = async (url, options) => {
+            const request = JSON.parse(options.body);
+            requests.push(request.max_steps);
+            const firstFrame = 'data: ' + JSON.stringify({kind:'answer', content:'done'});
+            return new Response(new ReadableStream({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode(firstFrame + '\r\n\r\n'));
+                    controller.enqueue(new TextEncoder().encode('data: {"kind":"end"}\r\n\r\n'));
+                    controller.close();
+                },
+            }));
+        };
+        setSetting('agentMaxSteps', 12);
+        await runAgentGeneration({content: 'complete', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+        setSetting('agentMaxSteps', 8);
+        await runAgentGeneration({content: 'complete', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+        return requests;
+    }''')
+    assert result == [12, 8], result
+    print('PASS: Agent/Council follow tool-calling availability, Tune discloses fixed parameters, and Default max steps reaches Agent runs')
+
+
 def verify_runlog_approval_decision(page, url):
     page.goto(url)
     page.set_content('<div id="approvalLog"></div>')
@@ -3364,6 +3494,49 @@ def verify_groq_tune_profiles(page, url):
     print('PASS: both Tune panels apply the Groq GPT-OSS effort choices, output cap and Top-p only')
 
 
+def verify_heuristic_reasoning_model_hides_tune_effort(page, url):
+    # SG-0043: a model that only advertises reasoning, without listing its
+    # effort levels (Together QwQ here), must offer no reasoning-effort
+    # choices in either Tune panel and no Think mode — the frontend used to
+    # invent low/medium/high/extra_high for such models and the invented
+    # effort was forwarded to the provider verbatim.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
+          <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
+        </div>
+        <div class="tool-tab-body" style="left:60%"><div id="tuneFixture"></div></div>''')
+    page.evaluate('''async () => {
+      const composer = await import('/js/features/composer/popovers.js');
+      const core = await import('/js/core/state.js');
+      const model = {id:'together::together_ai/qwq-32b', provider:'together', context_window:131072,
+        capabilities:{reasoning:true, temperature_adjustable:true, max_tokens_adjustable:true}};
+      core.setSelectedModel(model);
+      composer.initPopovers();
+      const workspace = composer.wireWorkspaceTune(document.querySelector('#tuneFixture'), () => model,
+        new AbortController().signal, {initialValues:{
+          tokens:'auto',temperature:0.7,effort:'none',style:'normal',sampling:{},
+        }});
+      window.switchToMappedEfforts = () => {
+        model.capabilities = {...model.capabilities, reasoning_efforts:['low','medium','high']};
+        core.setSelectedModel({...model});
+        workspace.syncModel();
+      };
+      window.thinkUnavailableReason = () => composer.modeUnavailableReason('think');
+    }''')
+    assert page.evaluate('thinkUnavailableReason()') == 'Choose a model with adjustable reasoning.'
+    for button, panel in [
+        (page.locator('#tuneBtn'), page.locator('#tunePopover')),
+        (page.locator('#tuneFixture > button'), page.locator('.workspace-tune-panel')),
+    ]:
+        button.press('Enter')
+        expect(panel.locator('[data-tune="effort"], #tuneEffort')).to_be_hidden()
+    page.evaluate('switchToMappedEfforts()')
+    page.locator('#tuneBtn').press('Enter')
+    expect(page.locator('#tunePopover #tuneEffort option')).to_have_text(['Auto', 'Low', 'Medium', 'High'])
+    print('PASS: Tune offers no reasoning-effort choices for a heuristic-reasoning model without advertised efforts')
+
+
 def verify_live_activity(page, url):
     page.goto(url)
     page.set_content('<main id="activityTest"></main>')
@@ -3371,6 +3544,13 @@ def verify_live_activity(page, url):
     server_runs = [
         {'run_id': 'ongoing', 'title': 'Server review', 'kind': 'agent', 'state': 'running', 'progress': 0.25},
         {'run_id': 'finished', 'title': 'Finished review', 'kind': 'agent', 'state': 'succeeded'},
+        # SG-0654: a security run is already terminal (succeeded) before
+        # browsing starts, so it only appears in the live list via its
+        # browser_running flag, with a mode word and a latest
+        # screenshot — never a URL or typed/extracted text.
+        {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
+         'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
+         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z'},
     ]
     route_pattern = '**/api/runs/live**'
     history_requests = []
@@ -3385,6 +3565,15 @@ def verify_live_activity(page, url):
         assert route.request.url.endswith('/runs/live?active_only=true')
         requests.append(route.request.url)
         route.fulfill(json={'runs': server_runs})
+
+    # SG-0655: mocked cancel endpoint for the live security run.
+    cancel_requests = []
+    cancel_pattern = '**/api/security/runs/sec-live/browser/cancel'
+
+    def route_cancel(route):
+        cancel_requests.append(route.request.url)
+        route.fulfill(json={'run_id': 'sec-live', 'cancelled_requested': True,
+                            'browser_running': True})
 
     def route_history(route):
         history_requests.append(route.request.url)
@@ -3414,6 +3603,7 @@ def verify_live_activity(page, url):
                                 'model': 'fixture::model'})
 
     page.route(route_pattern, route_live)
+    page.route(cancel_pattern, route_cancel)
     page.route(history_pattern, route_history)
     page.route(detail_pattern, route_details)
     page.route(workflow_pattern, lambda route: route.fulfill(json={
@@ -3433,6 +3623,13 @@ def verify_live_activity(page, url):
         live = page.get_by_role('region', name='Live runs')
         expect(live.get_by_role('progressbar', name='Progress for Server review')).to_have_attribute('value', '0.25')
         expect(live.get_by_text('Finished review')).to_have_count(0)
+        # SG-0654: the terminal security run shows via browser_running.
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        shot = live.locator('img[alt="Live browser view"]')
+        expect(shot).to_have_attribute(
+            'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot1\.png\?v='))
+        expect(live).not_to_contain_text('https://')
+        expect(live).not_to_contain_text('app.example.com')
         expect(page.get_by_role('region', name='Workflow runs')).to_contain_text('Recent workflow')
         page.evaluate('''() => {
             window.localActivity = activityJobs.startJob({kind:'research', title:'Local review'});
@@ -3444,6 +3641,38 @@ def verify_live_activity(page, url):
         page.evaluate('activityTick()')
         expect(live.get_by_role('progressbar', name='Progress for Server review')).to_have_attribute('value', '0.75')
         assert len(requests) == 2
+        # SG-0654: the next 5s poll refreshes the live screenshot via
+        # the same timer — no new timer is created.
+        server_runs[2]['browser_latest_screenshot'] = 'shot2.png'
+        server_runs[2]['updated_at'] = '2026-12-03T10:05:00Z'
+        page.evaluate('activityTick()')
+        expect(shot).to_have_attribute(
+            'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot2\.png\?v='))
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        assert len(requests) == 3
+        # SG-0655: the live security run has a Cancel button that
+        # POSTs the cancel endpoint (confirm accepted), then reads
+        # "Cancelling…" and disables once the next poll reports
+        # cancel_requested, and disappears with the row once the run
+        # is gone — focus moves to the stable Refresh control.
+        cancel = live.get_by_role('button', name='Cancel browser run Security browser run')
+        expect(cancel).to_be_visible()
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/cancel')):
+            cancel.click()
+        assert len(cancel_requests) == 1
+        server_runs[2]['browser_cancel_requested'] = True
+        page.evaluate('activityTick()')
+        cancelling = live.get_by_role('button', name='Cancel browser run Security browser run')
+        expect(cancelling).to_be_disabled()
+        expect(cancelling).to_have_text('Cancelling…')
+        expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
+        server_runs.pop(2)
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
+        expect(live.get_by_role('button', name='Cancel browser run Security browser run')).to_have_count(0)
+        expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
+        print('PASS: Runs centre Cancel button posts the browser cancel endpoint, shows Cancelling… while requested, and drops the row with focus restored once the run is gone')
         history = page.get_by_role('region', name='Run history', exact=True)
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.locator('time')).to_have_attribute('datetime', '2026-11-16T18:00:00.000Z')
@@ -3505,12 +3734,14 @@ def verify_live_activity(page, url):
         print('PASS: Run history preserves failed results, retries the same request, and safely restores focus after updates')
         page.locator('#activityTest').evaluate('(el) => { el.hidden = true; }')
         page.evaluate('activityTick()')
-        assert len(requests) == 2
+        # SG-0655: two extra live polls above (Cancelling… + row gone).
+        assert len(requests) == 5
         page.evaluate('disposeActivity(); activityJobs.finishJob(localActivity);')
         assert page.evaluate('activityCleared')
         print('PASS: Activity follows server progress and local jobs, skips hidden polling, and disposes its timer')
     finally:
         page.unroute(route_pattern, route_live)
+        page.unroute(cancel_pattern, route_cancel)
         page.unroute(history_pattern, route_history)
         page.unroute(detail_pattern, route_details)
         page.unroute(workflow_pattern)
@@ -5189,6 +5420,421 @@ def verify_devqa_draft_protection(page, url):
     finally:
         page.unroute(lint_path, route_lint)
         page.unroute(services_path, route_services)
+def verify_security_allowlist_draft(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    allow_posts = []
+    run_posts = []
+
+    def route_security(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/security/allowlist'):
+            allow_posts.append(route)
+            route.fulfill(status=201, json={'id': 't1', 'host_pattern': 'example.com'})
+        elif request.method == 'POST' and request.url.endswith('/security/runs'):
+            run_posts.append(route)
+            route.fulfill(status=503, json={'detail': 'Fixture run failed'})
+        elif request.url.endswith('/security/allowlist'):
+            route.fulfill(json={'targets': []})
+        elif request.url.endswith('/security/catalog'):
+            route.fulfill(json={'tools': [], 'exclusions': []})
+        elif request.url.endswith('/security/runs'):
+            route.fulfill(json={'runs': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/security/**'
+    page.route(route_pattern, route_security)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          const {renderSecurityPage} = await import('/js/features/security/security.js');
+          tabs.initTabs();
+          tabs.registerTabRenderer('work', renderSecurityPage);
+          tabs.openToolTab('work');
+        }''')
+        root = page.locator('#tabbody-tool-work')
+        expect(root).to_contain_text('No allowlist targets yet.')
+        host = root.get_by_role('textbox', name='Allowlist host pattern')
+        host.fill('example.com')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(page.locator('#tab-tool-work')).to_have_attribute('data-unsaved-workspace', '')
+        root.get_by_role('textbox', name='Target host').fill('example.com')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.evaluate("tabs.closeTab('tool-work')")
+        assert 'unsaved workspace changes' in prompts[0]
+        expect(host).to_have_value('example.com')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/allowlist')):
+            root.get_by_role('button', name='Add allowlist target').click()
+        # The allowlist group is saved, but the scope inputs are still
+        # unsaved, so the draft correctly stays dirty until they clear.
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(host).to_have_value('example.com')
+        root.get_by_role('textbox', name='Target host').fill('')
+        expect(root).to_have_attribute('data-workspace-draft', 'false')
+        target = root.get_by_role('textbox', name='Run target')
+        target.fill('https://staging.example.com')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/runs')):
+            root.get_by_role('button', name='Create security run').click()
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(target).to_have_value('https://staging.example.com')
+        print('PASS: Security allowlist and run forms mark drafts, clear on successful save and keep text on a failed run')
+    finally:
+        page.unroute(route_pattern, route_security)
+
+
+def verify_media_job_close(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': []})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        # The job is still running server-side after the 202, so the
+        # pending marker must survive the submit, not just the POST.
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(1)
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        poll_status[0] = 'succeeded'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        # No dialog is expected now: nothing is dirty or pending, so
+        # do NOT pre-register a dialog handler here — a leftover
+        # handler would accept the next check's dialog instead.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(0)
+        print('PASS: closing a Media tab warns while its job runs, keeps the tab on cancel, and closes once the job finishes')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_completion_announced(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': [{'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]}]})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        poll_status[0] = 'succeeded'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        status = body.get_by_role('status')
+        expect(status).to_contain_text('mj-one')
+        expect(status).to_contain_text('succeeded')
+        toast = page.locator('#toastContainer .toast.success', has_text='succeeded')
+        expect(toast).to_have_count(1)
+        expect(toast).to_contain_text('mj-one')
+        expect(body.locator('#mjList')).to_contain_text('succeeded')
+        print('PASS: a finished media job announces its success in the live region and a toast, and clears the pending marker')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_failure_announced(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    poll_status = ['running']
+    poll_error = [None]
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0], 'error': poll_error[0]})
+        else:
+            route.fulfill(json={'jobs': [{'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0], 'error': poll_error[0]}]})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        poll_status[0] = 'failed'
+        poll_error[0] = 'Fixture transcription failed'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        status = body.get_by_role('status')
+        expect(status).to_contain_text('mj-one')
+        expect(status).to_contain_text('failed')
+        expect(status).to_contain_text('Fixture transcription failed')
+        toast = page.locator('#toastContainer .toast.error', has_text='failed')
+        expect(toast).to_have_count(1)
+        expect(toast).to_contain_text('Fixture transcription failed')
+        expect(body.locator('#mjList')).to_contain_text('Error: Fixture transcription failed')
+        print('PASS: a failed media job announces the failure and its error in the live region and a toast, and clears the pending marker')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_awaiting_approval_announced(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': [{'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]}]})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        poll_status[0] = 'awaiting_approval'
+        page.wait_for_function(
+            "() => document.querySelector('#tabbody-feat-create\\\\.media #mjCreateStatus')?.textContent.includes('awaiting approval')",
+            timeout=15000)
+        status = body.get_by_role('status')
+        expect(status).to_contain_text('mj-one')
+        expect(status).to_contain_text('awaiting approval')
+        expect(body.locator('#mjList')).to_contain_text('awaiting_approval')
+        # Still pending: the paused job needs the user, and polling continues.
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        count_before = poll_count[0]
+        page.wait_for_timeout(2500)
+        assert poll_count[0] > count_before
+        # Announced exactly once despite the repeated polls.
+        expect(page.locator('#toastContainer .toast.info', has_text='awaiting approval')).to_have_count(1)
+        print('PASS: a media job paused for approval announces once, re-renders the paused state, stays pending, and keeps polling')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_refresh_keeps_focus(page, url):
+    page.goto(url)
+    page.set_content('<main id="mediaTest" class="tool-tab-body"></main>')
+    jobs = [
+        {'id': 'mj-new', 'kind': 'tts', 'status': 'running'},
+        {'id': 'mj-old', 'kind': 'image', 'status': 'running'},
+    ]
+
+    def route_media(route):
+        route.fulfill(json={'jobs': list(jobs)})
+
+    route_pattern = '**/api/media-jobs'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          const {renderMediaTab} = await import('/js/features/media/media.js');
+          await renderMediaTab(document.getElementById('mediaTest'));
+        }''')
+        body = page.locator('#mediaTest')
+        old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
+        expect(old_refresh).to_be_visible()
+        old_refresh.focus()
+        expect(old_refresh).to_be_focused()
+        # A refresh re-renders the whole list; focus must return to
+        # the same job's Refresh control, by job id, not by index.
+        old_refresh.click()
+        expect(body.get_by_role('button', name='Refresh image job mj-old')).to_be_focused()
+        # The job disappears from the next refresh: focus falls back
+        # to the same-index control, clamped to the last row.
+        jobs.pop()
+        body.get_by_role('button', name='Refresh image job mj-old').click()
+        expect(body.get_by_role('button', name='Refresh tts job mj-new')).to_be_focused()
+        print('PASS: refreshing the media job list keeps keyboard focus on the same job, falling back by index when it disappears')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_workflow_run_close(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    pending_runs = []
+    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'}]
+    definition = {'nodes': [{'id': 'first', 'type': 'text', 'config': {'template': 'Initial'}}], 'edges': []}
+
+    def route_workflows(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/wf-one/run'):
+            pending_runs.append(route)
+        elif request.url.endswith('/wf-one/runs'):
+            route.fulfill(json={'runs': []})
+        elif request.method == 'GET' and request.url.endswith('/workflows'):
+            route.fulfill(json={'workflows': items})
+        elif request.url.endswith('/wf-one'):
+            route.fulfill(json={**items[0], 'definition': definition, 'version': 1})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/workflows**'
+    page.route(route_pattern, route_workflows)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('work.workflows');
+        }''')
+        body = page.locator('#tabbody-feat-work\\.workflows')
+        first_row = body.get_by_role('group', name='First workflow')
+        run_btn = first_row.get_by_role('button', name='Run', exact=True)
+        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        list_root = body.locator('#wfList')
+        run_input.fill('{"name":"First input"}')
+        run_btn.click()
+        expect(list_root).to_have_attribute('data-workspace-pending-action', '')
+        assert len(pending_runs) == 1
+        assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(1)
+        pending_runs[0].fulfill(json={'status': 'succeeded'})
+        expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(run_btn).to_be_enabled()
+        # No dialog is expected now: nothing is dirty or pending, so
+        # do NOT pre-register a dialog handler here — a leftover
+        # handler would accept the next check's dialog instead.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(0)
+        print('PASS: closing a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes')
+    finally:
+        page.unroute(route_pattern, route_workflows)
 
 
 def verify_section_deep_links(page, url):
@@ -7463,12 +8109,14 @@ def main():
             verify_image_operation_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_media_job_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_preset_availability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agent_mode_truthfulness(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_runlog_approval_decision(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workspace_reply_limits(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_openrouter_capability_defaults(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_deepseek_tune_follows_thinking_mode(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_mistral_tune_profiles(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_groq_tune_profiles(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_heuristic_reasoning_model_hides_tune_effort(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -7493,6 +8141,13 @@ def main():
             verify_running_workspace_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_code_workspace_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devqa_draft_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_security_allowlist_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_completion_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_failure_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_awaiting_approval_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_refresh_keeps_focus(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')

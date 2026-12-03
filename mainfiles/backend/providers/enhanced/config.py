@@ -94,7 +94,9 @@ class RoutingPolicy:
 class EnhancedRoutingConfig:
     """Main configuration for enhanced provider routing"""
     # Global settings
-    enabled: bool = True
+    # Fail-closed default: the prototype is unwired and unreviewed for
+    # production routing, so it must be opted into explicitly.
+    enabled: bool = False
     default_policy: str = "default"
     health_check_interval_seconds: float = 30.0
     metrics_window_size: int = 100  # Number of requests to consider for metrics
@@ -122,6 +124,24 @@ class EnhancedRoutingConfig:
             self.provider_configs = {}
         if self.strategy_configs is None:
             self.strategy_configs = {}
+
+
+def _coerce_strategy(value: Any) -> RoutingStrategy | None:
+    """Convert a stored strategy value back to its enum, or None if invalid.
+
+    _config_to_dict writes enums as plain strings; reloading must convert
+    them back, skipping values that no longer name a strategy instead of
+    failing the whole load (or leaving strings that break later .value
+    access).
+    """
+    if isinstance(value, RoutingStrategy):
+        return value
+    if isinstance(value, str):
+        try:
+            return RoutingStrategy(value)
+        except ValueError:
+            return None
+    return None
 
 
 class ConfigManager:
@@ -295,38 +315,74 @@ class ConfigManager:
     
     def _dict_to_config(self, data: dict[str, Any]) -> EnhancedRoutingConfig:
         """Convert dictionary to EnhancedRoutingConfig"""
-        # This is a simplified conversion - in practice you'd want more robust handling
         config = EnhancedRoutingConfig()
-        
-        # Handle basic fields
+
+        # Handle basic fields (nested sections are rebuilt below, not
+        # assigned as raw dicts).
         for key, value in data.items():
+            if key in ("policies", "provider_configs", "strategy_configs"):
+                continue
             if hasattr(config, key):
                 setattr(config, key, value)
-        
-        # Handle nested objects (simplified)
+
+        # Handle nested objects. _config_to_dict writes the identifying
+        # key (name / provider_id) inside each entry as well as using it
+        # as the dict key, and writes enums as plain strings, so strip
+        # the duplicate key before ** unpacking and convert enum strings
+        # back, skipping invalid values.
         if "policies" in data:
             config.policies = {}
-            for name, policy_data in data["policies"].items():
-                policy = RoutingPolicy(name=name, **policy_data)
+            for name, policy_data in (data["policies"] or {}).items():
+                raw = dict(policy_data or {})
+                raw.pop("name", None)
+                if "default_strategy" in raw:
+                    coerced = _coerce_strategy(raw["default_strategy"])
+                    if coerced is not None:
+                        raw["default_strategy"] = coerced
+                    else:
+                        raw.pop("default_strategy")
+                if "strategy_map" in raw:
+                    raw["strategy_map"] = {
+                        ctx: coerced
+                        for ctx, strat in (raw["strategy_map"] or {}).items()
+                        if (coerced := _coerce_strategy(strat)) is not None
+                    }
+                if "fallback_chain" in raw:
+                    raw["fallback_chain"] = [
+                        coerced
+                        for strat in (raw["fallback_chain"] or [])
+                        if (coerced := _coerce_strategy(strat)) is not None
+                    ]
+                policy = RoutingPolicy(name=name, **raw)
                 config.policies[name] = policy
-        
+
         if "provider_configs" in data:
             config.provider_configs = {}
-            for pid, provider_data in data["provider_configs"].items():
-                provider = ProviderConfig(provider_id=pid, **provider_data)
+            for pid, provider_data in (data["provider_configs"] or {}).items():
+                raw = dict(provider_data or {})
+                raw.pop("provider_id", None)
+                if "supported_strategies" in raw:
+                    raw["supported_strategies"] = [
+                        coerced
+                        for strat in (raw["supported_strategies"] or [])
+                        if (coerced := _coerce_strategy(strat)) is not None
+                    ]
+                provider = ProviderConfig(provider_id=pid, **raw)
                 config.provider_configs[pid] = provider
-        
+
         if "strategy_configs" in data:
             config.strategy_configs = {}
-            for strategy_name, strategy_data in data["strategy_configs"].items():
+            for strategy_name, strategy_data in (data["strategy_configs"] or {}).items():
                 try:
                     strategy_enum = RoutingStrategy(strategy_name)
-                    strategy = StrategyConfig(name=strategy_enum, **strategy_data)
+                    raw = dict(strategy_data or {})
+                    raw.pop("name", None)
+                    strategy = StrategyConfig(name=strategy_enum, **raw)
                     config.strategy_configs[strategy_enum] = strategy
                 except ValueError:
                     # Skip invalid strategy names
                     continue
-        
+
         return config
     
     def _config_to_dict(self, config: EnhancedRoutingConfig) -> dict[str, Any]:

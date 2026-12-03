@@ -13,6 +13,11 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..browser_agent import (
+    cancel_marker_exists,
+    get_browser_live,
+    is_browser_cancel_requested,
+)
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
 from ..models import AgentRun
@@ -109,13 +114,49 @@ async def list_live_runs(user=Depends(get_current_user),
     Returns RunStore records (in-flight + mirrored completed runs)
     for this owner, newest first, with a pagination block. This route
     must stay above /runs/{run_id} or "live" would match as a run id.
+
+    SG-0654: a record whose run_id is in the in-process browser-live
+    registry is included under active_only=true even though its state
+    is terminal (a security run is already SUCCEEDED before browsing
+    starts, and SUCCEEDED has no outgoing transitions), and it is
+    enriched in place with browser_running / browser_mode /
+    browser_started_at / browser_latest_screenshot. SG-0655 adds
+    browser_cancel_requested (True once a cancel has been requested
+    for the in-flight run). RunRecord.to_dict
+    and the transition table are unchanged.
     """
+    from .security_routes import _browser_profile_dir
+
     params = PaginationParams(limit=limit, offset=0)
     records = sorted(
-        (record for record in run_store.list_for_owner(user.id) if not active_only or not record.state.is_terminal),
+        (record for record in run_store.list_for_owner(user.id)
+         if not active_only or not record.state.is_terminal
+         or get_browser_live(record.run_id) is not None),
         key=lambda record: record.updated_at, reverse=True,
     )
-    items = [r.to_dict() for r in records[:params.limit]]
+    items = []
+    for record in records[:params.limit]:
+        item = record.to_dict()
+        live = get_browser_live(record.run_id)
+        if live is not None:
+            latest: str | None = None
+            shots_dir = _browser_profile_dir(record.run_id) / "screenshots"
+            if shots_dir.is_dir():
+                pngs = [p for p in shots_dir.iterdir()
+                        if p.is_file() and not p.is_symlink()
+                        and p.suffix.lower() == ".png"]
+                if pngs:
+                    latest = max(pngs, key=lambda p: p.stat().st_mtime).name
+            item["browser_running"] = True
+            item["browser_mode"] = live["mode"]
+            item["browser_started_at"] = live["started_at"]
+            item["browser_latest_screenshot"] = latest
+            # SG-0655: True once a cancel has been requested for this
+            # in-flight run (in-process flag or on-disk marker).
+            item["browser_cancel_requested"] = (
+                is_browser_cancel_requested(record.run_id)
+                or cancel_marker_exists(_browser_profile_dir(record.run_id)))
+        items.append(item)
     return {"runs": items, "pagination": paginate(items, len(records), params)["pagination"]}
 
 

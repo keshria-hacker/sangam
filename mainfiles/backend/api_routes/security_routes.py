@@ -16,6 +16,11 @@ shared router AND registers the security tables with Base.metadata):
   POST   /security/runs/{run_id}/approve
   POST   /security/runs/{run_id}/phase
   POST   /security/runs/{run_id}/browser
+  POST   /security/runs/{run_id}/browser/cancel
+  GET    /security/runs/{run_id}/browser/live
+  GET    /security/runs/{run_id}/browser/screenshots/{filename}
+  GET    /security/runs/{run_id}/downloads
+  GET    /security/runs/{run_id}/downloads/{filename}
   GET    /security/runs/{run_id}/audit
   POST   /security/runs/{run_id}/findings
   GET    /security/runs/{run_id}/findings
@@ -34,6 +39,7 @@ Honest limits (see also the guardrails module docstring):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import uuid
@@ -41,6 +47,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +56,18 @@ from ..auth import get_current_user
 from ..browser_agent import (
     BrowserActionError,
     BrowserDriverUnavailable,
+    BrowserResult,
+    cancel_marker_exists,
+    clear_browser_cancel,
+    clear_browser_live,
+    clear_cancel_marker,
+    create_cancel_marker,
+    detect_access_barrier,
+    get_browser_live,
+    is_browser_cancel_requested,
+    request_browser_cancel,
     run_browser_actions,
+    set_browser_live,
 )
 from ..database import get_db
 from ..security_catalog import (
@@ -70,11 +88,13 @@ from ..security_guardrails import (
     check_scope,
     docker_available,
     extract_host,
+    fetch_download,
     mirror_runstore,
     next_phase,
     run_isolated_command,
     run_passive_recon,
     severity_from_cvss,
+    validate_download_url,
 )
 from .common import router
 
@@ -539,6 +559,34 @@ async def advance_phase(run_id: str, payload: PhaseIn, db: AsyncSession = Depend
     return _run_out(run)
 
 
+def _browser_profile_dir(run_id: str) -> Path:
+    """Server-side profile dir for a run (SG-0652 downloads live under it)."""
+    root = Path(os.environ.get("SANGAM_BROWSER_PROFILE_ROOT", "")) \
+        or (Path.cwd() / ".sangam-browser-profiles")
+    return root / run_id
+
+
+def _downloads_dir(run_id: str) -> Path:
+    return _browser_profile_dir(run_id) / "downloads"
+
+
+def _resolve_download(downloads_dir: Path, filename: str) -> Path | None:
+    """Resolve a requested download filename inside the run's downloads
+    dir, or None. Same shape as files_routes._original_path: the name
+    must be a bare filename and the resolved path must stay under the
+    downloads dir, be a real file, and not be a symlink."""
+    if not filename or Path(filename).name != filename:
+        return None
+    try:
+        root = downloads_dir.resolve()
+        resolved = (downloads_dir / filename).resolve()
+        if resolved.parent != root or not resolved.is_file() or resolved.is_symlink():
+            return None
+        return resolved
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 @router.post("/security/runs/{run_id}/browser")
 async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
@@ -547,6 +595,26 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     mode="automation" needs browser_automation_approved on the run;
     mode="security-test" needs browser_security_approved. Either flag
     missing -> 403. Driver/engine missing -> 503, never fake results.
+
+    SG-0652: this route is the authoritative download gate. Every
+    navigate and download URL is validated (scheme, credentials, host,
+    allowlist) BEFORE anything runs — the first failure rejects the
+    whole request with 403. Download actions are then handled
+    server-side via fetch_download into <profile_root>/<run.id>/
+    downloads/ and are never forwarded to the driver; a fetch rejection
+    (oversize, disallowed type) is audited as browser.download_rejected
+    and the request fails with 422 before any driver action runs.
+
+    SG-0655: cancel means stop after the current action, keep partial
+    results and screenshots, and report cancelled:true — the RUN is
+    not cancelled (run.status is unchanged; a later browser POST is a
+    new action list, not a resume). The cancel endpoint sets an
+    in-process flag + an on-disk marker the driver polls; this route
+    checks the flag between download fetches and before the driver
+    starts, and reads it (plus the marker) synchronously the moment
+    the driver returns. A cancel that arrives after the driver has
+    returned gets a 409 from the cancel endpoint, not a cancelled
+    response for a completed run.
     """
     run = await _get_run(db, user.id, run_id)
     if run.status != "executed":
@@ -560,22 +628,331 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     patterns = await _patterns(db, user.id)
     if not check_scope(run.target, patterns):
         raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
-    profile_root = Path(os.environ.get("SANGAM_BROWSER_PROFILE_ROOT", "")) \
-        or (Path.cwd() / ".sangam-browser-profiles")
-    profile_dir = profile_root / run.id
-    try:
-        result = run_browser_actions(payload.mode, payload.actions, profile_dir)
-    except BrowserActionError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except BrowserDriverUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    # SG-0652 authoritative gate: every navigate/download URL is
+    # checked before anything runs; the first failure rejects all.
+    for i, action in enumerate(payload.actions):
+        if isinstance(action, dict) and action.get("action") in ("navigate", "download"):
+            try:
+                validate_download_url(str(action.get("url") or ""), patterns)
+            except ValueError as exc:
+                raise HTTPException(status_code=403,
+                                    detail=f"Action {i}: {exc}") from exc
+    profile_dir = _browser_profile_dir(run.id)
+    # SG-0655: a stale cancel from a previous invocation must never
+    # cancel this one — clear both homes for the flag up front. (The
+    # finally below also clears them; this only matters after a crash
+    # or unclean exit left a marker behind.)
+    clear_browser_cancel(run.id)
+    clear_cancel_marker(profile_dir)
+    # SG-0652: downloads are fetched server-side, never via the driver.
+    # Split first so the route knows whether a driver run is needed at
+    # all before fetching anything.
+    download_urls = [str(a.get("url") or "") for a in payload.actions
+                     if isinstance(a, dict) and a.get("action") == "download"]
+    driver_actions = [a for a in payload.actions
+                      if not (isinstance(a, dict) and a.get("action") == "download")]
+
+    async def _fetch_download(url: str) -> dict:
+        try:
+            saved = fetch_download(url, _downloads_dir(run.id), patterns)
+        except Exception as exc:  # noqa: BLE001 — any fetch failure rejects the download
+            db.add(audit_row(
+                run.id, user.id, "browser.download_rejected",
+                f"Download rejected: {url[:200]} — {exc}"[:200]))
+            await db.commit()
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add(audit_row(
+            run.id, user.id, "browser.download_saved",
+            f"Download saved: {saved['filename']} "
+            f"({saved['size_bytes']} bytes) from {url[:200]}"[:200]))
+        return {"filename": saved["filename"],
+                "size_bytes": saved["size_bytes"],
+                "source_url": saved["source_url"]}
+
+    downloads: list[dict] = []
+    cancelled = False
+    if driver_actions:
+        # SG-0654 + SG-0655: mark the run in flight BEFORE the download
+        # fetches, not just before the driver, so a cancel posted
+        # during the download phase is accepted (the cancel endpoint
+        # requires a live entry) and the live endpoint shows the run
+        # while downloads are fetched. Cleared in a finally block
+        # (also on driver errors). The driver is synchronous, so run
+        # it via asyncio.to_thread — calling it directly blocks the
+        # event loop and no concurrent poll of the live endpoint could
+        # ever see the run in flight (crawl_job.py is the precedent).
+        # run_browser_actions takes no DB session, so off-thread
+        # execution is safe here.
+        set_browser_live(run.id, payload.mode)
+        try:
+            # SG-0655: check the flag between download fetches, so a
+            # cancel during this phase stops later downloads; files
+            # already saved stay saved.
+            for url in download_urls:
+                # Yield once per iteration so a cancel request queued
+                # while the (synchronous) fetch blocked the event loop
+                # can be processed before this check — without the
+                # yield the flag could never be observed between fetches.
+                await asyncio.sleep(0)
+                if is_browser_cancel_requested(run.id):
+                    cancelled = True
+                    break
+                downloads.append(await _fetch_download(url))
+            if downloads:
+                # Persist the download audit rows before the driver
+                # runs, so a later driver failure cannot roll them back.
+                await db.commit()
+            if cancelled:
+                # SG-0655 pre-start cancel: skip the driver entirely.
+                result = BrowserResult(mode=payload.mode, results=[],
+                                       screenshot_paths=[], cancelled=True)
+            else:
+                try:
+                    result = await asyncio.to_thread(
+                        run_browser_actions, payload.mode, driver_actions,
+                        profile_dir, patterns=patterns)
+                except BrowserActionError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                except BrowserDriverUnavailable as exc:
+                    raise HTTPException(status_code=503, detail=str(exc)) from exc
+                # SG-0655: capture the cancel state synchronously
+                # here, with no await between the driver returning and
+                # this check, so a cancel that arrives after the
+                # driver has returned cannot be mistaken for one that
+                # arrived while it ran — that late cancel gets a 409
+                # from the cancel endpoint once the finally below has
+                # cleared the live entry.
+                cancelled = (result.cancelled
+                             or is_browser_cancel_requested(run.id)
+                             or cancel_marker_exists(profile_dir))
+        finally:
+            clear_browser_live(run.id)
+            clear_browser_cancel(run.id)
+            clear_cancel_marker(profile_dir)
+    else:
+        # Download-only request: no driver needed at all, and (as in
+        # SG-0654) no live flag is set — the cancel endpoint returns
+        # 409 for these, since there is no driver run in flight.
+        for url in download_urls:
+            downloads.append(await _fetch_download(url))
+        if downloads:
+            await db.commit()
+        result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[])
     db.add(audit_row(run.id, user.id, f"browser.{payload.mode}",
                      f"Browser actions: {len(result.results)}; "
-                     f"screenshots: {', '.join(result.screenshot_paths) or 'none'}",
+                     f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
+                     + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
+                        if downloads else ""),
                      poc_reference=json.dumps(result.results)[:2000]))
+    if cancelled:
+        # SG-0655: the cancelled state of THIS invocation is durable
+        # only as audit rows + the response field — run.status is
+        # unchanged and there is no new SecurityRun column (recorded
+        # gap: queryable cancelled state needs one).
+        db.add(audit_row(
+            run.id, user.id, "browser.cancelled",
+            f"Browser run cancelled after {len(result.results)} action(s); "
+            "partial results kept"))
+    # SG-0656: detection-only. A login / CAPTCHA / access-denied barrier
+    # stops the run (no auto-retry, no bypass, no login attempt) and is
+    # handed off to the user via the response + audit trail. The run
+    # status itself is unchanged in this slice.
+    barrier = detect_access_barrier(result.results)
+    if barrier is not None:
+        barrier_url = next(
+            (r.get("url") for r in result.results
+             if isinstance(r, dict) and isinstance(r.get("url"), str) and r.get("url")),
+            "")
+        db.add(audit_row(
+            run.id, user.id, "browser.barrier_detected",
+            f"Browser access barrier detected: {barrier['kind']}"
+            + (f" at {barrier_url[:200]}" if barrier_url else "")))
     await db.commit()
     return {"mode": result.mode, "results": result.results,
-            "screenshot_paths": result.screenshot_paths}
+            "screenshot_paths": result.screenshot_paths,
+            "downloads": downloads, "cancelled": cancelled,
+            "barrier": barrier, "stopped": barrier is not None}
+
+
+@router.post("/security/runs/{run_id}/browser/cancel")
+async def cancel_browser(run_id: str, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """SG-0655 cancel for an in-flight browser run.
+
+    Owner-checked via _get_run (404 for another account). Cancels the
+    browser INVOCATION, not the run: run.status is unchanged and no
+    RunStore transition happens. Contract: 409 when no browser run is
+    in flight for this run (get_browser_live() is None — that covers
+    already-finished runs and download-only requests, which never set
+    the live flag). Idempotent while a run is in flight: a repeat
+    cancel returns the same 200. Sets the in-process flag (the route
+    reads it between download fetches, before the driver starts, and
+    synchronously when the driver returns) AND creates the on-disk
+    marker the driver polls at the top of each action iteration, then
+    records a durable browser.cancel_requested audit row. The current
+    action still finishes (up to its 30s/15s timeout) before the loop
+    breaks; partial results and screenshots are kept. A cancel that
+    arrives after the driver has returned is a 409, not a cancelled
+    response for a completed run (see run_browser).
+    """
+    run = await _get_run(db, user.id, run_id)
+    live = get_browser_live(run.id)
+    if live is None:
+        raise HTTPException(status_code=409, detail="No browser run is in flight for this run")
+    request_browser_cancel(run.id)
+    create_cancel_marker(_browser_profile_dir(run.id))
+    db.add(audit_row(
+        run.id, user.id, "browser.cancel_requested",
+        f"Browser run cancel requested ({live['mode']})"))
+    await db.commit()
+    return {"run_id": run.id, "cancelled_requested": True,
+            "browser_running": True}
+
+
+@router.get("/security/runs/{run_id}/downloads")
+async def list_run_downloads(run_id: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """List files saved by SG-0652 downloads for this run.
+
+    Owner-checked via _get_run (404 for another account). Entries carry
+    filename + size only — server-local paths are never leaked.
+    """
+    run = await _get_run(db, user.id, run_id)
+    downloads_dir = _downloads_dir(run.id)
+    entries: list[dict] = []
+    if downloads_dir.is_dir():
+        for path in sorted(downloads_dir.iterdir(), key=lambda p: p.name):
+            if path.is_file() and not path.is_symlink():
+                entries.append({"filename": path.name,
+                                "size_bytes": path.stat().st_size})
+    return {"run_id": run.id, "downloads": entries}
+
+
+@router.get("/security/runs/{run_id}/downloads/{filename}", response_class=FileResponse)
+async def serve_run_download(run_id: str, filename: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Serve one saved download, owner-checked only.
+
+    Served exactly like an owned upload original (files_routes): as
+    application/octet-stream with Cache-Control private, no-store and
+    X-Content-Type-Options nosniff — never sniffed, never public.
+    """
+    run = await _get_run(db, user.id, run_id)
+    path = _resolve_download(_downloads_dir(run.id), filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Download not found")
+    return FileResponse(
+        path, media_type="application/octet-stream", filename=path.name,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+# ------------------------------------------------- SG-0654 live view
+
+def _screenshots_dir(run_id: str) -> Path:
+    """Screenshots land under <profile_root>/<run.id>/screenshots/
+    (the driver writes them there per screenshot action)."""
+    return _browser_profile_dir(run_id) / "screenshots"
+
+
+def _list_screenshots(run_id: str) -> list[dict]:
+    """PNG screenshots on disk for a run, oldest first.
+
+    Entries carry filename + size + mtime + the same-origin serve URL
+    only — never a filesystem path, never extracted/typed text, never
+    a full page URL. Non-PNG files and symlinks are never listed.
+    """
+    shots_dir = _screenshots_dir(run_id)
+    entries: list[dict] = []
+    if shots_dir.is_dir():
+        for path in sorted(shots_dir.iterdir(), key=lambda p: p.stat().st_mtime):
+            if (path.is_file() and not path.is_symlink()
+                    and path.suffix.lower() == ".png"):
+                entries.append({
+                    "filename": path.name,
+                    "size_bytes": path.stat().st_size,
+                    "modified_at": datetime.fromtimestamp(
+                        path.stat().st_mtime, UTC).isoformat(),
+                    "url": (f"/api/security/runs/{run_id}/browser/"
+                            f"screenshots/{path.name}"),
+                })
+    return entries
+
+
+def _resolve_screenshot(screenshots_dir: Path, filename: str) -> Path | None:
+    """Resolve a requested screenshot filename inside the run's
+    screenshots dir, or None. Mirrors _resolve_download (bare name,
+    resolved parent, real file, not a symlink) plus a .png-only rule."""
+    if not filename or Path(filename).name != filename:
+        return None
+    if Path(filename).suffix.lower() != ".png":
+        return None
+    try:
+        root = screenshots_dir.resolve()
+        resolved = (screenshots_dir / filename).resolve()
+        if resolved.parent != root or not resolved.is_file() or resolved.is_symlink():
+            return None
+        return resolved
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+@router.get("/security/runs/{run_id}/browser/live")
+async def live_browser(run_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """SG-0654 snapshot live view for a browser run.
+
+    Owner-checked via _get_run (404 for another account). The driver
+    is synchronous with no per-action progress channel, so the honest
+    live slice is: an in-flight flag + mode + started_at from the
+    in-process registry, plus the PNG screenshots on disk as they
+    appear. No status gate beyond ownership — a pending run reports
+    an empty screenshot list. The payload never carries extracted or
+    typed text, results, or server paths.
+    """
+    run = await _get_run(db, user.id, run_id)
+    live = get_browser_live(run.id)
+    screenshots = _list_screenshots(run.id)
+    body = {
+        "run_id": run.id,
+        "status": run.status,
+        "browser_running": live is not None,
+        "mode": live["mode"] if live is not None else None,
+        "started_at": live["started_at"] if live is not None else None,
+        "screenshots": screenshots,
+        "latest_screenshot": screenshots[-1] if screenshots else None,
+    }
+    if live is not None:
+        # SG-0655: present only while a run is in flight, so the
+        # not-running shape (asserted exactly by the SG-0654 tests)
+        # is unchanged. True once a cancel has been requested, even
+        # if the driver is still finishing its current action.
+        body["cancel_requested"] = (
+            is_browser_cancel_requested(run.id)
+            or cancel_marker_exists(_browser_profile_dir(run.id)))
+    return body
+
+
+@router.get("/security/runs/{run_id}/browser/screenshots/{filename}",
+            response_class=FileResponse)
+async def serve_run_screenshot(run_id: str, filename: str,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Serve one live screenshot, owner-checked only.
+
+    Same-origin only, never a public URL: served as image/png with
+    Cache-Control private, no-store and X-Content-Type-Options
+    nosniff. Traversal / absolute / subdir / symlink / non-PNG names
+    are all 404.
+    """
+    run = await _get_run(db, user.id, run_id)
+    path = _resolve_screenshot(_screenshots_dir(run.id), filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return FileResponse(
+        path, media_type="image/png",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/security/runs/{run_id}/audit")

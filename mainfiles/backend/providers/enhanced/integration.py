@@ -11,7 +11,7 @@ from ...response_intelligence import analyze_request
 # Import existing Sangam components
 from .. import PROVIDERS, _resolve_model, registry, resolve_api_key
 from .. import stream_completion as original_stream_completion
-from ..base import ProviderStreamChunk
+from ..base import ProviderConfig, ProviderStreamChunk
 from .config import get_routing_config
 from .resilience import ResilienceManager
 from .strategies import EnhancedRouter, RoutingContext
@@ -135,7 +135,7 @@ async def enhanced_stream_completion(
         provider_class = registry.get_provider_class(selected_provider_id)
         if not provider_class:
             # Fall back to LiteLLM provider
-            from ..providers.litellm_fallback import LiteLLMProvider
+            from ..litellm_fallback import LiteLLMProvider
             provider = LiteLLMProvider(selected_config or ProviderConfig(
                 provider_id=selected_provider_id, 
                 label=selected_provider_id, 
@@ -248,9 +248,10 @@ async def stream_completion(
     Drop-in replacement for the original stream_completion function
     Uses enhanced routing when available and beneficial
     """
-    return await enhanced_stream_completion(
+    async for chunk in enhanced_stream_completion(
         model_id, messages, db, temperature, max_tokens, reasoning_effort
-    )
+    ):
+        yield chunk
 
 
 # Enhanced version of stream_response_events that uses intelligent routing
@@ -367,7 +368,7 @@ async def enhanced_stream_response_events(
         
         provider_class = registry.get_provider_class(selected_provider_id)
         if not provider_class:
-            from ..providers.litellm_fallback import LiteLLMProvider
+            from ..litellm_fallback import LiteLLMProvider
             provider = LiteLLMProvider(selected_config or ProviderConfig(
                 provider_id=selected_provider_id, 
                 label=selected_provider_id, 
@@ -401,18 +402,18 @@ async def enhanced_stream_response_events(
                 yield event
         else:
             # Fall back to streaming completion and converting to events
-            from ....response_events import ResponseEventBuilder
-            
+            from ...response_events import ResponseEventBuilder
+
             builder = ResponseEventBuilder(
                 provider=selected_provider_id,
                 model=model_id,
                 message_id=message_id,
                 request_id=request_id,
             )
-            
+
             # Yield message start
             yield builder.message_start()
-            
+
             # Stream and convert chunks to events
             collected_text = ""
             async for chunk in provider.stream_completion(
@@ -425,16 +426,21 @@ async def enhanced_stream_response_events(
             ):
                 if isinstance(chunk, str):
                     collected_text += chunk
-                    # Yield text delta event
-                    yield builder.text_delta(chunk)
+                    # text_delta returns a list of events; yield each one.
+                    for event in builder.text_delta(chunk):
+                        yield event
                 elif isinstance(chunk, ProviderStreamChunk):
                     # Handle provider-specific chunks if needed
-                    if hasattr(chunk, 'text'):
+                    if chunk.text:
                         collected_text += chunk.text
-                        yield builder.text_delta(chunk.text)
-            
-            # Yield message finish
-            yield builder.message_finish(stop_reason=FinishReason.stop)
+                        for event in builder.text_delta(chunk.text):
+                            yield event
+
+            # Close the open text block, then end the message.
+            text_end = builder.text_end()
+            if text_end is not None:
+                yield text_end
+            yield builder.message_end(finish_reason=FinishReason.STOP)
             
     except Exception:
         # Fall back to original implementation on any error
@@ -459,7 +465,8 @@ async def stream_response_events(
     """
     Wrapper for enhanced_stream_response_events to match the original interface.
     """
-    return await enhanced_stream_response_events(
+    async for event in enhanced_stream_response_events(
         model_id, messages, db, temperature, max_tokens, reasoning_effort,
         message_id, request_id
-    )
+    ):
+        yield event

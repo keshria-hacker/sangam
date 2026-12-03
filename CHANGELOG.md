@@ -17,8 +17,11 @@
 - Local and hosted model lists refresh concurrently. Mistral uses published context limits and hides archived and non-chat entries.
 - Mistral Small 4, Medium 3.5 and Large 4 use their model-specific Tune controls and stream native thinking and reply text. At temperature zero, top-p uses 1 or Auto.
 - Groq GPT-OSS 20B and 120B use model-specific Tune controls and native text replies. Usage comes from the provider stream.
+- Chat no longer offers reasoning-effort choices for a model that only advertises reasoning without listing its effort levels, and the server drops any such unmapped effort before sending it to the provider, so Think is unavailable for those models instead of sending a made-up effort. Models with published effort choices are unaffected.
+- Agent and Council are only offered for models that support tool calling, and switching to a model that does not returns the composer to Chat; the server also refuses an Agent run for such a model before it starts. Tune in Agent and Council now states the fixed settings that actually run instead of saying the mode uses its own settings, and the Default max steps setting now controls how many tool steps an Agent run takes (up to 15).
 - Chat explains when Think or Research is unavailable. Additional Chat supports keyboard commands for those modes and for opening Code while keeping its draft.
 - Chat distinguishes a provider rate limit from an API quota or billing limit and shows a supplied retry delay. Compare also keeps upstream account details out of these messages.
+- A browser run in flight can be cancelled from the Runs centre: the Cancel button stops the run after the current action, keeps the partial results and screenshots, and reports the run as cancelled while the run itself stays executed; a later browser run starts a fresh action list.
 - Chat previews the data categories sent to the selected provider. A model change during routing keeps the draft and attachment.
 - Tool selection uses the submitted message, and models can invoke only tools offered for the reply.
 - Both Chat composers can restrict the next reply to available calculator and chart tools with web search controlled separately. Draft recovery, retry and regeneration keep both choices.
@@ -26,6 +29,7 @@
 - History keeps the last confirmed results when a refresh fails and offers a keyboard-accessible retry for both the main list and filtered searches.
 - History can load older conversations in the main list, archives and filtered searches after the first 100 results.
 - Streaming code keeps its selection and horizontal reading position. Final formatting preserves focus and scroll.
+- Wide inline equations in rich replies scroll by keyboard at narrow widths and carry an equation-specific name, and each Copy LaTeX button names its own equation and copies that equation's source.
 - Streamed chart controls, source previews and tool details keep their state when the reply finishes. Tool activity shows each call's input and outcome.
 - Inspector shows an interrupted reply’s status, keeps completed reply timing consistent after reload, and returns keyboard focus to the selected reply’s More button.
 - Opted-in Usage shows observed Chat stream gaps and counts visible reply updates that take at least 16 ms.
@@ -69,6 +73,13 @@
 - Sandboxed Design previews display linked local stylesheets, classic scripts and images, including image and font references inside stylesheets. They also work when the session cookie is unavailable. Download HTML saves the exact original file.
 - Documents and Artifacts flow diagrams have a keyboard-accessible text view of their nodes and connections.
 - Design restores the account's last completed preview, keeps preview files out of the browser cache and downloads the original HTML. A local frontend on a different port can open the signed-in preview after login.
+- Generated Design projects belong to the account that created them: previews, downloads, and linked assets are served only to that account, and a Code Agent write or read of another account's design is denied. Designs created before ownership stay readable by any signed-in account until the first account claims one explicitly or generates into it, and the Design workspace says plainly when a design belongs to another account.
+- A read-only inventory now reports how many legacy uploads, attachments, generated media and Design projects have a known, inferable or unknown owner, and a reversible migration plan is recorded for them; no historic file or record is changed by the inventory.
+- Security allowlist, run and scope-check inputs show an unsaved-change indicator on their tab and warn before closing; a successful save clears only its own form, and a failed save keeps the typed text. A Media tab warns before closing while its job is still running after submission, and closing never cancels that job; a Workflows tab warns while a run request is in flight.
+- A security browser run now stops when it hits a login, CAPTCHA, or access-denied page instead of carrying on: the run reports the barrier and hands off to the user, and the event is recorded in the run audit. It never tries to log in, bypass the challenge, or retry past it.
+- A security browser run can now download authorized files: every navigate and download address is checked against the allowlist before anything runs, downloads are saved server-side under the run (25 MB per file, documents/images/audio only — no executables, scripts, or archives), and saved files are listed and served only to the account that owns the run.
+- While a security browser run is in flight, the Runs centre shows a live badge and the latest browser screenshot, refreshed by its normal poll. The live view shows only that a browser run is running, which mode it is in, and screenshots as they appear — never the page text, typed text, or current address. Screenshots are visible only to the account that owns the run.
+- A Media tab announces when a job succeeds, fails, or awaits approval, naming the job and its kind in both the status region and a toast, and a list refresh keeps keyboard focus on the same job.
 
 - Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.
 - Activity confirms bulk pruning and named artifact deletion. A failed prune keeps the open preview, and closing during a submitted delete warns that the request can continue.
@@ -113,6 +124,7 @@
 ### Routing, connected services and model comparison
 
 - Routing rules can be edited and reordered with the keyboard. The new priority applies immediately while Settings saves it.
+- The unused enhanced provider-routing prototype's LiteLLM fallback, stream wrappers, event conversion and saved-config reload are fixed, and the prototype now defaults to disabled; it is still not connected to Chat, so Chat routing behaviour is unchanged.
 - Connected Services offers retryable loading and disconnect actions. Gateway configuration keeps later endpoint and key edits when a submitted save finishes.
 - Compare preserves the prompt after an interrupted stream and makes model provider labels visible in the pickers. A submitted Arena vote can retry as the same vote.
 - Compare lists which providers receive the prompt and retains earlier model entries after a partial refresh.

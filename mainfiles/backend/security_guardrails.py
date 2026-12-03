@@ -34,9 +34,11 @@ import shutil
 import socket
 import subprocess
 import urllib.request
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO, Callable
 from urllib.parse import urlparse
 
 from sqlalchemy import DateTime, ForeignKey, String, Text
@@ -293,6 +295,291 @@ def run_passive_recon(target: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         out["sections"]["dns"] = {"ok": False, "error": str(exc)[:500]}
     return out
+
+
+# ------------------------------------------------- downloads (SG-0652)
+#
+# Authorized browser downloads: the route is the authoritative gate
+# (every navigate/download URL is validated before anything runs);
+# this module holds the pure validator and the server-side fetcher.
+# The driver (browser_driver.mjs) is never involved: download actions
+# are handled here, never forwarded to it. No download ever lands on
+# an arbitrary local path — the destination is always
+# <profile_root>/<run.id>/downloads/ and the file is served only to
+# the run owner (see api_routes/security_routes.py).
+
+# Save-time extension -> allowed Content-Type gate. This is the ONLY
+# extension set for downloads: it deliberately does NOT reuse the
+# script-bearing upload set (no html/js/py/php/sh, no svg, no
+# archives, no executables) — see ARCHITECTURE.md §6.7.
+DOWNLOAD_ALLOWED_TYPES: dict[str, frozenset[str]] = {
+    "pdf": frozenset({"application/pdf"}),
+    "txt": frozenset({"text/plain"}),
+    "csv": frozenset({"text/csv"}),
+    "json": frozenset({"application/json"}),
+    "md": frozenset({"text/markdown"}),
+    "xml": frozenset({"application/xml", "text/xml"}),
+    "png": frozenset({"image/png"}),
+    "jpg": frozenset({"image/jpeg"}),
+    "jpeg": frozenset({"image/jpeg"}),
+    "gif": frozenset({"image/gif"}),
+    "webp": frozenset({"image/webp"}),
+    "mp3": frozenset({"audio/mpeg"}),
+    "wav": frozenset({"audio/wav", "audio/x-wav"}),
+    "ogg": frozenset({"audio/ogg"}),
+}
+DOWNLOAD_MAX_REDIRECTS = 5
+DOWNLOAD_CHUNK_SIZE = 65536
+_FILENAME_BAD_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+# MIME types the magic sniff must never let through, whatever the
+# extension or the declared Content-Type claims: markup, scripts,
+# executables and archives (type-confusion / polyglot smuggling).
+_DOWNLOAD_MAGIC_BLOCKED = frozenset({
+    "text/html", "application/xhtml+xml", "image/svg+xml",
+    "application/javascript", "text/javascript",
+    "text/x-python", "text/x-shellscript", "application/x-sh",
+    "application/x-executable", "application/x-dosexec",
+    "application/x-msdos-program", "application/x-sharedlib",
+    "application/zip", "application/x-tar", "application/gzip",
+    "application/x-gzip", "application/x-7z-compressed",
+    "application/x-rar-compressed",
+})
+
+
+def validate_download_url(url: str, allowlist: list[str]) -> str:
+    """Validate one URL for a browser navigate/download.
+
+    Raises ValueError on the first failure: scheme must be http/https,
+    no username/password in the URL, non-empty host, and the host must
+    match the allowlist via check_scope. check_scope alone cannot see
+    the scheme (ftp:// on an allowlisted host would pass it) or the
+    port, so the scheme rule here is what blocks ftp:// and friends;
+    ports are invisible to check_scope — recorded as a gap, not fixed
+    here. Returns the URL unchanged on success.
+    """
+    raw = (url or "").strip()
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError(f"download URL scheme must be http or https: {raw[:200]}")
+    if parsed.username or parsed.password:
+        raise ValueError("download URL must not contain credentials")
+    if not parsed.hostname:
+        raise ValueError("download URL must contain a host")
+    if not check_scope(raw, allowlist):
+        raise ValueError(f"download URL host is out of scope: {parsed.hostname}")
+    return raw
+
+
+def sanitize_download_filename(name: str) -> str:
+    """Sanitise a download filename: basename only, safe chars, and an
+    allowlisted extension. Raises ValueError when unusable (empty, a
+    bare dot-name, no extension, or a disallowed extension)."""
+    base = Path(name or "").name
+    if not base or base in (".", ".."):
+        raise ValueError("download filename is empty")
+    safe = _FILENAME_BAD_CHARS.sub("_", base).lstrip(".")
+    if not safe or safe in (".", ".."):
+        raise ValueError("download filename is empty after sanitising")
+    ext = safe.rsplit(".", 1)[-1].lower() if "." in safe else ""
+    if ext not in DOWNLOAD_ALLOWED_TYPES:
+        raise ValueError(f"download extension not allowed: .{ext or '(none)'}")
+    return safe
+
+
+def _download_filename(url: str, headers: dict) -> str:
+    """Filename for a download: the URL path basename first, falling
+    back to a Content-Disposition filename when the path carries none.
+    Both go through sanitize_download_filename (allowlisted extension
+    required either way)."""
+    path_name = Path(urlparse(url).path).name
+    if path_name:
+        try:
+            return sanitize_download_filename(path_name)
+        except ValueError:
+            pass  # no usable extension in the path: try Content-Disposition
+    disposition = str(headers.get("content-disposition") or "")
+    match = re.search(r"filename\*?=(?:UTF-8''|\"?)([^\";]+)", disposition,
+                      flags=re.IGNORECASE)
+    if match:
+        return sanitize_download_filename(match.group(1).strip().strip("\""))
+    raise ValueError("download URL carries no filename")
+
+
+class _DownloadRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-run validate_download_url on every redirect hop, and stop
+    after DOWNLOAD_MAX_REDIRECTS hops."""
+
+    def __init__(self, patterns: list[str]):
+        self._patterns = list(patterns)
+        self._hops = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._hops += 1
+        if self._hops > DOWNLOAD_MAX_REDIRECTS:
+            raise ValueError(
+                f"download redirected more than {DOWNLOAD_MAX_REDIRECTS} times")
+        validate_download_url(newurl, self._patterns)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _default_download_fetch(url: str, patterns: list[str]):
+    """Production fetcher: urllib with the re-validating redirect
+    handler. Returns (headers, body) — headers lower-cased, body a
+    file-like object the caller must close. The URL itself was already
+    validated by fetch_download; every redirect hop is validated here.
+    """
+    opener = urllib.request.build_opener(_DownloadRedirectHandler(patterns))
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Sangam-Browser-Download/1.0"})
+    resp = opener.open(req, timeout=30.0)  # noqa: S310 — allowlisted URL only
+    headers = {str(k).lower(): v for k, v in resp.headers.items()}
+    return headers, resp
+
+
+# Injectable fetcher: tests replace this; production uses the default.
+# Protocol: fetcher(url, patterns) -> (headers dict, body). The body is
+# a file-like object with .read(n) or an iterable of bytes chunks.
+DOWNLOAD_FETCHERS: dict[str, object] = {
+    "download": _default_download_fetch,
+}
+
+
+_download_magic = None
+
+
+def _magic_blocked(path: Path) -> str | None:
+    """Magic-sniff a saved file; return the detected MIME type when it
+    is one of the blocked types, else None. Tries api_routes/common.py
+    _get_magic() first, then a direct python-magic import: _get_magic()
+    never returns an instance today (its lazy-init guard returns early
+    while MAGIC_AVAILABLE is False, which is also its initial state —
+    pre-existing, out of scope here since upload validation depends on
+    its current behaviour). Degrades to None when neither is available
+    (extension + Content-Type gates still apply)."""
+    global _download_magic
+    try:
+        from .api_routes.common import _get_magic
+        magic = _get_magic()
+        if magic is not None:
+            detected = str(magic.from_file(str(path)) or "").split(";")[0].strip().lower()
+            return detected if detected in _DOWNLOAD_MAGIC_BLOCKED else None
+    except Exception:  # noqa: BLE001 — magic is a best-effort sniff
+        pass
+    try:
+        if _download_magic is None:
+            import magic as _magic_mod
+            _download_magic = _magic_mod.Magic(mime=True)
+        detected = str(_download_magic.from_file(str(path)) or "").split(";")[0].strip().lower()
+        return detected if detected in _DOWNLOAD_MAGIC_BLOCKED else None
+    except Exception:  # noqa: BLE001 — magic is a best-effort sniff
+        return None
+
+
+def fetch_download(url: str, dest_dir: str | Path, patterns: list[str],
+                   max_bytes: int | None = None,
+                   fetcher: Callable[[str, list[str]], tuple[dict, BinaryIO | object]] | None = None) -> dict:
+    """Fetch one allowlisted URL into dest_dir under the SG-0652 gates.
+
+    Validates the URL, then: Content-Length pre-check aborts an
+    oversize file before any bytes are read; the body is streamed in
+    64 KiB chunks and aborted over ``max_bytes`` (default
+    settings.MAX_UPLOAD_SIZE_MB, 25 MiB); the declared Content-Type,
+    when present, must match the extension's allowlist; a magic sniff
+    rejects markup/script/executable/archive bytes whatever the
+    extension claims. Bytes land in a temp file and are atomically
+    renamed into place, so a rejected download never leaves a partial
+    file behind. Returns {"filename", "size_bytes", "content_type",
+    "source_url"}. Raises ValueError on every rejection.
+    """
+    from .config import settings  # lazy: avoids import-order coupling
+
+    if max_bytes is None:
+        max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    validate_download_url(url, patterns)
+    dest = Path(dest_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    # Extension gate runs BEFORE any fetch when the URL path carries a
+    # filename with an extension: a disallowed type (.exe/.js/...) is
+    # rejected without touching the network at all. A path with no
+    # extension defers to the Content-Disposition fallback after the
+    # fetch (see _download_filename).
+    path_name = Path(urlparse(url).path).name
+    pre_filename = (sanitize_download_filename(path_name)
+                    if path_name and "." in path_name else None)
+    fetch = fetcher or DOWNLOAD_FETCHERS["download"]  # type: ignore[operator]
+    raw_headers, body = fetch(url, list(patterns))  # type: ignore[operator]
+    headers = {str(k).lower(): v for k, v in dict(raw_headers).items()}
+    try:
+        declared = headers.get("content-length")
+        if declared is not None:
+            try:
+                declared_size = int(str(declared).strip())
+            except ValueError:
+                declared_size = None
+            if declared_size is not None and declared_size > max_bytes:
+                raise ValueError(
+                    f"download exceeds {max_bytes} byte cap "
+                    f"(Content-Length {declared_size})")
+        filename = pre_filename or _download_filename(url, headers)
+        content_type = str(headers.get("content-type") or "").split(";")[0].strip().lower()
+        allowed_mimes = DOWNLOAD_ALLOWED_TYPES[filename.rsplit(".", 1)[-1].lower()]
+        if content_type and content_type not in allowed_mimes:
+            raise ValueError(
+                f"download Content-Type {content_type} does not match "
+                f".{filename.rsplit('.', 1)[-1].lower()}")
+        tmp_path = dest / f".download-{uuid.uuid4().hex}.tmp"
+        size = 0
+        try:
+            with open(tmp_path, "wb") as fh:
+                if hasattr(body, "read"):
+                    while True:
+                        chunk = body.read(DOWNLOAD_CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise ValueError(
+                                f"download exceeds {max_bytes} byte cap")
+                        fh.write(chunk)
+                else:  # iterable of chunks
+                    for chunk in body:  # type: ignore[union-attr]
+                        if not chunk:
+                            continue
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise ValueError(
+                                f"download exceeds {max_bytes} byte cap")
+                        fh.write(chunk)
+        except ValueError:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        blocked = _magic_blocked(tmp_path)
+        if blocked is not None:
+            tmp_path.unlink(missing_ok=True)
+            raise ValueError(
+                f"download content detected as {blocked}, not allowed")
+        final = dest / filename
+        if final.exists():
+            stem, ext = filename.rsplit(".", 1)
+            n = 1
+            while (dest / f"{stem}_{n}.{ext}").exists():
+                n += 1
+            filename = f"{stem}_{n}.{ext}"
+            final = dest / filename
+        if final.resolve().parent != dest.resolve():
+            tmp_path.unlink(missing_ok=True)
+            raise ValueError("download destination escapes the downloads directory")
+        tmp_path.replace(final)
+        return {"filename": filename, "size_bytes": size,
+                "content_type": content_type or sorted(allowed_mimes)[0],
+                "source_url": url}
+    finally:
+        close = getattr(body, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:  # noqa: BLE001 — close failure is not a fetch failure
+                pass
 
 
 # ------------------------------------------------------ execution isolation
