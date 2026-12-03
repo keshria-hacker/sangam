@@ -5012,6 +5012,55 @@ def verify_analytics_leaderboard(page, url):
     print('PASS: Analytics leaderboard marks column headers and model row headers')
 
 
+def verify_analytics_activity_text_view(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
+    page.evaluate('''async (days) => {
+        const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
+        window.__activityDays = days;
+        window.fetch = async url => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
+            if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [], total_votes: 0}));
+            return new Response(JSON.stringify({enabled: true, days: 14, total_events: 0, per_day: window.__activityDays,
+                by_type: [], top_models: [], by_provider: [], stream_health: null,
+                summary: {messages: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0,
+                    first_text_samples: 0, duration_samples: 0}}));
+        };
+        await renderAnalyticsTab(document.querySelector('#analytics-test'));
+    }''', days)
+    bars = page.locator('#analytics-test .abar-row')
+    expect(bars).to_have_count(14)
+    summary = page.get_by_text('Read activity', exact=True)
+    expect(summary).to_be_visible()
+    # Keyboard-reachable: Tab from the Refresh button lands on the summary.
+    page.get_by_role('button', name='Refresh usage').press('Tab')
+    expect(summary).to_be_focused()
+    summary.press('Enter')
+    table = page.locator('#analytics-test .create-diagram-text table')
+    expect(table.get_by_role('columnheader', name='Day')).to_have_attribute('scope', 'col')
+    expect(table.get_by_role('columnheader', name='Requests')).to_have_attribute('scope', 'col')
+    rows = table.locator('tbody tr')
+    expect(rows).to_have_count(14)
+    for i, day in enumerate(days):
+        expect(rows.nth(i).get_by_role('rowheader', name=day['day'])).to_have_attribute('scope', 'row')
+        expect(rows.nth(i).locator('td')).to_have_text(str(day['count']))
+        # The table row matches the visual bar for the same day.
+        expect(bars.nth(i).locator('.abar-label')).to_have_text(day['day'][5:])
+        expect(bars.nth(i).locator('.abar-count')).to_have_text(str(day['count']))
+    print('PASS: Analytics Activity text view lists every day and count matching the bars')
+    # The view is rebuilt from the same data on refresh, so it cannot drift.
+    page.evaluate('''() => {
+        window.__activityDays = window.__activityDays.map((d, i) => i === 0 ? {...d, count: 99} : d);
+    }''')
+    page.get_by_role('button', name='Refresh usage').click()
+    page.get_by_text('Read activity', exact=True).press('Enter')
+    expect(page.locator('#analytics-test .abar-row').first.locator('.abar-count')).to_have_text('99')
+    expect(page.locator('#analytics-test .create-diagram-text table tbody tr').first.locator('td')).to_have_text('99')
+    print('PASS: Analytics Activity text view stays in sync with the bars after refresh')
+
+
 def verify_rich_workspace_previews(page, url):
     libraries = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
     if not all(path.is_file() for path in libraries):
@@ -8657,6 +8706,7 @@ def main():
             verify_chat_comparison_metadata(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_workspace_previews(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_and_team_rich_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_code_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
