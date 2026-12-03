@@ -202,6 +202,25 @@ async def delete_owned_upload(
         await db.execute(delete(NotebookSource).where(
             NotebookSource.user_id == user.id, NotebookSource.kind == "file", NotebookSource.ref == file_id,
         ))
+        # URL-ingested rows are joined to their notebook source via
+        # NotebookSource.file_id (ref holds the URL string, not the
+        # file id), so the kind="file" detach above never matches
+        # them. Delete the owner's URL sources backed by this file
+        # instead of leaving a dangling reference: the source's
+        # whole retrievable content was the ingested document, so
+        # clearing file_id would leave an "ingested" row with no
+        # text and a misleading retrieve note. The delete is scoped
+        # to the deleter's own sources (dedup is per-user, so
+        # another account's same-URL source has a different
+        # file_id); a source in another notebook of the same user
+        # reusing this file_id is detached too. ProjectWebpage
+        # links on the deleted sources cascade away (FK ondelete
+        # CASCADE, PRAGMA foreign_keys=ON). This runs only after
+        # chunk/unlink cleanup succeeded, so a 503 retry leaves
+        # the sources in place.
+        await db.execute(delete(NotebookSource).where(
+            NotebookSource.user_id == user.id, NotebookSource.kind == "url", NotebookSource.file_id == file_id,
+        ))
         await db.execute(delete(UploadedFile).where(*ownership, UploadedFile.deletion_pending.is_(True)))
         await db.commit()
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
