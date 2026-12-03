@@ -166,13 +166,64 @@ path resolving to `history/sangam.db`).
   notebook `NotebookSource`) is untouched.
 
 ### Phase 4 — Unknown rows: quarantine, not deletion (policy + code)
+
+**Delivered 2026-12-03 (SG-0094/SG-0147): operator CLI
+`mainfiles/backend/legacy_quarantine.py`, tests
+`tests/test_legacy_phase4_quarantine.py` (13 passed, incl. SHA-256
+non-mutation proof for the review).** There is deliberately no
+HTTP endpoint: removal deletes rows other accounts can still read,
+and there is no admin role in Sangam, so removal is an operator
+action run against a copy of the production database, never the
+live file (the tool refuses a path resolving to
+`history/sangam.db`).
+
 - Unknown rows (unreferenced generated-media blobs, ownerless
   uploads with no project link, disk files with no DB row) are
   **not** deleted and **not** assigned to a guessed owner.
+  "Unknown" is exactly the inventory's `unknown` class
+  (`total - known - inferable`) per category: files with no link
+  to an owned project, chats with no project or an ownerless
+  project, messages of unknown chats, blobs unreferenced or
+  referenced only by ownerless chats, ownerless media sidecars
+  and bytes with no sidecar, ownerless design rows and disk
+  directories with no row. Known and inferable rows never appear
+  in the review — including multi-owner files/blobs, which the
+  inventory calls inferable. One deliberate deviation: a blob
+  with a `chat_generated_media_ownership` row is never listed,
+  since it has a recorded owner and is no longer legacy-readable
+  (that shape arises when a chat is un-adopted after its blob was
+  claimed). Link rows are counted, not listed; provider keys are
+  out of scope.
 - They stay legacy-readable, are listed in a retention review
-  (modelled on `GET /privacy/archive-review`), and are only removed
-  by an explicit, reviewed, per-row operator action after a
-  retention period the operator sets. No auto-delete.
+  (modelled on `GET /privacy/archive-review`: one item per row
+  with id, label, creation time and review time, only due rows
+  eligible — but as a complete report over the whole database
+  with no cap), and are only removed by an explicit, reviewed,
+  per-row operator action after a retention period the operator
+  sets. Quarantine means listed in the report: the report is the
+  flag; there is no quarantine column, nothing is hidden, and no
+  ownership is changed. The retention clock is `created_at` +
+  the operator-set retention period (`--retention-days` is
+  required, no default — retention is a policy decision, not an
+  engineering default). A row with no timestamp (generated-media
+  blobs, bytes with no sidecar, disk dirs with no row, malformed
+  sidecars) can never age out and is listed as not eligible.
+- Removal (`remove` command) requires `--report` (the reviewed
+  review JSON), `--category`, `--row-id`, `--retention-days`
+  equal to the report's, and `--confirm`; it recomputes the
+  review and refuses unless the row was eligible in the reviewed
+  report and is still listed and eligible now. It runs as one
+  transaction with a `security_audit` row (action
+  `legacy.quarantine.remove`, pre-removal state) written first.
+  Removable: `uploaded_files` (row, plus disk bytes only inside
+  the review's `--uploads-dir`), `chats` (row plus its own
+  messages; referenced blobs survive as rows), and ownerless
+  media sidecars with a timestamp (sidecar plus same-stem
+  bytes). Never removable by this action: `messages` (with their
+  parent chat), `chat_generated_media` blobs, `design_projects`
+  rows and disk directories (design delete path), and anything
+  with no timestamp. No auto-delete; there is no rollback for
+  removal (recovery is the pre-run backup, §4).
 - Unreferenced `chat_generated_media` blobs may be pruned only via
   the existing `prune_generated_media` path, after the inventory
   confirms they are unreferenced.
