@@ -839,6 +839,40 @@ async def claim_chat_generated_media(
     return payload
 
 
+@router.post("/chats/{chat_id}/claim")
+async def claim_chat(
+    chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Claim a legacy (ownerless) chat for the signed-in account.
+
+    Legacy migration Phase 2, last category (SG-0094/SG-0147).
+    Mirrors ``POST /files/{id}/claim``: claiming a chat that is
+    effectively owned by another account — directly
+    (``Chat.owner_id``) or via its project (``Project.user_id``)
+    — returns 403 and never changes its owner; claiming your own
+    chat, or a legacy chat, returns its owner and whether it was
+    legacy before this call. A chat that does not exist returns
+    404. Only the claiming account's future access changes — after
+    the claim a chat with no project is listed, read and deleted
+    only by the claimer, via the existing ``visible_to`` / scope
+    checks; messages and their attachments inherit the chat owner
+    for access, as they already do, and a chat-generated-media
+    blob referenced only by the newly claimed chat becomes
+    claimable afterwards. The claim is recorded in the audit log
+    (``chat.claim``) as well as on the row itself. Nothing is
+    claimed implicitly by merely reading a chat.
+    """
+    from ..chat_ownership import claim_chat as claim_chat_row
+
+    record = await db.get(Chat, chat_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    claimed = await claim_chat_row(db, chat_id, current_user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+    return claimed
+
+
 class ChatInstructionsIn(BaseModel):
     instructions: str | None = Field(max_length=2000)
     expected_instructions: str | None = Field(max_length=2000)
