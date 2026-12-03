@@ -56,7 +56,11 @@ def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
     from .media_routes import _stored_media_file, load_media_attachment
     from ..voice import transcribe
 
-    attachment = load_media_attachment(media_id, user_id=user_id)
+    # Legacy-allowance (Phase 5): the audio belongs to this caller's
+    # own media job, so an ownerless sidecar stays transcribable
+    # here; a sidecar owned by another account still loads to
+    # nothing for this caller (see load_media_attachment).
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=False)
     if attachment is None or attachment.kind != "audio":
         raise RuntimeError("Audio media not found")
     path = _stored_media_file(attachment)

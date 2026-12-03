@@ -170,7 +170,11 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
             uploaded_audio = attachment
     assert uploaded_audio is not None
     legacy = save_media_file(samples, "installation.wav", "audio/wav")
-    assert reader.get(legacy.url, headers=reader_headers).content == samples
+    # Phase 5 enforcement: a legacy (ownerless) sidecar is no
+    # longer served on the unscoped bare URL to an unrelated
+    # account — the allowance is the chat attachment route, a
+    # media job's own audio (proven below), or a claim.
+    assert reader.get(legacy.url, headers=reader_headers).status_code == 404
 
     read_calls = []
 
@@ -193,6 +197,17 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
         rejected = _poll(reader, restricted.json()["id"], reader_headers)
         assert rejected["status"] == "failed" and rejected["error"] == "Audio media not found"
     assert read_calls == [(samples, "voice.wav"), (samples, "voice.wav")]
+
+    # Phase 5 legacy-allowance: the owner's own transcribe job can
+    # still use the legacy (ownerless) audio — the job belongs to
+    # the caller, so _transcribe_job_audio loads it with an
+    # explicit require_owner=False even though the bare URL above
+    # no longer serves it.
+    legacy_job = client.post("/api/media-jobs",
+                             json={"kind": "transcribe", "media_id": legacy.id},
+                             headers=owner_headers)
+    assert legacy_job.status_code == 202, legacy_job.text
+    assert _poll(client, legacy_job.json()["id"], owner_headers)["status"] == "succeeded"
 
     generated = client.post("/api/media-jobs", json={"kind": "tts", "text": "Fixture"}, headers=owner_headers)
     assert generated.status_code == 202, generated.text

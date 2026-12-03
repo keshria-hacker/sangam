@@ -541,11 +541,19 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
 
 /**
  * Static HTML for persisted msg.media attachments (MediaAttachment list).
+ *
+ * Legacy migration Phase 5 (SG-0094/SG-0147): the unscoped
+ * ``GET /media/{id}`` route is owner-required, so a stored image
+ * is fetched through the chat attachment route (which checks the
+ * caller can see the referencing message) whenever the caller
+ * passes that scoped ``path``; the bare ``/media/{id}`` URL is
+ * only the fallback for images rendered outside a message
+ * (composer chip, studio), where the bytes belong to the viewer.
  */
-export async function loadChatImage(image, id) {
+export async function loadChatImage(image, id, path) {
   if (!/^[a-f0-9]{12}$/.test(id)) return;
   try {
-    const blob = await (await apiFetch(`/media/${id}`)).blob();
+    const blob = await (await apiFetch(path || `/media/${id}`)).blob();
     if (!image.isConnected || !blob.type.startsWith('image/')) return;
     const url = URL.createObjectURL(blob);
     const release = () => URL.revokeObjectURL(url);
@@ -623,10 +631,16 @@ function wireInlineChatAudio(item, media, chatId, messageId) {
   });
 }
 
-export function mediaHtml(msg) {
+export function mediaHtml(msg, { chatId, messageId } = {}) {
   if (!msg.media || msg.media.length === 0) return "";
+  // Phase 5: stored media in a message is served through the
+  // chat attachment route (chat-scoped; legacy rows stay
+  // reachable there), not the unscoped /media/{id} URL, which
+  // is owner-required now. Non-stored URLs are left untouched.
+  const scopedPath = (id) => (validId(chatId) && validId(messageId) && /^[a-f0-9]{12}$/.test(id || '')
+    ? `/chats/${chatId}/messages/${messageId}/attachments/${id}` : null);
   return '<div class="msg-media">' + msg.media.map((m) => {
-    const url = escapeHtml(m.url || "");
+    const url = escapeHtml(scopedPath(m.id) || m.url || "");
     const label = escapeHtml(m.filename || m.kind);
     if (m.generated === true) {
       if (m.kind === 'audio') return `<div class="media-item generated-chat-audio">
@@ -821,7 +835,7 @@ function buildMessageNode(msg, {
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content" aria-live="polite">${escapeHtml(msg.content)}</div>
-        ${mediaHtml(msg)}
+        ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
           <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
@@ -850,7 +864,10 @@ function buildMessageNode(msg, {
     const labels = labelMarkup(msg.labels);
     if (labels) node.querySelector('.msg-body')?.insertAdjacentHTML('beforeend', labels);
     for (const image of node.querySelectorAll('img[data-chat-image-id]')) {
-      loadChatImage(image, image.dataset.chatImageId);
+      const id = image.dataset.chatImageId;
+      const scoped = validId(chatId) && validId(msg.id) && /^[a-f0-9]{12}$/.test(id || '')
+        ? `/chats/${chatId}/messages/${msg.id}/attachments/${id}` : null;
+      loadChatImage(image, id, scoped);
     }
 
     var editBtn = node.querySelector(".msg-edit-btn");
@@ -981,7 +998,7 @@ function buildMessageNode(msg, {
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}
       ${reloadArtifacts.length ? '<div class="msg-artifacts"></div>' : ''}
-      ${mediaHtml(msg)}
+      ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>

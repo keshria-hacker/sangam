@@ -1259,7 +1259,6 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/connectors/{name}/authorize` | Yes | OAuth authorize URL (Phase 5) |
 | GET | `/api/connectors/{name}/callback` | Yes | OAuth callback, token stored encrypted (Phase 5) |
 | DELETE | `/api/connectors/{name}` | Yes | Disconnect an OAuth connector (Phase 5) |
-| GET | `/api/system/backup` | Yes | Download backup zip (DB + uploads) (Phase 5) |
 | GET | `/api/security/allowlist` | Yes | List target allowlist (Batch 2) |
 | POST | `/api/security/allowlist` | Yes | Add allowlist target (Batch 2) |
 | DELETE | `/api/security/allowlist/{target_id}` | Yes | Remove allowlist target (Batch 2) |

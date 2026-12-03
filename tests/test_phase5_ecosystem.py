@@ -151,11 +151,13 @@ def test_versioned_api_alias_and_backup(tmp_path, monkeypatch):
     h = _auth(client)
     # /api/v1 mirrors /api for the same authenticated caller.
     assert client.get("/api/v1/workflows", headers=h).status_code == 200
+    # Legacy migration Phase 5 (SG-0094/SG-0147): the HTTP backup
+    # endpoint is removed — it exported the whole DB + uploads/
+    # to any authenticated user, bypassing per-file ownership,
+    # and there is no admin role to scope it to. Backup is the
+    # operator CLI (``python -m cli backup``), covered below.
     r = client.get("/api/system/backup", headers=h)
-    assert r.status_code == 200, r.text
-    assert r.headers["content-type"] == "application/zip"
-    with zipfile.ZipFile(__import__("io").BytesIO(r.content)) as zf:
-        assert "sangam.db" in zf.namelist()
+    assert r.status_code == 404, r.text
 
 
 def test_sdk_and_cli_backup_restore(tmp_path, monkeypatch):

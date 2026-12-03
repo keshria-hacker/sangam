@@ -215,13 +215,15 @@ def test_legacy_sidecar_with_bytes_claimed_by_first_account(client, tmp_path):
         bob_client, h_bob = _second_client(client, "bob_phase2_media")
         alice_id = _user_id("alice_phase2_media")
         bob_id = _user_id("bob_phase2_media")
-        # Before the claim the legacy media is servable by
-        # everyone (and loadable for chat attachment by no one
-        # under require_owner).
+        # Before the claim the legacy media is NOT servable on the
+        # unscoped bare URL (Phase 5 enforcement: serving defaults
+        # to owner-required, and a legacy sidecar has no owner) —
+        # it stays reachable only through a referencing message
+        # (chat attachment route) or by claiming it below.
         from backend.api_routes.media_routes import load_media_attachment
 
-        assert client.get(f"/api/media/{media_id}", headers=h_alice).status_code == 200
-        assert bob_client.get(f"/api/media/{media_id}", headers=h_bob).status_code == 200
+        assert client.get(f"/api/media/{media_id}", headers=h_alice).status_code == 404
+        assert bob_client.get(f"/api/media/{media_id}", headers=h_bob).status_code == 404
         assert load_media_attachment(media_id, user_id=alice_id,
                                      require_owner=True) is None
         # Alice claims it: 200, legacy True, owner recorded in
@@ -366,8 +368,13 @@ def test_claim_leaves_other_legacy_sidecars_untouched(client, tmp_path):
         assert r.status_code == 200, r.text
         assert _sidecar_json(first_id, tmp_path)["owner_id"] == _user_id("alice_phase2_media")
         # The second sidecar is still legacy: still ownerless,
-        # still servable by Bob, and has no audit row.
+        # still claimable by Bob (Phase 5: the unscoped bare URL
+        # no longer serves it — the allowance is the chat
+        # attachment route or a claim), and has no audit row.
         assert "owner_id" not in _sidecar_json(second_id, tmp_path)
         assert _claim_audit_rows(second_id) == []
-        assert bob_client.get(f"/api/media/{second_id}", headers=h_bob).status_code == 200
+        assert bob_client.get(f"/api/media/{second_id}", headers=h_bob).status_code == 404
+        r = bob_client.post(f"/api/media/{second_id}/claim", headers=h_bob)
+        assert r.status_code == 200, r.text
+        assert r.json()["legacy"] is True
         assert bob_client.get(f"/api/media/{first_id}", headers=h_bob).status_code == 404

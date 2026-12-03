@@ -80,7 +80,6 @@ from .api_routes.media_jobs_routes import (  # noqa: F401
     get_media_job,
     list_media_jobs,
 )
-from .api_routes.system_routes import download_backup  # noqa: F401
 from .api_routes.security_routes import (  # noqa: F401
     add_allowlist,
     add_finding,

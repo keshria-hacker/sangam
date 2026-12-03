@@ -795,7 +795,14 @@ async def get_chat_attachment(
     )
     if attachment is not None:
         if not attachment.get("generated"):
-            return media_file_response(attachment_id, user_id=current_user.id)
+            # Legacy-allowance (Phase 5): this route already proved
+            # the caller can see the message referencing this media
+            # (the _chat_scope query above), so an ownerless sidecar
+            # stays servable here — this is the scoped path that
+            # replaces the unscoped GET /media/{id} for legacy rows.
+            # A sidecar owned by another account still serves to
+            # no one but its owner (see load_media_attachment).
+            return media_file_response(attachment_id, user_id=current_user.id, require_owner=False)
         if attachment.get("url") == media_attachment_url(attachment_id):
             return media_file_response(attachment_id, user_id=current_user.id, require_owner=True)
     raise HTTPException(status_code=404, detail="Attachment not found in this message")
