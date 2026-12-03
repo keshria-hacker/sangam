@@ -7930,13 +7930,13 @@
     "feature_id": "SG-0652",
     "feature_name": "Download and organize authorized files.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "mainfiles/backend/security_guardrails.py", "tests/test_batch2_security.py", "tests/test_sg0652_browser_downloads.py"],
     "dependencies": [],
-    "decision": "The driver records screenshots. Authorized download handling and file organization are absent.",
+    "decision": "Server-side authorized downloads are implemented: the browser route validates every navigate/download URL (http/https, no credentials, allowlisted host) before anything runs, download actions are fetched server-side into <profile_root>/<run.id>/downloads/ with a 25 MB cap, extension/MIME allowlist and magic sniff, and saved files are listed/served owner-checked only as octet-stream with no-store + nosniff. The driver itself still cannot download, and click-triggered navigation/downloads are not pre-gated.",
     "acceptance": "Download and organize authorized files.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.", "2026-12-03: 21 new fake-driver/fake-fetcher checks (tests/test_sg0652_browser_downloads.py) prove the route gate, the server-side fetch, the size/type gates, owner-only list/serve, and the driver never receiving a download action; full isolated suite 1,906 passed / 101 skipped / 0 failed."],
+    "commits": ["273c70f"]
   },
   {
     "feature_id": "SG-0653",
