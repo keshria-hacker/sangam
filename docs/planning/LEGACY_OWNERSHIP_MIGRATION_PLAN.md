@@ -229,14 +229,96 @@ live file (the tool refuses a path resolving to
   confirms they are unreferenced.
 
 ### Phase 5 — Enforcement (last, after claim + adoption)
-- Only after Phases 2–4, tighten the split gates the audit found:
-  legacy original download/delete (today 404 for everyone),
-  `GET /system/backup` (today exports the whole DB + `uploads/`
-  to any authenticated user, bypassing per-file checks), and media
-  serving with `require_owner=False` by default.
-- Enforcement changes ship with the same two-account tests as the
-  claim endpoints, and with the legacy-allowance preserved for any
-  row that was never claimed or adopted.
+
+**Delivered 2026-12-03 (SG-0094/SG-0147): the split gates are
+tightened, with the legacy-allowance preserved for any row never
+claimed or adopted. Tests: `tests/test_legacy_phase5_enforcement.py`
+(8 passed, two-account fixtures following the claim-endpoint
+precedent); the full isolated suite is 2,007 passed / 104 skipped
+/ 0 failed.**
+
+Audit first — the exact gates, and what "tighten" means for each:
+
+- **Legacy original download/delete: already strict, no code
+  change.** `GET /files/{id}/download` and `DELETE /files/{id}`
+  (`api_routes/files_routes.py`) both require `owner_id ==
+  user.id`, so a legacy (ownerless) row returns 404 for every
+  account, and no other route serves `UploadedFile` original
+  bytes (the only other `FileResponse` sites are media, code-agent
+  artifacts and security-run downloads). "Tighten" here means the
+  legacy-allowance (list/preview via `UploadedFile.visible_to`)
+  never extends to original bytes — locked in by two-account
+  tests proving a legacy original is 404 to download and delete
+  for both accounts (row survives) while staying listable and
+  previewable by both.
+- **`GET /system/backup`: removed.** It exported the whole DB +
+  `uploads/` to any authenticated user, bypassing per-file checks.
+  Decision, recorded explicitly: admin-only is unimplementable
+  (no admin role exists in Sangam), and an owner-scoped export is
+  not feasible in a narrow slice (a whole-DB zip with correct
+  per-row filtering across every table plus uploads/media/blobs is
+  a large, leak-prone change). Following the Phase 3/4 precedent
+  (operations touching other accounts' data have no HTTP endpoint),
+  the route is deleted (`api_routes/system_routes.py` removed,
+  its `api.py` import removed, its `ARCHITECTURE.md` §13.2 row
+  removed); backup stays available as the operator CLI
+  (`python -m cli backup`, same zip format). Restore was already
+  CLI-only. The endpoint now returns 404, authenticated or not —
+  there is no route left to authenticate against.
+- **Media serving: defaults flipped to owner-required.**
+  `load_media_attachment` and `media_file_response`
+  (`api_routes/media_routes.py`) defaulted to
+  `require_owner=False`, so the unscoped `GET /media/{id}`
+  served legacy sidecars to any authenticated account that knew
+  a 12-hex id. Both now default to `require_owner=True`: an
+  owned sidecar serves only to its owner, and an ownerless
+  (legacy) sidecar serves to no one under the default. The
+  legacy-allowance lives ONLY in explicit `require_owner=False`
+  opt-ins at call sites that already prove a scope: the chat
+  attachment route (`chats_routes.py`, caller must see the
+  referencing message — this is the scoped path that replaces
+  the bare URL for legacy rows), `resolve_media_json` /
+  `media_content_parts` (media on a message in a chat the caller
+  can read), and a media job's own audio transcription
+  (`media_jobs_routes.py`, the job belongs to the caller).
+  `generated_tool_image` already passed `require_owner=True`
+  and is unchanged. The frontend renders message media through
+  the chat attachment route (`message_view.js`: `mediaHtml` now
+  takes the chat/message ids and serves stored media via the
+  scoped path; `loadChatImage` takes an optional scoped path),
+  so legacy images/audio in old messages keep rendering;
+  composer-chip and studio images keep the bare URL, which
+  still serves their (owned) bytes to the viewer.
+
+What did not change: no row deleted, quarantined, or re-owned;
+no guessed owners; claimed/adopted rows keep exactly their
+Phase 2/3 access (owned and claimed media stay owner-only on
+the bare URL); the Phase 4 quarantine review is untouched; the
+Phase 1 follow-up (owner delete leaving a dangling notebook
+`NotebookSource`) is untouched. Three pre-existing tests
+asserted the old legacy-open behaviour and were updated to the
+new contract as intended behaviour changes, not regressions:
+the Phase 2 media-claim tests (legacy sidecar no longer servable
+on the bare URL before its claim; the untouched-sidecar test now
+proves the second sidecar stayed legacy by claiming it), the
+media-jobs privacy test (an unrelated account now gets 404 on a
+legacy audio URL — plus a new proof that the owner's own
+transcribe job still uses that legacy audio), and the image-gen
+pipeline test (every production `generate_images` caller passes
+`owner_id`, so the test now generates owned and loads as the
+owner). The first full isolated run caught the last of these
+(`test_generate_images_saves_via_media_pipeline`); the re-run is
+green.
+
+Residual splits, deliberately out of this slice (the
+requirements stay Partially implemented): a legacy chat is still
+deletable by any authenticated account (`delete_chat` keys off
+`visible_to`); RAG retrieval still returns legacy file chunks
+to any account (the "RAG yes" leg of the `Message.file_ids`
+split); chat/project/memory exports still drop owner fields, so
+a re-imported legacy item becomes owned by the importer;
+`provider_keys` are still global; the single-owner-legacy
+decision (§5) is still open, pending Abhishek.
 
 ## 4. Safety checks and rollback
 
@@ -278,6 +360,11 @@ Before any Phase 2–5 run, on the production installation:
   re-imported legacy item becomes owned by the importer with its
   history erased. Decide whether exports should preserve provenance
   before Phase 2 ships.
-- **System backup**: `GET /system/backup` bypasses per-file
-  ownership. Decide whether it stays an admin-only operation or
-  gains per-file filtering before Phase 5.
+- **System backup**: `GET /system/backup` bypassed per-file
+  ownership. **Decided in Phase 5 (2026-12-03): the HTTP endpoint
+  is removed** — admin-only is unimplementable (no admin role)
+  and an owner-scoped export is not feasible in a narrow slice;
+  backup is the operator CLI (`python -m cli backup`). A future
+  owner-scoped export could reintroduce an HTTP backup, but it
+  needs per-row filtering across every table, not a zip of the
+  whole database.
