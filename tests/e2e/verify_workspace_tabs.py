@@ -4718,6 +4718,111 @@ def verify_streaming_evidence_view(page, url):
     print('PASS: streamed tools, citations and charts keep their view state through final rendering')
 
 
+def verify_reasoning_rewrite_finalisation(page, url):
+    # SG-0086 reasoning/rewrite finalisation: the live Thinking section used
+    # to vanish when the reply finalised (the final node never rebuilds it),
+    # and the Natural rewrite panel never got the final render pass. Drive a
+    # real runGeneration with reasoning frames, open the Thinking disclosure,
+    # finalise, and prove the section — content, open state, focus and its
+    # finalised table/math — survives; then rewrite and prove the rewrite
+    # panel's table and equation got the same final pass.
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: reasoning/rewrite finalisation fixture needs the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="owner" style="width:320px;max-width:100%">
+          <div data-chat-field="messages"></div>
+          <textarea data-chat-field="messageInput"></textarea>
+          <button data-chat-field="sendBtn">Send</button>
+          <button data-chat-field="stopBtn">Stop</button>
+        </div><div id="toastContainer"></div>''')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    inline_math = '+'.join(f'x_{{{index}}}' for index in range(28))
+    page.evaluate(r'''async (inlineMath) => {
+        const core = await import('/js/core/state.js');
+        const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+        core.setModels([{id:'fixture::reasoning', name:'Reasoning fixture', provider:'fixture'}]);
+        const state = core.createChatWorkspaceState();
+        const workspace = createChatWorkspace(state, () => document.getElementById('owner'), 'fixture');
+        workspace.initChatEvents();
+        state.setMessages([{role:'user', content:'Show the data and cite its source.'}]);
+        workspace.renderMessages();
+        let controller;
+        let sequence = 0;
+        const encoder = new TextEncoder();
+        window.reasoningFrame = (type, extra = {}) => {
+            const frame = JSON.stringify({type, sequence:sequence++, message_id:'000000000003', ...extra});
+            controller.enqueue(encoder.encode('event: response_event\ndata: ' + frame + '\n\n'));
+        };
+        window.finalizeReasoning = () => {
+            reasoningFrame('text_end');
+            reasoningFrame('message_end', {finish_reason:'stop'});
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+        };
+        const rewritten = 'Plain version.\n\n| Name | Value |\n| --- | --- |\n| Answer | 42 |\n| Question | 7 |\n\nA long inline equation $' + inlineMath + '$ ends it.\n';
+        window.fetch = async (url, options) => {
+            const path = new URL(url, location.href).pathname;
+            if (path.endsWith('/quality/humanize')) {
+                return new Response(JSON.stringify({rewritten, note:'Readability only.', changes:[]}),
+                    {status:200, headers:{'Content-Type':'application/json'}});
+            }
+            if (!path.endsWith('/chat/stream')) return new Response('[]');
+            return new Response(new ReadableStream({start(stream) {
+                controller = stream;
+                reasoningFrame('message_start');
+                reasoningFrame('reasoning_start');
+                reasoningFrame('reasoning_delta', {content:'Checked the **values**.\n\n| Name | Value |\n| --- | --- |\n| Answer | 42 |\n| Question | 7 |\n'});
+                reasoningFrame('reasoning_delta', {content:'\nA long inline equation $' + inlineMath + '$ follows.\n'});
+                reasoningFrame('reasoning_end');
+                reasoningFrame('text_start');
+                reasoningFrame('text_delta', {content:'The trend is upward.'});
+            }}));
+        };
+        window.reasoningJob = workspace.runGeneration({content:'Show the data and cite its source.', fileIds:[], regenerate:false});
+    }''', inline_math)
+    reasoning = page.locator('.msg-reasoning')
+    expect(reasoning).to_have_count(1)
+    expect(reasoning).to_contain_text('Checked the values')
+    thinking = reasoning.locator('summary')
+    thinking.press('Enter')
+    expect(reasoning.locator('details')).to_have_attribute('open', '')
+    expect(thinking).to_be_focused()
+    page.evaluate('async () => { finalizeReasoning(); await reasoningJob; }')
+    # The Thinking section survives finalisation with its state intact.
+    expect(reasoning).to_have_count(1)
+    expect(reasoning).to_contain_text('Checked the values')
+    expect(reasoning.locator('details')).to_have_attribute('open', '')
+    expect(thinking).to_be_focused()
+    # ... and its markdown got the final pass only a finished render gets:
+    # the label-like table gains row headers, the wide equation becomes a
+    # focusable scroll region at 320 pixels.
+    expect(reasoning.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
+    equation = reasoning.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
+    expect(equation).to_be_visible()
+    assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    print('PASS: streamed reasoning keeps its content, disclosure state and focus through final rendering, with its table and equation finalised')
+    # Natural rewrite: the rewritten text gets the same final pass, and the
+    # original reply stays untouched.
+    page.locator('.msg.assistant').get_by_role('button', name='More message actions').press('Enter')
+    page.locator('.msg.assistant').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
+    panel = page.locator('.msg-quality-panel')
+    expect(panel.locator('.assistant-response')).to_contain_text('Plain version.')
+    expect(panel.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
+    rewrite_equation = panel.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
+    expect(rewrite_equation).to_be_visible()
+    assert rewrite_equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    expect(panel.get_by_role('button', name='Copy rewrite')).to_be_visible()
+    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    print('PASS: a Natural rewrite panel finalises its table and equation without changing the original reply')
+
+
 def verify_compare_and_arena(page, url):
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
@@ -8415,6 +8520,7 @@ def main():
             verify_study_and_team_rich_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_code_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_evidence_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_reasoning_rewrite_finalisation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_stream_frame_measurements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_draft_storage(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_tool_selection(page, f'http://127.0.0.1:{server.server_port}/package.json')

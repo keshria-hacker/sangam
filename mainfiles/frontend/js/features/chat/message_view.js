@@ -418,7 +418,36 @@ export function replaceLiveReply(live, final) {
     });
     toolViews.push({ next, open, controls });
   }
+  // SG-0086 reasoning finalisation: the live Thinking section is the only
+  // evidence block the final node never rebuilds — buildMessageNode renders
+  // tool calls, citations and artifacts from the saved message, but the
+  // reasoning trace is ephemeral (not stored in message history), so the
+  // swap used to drop it whole: content, open/closed state, scroll and
+  // focus all vanished the moment the reply finalised. Transplant the live
+  // section like the chart pattern transplants live chart content below,
+  // then run the final render pass over its markdown: while streaming it
+  // only ever got syntax highlighting, so its tables, math and diagrams
+  // never received the row-header / scroll-region / text-view treatment
+  // the reply body gets in buildMessageNode. Finalising here — once, on
+  // complete content — is safe because the per-delta re-render in
+  // showReasoningInNode replaces the content wholesale. A reload still
+  // has no reasoning to show (nothing is persisted); only the in-session
+  // finalisation is preserved.
+  let reasoningView = null;
+  const liveReasoning = live.querySelector('.msg-reasoning');
+  if (liveReasoning && !final.querySelector('.msg-reasoning')) {
+    reasoningView = { section: liveReasoning, focused: liveReasoning.contains(active) ? active : null };
+  }
   live.replaceWith(final);
+  if (reasoningView) {
+    const body = final.querySelector('.msg-body');
+    const ref = body?.querySelector('article.assistant-response');
+    if (body) body.insertBefore(reasoningView.section, ref || null);
+    else final.prepend(reasoningView.section);
+    const reasoningContent = reasoningView.section.querySelector('.msg-reasoning-content');
+    if (reasoningContent) finalizeMarkdownRender(reasoningContent);
+    reasoningView.focused?.focus({ preventScroll: true });
+  }
   for (const { next, view } of citationViews) restoreCitationInteraction(next, view);
   for (const { next, content, plot, left, focused } of chartViews) {
     next.replaceWith(content);
@@ -1221,6 +1250,14 @@ function buildMessageNode(msg, {
         + (changes ? `<p>What changed:</p><ul>${changes}</ul>` : '<p>No changes: the text was already plain.</p>')
         + `<button class="msg-action-btn quality-copy-btn" type="button"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy rewrite</button>`
         + `<p>The original message above is unchanged — copy the rewrite only if you want it.</p></div>`;
+      // SG-0086 rewrite finalisation: the rewritten text is a finished
+      // render, but it never got the final pass the reply body gets in
+      // buildMessageNode — its tables had no row headers or scroll
+      // regions, its wide equations had no focusable region or distinct
+      // Copy LaTeX name, and its diagrams had no text view. Run that
+      // pass once here, on the complete rewrite.
+      const rewriteArticle = panel.querySelector('.assistant-response');
+      if (rewriteArticle) finalizeMarkdownRender(rewriteArticle);
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
         navigator.clipboard.writeText(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });
