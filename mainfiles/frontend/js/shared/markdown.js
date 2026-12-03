@@ -630,6 +630,143 @@ function enhanceMath(container) {
 
 let diagramId = 0;
 
+// Mermaid flowchart text view (SG-0086 Gap 3). Saved flow diagrams in
+// artifact_preview.js expose nodes and labeled connections through a native
+// "Read diagram" disclosure; Mermaid diagrams in rich replies had only the
+// raw source, which forces a keyboard/screen-reader user to parse Mermaid
+// syntax. This parses the flowchart subset only — the one Mermaid type with
+// a node/edge structure analogous to the saved flow diagrams — and renders
+// the same Nodes + Connections wording as renderDiagramText, so the two
+// surfaces stay in parity. Anything else (sequence, class, state, ER,
+// gantt, pie, journey, mindmap, git graph, quadrant, timeline, sankey, or
+// an unparseable flowchart) returns null and the caller keeps the existing
+// "Diagram source" disclosure: no invented nodes, no empty list.
+const MERMAID_NODE_SHAPES = [
+  // Longest wrappers first: ([...]) stadium, ((...)) circle, [[...]]
+  // subroutine and [(...)] cylinder must win over [...] box / (...) round.
+  { re: /^\(\[(.*)\]\)$/, shape: 'round' },
+  { re: /^\(\((.*)\)\)$/, shape: 'round' },
+  { re: /^\[\[(.*)\]\]$/, shape: 'box' },
+  { re: /^\[\((.*)\)\]$/, shape: 'box' },
+  { re: /^\[(.*)\]$/, shape: 'box' },
+  { re: /^\{\{(.*)\}\}$/, shape: 'diamond' },
+  { re: /^\{(.*)\}$/, shape: 'diamond' },
+  { re: /^\((.*)\)$/, shape: 'round' },
+  { re: /^\[\/(.*)\/\]$/, shape: 'box' },
+  { re: /^\[\\(.*)\\\]$/, shape: 'box' },
+  { re: /^\[\/(.*)\\\]$/, shape: 'box' },
+  { re: /^\[\\(.*)\/\]$/, shape: 'box' },
+];
+
+function parseMermaidNode(part) {
+  const match = /^([A-Za-z0-9_]+)(.*)$/s.exec(part.trim());
+  if (!match) return null;
+  const [, id, rest] = match;
+  const shapeText = rest.trim();
+  if (!shapeText) return { id, label: id, shape: null };
+  for (const { re, shape } of MERMAID_NODE_SHAPES) {
+    const shapeMatch = re.exec(shapeText);
+    if (!shapeMatch) continue;
+    let label = shapeMatch[1].trim();
+    if (label.length >= 2 && label.startsWith('"') && label.endsWith('"')) {
+      label = label.slice(1, -1);
+    }
+    return { id, label: label || id, shape };
+  }
+  return null;
+}
+
+// Edge operators, longest labeled forms first: "-- label -->",
+// "-. label .->", "== label ==>", then the bare operators, with an
+// optional "|label|" suffix on any of them. A label never contains ">",
+// "[" or the operator's own dashes/dots/equals, so a bare "-->" between
+// two nodes can never be swallowed as a label spanning the middle node.
+// A line containing "&" joins is skipped whole: splitting it would
+// invent the wrong connections.
+const MERMAID_EDGE_RE = /(--\s*[^\s\-\[\]>][^-\n\[\]>]*?\s*-->|-\.\s*[^\s.\[\]>][^.\n\[\]>]*?\s*\.->|==\s*[^\s=\[\]>][^=\n\[\]>]*?\s*==>|-->|---|-\.->|==>)(?:\|([^|\n]*)\|)?/g;
+
+function mermaidEdgeLabel(operator, pipeLabel) {
+  if (pipeLabel !== undefined && pipeLabel.trim()) return pipeLabel.trim();
+  const labeled = /^(?:--|-\.|==)\s*(.*?)\s*(?:-->|\.->|==>)$/.exec(operator);
+  return labeled && labeled[1] ? labeled[1].trim() : '';
+}
+
+function parseMermaidFlowchart(source) {
+  const lines = String(source || '')
+    .split('\n')
+    .flatMap((line) => line.split(';'))
+    .map((line) => line.split('%%')[0].trim())
+    .filter(Boolean);
+  if (!lines.length || !/^(graph|flowchart)\b/.test(lines[0])) return null;
+  const nodes = new Map(); // id -> {label, shape}
+  const edges = []; // {from, to, label}
+  const remember = ({ id, label, shape }) => {
+    if (nodes.has(id)) {
+      const previous = nodes.get(id);
+      // A bare re-reference (label === id, no shape) keeps the earlier
+      // definition: it must not clobber a decision shape or a real label.
+      nodes.set(id, {
+        label: label === id ? previous.label : label,
+        shape: shape ?? previous.shape,
+      });
+    } else {
+      nodes.set(id, { label, shape: shape ?? 'box' });
+    }
+  };
+  const SKIP_LINE = /^(direction\s+(TD|TB|BT|RL|LR)|subgraph\b|end$|classDef\b|class\b|style\b|linkStyle\b|click\b|accTitle\b|accDescr\b)/;
+  for (const line of lines.slice(1)) {
+    if (SKIP_LINE.test(line) || line.includes('&')) continue;
+    const parts = [];
+    const operators = [];
+    let lastIndex = 0;
+    let match;
+    MERMAID_EDGE_RE.lastIndex = 0;
+    while ((match = MERMAID_EDGE_RE.exec(line)) !== null) {
+      parts.push(line.slice(lastIndex, match.index));
+      operators.push(mermaidEdgeLabel(match[1], match[2]));
+      lastIndex = match.index + match[0].length;
+    }
+    parts.push(line.slice(lastIndex));
+    const parsed = parts.map((part) => parseMermaidNode(part));
+    if (parsed.some((node) => node === null)) continue;
+    if (parsed.length === 1) {
+      remember(parsed[0]);
+    } else {
+      for (const node of parsed) remember(node);
+      for (let i = 0; i + 1 < parsed.length; i++) {
+        edges.push({ from: parsed[i].id, to: parsed[i + 1].id, label: operators[i] || '' });
+      }
+    }
+    if (nodes.size > 500 || edges.length > 800) return null;
+  }
+  if (!nodes.size) return null;
+  return { nodes, edges };
+}
+
+// Structured text view for one Mermaid flowchart source, or '' when the
+// source is not a parseable flowchart. Same wording as the saved flow
+// diagrams: full labels in the node list (decision nodes marked), the node
+// id in a connection when its label is longer than 80 characters.
+export function mermaidDiagramText(source) {
+  const parsed = parseMermaidFlowchart(source);
+  if (!parsed) return '';
+  const { nodes, edges } = parsed;
+  const nodeName = (id, label) => escapeHtml(label === id ? id : `${label} (${id})`);
+  const nodesList = Array.from(nodes, ([id, { label, shape }]) =>
+    `<li>${nodeName(id, label)}${shape === 'diamond' ? ', decision' : ''}</li>`
+  ).join('');
+  const describeEndpoint = (id) => {
+    const { label } = nodes.get(id);
+    return nodeName(id, label.length <= 80 ? label : id);
+  };
+  const connections = edges.map(({ from, to, label }) =>
+    `<li>From ${describeEndpoint(from)} to ${describeEndpoint(to)}${label ? `, ${escapeHtml(label)}` : ''}</li>`
+  ).join('');
+  return `<details class="create-diagram-text mermaid-diagram-text"><summary>Read diagram</summary>
+    <p>Nodes</p><ul>${nodesList}</ul>
+    ${connections ? `<p>Connections</p><ul>${connections}</ul>` : ''}</details>`;
+}
+
 export async function renderMermaidSvg(source) {
   if (!window.mermaid?.render || typeof DOMPurify === 'undefined') {
     throw new Error('Diagram preview is unavailable.');
@@ -657,6 +794,16 @@ function enhanceDiagrams(container) {
     pre.textContent = source;
     details.append(summary, pre);
     diagram.replaceChildren(details);
+    // Structured text view, derived from the same source as the preview so
+    // the two cannot drift apart. Flowcharts only: other Mermaid types keep
+    // the "Diagram source" disclosure above and no text view is rendered.
+    let textView = null;
+    const textHtml = mermaidDiagramText(source);
+    if (textHtml) {
+      const template = document.createElement('template');
+      template.innerHTML = textHtml;
+      textView = template.content.firstElementChild;
+    }
     const preview = document.createElement('div');
     preview.className = 'diagrams-preview';
     preview.hidden = true;
@@ -698,7 +845,7 @@ function enhanceDiagrams(container) {
     });
     button.setAttribute('aria-controls', preview.id);
     button.setAttribute('aria-expanded', 'false');
-    diagram.prepend(button, status, preview);
+    diagram.prepend(button, status, preview, ...(textView ? [textView] : []));
   }
 }
 

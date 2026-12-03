@@ -1219,7 +1219,7 @@ def verify_rich_chat_replies(page, url):
                 '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n| Question | =1+1 |\n\n'
                 '| # | Item |\n| --- | --- |\n| 1 | Apple |\n| 2 | Banana |\n\n'
                 '[See source](#cite-1)\n\n## Example\n\n```js\n' + code + '\n```\n\n'
-                '```mermaid\nflowchart LR\n A[Start] --> B[Review each section with the team] --> C[Finish]\n```\n\n'
+                '```mermaid\nflowchart LR\n A[Start] --> B{Review each section with the team}\n B -- Yes --> C[Finish]\n B -- No --> A\n D[Standalone note]\n```\n\n'
                 'Repeat[^source], missing[^missing], and a literal `[^source]`.\n\n'
                 '[^source]: A **formatted** note.\n'
                 '    With a continuation.\n')
@@ -1391,6 +1391,43 @@ def verify_rich_chat_replies(page, url):
     expect(diagram).to_be_visible()
     page.set_viewport_size(viewport)
     print('PASS: Markdown diagram preview retries in place and scrolls by keyboard at 320 pixels')
+    # Mermaid text view: same "Read diagram" pattern as the saved flow
+    # diagrams — Tab from the preview region reaches it, Enter exposes the
+    # nodes and labeled connections, Space closes it with focus intact.
+    diagram.press('Tab')
+    read_mermaid = diagram_group.get_by_text('Read diagram', exact=True)
+    expect(read_mermaid).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(diagram_group.get_by_text('Start (A)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('Review each section with the team (B), decision', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('Finish (C)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('Standalone note (D)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('From Start (A) to Review each section with the team (B)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('From Review each section with the team (B) to Finish (C), Yes', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('From Review each section with the team (B) to Start (A), No', exact=True)).to_be_visible()
+    page.keyboard.press('Space')
+    expect(diagram_group.get_by_text('From Start (A) to Review each section with the team (B)', exact=True)).to_be_hidden()
+    expect(read_mermaid).to_be_focused()
+    print('PASS: A Mermaid flowchart discloses nodes, decisions and labeled connections by keyboard, matching the flow diagram text view')
+    assert page.evaluate('''async () => {
+      const {mermaidDiagramText} = await import('/js/shared/markdown.js');
+      const flow = mermaidDiagramText('flowchart TD\\n  A[Start] --> B{Decide?}\\n  B -->|yes| C[Done]\\n  B -- no --> A\\n  subgraph Group\\n    D[Inside]\\n  end');
+      if (!flow.includes('Start (A)') || !flow.includes('Decide? (B), decision')
+        || !flow.includes('From Decide? (B) to Done (C), yes')
+        || !flow.includes('From Decide? (B) to Start (A), no')
+        || !flow.includes('Inside (D)')) return 'flowchart: ' + flow;
+      if (mermaidDiagramText('sequenceDiagram\\n  A->>B: hi') !== '') return 'sequence should have no text view';
+      if (mermaidDiagramText('classDiagram\\n  class Order') !== '') return 'class should have no text view';
+      if (mermaidDiagramText('not a diagram') !== '') return 'non-diagram should have no text view';
+      if (mermaidDiagramText('flowchart LR\\n  A --> B') === '') return 'simple flowchart missing';
+      const long = 'x'.repeat(100);
+      const bounded = mermaidDiagramText(`flowchart LR\\n  A[${long}] --> B[Short]`);
+      if (!bounded.includes(long + ' (A)')) return 'node list should keep the full label: ' + bounded;
+      if (!bounded.includes('From A to Short (B)')) return 'connection should use the id for a long label: ' + bounded;
+      if (bounded.includes('From ' + long)) return 'connection must not repeat the long label: ' + bounded;
+      return true;
+    }''') is True
+    print('PASS: Mermaid text views cover flowcharts only — decisions, pipe and dash labels, subgraphs — and stay silent for other diagram types')
     assert page.evaluate('''async () => {
       const {updateStreamMarkdown, renderMermaidSvg} = await import('/js/shared/markdown.js');
       const container = document.createElement('article');
@@ -2893,7 +2930,7 @@ def verify_diagram_drafts(page, url):
         with page.expect_request('**/diagrams/brands/apply'):
             body.get_by_role('button', name='Apply brand').click()
         expect(body).to_have_attribute('data-workspace-pending-action', '')
-        newest = 'flowchart LR\n  Newer --> Draft'
+        newest = 'flowchart LR\n  Newer --> Draft{Approve?}\n  Draft -- Yes --> Done\n  Draft -- No --> Newer'
         source.fill(newest)
         routes[0].fulfill(json={'mermaid': 'flowchart LR\n  Older --> Style'})
         expect(body).not_to_have_attribute('data-workspace-pending-action', '')
@@ -2903,6 +2940,23 @@ def verify_diagram_drafts(page, url):
         assert download.value.suggested_filename == 'diagram.mmd'
         assert download.value.path().read_text(encoding='utf-8') == newest
         expect(source).to_have_attribute('data-workspace-draft', 'false')
+        # Mermaid text view: the same "Read diagram" pattern as the saved flow
+        # diagrams, rebuilt from the edited source — the old nodes are gone,
+        # the decision and labeled connections are listed, and it opens and
+        # closes by keyboard with focus intact. It needs no Mermaid CDN: this
+        # check never loads it.
+        text_view = body.locator('.mermaid-diagram-text')
+        expect(text_view).to_contain_text('Approve? (Draft), decision')
+        expect(text_view).to_contain_text('From Approve? (Draft) to Done, Yes')
+        expect(text_view).not_to_contain_text('Preview')
+        read_diagram = text_view.get_by_text('Read diagram', exact=True)
+        read_diagram.press('Enter')
+        expect(text_view.get_by_text('From Newer to Approve? (Draft)', exact=True)).to_be_visible()
+        expect(text_view.get_by_text('From Approve? (Draft) to Newer, No', exact=True)).to_be_visible()
+        read_diagram.press('Space')
+        expect(text_view.get_by_text('From Newer to Approve? (Draft)', exact=True)).to_be_hidden()
+        expect(read_diagram).to_be_focused()
+        print('PASS: The Diagrams workspace lists Mermaid flowchart nodes, decisions and labeled connections, and the text view follows the edited source')
         body.get_by_text('Advanced: brand style').click()
         brand = body.get_by_role('textbox', name='Brand name')
         brand.fill('First brand')
