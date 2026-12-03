@@ -16,6 +16,8 @@ shared router AND registers the security tables with Base.metadata):
   POST   /security/runs/{run_id}/approve
   POST   /security/runs/{run_id}/phase
   POST   /security/runs/{run_id}/browser
+  GET    /security/runs/{run_id}/downloads
+  GET    /security/runs/{run_id}/downloads/{filename}
   GET    /security/runs/{run_id}/audit
   POST   /security/runs/{run_id}/findings
   GET    /security/runs/{run_id}/findings
@@ -41,6 +43,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,6 +52,7 @@ from ..auth import get_current_user
 from ..browser_agent import (
     BrowserActionError,
     BrowserDriverUnavailable,
+    BrowserResult,
     detect_access_barrier,
     run_browser_actions,
 )
@@ -71,11 +75,13 @@ from ..security_guardrails import (
     check_scope,
     docker_available,
     extract_host,
+    fetch_download,
     mirror_runstore,
     next_phase,
     run_isolated_command,
     run_passive_recon,
     severity_from_cvss,
+    validate_download_url,
 )
 from .common import router
 
@@ -540,6 +546,34 @@ async def advance_phase(run_id: str, payload: PhaseIn, db: AsyncSession = Depend
     return _run_out(run)
 
 
+def _browser_profile_dir(run_id: str) -> Path:
+    """Server-side profile dir for a run (SG-0652 downloads live under it)."""
+    root = Path(os.environ.get("SANGAM_BROWSER_PROFILE_ROOT", "")) \
+        or (Path.cwd() / ".sangam-browser-profiles")
+    return root / run_id
+
+
+def _downloads_dir(run_id: str) -> Path:
+    return _browser_profile_dir(run_id) / "downloads"
+
+
+def _resolve_download(downloads_dir: Path, filename: str) -> Path | None:
+    """Resolve a requested download filename inside the run's downloads
+    dir, or None. Same shape as files_routes._original_path: the name
+    must be a bare filename and the resolved path must stay under the
+    downloads dir, be a real file, and not be a symlink."""
+    if not filename or Path(filename).name != filename:
+        return None
+    try:
+        root = downloads_dir.resolve()
+        resolved = (downloads_dir / filename).resolve()
+        if resolved.parent != root or not resolved.is_file() or resolved.is_symlink():
+            return None
+        return resolved
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 @router.post("/security/runs/{run_id}/browser")
 async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
@@ -548,6 +582,15 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     mode="automation" needs browser_automation_approved on the run;
     mode="security-test" needs browser_security_approved. Either flag
     missing -> 403. Driver/engine missing -> 503, never fake results.
+
+    SG-0652: this route is the authoritative download gate. Every
+    navigate and download URL is validated (scheme, credentials, host,
+    allowlist) BEFORE anything runs — the first failure rejects the
+    whole request with 403. Download actions are then handled
+    server-side via fetch_download into <profile_root>/<run.id>/
+    downloads/ and are never forwarded to the driver; a fetch rejection
+    (oversize, disallowed type) is audited as browser.download_rejected
+    and the request fails with 422 before any driver action runs.
     """
     run = await _get_run(db, user.id, run_id)
     if run.status != "executed":
@@ -561,18 +604,59 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     patterns = await _patterns(db, user.id)
     if not check_scope(run.target, patterns):
         raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
-    profile_root = Path(os.environ.get("SANGAM_BROWSER_PROFILE_ROOT", "")) \
-        or (Path.cwd() / ".sangam-browser-profiles")
-    profile_dir = profile_root / run.id
-    try:
-        result = run_browser_actions(payload.mode, payload.actions, profile_dir)
-    except BrowserActionError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except BrowserDriverUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    # SG-0652 authoritative gate: every navigate/download URL is
+    # checked before anything runs; the first failure rejects all.
+    for i, action in enumerate(payload.actions):
+        if isinstance(action, dict) and action.get("action") in ("navigate", "download"):
+            try:
+                validate_download_url(str(action.get("url") or ""), patterns)
+            except ValueError as exc:
+                raise HTTPException(status_code=403,
+                                    detail=f"Action {i}: {exc}") from exc
+    profile_dir = _browser_profile_dir(run.id)
+    # SG-0652: downloads are fetched server-side, never via the driver.
+    downloads: list[dict] = []
+    driver_actions: list[dict] = []
+    for action in payload.actions:
+        if isinstance(action, dict) and action.get("action") == "download":
+            url = str(action.get("url") or "")
+            try:
+                saved = fetch_download(url, _downloads_dir(run.id), patterns)
+            except Exception as exc:  # noqa: BLE001 — any fetch failure rejects the download
+                db.add(audit_row(
+                    run.id, user.id, "browser.download_rejected",
+                    f"Download rejected: {url[:200]} — {exc}"[:200]))
+                await db.commit()
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            downloads.append({"filename": saved["filename"],
+                              "size_bytes": saved["size_bytes"],
+                              "source_url": saved["source_url"]})
+            db.add(audit_row(
+                run.id, user.id, "browser.download_saved",
+                f"Download saved: {saved['filename']} "
+                f"({saved['size_bytes']} bytes) from {url[:200]}"[:200]))
+        else:
+            driver_actions.append(action)
+    if downloads:
+        # Persist the download audit rows before the driver runs, so a
+        # later driver failure cannot roll them back.
+        await db.commit()
+    if driver_actions:
+        try:
+            result = run_browser_actions(payload.mode, driver_actions, profile_dir,
+                                         patterns=patterns)
+        except BrowserActionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except BrowserDriverUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    else:
+        # Download-only request: no driver needed at all.
+        result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[])
     db.add(audit_row(run.id, user.id, f"browser.{payload.mode}",
                      f"Browser actions: {len(result.results)}; "
-                     f"screenshots: {', '.join(result.screenshot_paths) or 'none'}",
+                     f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
+                     + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
+                        if downloads else ""),
                      poc_reference=json.dumps(result.results)[:2000]))
     # SG-0656: detection-only. A login / CAPTCHA / access-denied barrier
     # stops the run (no auto-retry, no bypass, no login attempt) and is
@@ -591,7 +675,46 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     await db.commit()
     return {"mode": result.mode, "results": result.results,
             "screenshot_paths": result.screenshot_paths,
+            "downloads": downloads,
             "barrier": barrier, "stopped": barrier is not None}
+
+
+@router.get("/security/runs/{run_id}/downloads")
+async def list_run_downloads(run_id: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """List files saved by SG-0652 downloads for this run.
+
+    Owner-checked via _get_run (404 for another account). Entries carry
+    filename + size only — server-local paths are never leaked.
+    """
+    run = await _get_run(db, user.id, run_id)
+    downloads_dir = _downloads_dir(run.id)
+    entries: list[dict] = []
+    if downloads_dir.is_dir():
+        for path in sorted(downloads_dir.iterdir(), key=lambda p: p.name):
+            if path.is_file() and not path.is_symlink():
+                entries.append({"filename": path.name,
+                                "size_bytes": path.stat().st_size})
+    return {"run_id": run.id, "downloads": entries}
+
+
+@router.get("/security/runs/{run_id}/downloads/{filename}", response_class=FileResponse)
+async def serve_run_download(run_id: str, filename: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Serve one saved download, owner-checked only.
+
+    Served exactly like an owned upload original (files_routes): as
+    application/octet-stream with Cache-Control private, no-store and
+    X-Content-Type-Options nosniff — never sniffed, never public.
+    """
+    run = await _get_run(db, user.id, run_id)
+    path = _resolve_download(_downloads_dir(run.id), filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Download not found")
+    return FileResponse(
+        path, media_type="application/octet-stream", filename=path.name,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/security/runs/{run_id}/audit")

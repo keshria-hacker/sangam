@@ -29,7 +29,11 @@ from pathlib import Path
 from typing import Callable
 
 MODES = ("automation", "security-test")
-ACTIONS = ("navigate", "click", "type", "extract", "screenshot")
+# SG-0652: "download" is a validated action shape ({action, url}) but
+# is NEVER forwarded to the driver — the route handles downloads
+# server-side via security_guardrails.fetch_download. run_browser_actions
+# raises if one ever reaches it (defence in depth).
+ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download")
 
 DRIVER_TIMEOUT_SECONDS = 120.0
 
@@ -51,6 +55,9 @@ _DENIED_MARKERS = ("access denied", "403 forbidden", "forbidden")
 _TIMEOUT_MARKERS = ("timeout", "timed out")
 
 
+from .security_guardrails import validate_download_url
+
+
 class BrowserDriverUnavailable(RuntimeError):
     """Node, the driver script, or the Playwright engine is missing."""
 
@@ -59,8 +66,16 @@ class BrowserActionError(ValueError):
     """An action list failed validation before anything ran."""
 
 
-def validate_actions(actions: object) -> list[dict]:
-    """Validate an action list. Raises BrowserActionError on bad input."""
+def validate_actions(actions: object, patterns: list[str] | None = None) -> list[dict]:
+    """Validate an action list. Raises BrowserActionError on bad input.
+
+    When ``patterns`` (the user's allowlist) is given, every navigate
+    and download URL is also validated against it via
+    validate_download_url — scheme, credentials, host, scope — so a
+    bad URL fails before anything runs. The route is the authoritative
+    gate and always passes patterns; direct callers without patterns
+    get shape validation only.
+    """
     if not isinstance(actions, list) or not actions:
         raise BrowserActionError("actions must be a non-empty list")
     if len(actions) > 50:
@@ -72,12 +87,17 @@ def validate_actions(actions: object) -> list[dict]:
         kind = action.get("action")
         if kind not in ACTIONS:
             raise BrowserActionError(f"action {i}: unknown action {kind!r}")
-        if kind in ("navigate",) and not action.get("url"):
-            raise BrowserActionError(f"action {i}: navigate needs url")
+        if kind in ("navigate", "download") and not action.get("url"):
+            raise BrowserActionError(f"action {i}: {kind} needs url")
         if kind in ("click", "type") and not action.get("selector"):
             raise BrowserActionError(f"action {i}: {kind} needs selector")
         if kind == "type" and "text" not in action:
             raise BrowserActionError(f"action {i}: type needs text")
+        if patterns is not None and kind in ("navigate", "download"):
+            try:
+                validate_download_url(str(action.get("url") or ""), patterns)
+            except ValueError as exc:
+                raise BrowserActionError(f"action {i}: {exc}") from exc
         clean.append({k: v for k, v in action.items()
                       if k in ("action", "url", "selector", "text", "name")})
     return clean
@@ -218,16 +238,24 @@ def _default_runner(payload: dict, driver: Path, timeout: float) -> dict:
 def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
                         driver_runner: Callable[[dict, Path, float], dict] | None = None,
                         driver: Path | None = None,
-                        timeout: float = DRIVER_TIMEOUT_SECONDS) -> BrowserResult:
+                        timeout: float = DRIVER_TIMEOUT_SECONDS,
+                        patterns: list[str] | None = None) -> BrowserResult:
     """Run a validated action list through the driver.
 
     ``driver_runner`` is the injection point for tests (a fake driver);
     production always uses the real Node driver. Every caller must log
     the returned actions + screenshot paths to the audit table.
+    ``patterns`` (allowlist) re-validates navigate URLs as defence in
+    depth — the route already did so. Download actions are never
+    forwarded to the driver: they are handled server-side by the route,
+    so one reaching here is rejected outright.
     """
     if mode not in MODES:
         raise BrowserActionError(f"Unknown browser mode {mode!r}; expected one of {MODES}")
-    clean = validate_actions(actions)
+    clean = validate_actions(actions, patterns=patterns)
+    if any(a["action"] == "download" for a in clean):
+        raise BrowserActionError(
+            "download actions are handled server-side and are never sent to the driver")
     profile = Path(profile_dir)
     profile.mkdir(parents=True, exist_ok=True)
     payload = {"actions": clean, "profileDir": str(profile)}
