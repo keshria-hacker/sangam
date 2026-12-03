@@ -209,6 +209,7 @@ export function renderDesignTab(bodyEl) {
       openBtn.disabled = true;
       downloadBtn.disabled = !(error instanceof RangeError);
       if (error instanceof RangeError) showPreviewStatus(error.message);
+      else if (error.status === 403) showPreviewStatus('This design belongs to another account. Sign in with the owning account or start a new design.');
       else showPreviewStatus(error.status === 404
         ? 'The preview file is missing. Use Refresh preview to try again.'
         : 'Could not check the preview. Use Refresh preview to try again.');
@@ -335,8 +336,10 @@ export function renderDesignTab(bodyEl) {
       if (signal.aborted || !frame.isConnected || requested !== projectId) return;
       downloadBlob(html, 'index.html');
       downloadStatus.textContent = 'HTML downloaded.';
-    } catch {
-      if (!signal.aborted && requested === projectId) downloadStatus.textContent = 'Could not download HTML. Try again.';
+    } catch (error) {
+      if (!signal.aborted && requested === projectId) downloadStatus.textContent = error?.status === 403
+        ? 'This design belongs to another account.'
+        : 'Could not download HTML. Try again.';
     } finally {
       if (downloadRequest === controller) {
         downloadRequest = null;

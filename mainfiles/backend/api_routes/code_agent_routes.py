@@ -117,17 +117,56 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     return StreamingResponse(_stream(), media_type="text/event-stream")
 
 
+@router.post("/designs/{project_id}/claim")
+async def claim_design(project_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Claim a legacy (ownerless) Design project for the signed-in account.
+
+    The project directory must already exist. Claiming a project that
+    already belongs to another account returns 403 and never changes
+    its owner; claiming your own project, or a legacy project, returns
+    its owner and whether it was legacy before this call. This is the
+    explicit migration path for designs created before ownership: no
+    historic file is rewritten and nothing is claimed implicitly by
+    merely reading a preview or download.
+    """
+    from fastapi import HTTPException
+
+    from ..design_ownership import claim_design_project, is_valid_design_project_id
+    if not is_valid_design_project_id(project_id):
+        raise HTTPException(status_code=400, detail="Bad project id")
+    from ..tools.builtin import _get_workspace_root
+    project = (_get_workspace_root() / "designs" / project_id).resolve()
+    if not project.is_dir():
+        raise HTTPException(status_code=404, detail="Design project not found")
+    claimed = await claim_design_project(db, project_id, user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Design belongs to another account")
+    return claimed
+
+
 @router.head("/designs/{project_id}/{filename:path}", include_in_schema=False)
 @router.get("/designs/{project_id}/{filename:path}")
 async def serve_design_file(project_id: str, filename: str, request: Request, preview: bool = False,
-                            inline_assets: bool = False):
-    """Serve a generated design file for the sandboxed preview iframe."""
+                            inline_assets: bool = False, db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """Serve a generated design file for the sandboxed preview iframe.
+
+    Authenticated and owner-scoped: a project with a recorded owner is
+    served only to that account (403 otherwise, for preview, download,
+    and every linked asset, which all go through this route). A legacy
+    project with no recorded owner stays readable by any authenticated
+    account, so designs created before ownership keep working.
+    """
     from fastapi import HTTPException
     # Keep a preview within the selected project, including resolved paths.
     if not project_id.replace("-", "").replace("_", "").isalnum():
         raise HTTPException(status_code=400, detail="Bad project id")
     if ".." in filename or filename.startswith("/"):
         raise HTTPException(status_code=400, detail="Bad filename")
+    from ..design_ownership import can_access_design
+    if not await can_access_design(db, project_id, user.id):
+        raise HTTPException(status_code=403, detail="Design belongs to another account")
     from ..tools.builtin import _get_workspace_root
     root = (_get_workspace_root() / "designs").resolve()
     project = root / project_id

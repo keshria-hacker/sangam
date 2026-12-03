@@ -1063,9 +1063,9 @@
     "observed_status": "Implemented",
     "evidence": ["mainfiles/frontend/js/features/create/hub.js", "mainfiles/frontend/js/features/runs/runs.js", "mainfiles/frontend/js/shared/artifact_preview.js", "tests/e2e/verify_workspace_tabs.py", "tests/e2e/verify_app_smoke.py"],
     "dependencies": [],
-    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. The Design sandbox embeds supported project assets with or without a session cookie. Download HTML preserves the saved entry file.",
+    "decision": "Documents provides editor and preview. Artifacts shows Markdown, code, diagrams and bar and line charts beside source. Diagrams export styled SVG and charts export CSV. HTML source stays inert in Artifacts. The Design sandbox embeds supported project assets with or without a session cookie. Download HTML preserves the saved entry file. Design previews, downloads, and linked assets are owner-scoped: a project with a recorded owner is served only to that account, while a legacy project with no ownership record stays readable by any authenticated account. A legacy project can be claimed explicitly, and a Code Agent write claims it for the writer.",
     "acceptance": "Provide interactive artifact previews alongside source-code or editor views when safely supported.",
-    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies linked Design assets with a session cookie and with bearer authentication across local hosts, the sandboxed popup, oversized preview recovery, and exact HTML download. Backend checks cover authentication, sandbox and cache headers, CSS asset scoping and byte limits."],
+    "tests": ["Chromium verifies source and previews, SVG export, inert HTML and a real Chat chart saved and reopened in Documents and Artifacts.", "2026-11-29: Chromium verifies linked Design assets with a session cookie and with bearer authentication across local hosts, the sandboxed popup, oversized preview recovery, and exact HTML download. Backend checks cover authentication, sandbox and cache headers, CSS asset scoping and byte limits.", "2026-12-03: Two-account API fixtures verify legacy Design reads, explicit claim, owner-only preview/download/assets with 403 for the other account, and Code Agent write-claim with a denied write and read by the other account. Chromium verifies the second account sees the owned Design as belonging to another account and the owner still opens it, across the frontend/API origin pair."],
     "commits": []
   },
   {
@@ -1243,9 +1243,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/api_routes/projects_routes.py", "tests/test_clarification.py"],
     "dependencies": [],
-    "decision": "Chat History, streaming, export, project membership and saved sources enforce project ownership. Newly created, streamed, branched and restored conversations record their account owner. Conversations retained after project deletion stay private to the former project owner. New file, image and audio uploads, Image Studio and image edits, media-job audio and images, graph images, Chat image tool output and saved memories have account-level checks. Legacy installation data and remaining deployment-level isolation are open.",
+    "decision": "Chat History, streaming, export, project membership and saved sources enforce project ownership. Newly created, streamed, branched and restored conversations record their account owner. Conversations retained after project deletion stay private to the former project owner. New file, image and audio uploads, Image Studio and image edits, media-job audio and images, graph images, Chat image tool output and saved memories have account-level checks. Design projects follow the same rule: generated designs are owner-scoped, legacy designs stay installation-readable until claimed, and a Code Agent write or read of another account's design is denied before any file is touched. Legacy installation data and remaining deployment-level isolation are open.",
     "acceptance": "Keep tab permissions and data boundaries consistent with project ownership.",
-    "tests": ["A two-account fixture checks project chat access across Chat, Knowledge and Notebook.", "2026-11-28: Two-account API fixtures cover new document downloads, hosted image access and saved-memory search, export and mutation.", "2026-11-29: Two-account fixtures check deleted-project conversations through Chat, History, search, export, branching and saved-memory recall.", "2026-11-29: A two-account fixture verifies direct, streamed, branched and imported conversation ownership and History dates.", "2026-11-29: Two-account image and audio fixtures check uploads, transcription, Image Studio, image edits, jobs and graph outputs."],
+    "tests": ["A two-account fixture checks project chat access across Chat, Knowledge and Notebook.", "2026-11-28: Two-account API fixtures cover new document downloads, hosted image access and saved-memory search, export and mutation.", "2026-11-29: Two-account fixtures check deleted-project conversations through Chat, History, search, export, branching and saved-memory recall.", "2026-11-29: A two-account fixture verifies direct, streamed, branched and imported conversation ownership and History dates.", "2026-11-29: Two-account image and audio fixtures check uploads, transcription, Image Studio, image edits, jobs and graph outputs.", "2026-12-03: Two-account API and Chromium fixtures cover Design ownership (see SG-0080)."],
     "commits": []
   },
   {
@@ -1927,9 +1927,9 @@
     "observed_status": "Partially implemented",
     "evidence": ["mainfiles/backend/main.py", "tests/integration/test_security.py"],
     "dependencies": [],
-    "decision": "API authentication and cross-origin policies have fixture coverage. Production deployment review remains open.",
+    "decision": "API authentication and cross-origin policies have fixture coverage. An owned Design is verified across a production-style frontend/API origin pair (different hosts and ports, bearer authentication, no session cookie) in the isolated Chromium smoke check. Hosted production deployment review remains open.",
     "acceptance": "Prevent insecure cross-origin exposure and unauthorized access to local application APIs.",
-    "tests": ["Evidence in test_security.py."],
+    "tests": ["Evidence in test_security.py.", "2026-12-03: Chromium smoke verifies an owned Design preview and download across the frontend/API origin pair, with a second account denied."],
     "commits": []
   },
   {

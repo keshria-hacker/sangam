@@ -649,7 +649,93 @@ def verify_design_without_preview_cookie(browser, frontend_url, backend_url, tok
     print(f'PASS: {scope} Design renders a sandboxed preview with bearer authentication and no session cookie', flush=True)
 
 
-def verify_design_previews(page, browser, frontend_url, backend_url):
+def _api_request(backend_url, path, token=None, method='GET', data=None):
+    request = urllib.request.Request(
+        backend_url + path,
+        method=method,
+        data=json.dumps(data).encode('utf-8') if data is not None else None,
+        headers={'Content-Type': 'application/json',
+                 **({'Authorization': f'Bearer {token}'} if token else {})},
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, db_path):
+    """Two-account Design ownership in the real app.
+
+    The signed-in owner claims the legacy fixture design, a second
+    account (inserted into the isolated smoke database, since the app
+    is single-registration) is denied the preview, download and direct
+    API reads with 403, and the owner can still open the now-owned
+    design. The frontend and API run on different ports, so this also
+    exercises the production-style origin pair for an owned design.
+    """
+    import secrets
+    import sqlite3
+    import uuid
+
+    status, body = _api_request(backend_url, '/api/designs/proj-browser-fixture/claim', token, method='POST', data={})
+    assert status == 200, f'Claim failed: {status} {body!r}'
+    assert json.loads(body)['legacy'] is True
+    snapshot = Path(db_path).parent
+    sys.path.insert(0, str(snapshot / 'mainfiles'))
+    try:
+        from backend.auth import _hash_password
+    finally:
+        sys.path.remove(str(snapshot / 'mainfiles'))
+    second = {'username': 'other-smoke-user', 'password': 'Other-Smoke-Password-123'}
+    salt = secrets.token_hex(16)
+    user_id = uuid.uuid4().hex[:12]
+    with sqlite3.connect(str(db_path), timeout=30) as connection:
+        connection.execute(
+            'INSERT INTO users (id, username, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+            (user_id, second['username'], salt, _hash_password(second['password'], salt),
+             '2026-12-03T00:00:00+00:00'),
+        )
+        connection.commit()
+    status, body = _api_request(backend_url, '/api/auth/login', None, method='POST', data=second)
+    assert status == 200, f'Second-account login failed: {status} {body!r}'
+    other_token = json.loads(body)['access_token']
+    status, _body = _api_request(backend_url, '/api/designs/proj-browser-fixture/index.html', other_token)
+    assert status == 403, f'Other account read expected 403, got {status}'
+    status, _body = _api_request(backend_url, '/api/designs/proj-browser-fixture/claim', other_token, method='POST', data={})
+    assert status == 403, f'Other account claim expected 403, got {status}'
+
+    context = browser.new_context(service_workers='block')
+    try:
+        context.add_init_script(f"""if (window === window.top) {{
+            localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});
+            localStorage.setItem('sangam-access-token', {json.dumps(other_token)});
+            localStorage.setItem('sangam:setup-done', '1');
+        }}""")
+        viewer = context.new_page()
+        viewer.route('**/*', lambda route: route.continue_() if route.request.url.startswith(
+            (frontend_url + '/', backend_url + '/')) else route.abort())
+        viewer.goto(frontend_url, wait_until='domcontentloaded')
+        expect(viewer.locator('#authOverlay')).to_be_hidden(timeout=15000)
+        design = open_fixture_design(viewer)
+        expect(design.locator('#dsPreviewStatus')).to_contain_text(
+            'This design belongs to another account', timeout=15000)
+        expect(design.get_by_role('button', name='Download HTML')).to_be_disabled()
+        expect(design.locator('iframe')).not_to_have_attribute('srcdoc', re.compile('Private Design fixture'))
+        print('PASS: a second account sees the owned Design as belonging to another account in the real app', flush=True)
+    finally:
+        context.close()
+
+    design = open_fixture_design(page)
+    prototype_heading = design.frame_locator('iframe').get_by_role('heading', name='Private Design fixture')
+    expect(prototype_heading).to_be_visible(timeout=15000)
+    page.locator('[data-tab-id="feat-create.design"]').press('Delete')
+    page.locator('#mainTab').click()
+    print('PASS: the owning account still opens its claimed Design after the second account is denied', flush=True)
+
+
+def verify_design_previews(page, browser, frontend_url, backend_url, db_path=None):
     with page.expect_response(lambda response: response.request.method == 'HEAD'
                               and response.url.endswith('/designs/proj-browser-fixture/index.html')) as preview_check:
         design = open_fixture_design(page)
@@ -671,10 +757,14 @@ def verify_design_previews(page, browser, frontend_url, backend_url):
     token = page.evaluate("localStorage.getItem('sangam-access-token')")
     for cross_host in (True, False):
         verify_design_without_preview_cookie(browser, frontend_url, backend_url, token, cross_host=cross_host)
+    if db_path is None:
+        print('SKIP: Design ownership browser check needs the isolated database path.', flush=True)
+    else:
+        verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, db_path)
 
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
-                media_only=False, share_only=False, design_only=False):
+                media_only=False, share_only=False, design_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -738,7 +828,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 assert not page_errors, page_errors
                 return
             if design_only:
-                verify_design_previews(page, browser, frontend_url, backend_url)
+                verify_design_previews(page, browser, frontend_url, backend_url, db_path=db_path)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -2528,7 +2618,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-tab-id="feat-work.code"]').press('Delete')
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             print('PASS: the Code wizard sends multiline fields to the real spec API and stages a selected task', flush=True)
-            verify_design_previews(page, browser, frontend_url, backend_url)
+            verify_design_previews(page, browser, frontend_url, backend_url, db_path=db_path)
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="analyze"]').press('Enter')
@@ -5135,7 +5225,7 @@ def main():
                         run_browser(frontend_url, backend_url, artifacts, visual=visual,
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
-                                    design_only=args.design_preview_only)
+                                    design_only=args.design_preview_only, db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
                                      or args.chat_share_only or args.design_preview_only)
                     if not focused_smoke:

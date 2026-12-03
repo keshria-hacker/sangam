@@ -698,6 +698,35 @@ async def run_agent(task: str, model_id: str, db: Any,
                     continue
                 if db is not None:
                     await transition_approval_row(db, approval_id, "approved")
+            # Design ownership: a project with a recorded owner may be
+            # read or written only by that account. Check before the
+            # tool runs so a denied write never touches the file, and
+            # claim a legacy project for the writer after a successful
+            # write. No owner in context (or no database) degrades to
+            # the legacy behaviour instead of breaking the run.
+            design_project_id = None
+            design_owner_id = None
+            if fname in ("read_file", "list_files", "write_file", "edit_file"):
+                from .auth import tool_owner_id as _tool_owner_id
+                from .design_ownership import (
+                    can_access_design as _can_access_design,
+                    claim_design_project as _claim_design_project,
+                    design_project_id_from_path as _design_project_id,
+                )
+                design_project_id = _design_project_id(fargs.get("path"))
+                design_owner_id = _tool_owner_id.get()
+                if design_project_id and design_owner_id and db is not None:
+                    if not await _can_access_design(db, design_project_id, design_owner_id):
+                        detail = {"error": "Design belongs to another account"}
+                        yield AgentStep(kind="tool_result",
+                                        content="Denied: Design belongs to another account",
+                                        tool_name=fname)
+                        messages.append({
+                            "role": "tool", "tool_call_id": _field(tc, "id", ""),
+                            "name": fname,
+                            "content": json.dumps(detail),
+                        })
+                        continue
             yield AgentStep(kind="tool_call", content=f"{fname}({json.dumps(fargs)[:200]})",
                             tool_name=fname, tool_args=fargs)
             result = await _execute_tool(fname, fargs)
@@ -706,6 +735,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                 path = fargs.get("path")
                 if isinstance(path, str) and path:
                     touched_files.append(path)
+                if design_project_id and design_owner_id and db is not None:
+                    from .design_ownership import claim_design_project as _claim_design_project
+                    await _claim_design_project(db, design_project_id, design_owner_id)
             result_str = json.dumps(result, default=str)[:8000]
             yield AgentStep(kind="tool_result", content=result_str,
                             tool_name=fname)

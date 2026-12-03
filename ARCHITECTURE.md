@@ -590,6 +590,10 @@ def _hash_token(token: str) -> str:
 └─────────────────┘          └─────────────────┘          └──────────┘
 ```
 
+### 6.5 Design ownership
+
+Generated Design projects live on disk under `designs/<project_id>/`; ownership is recorded in the `design_projects` table (`backend/design_ownership.py`, `DesignProject` in `models.py`), not in the files. A project with a recorded owner is served only to that account: `GET /api/designs/{project_id}/{filename}` checks ownership before serving a preview, a download, or any linked asset, and the Code Agent denies a `read_file`, `list_files`, `write_file`, or `edit_file` call on another account's design before the tool runs. A project with no ownership row (or a NULL owner) is legacy and stays readable by any authenticated account, the same compatibility rule as legacy ownerless chats and uploads, so no historic file is rewritten. A legacy project is claimed by the first authenticated Code Agent write to it, or explicitly with `POST /api/designs/{project_id}/claim`; claiming never overwrites an existing owner. CSS `@import`, JavaScript module imports, and dynamic asset requests are out of scope: the preview inliner leaves them untouched, so they are served, if at all, only through the same owner-checked route.
+
 ---
 
 ## 7. Provider & Model System
@@ -1095,7 +1099,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve or deny a pending tool call opened by the signed-in account |
 | POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE) |
-| GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file. `preview=1` embeds supported project assets. Adding `inline_assets=1` prepares the preview for the browser's sandboxed iframe with bearer authentication. HEAD checks availability. A regular GET preserves the original bytes. |
+| GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file, only to the recorded owner (legacy ownerless projects stay readable by any authenticated account). `preview=1` embeds supported project assets. Adding `inline_assets=1` prepares the preview for the browser's sandboxed iframe with bearer authentication. HEAD checks availability. A regular GET preserves the original bytes. |
+| POST | `/api/designs/{project_id}/claim` | Yes | Claim a legacy (ownerless) Design project for the signed-in account. Returns the owner and whether the project was legacy. A project already owned by another account returns 403 and its owner is never changed. |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |

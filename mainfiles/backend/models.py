@@ -121,6 +121,37 @@ class ChatShare(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 
 
+class DesignProject(Base):
+    """Account ownership for a generated Design project on disk.
+
+    The project files live under ``designs/<project_id>/``; this row is
+    the only ownership record. A missing row, or a row with
+    ``owner_id`` NULL, is a *legacy* project: it predates ownership and
+    stays readable by any authenticated account, exactly like legacy
+    ownerless chats (``Chat.visible_to``) and uploads
+    (``UploadedFile.visible_to``). The first authenticated Code Agent
+    write to a legacy project, or an explicit ``POST
+    /designs/{project_id}/claim``, records its owner; a project with a
+    recorded owner is readable and writable only by that account.
+    The table is created by ``Base.metadata.create_all`` on startup, so
+    existing installations gain it without a data migration and no
+    historic file is rewritten.
+    """
+
+    __tablename__ = "design_projects"
+
+    project_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+    @classmethod
+    def visible_to(cls, user_id: str):
+        """Legacy (ownerless) projects plus the signed-in account's own."""
+        return or_(cls.owner_id.is_(None), cls.owner_id == user_id)
+
+
 class ChatMessageShare(Base):
     """One independently revocable text snapshot of a saved project message."""
 
