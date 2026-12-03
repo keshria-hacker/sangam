@@ -21,6 +21,7 @@
 - Agent and Council are only offered for models that support tool calling, and switching to a model that does not returns the composer to Chat; the server also refuses an Agent run for such a model before it starts. Tune in Agent and Council now states the fixed settings that actually run instead of saying the mode uses its own settings, and the Default max steps setting now controls how many tool steps an Agent run takes (up to 15).
 - Chat explains when Think or Research is unavailable. Additional Chat supports keyboard commands for those modes and for opening Code while keeping its draft.
 - Chat distinguishes a provider rate limit from an API quota or billing limit and shows a supplied retry delay. Compare also keeps upstream account details out of these messages.
+- A browser run in flight can be cancelled from the Runs centre: the Cancel button stops the run after the current action, keeps the partial results and screenshots, and reports the run as cancelled while the run itself stays executed; a later browser run starts a fresh action list.
 - Chat previews the data categories sent to the selected provider. A model change during routing keeps the draft and attachment.
 - Tool selection uses the submitted message, and models can invoke only tools offered for the reply.
 - Both Chat composers can restrict the next reply to available calculator and chart tools with web search controlled separately. Draft recovery, retry and regeneration keep both choices.

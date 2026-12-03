@@ -7966,13 +7966,13 @@
     "feature_id": "SG-0655",
     "feature_name": "Allow users to intervene during execution.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "mainfiles/backend/api_routes/runs_routes.py", "mainfiles/frontend/js/features/runs/runs.js", "tests/test_sg0655_browser_cancel.py", "tests/e2e/verify_workspace_tabs.py"],
     "dependencies": [],
-    "decision": "The driver runs a finite action list and returns a result at completion. Pause, resume and interactive control are absent.",
+    "decision": "Cancel implemented 2026-12-03 as stop-after-current-action with partial results kept and cancelled:true on the invocation: POST /security/runs/{run_id}/browser/cancel (owner-checked, 200 while in flight, 409 when none) sets an in-process flag + an on-disk marker the driver polls between actions; the route checks the flag between download fetches and before the driver, and reads it synchronously when the driver returns. Pause/resume and interactive steering are absent, and the run itself is never cancelled (run.status unchanged, no new SecurityRun column), so the slice stays Partially implemented by design.",
     "acceptance": "Allow users to intervene during execution.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.", "2026-12-03: 13 new fake-driver / fake-fetcher checks in tests/test_sg0655_browser_cancel.py (cancel registry + on-disk marker helpers, wrapper cancelled marking from the driver marker result and from the marker file alone, owner mid-run cancel with partial results + screenshot kept, other-account 404 / unauthenticated 401, cancel-when-nothing-running 409, cancel-after-driver-returns 409, cancel-during-downloads skips the driver with saved files kept, cancelled run cannot resume / fresh POST is a new list, no-cancel completion, live cancel_requested flag, runs/live browser_cancel_requested enrichment, failed driver clears live + cancel state) plus a mocked Runs-centre Cancel check in tests/e2e/verify_workspace_tabs.py verify_live_activity; full isolated suite 1,930 passed, 101 skipped, 0 failed."],
+    "commits": ["8e75326"]
   },
   {
     "feature_id": "SG-0656",
