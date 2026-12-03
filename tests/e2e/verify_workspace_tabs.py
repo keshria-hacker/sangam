@@ -3945,6 +3945,120 @@ def verify_live_activity(page, url):
         page.unroute(workflow_pattern)
 
 
+def verify_runs_live_announcements(page, url):
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    server_runs = [
+        {'run_id': 'ongoing', 'title': 'Server review', 'kind': 'agent', 'state': 'running', 'progress': 0.25},
+        # SG-0654: a security run is already terminal (succeeded) before
+        # browsing starts, so it only leaves the live list when its
+        # browser run ends — never via a state change in the poll.
+        {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
+         'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
+         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z'},
+    ]
+    live_requests = []
+    detail_requests = []
+    live_pattern = '**/api/runs/live**'
+    history_pattern = '**/api/runs?*'
+    detail_pattern = '**/api/runs/ongoing'
+    workflow_pattern = '**/api/workflow-runs?*'
+
+    def route_live(route):
+        live_requests.append(route.request.url)
+        route.fulfill(json={'runs': server_runs})
+
+    def route_history(route):
+        route.fulfill(json={'runs': [], 'pagination': {'total': 0}})
+
+    def route_detail(route):
+        detail_requests.append(route.request.url)
+        route.fulfill(json={'id': 'ongoing', 'kind': 'agent', 'title': 'Server review',
+                            'status': 'done', 'steps': []})
+
+    page.route(live_pattern, route_live)
+    page.route(history_pattern, route_history)
+    # Registered after the history route so it wins for /runs/ongoing.
+    page.route(detail_pattern, route_detail)
+    page.route(workflow_pattern, lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            window.activityJobs = await import('/js/core/jobs.js');
+            const original = window.setInterval;
+            const originalClear = window.clearInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        live = page.get_by_role('region', name='Live runs')
+        status = page.locator('#runsLiveStatus')
+        # Runs already live when the tab opens are not transitions.
+        expect(status).to_have_text('')
+        expect(live).to_contain_text('Server review')
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        # A bare 5s poll refresh announces nothing, nor does a run
+        # merely appearing or progressing.
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('')
+        server_runs[0]['progress'] = 0.5
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('')
+        # A local job moving to needs-you announces once, naming its id.
+        page.evaluate("() => { window.localRun = activityJobs.startJob({kind:'research', title:'Local review'}); }")
+        expect(live).to_contain_text('Local review')
+        expect(status).to_have_text('')
+        page.evaluate("activityJobs.updateJob(localRun, {status:'needs-you', progress:0.5});")
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) needs attention\.'))
+        print('PASS: Runs centre announces a live run moving to needs-you once, naming its run id')
+        # A local job reaching a terminal status announces once, naming
+        # its id and literal status, without stealing focus.
+        refresh = page.get_by_role('button', name='Refresh runs and artifacts')
+        refresh.focus()
+        page.evaluate("activityJobs.finishJob(localRun, 'failed');")
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
+        expect(refresh).to_be_focused()
+        page.wait_for_timeout(300)
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
+        print('PASS: Runs centre announces a local job failure once, naming its run id and status, without moving focus')
+        # A server run leaving the live list resolves its terminal
+        # status with exactly one detail lookup and announces it once.
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(status).to_have_text('Run Server review (ongoing) done.')
+        assert len(detail_requests) == 1
+        expect(refresh).to_be_focused()
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        assert len(detail_requests) == 1
+        expect(status).to_have_text('Run Server review (ongoing) done.')
+        print('PASS: Runs centre announces a server run terminal status once, naming its run id and status, from a single lookup')
+        # A browser run that was cancelled announces cancelled (not
+        # finished): its durable row is absent, so the disappearance
+        # fallback names the cancel that was requested.
+        server_runs[0]['browser_cancel_requested'] = True
+        page.evaluate('activityTick()')
+        expect(live.get_by_role('button', name='Cancel browser run Security browser run')).to_be_disabled()
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(status).to_have_text('Run Security browser run (sec-live) cancelled.')
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
+        print('PASS: Runs centre announces a cancelled browser run as cancelled, naming its run id')
+        page.evaluate('disposeActivity();')
+        assert page.evaluate('activityCleared')
+    finally:
+        page.unroute(live_pattern, route_live)
+        page.unroute(history_pattern, route_history)
+        page.unroute(detail_pattern, route_detail)
+        page.unroute(workflow_pattern)
+
+
 def verify_service_settings_actions(page, url):
     page.goto(url)
     page.set_content('<main id="connections-test"></main><main id="gateway-test"></main>')
@@ -8933,6 +9047,7 @@ def main():
             verify_heuristic_reasoning_model_hides_tune_effort(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_runs_live_announcements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_model_fit_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
