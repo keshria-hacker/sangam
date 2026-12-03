@@ -5189,6 +5189,212 @@ def verify_devqa_draft_protection(page, url):
     finally:
         page.unroute(lint_path, route_lint)
         page.unroute(services_path, route_services)
+def verify_security_allowlist_draft(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    allow_posts = []
+    run_posts = []
+
+    def route_security(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/security/allowlist'):
+            allow_posts.append(route)
+            route.fulfill(status=201, json={'id': 't1', 'host_pattern': 'example.com'})
+        elif request.method == 'POST' and request.url.endswith('/security/runs'):
+            run_posts.append(route)
+            route.fulfill(status=503, json={'detail': 'Fixture run failed'})
+        elif request.url.endswith('/security/allowlist'):
+            route.fulfill(json={'targets': []})
+        elif request.url.endswith('/security/catalog'):
+            route.fulfill(json={'tools': [], 'exclusions': []})
+        elif request.url.endswith('/security/runs'):
+            route.fulfill(json={'runs': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/security/**'
+    page.route(route_pattern, route_security)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          const {renderSecurityPage} = await import('/js/features/security/security.js');
+          tabs.initTabs();
+          tabs.registerTabRenderer('work', renderSecurityPage);
+          tabs.openToolTab('work');
+        }''')
+        root = page.locator('#tabbody-tool-work')
+        expect(root).to_contain_text('No allowlist targets yet.')
+        host = root.get_by_role('textbox', name='Allowlist host pattern')
+        host.fill('example.com')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(page.locator('#tab-tool-work')).to_have_attribute('data-unsaved-workspace', '')
+        root.get_by_role('textbox', name='Target host').fill('example.com')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.evaluate("tabs.closeTab('tool-work')")
+        assert 'unsaved workspace changes' in prompts[0]
+        expect(host).to_have_value('example.com')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/allowlist')):
+            root.get_by_role('button', name='Add allowlist target').click()
+        # The allowlist group is saved, but the scope inputs are still
+        # unsaved, so the draft correctly stays dirty until they clear.
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(host).to_have_value('example.com')
+        root.get_by_role('textbox', name='Target host').fill('')
+        expect(root).to_have_attribute('data-workspace-draft', 'false')
+        target = root.get_by_role('textbox', name='Run target')
+        target.fill('https://staging.example.com')
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/runs')):
+            root.get_by_role('button', name='Create security run').click()
+        expect(root).to_have_attribute('data-workspace-draft', 'true')
+        expect(target).to_have_value('https://staging.example.com')
+        print('PASS: Security allowlist and run forms mark drafts, clear on successful save and keep text on a failed run')
+    finally:
+        page.unroute(route_pattern, route_security)
+
+
+def verify_media_job_close(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': []})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        # The job is still running server-side after the 202, so the
+        # pending marker must survive the submit, not just the POST.
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(1)
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        poll_status[0] = 'succeeded'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        # No dialog is expected now: nothing is dirty or pending, so
+        # do NOT pre-register a dialog handler here — a leftover
+        # handler would accept the next check's dialog instead.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(0)
+        print('PASS: closing a Media tab warns while its job runs, keeps the tab on cancel, and closes once the job finishes')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_workflow_run_close(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    pending_runs = []
+    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'}]
+    definition = {'nodes': [{'id': 'first', 'type': 'text', 'config': {'template': 'Initial'}}], 'edges': []}
+
+    def route_workflows(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/wf-one/run'):
+            pending_runs.append(route)
+        elif request.url.endswith('/wf-one/runs'):
+            route.fulfill(json={'runs': []})
+        elif request.method == 'GET' and request.url.endswith('/workflows'):
+            route.fulfill(json={'workflows': items})
+        elif request.url.endswith('/wf-one'):
+            route.fulfill(json={**items[0], 'definition': definition, 'version': 1})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/workflows**'
+    page.route(route_pattern, route_workflows)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('work.workflows');
+        }''')
+        body = page.locator('#tabbody-feat-work\\.workflows')
+        first_row = body.get_by_role('group', name='First workflow')
+        run_btn = first_row.get_by_role('button', name='Run', exact=True)
+        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        list_root = body.locator('#wfList')
+        run_input.fill('{"name":"First input"}')
+        run_btn.click()
+        expect(list_root).to_have_attribute('data-workspace-pending-action', '')
+        assert len(pending_runs) == 1
+        assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(1)
+        pending_runs[0].fulfill(json={'status': 'succeeded'})
+        expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(run_btn).to_be_enabled()
+        # No dialog is expected now: nothing is dirty or pending, so
+        # do NOT pre-register a dialog handler here — a leftover
+        # handler would accept the next check's dialog instead.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(0)
+        print('PASS: closing a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes')
+    finally:
+        page.unroute(route_pattern, route_workflows)
 
 
 def verify_section_deep_links(page, url):
@@ -7493,6 +7699,9 @@ def main():
             verify_running_workspace_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_code_workspace_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devqa_draft_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_security_allowlist_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')

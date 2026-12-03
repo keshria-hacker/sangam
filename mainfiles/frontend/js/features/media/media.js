@@ -54,6 +54,37 @@ export async function renderMediaTab(bodyEl) {
   kindInput.addEventListener('change', syncDraft);
   textInput.addEventListener('input', syncDraft);
 
+  // SG-0010: a media job keeps running server-side after its POST
+  // returns 202, so the tab must keep warning about it until the job
+  // reaches a terminal state. Poll the created job and clear the
+  // pending marker only then (succeeded / failed). A job paused for
+  // approval stays pending: it still needs the user. If the poll
+  // cannot see a job status at all (e.g. a fixture list response),
+  // treat that as terminal so the marker cannot stick forever.
+  // Closing the tab never cancels the job: closeTabs() only stops
+  // jobs-store jobs, and media jobs are deliberately not registered
+  // there — the confirm says "leave submitted server requests
+  // running", which is exactly what happens.
+  const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed']);
+  function watchJob(jobId) {
+    const timer = setInterval(async () => {
+      if (!bodyEl.isConnected) { clearInterval(timer); return; }
+      try {
+        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+        if (!data || typeof data.status !== 'string' || TERMINAL_JOB_STATUSES.has(data.status)) {
+          clearInterval(timer);
+          if (bodyEl.isConnected) {
+            bodyEl.removeAttribute('data-workspace-pending-action');
+            loadJobs(bodyEl);
+          }
+        }
+      } catch {
+        // Transient poll failure: keep watching; the marker stays
+        // until a later poll proves the job finished.
+      }
+    }, 2000);
+  }
+
   create.addEventListener('click', async () => {
     if (create.disabled) return;
     const submitted = readDraft();
@@ -71,19 +102,25 @@ export async function renderMediaTab(bodyEl) {
     create.disabled = true;
     bodyEl.setAttribute('data-workspace-pending-action', '');
     status.textContent = 'Submitting job…';
+    let createdJobId = null;
     try {
       const data = await (await apiPost('/media-jobs', payload)).json();
       if (!bodyEl.isConnected) return;
+      createdJobId = data.id || null;
       saved = submitted;
       syncDraft();
       status.textContent = `Job ${data.id} created (${data.status}).`;
       showToast({ type: 'success', title: 'Media job created' });
       loadJobs(bodyEl);
+      if (createdJobId) watchJob(createdJobId);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
     } finally {
       create.disabled = false;
-      bodyEl.removeAttribute('data-workspace-pending-action');
+      // Keep the pending marker while a created job is still running;
+      // watchJob() clears it at a terminal state. Only a failed
+      // submit (no job created) clears it here.
+      if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
     }
   });
 

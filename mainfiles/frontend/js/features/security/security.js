@@ -9,7 +9,7 @@
  */
 import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] security.js loaded');
 
@@ -70,6 +70,38 @@ export async function renderSecurityPage(bodyEl) {
   const allowEl = bodyEl.querySelector('#secAllowList');
   const catalogEl = bodyEl.querySelector('#secCatalog');
   const runsEl = bodyEl.querySelector('#secRuns');
+
+  // SG-0009: the allowlist, run and scope-check inputs hold unsaved
+  // (unsubmitted) text until their form is submitted. Track each group
+  // against its own baseline so a successful submit clears only that
+  // group's dirty state; a failed submit keeps the text dirty. Wiring
+  // this into setWorkspaceDraftStatus gives the tab dot, the close
+  // confirm and beforeunload protection for free (tabs.js / utils.js).
+  const readAllow = () => JSON.stringify([
+    bodyEl.querySelector('#secAllowHost').value,
+    bodyEl.querySelector('#secAllowNote').value,
+  ]);
+  const readRun = () => JSON.stringify([
+    bodyEl.querySelector('#secRunTarget').value,
+    bodyEl.querySelector('#secRunScope').value,
+    bodyEl.querySelector('#secRunClass').value,
+    bodyEl.querySelector('#secBrowserAuto').checked,
+    bodyEl.querySelector('#secBrowserSec').checked,
+  ]);
+  const readScope = () => JSON.stringify([
+    bodyEl.querySelector('#secScopeTarget').value,
+    bodyEl.querySelector('#secScopeDomains').value,
+  ]);
+  let allowBaseline = readAllow();
+  let runBaseline = readRun();
+  let scopeBaseline = readScope();
+  const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
+    readAllow() !== allowBaseline || readRun() !== runBaseline || readScope() !== scopeBaseline);
+  bodyEl.querySelector('#secAllowForm').addEventListener('input', syncDraft);
+  bodyEl.querySelector('#secRunForm').addEventListener('input', syncDraft);
+  bodyEl.querySelector('#secRunForm').addEventListener('change', syncDraft);
+  bodyEl.querySelector('#secScopeTarget').addEventListener('input', syncDraft);
+  bodyEl.querySelector('#secScopeDomains').addEventListener('input', syncDraft);
 
   async function loadAllowlist() {
     try {
@@ -175,6 +207,8 @@ export async function renderSecurityPage(bodyEl) {
         note: bodyEl.querySelector('#secAllowNote').value,
       });
       showToast({ message: 'Allowlist target added' });
+      allowBaseline = readAllow();
+      syncDraft();
     } catch (err) { showToast({ type: 'error', message: errText(err) }); }
     await loadAllowlist();
   });
@@ -189,6 +223,8 @@ export async function renderSecurityPage(bodyEl) {
         browser_security_approved: bodyEl.querySelector('#secBrowserSec').checked,
       });
       showToast({ message: 'Run created (pending — approve it to execute)' });
+      runBaseline = readRun();
+      syncDraft();
     } catch (err) { showToast({ type: 'error', message: errText(err) }); }
     await loadRuns();
   });
