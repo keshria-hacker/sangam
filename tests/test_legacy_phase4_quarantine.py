@@ -1,0 +1,670 @@
+"""Legacy migration Phase 4: unknown rows quarantine, not deletion.
+
+SG-0094 / SG-0147, ``docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md``
+Phase 4. Proves, against a seeded fixture database (plus fixture
+uploads/designs directories), that the operator CLI in
+``mainfiles/backend/legacy_quarantine.py``:
+
+* reviews read-only (SHA-256 non-mutation proof for the database and
+  the fixture directories, module and CLI) and lists exactly the
+  inventory-unknown rows — known and inferable rows never appear,
+  including a file linked to two owners' projects and a blob
+  referenced by chats of different owners (inventory-inferable),
+  and a claimed blob referenced only by an ownerless chat (it has a
+  recorded owner, so it is not legacy-readable);
+* lists each row with its correct category, label, retention clock
+  (``created_at`` + the operator-set retention period) and
+  eligibility, and never lists a row as removable that this action
+  cannot remove (messages go with their chat, blobs are prune-only,
+  designs go via the design delete path, rows with no timestamp can
+  never age out);
+* removal is a separate explicit per-row action (refused without
+  ``--confirm``, without a matching review report, before the
+  retention period has elapsed, for a non-removable row, and when
+  the uploads directory does not match the review), deletes exactly
+  that row (a chat takes only its own messages; blobs referenced
+  only by it survive as rows; disk bytes are unlinked only inside
+  the review's uploads directory), and is audited first
+  (``security_audit``, action ``legacy.quarantine.remove``).
+
+SAFETY: same pattern as test_legacy_phase3_adoption.py — per-test
+tmp_path SQLite file and fixture directories, hard guard against the
+production DB, TEST_MODE=1 before backend imports. Removal runs only
+against the fixture DB; no production data exists in this clone.
+"""
+import asyncio
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+os.environ["TEST_MODE"] = "1"
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT / "mainfiles") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "mainfiles"))
+
+from backend.legacy_quarantine import (  # noqa: E402
+    QuarantineError,
+    compute_review,
+    file_sha256,
+    main,
+    remove_row,
+)
+
+PROD_DB_MARKER = "history/sangam.db"
+RETENTION_DAYS = 30
+OLD = datetime(2026, 1, 1)  # created long ago: due under a 30-day retention.
+
+ALICE = "aliceuser01"
+BOB = "bobuser0001"
+
+
+def _bind_test_db(tmp_path):
+    from backend.config import settings
+    from backend.database import reset_engine_for_testing
+
+    db = tmp_path / "legacy.db"
+    settings.DATABASE_URL = f"sqlite+aiosqlite:///{db}"
+    reset_engine_for_testing()
+    assert PROD_DB_MARKER not in str(settings.DATABASE_URL), "SAFETY ABORT"
+    return db
+
+
+def _seed(tmp_path, db):
+    """Seed the deterministic fixture. Returns (uploads_dir, designs_dir)."""
+    import backend.security_guardrails  # noqa: F401 — registers security_audit table
+    from backend.database import AsyncSessionLocal, Base, get_engine
+    from backend.models import (
+        Chat,
+        ChatGeneratedMedia,
+        ChatGeneratedMediaOwnership,
+        ChatMediaReference,
+        DesignProject,
+        Message,
+        Project,
+        ProjectFile,
+        UploadedFile,
+        User,
+    )
+
+    uploads = tmp_path / "uploads"
+    media_dir = uploads / "media"
+    media_dir.mkdir(parents=True)
+    designs = tmp_path / "designs"
+    (designs / "design-old-unknown").mkdir(parents=True)
+    (designs / "orphan-design-dir").mkdir(parents=True)
+    now = datetime.now(UTC).replace(tzinfo=None)
+
+    # Media sidecars on disk: one due with bytes, one not due, one owned,
+    # one due without bytes, one malformed, plus orphan bytes with no sidecar.
+    (media_dir / "ab12cd34ef56.json").write_text(json.dumps({
+        "id": "ab12cd34ef56", "filename": "old-sidecar.png",
+        "mime_type": "image/png", "size_bytes": 5,
+        "created_at": "2026-01-01T00:00:00+00:00",
+    }), encoding="utf-8")
+    (media_dir / "ab12cd34ef56.png").write_bytes(b"png-a")
+    (media_dir / "1234567890ab.json").write_text(json.dumps({
+        "id": "1234567890ab", "filename": "new-sidecar.png",
+        "mime_type": "image/png", "size_bytes": 5,
+        "created_at": now.isoformat() + "+00:00",
+    }), encoding="utf-8")
+    (media_dir / "1234567890ab.png").write_bytes(b"png-b")
+    (media_dir / "cd34ef56ab78.json").write_text(json.dumps({
+        "id": "cd34ef56ab78", "filename": "owned-sidecar.png",
+        "mime_type": "image/png", "size_bytes": 5,
+        "owner_id": ALICE, "created_at": "2026-01-01T00:00:00+00:00",
+    }), encoding="utf-8")
+    (media_dir / "cd34ef56ab78.png").write_bytes(b"png-c")
+    (media_dir / "ef56ab78cd90.json").write_text(json.dumps({
+        "id": "ef56ab78cd90", "filename": "no-bytes.png",
+        "mime_type": "image/png", "size_bytes": 0,
+        "created_at": "2026-01-01T00:00:00+00:00",
+    }), encoding="utf-8")
+    (media_dir / "malformed.json").write_text("{not json", encoding="utf-8")
+    (media_dir / "9876543210fe.png").write_bytes(b"png-orphan")
+    # One uploaded file's stored bytes live under the uploads dir.
+    (uploads / "old.bin").write_bytes(b"old-bytes")
+
+    async def _run():
+        engine = get_engine()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSessionLocal() as s:
+            s.add_all([
+                User(id=ALICE, username="alice", password_salt="s", password_hash="h"),
+                User(id=BOB, username="bob", password_salt="s", password_hash="h"),
+            ])
+            await s.commit()
+            s.add_all([
+                Project(id="proj00000001", user_id=ALICE, name="Alice project"),
+                Project(id="proj00000002", user_id=BOB, name="Bob project"),
+            ])
+            await s.commit()
+            s.add_all([
+                Chat(id="chatoldunk01", owner_id=None, title="Old ownerless chat",
+                     created_at=OLD),
+                Chat(id="chatnewunk01", owner_id=None, title="New ownerless chat",
+                     created_at=now),
+                Chat(id="chatprojal01", owner_id=None, project_id="proj00000001",
+                     title="Alice project chat", created_at=OLD),
+                Chat(id="chatprojbob01", owner_id=None, project_id="proj00000002",
+                     title="Bob project chat", created_at=OLD),
+                Chat(id="chatowned001", owner_id=ALICE, title="Alice owned chat",
+                     created_at=OLD),
+            ])
+            await s.commit()
+            s.add_all([
+                Message(id="msgoldunk001", chat_id="chatoldunk01", role="user",
+                        content="old message one", created_at=OLD),
+                Message(id="msgoldunk002", chat_id="chatoldunk01", role="assistant",
+                        content="old message two", created_at=OLD),
+                Message(id="msgnewunk001", chat_id="chatnewunk01", role="user",
+                        content="new message", created_at=now),
+                Message(id="msgprojal001", chat_id="chatprojal01", role="user",
+                        content="project message", created_at=OLD),
+                Message(id="msgprojbob001", chat_id="chatprojbob01", role="user",
+                        content="bob project message", created_at=OLD),
+                Message(id="msgowned0001", chat_id="chatowned001", role="user",
+                        content="owned message", created_at=OLD),
+            ])
+            await s.commit()
+            s.add_all([
+                UploadedFile(id="ufoldplace01", owner_id=None,
+                             filename="old-place.txt", stored_path="",
+                             extension=".txt", size_bytes=0, created_at=OLD),
+                UploadedFile(id="ufoldbytes01", owner_id=None, filename="old.bin",
+                             stored_path=str(uploads / "old.bin"),
+                             extension=".bin", size_bytes=9, created_at=OLD),
+                UploadedFile(id="ufoldmiss001", owner_id=None, filename="gone.bin",
+                             stored_path=str(uploads / "gone.bin"),
+                             extension=".bin", size_bytes=0, created_at=OLD),
+                UploadedFile(id="ufnewunk0001", owner_id=None, filename="new.txt",
+                             stored_path="", extension=".txt", size_bytes=0,
+                             created_at=now),
+                UploadedFile(id="uflinked0001", owner_id=None, filename="linked.bin",
+                             stored_path="linked.bin", extension=".bin",
+                             size_bytes=1, created_at=OLD),
+                UploadedFile(id="ufambig00001", owner_id=None, filename="ambig.bin",
+                             stored_path="ambig.bin", extension=".bin",
+                             size_bytes=1, created_at=OLD),
+                UploadedFile(id="ufowned00001", owner_id=ALICE, filename="owned.bin",
+                             stored_path="owned.bin", extension=".bin",
+                             size_bytes=1, created_at=OLD),
+            ])
+            await s.commit()
+            s.add_all([
+                ProjectFile(project_id="proj00000001", file_id="uflinked0001"),
+                ProjectFile(project_id="proj00000001", file_id="ufambig00001"),
+                ProjectFile(project_id="proj00000002", file_id="ufambig00001"),
+            ])
+            await s.commit()
+            s.add_all([
+                ChatGeneratedMedia(id="gmoldunref01", kind="image",
+                                   filename="unref.png", mime_type="image/png",
+                                   content=b"png-unref"),
+                ChatGeneratedMedia(id="gmoldowner01", kind="image",
+                                   filename="ownerless.png", mime_type="image/png",
+                                   content=b"png-ownerless"),
+                ChatGeneratedMedia(id="gmclaimed001", kind="image",
+                                   filename="claimed.png", mime_type="image/png",
+                                   content=b"png-claimed"),
+                ChatGeneratedMedia(id="gmalice00001", kind="image",
+                                   filename="alice.png", mime_type="image/png",
+                                   content=b"png-alice"),
+                ChatGeneratedMedia(id="gmproj000001", kind="image",
+                                   filename="proj.png", mime_type="image/png",
+                                   content=b"png-proj"),
+                ChatGeneratedMedia(id="gmambig00001", kind="image",
+                                   filename="ambig.png", mime_type="image/png",
+                                   content=b"png-ambig"),
+                DesignProject(project_id="design-old-unknown", owner_id=None,
+                              created_at=OLD),
+                DesignProject(project_id="design-owned-alice", owner_id=ALICE,
+                              created_at=OLD),
+            ])
+            await s.commit()
+            s.add_all([
+                # Referenced only by the ownerless chat.
+                ChatMediaReference(message_id="msgoldunk001", media_id="gmoldowner01"),
+                # Claimed blob, also referenced only by the ownerless chat:
+                # it has a recorded owner, so it is not legacy-readable.
+                ChatMediaReference(message_id="msgoldunk001", media_id="gmclaimed001"),
+                ChatGeneratedMediaOwnership(media_id="gmclaimed001", owner_id=ALICE),
+                # Known: referenced only by Alice's owned chat.
+                ChatMediaReference(message_id="msgowned0001", media_id="gmalice00001"),
+                # Inferable: referenced only by Alice's project chat.
+                ChatMediaReference(message_id="msgprojal001", media_id="gmproj000001"),
+                # Inferable: referenced by Alice's and Bob's project chats.
+                ChatMediaReference(message_id="msgprojal001", media_id="gmambig00001"),
+                ChatMediaReference(message_id="msgprojbob001", media_id="gmambig00001"),
+            ])
+            await s.commit()
+        await engine.dispose()
+
+    asyncio.run(_run())
+    return uploads, designs
+
+
+@pytest.fixture
+def seeded(tmp_path):
+    db = _bind_test_db(tmp_path)
+    uploads, designs = _seed(tmp_path, db)
+    return db, uploads, designs
+
+
+def _review(seeded):
+    db, uploads, designs = seeded
+    return compute_review(db, retention_days=RETENTION_DAYS,
+                          uploads_dir=uploads, designs_dir=designs)
+
+
+def _items(report):
+    return {(r["category"], r["row_id"]): r for r in report["items"]}
+
+
+def _db_rows(db, sql, params=()):
+    conn = sqlite3.connect(str(db))
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+
+def _dir_snapshot(root: Path) -> dict:
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*")) if p.is_file()
+    }
+
+
+def test_review_lists_exactly_the_unknown_rows(seeded):
+    report = _review(seeded)
+    items = _items(report)
+    assert set(items) == {
+        ("uploaded_files", "ufoldplace01"),
+        ("uploaded_files", "ufoldbytes01"),
+        ("uploaded_files", "ufoldmiss001"),
+        ("uploaded_files", "ufnewunk0001"),
+        ("chats", "chatoldunk01"),
+        ("chats", "chatnewunk01"),
+        ("messages", "msgoldunk001"),
+        ("messages", "msgoldunk002"),
+        ("messages", "msgnewunk001"),
+        ("chat_generated_media", "gmoldunref01"),
+        ("chat_generated_media", "gmoldowner01"),
+        ("media_disk", "media/ab12cd34ef56.json"),
+        ("media_disk", "media/1234567890ab.json"),
+        ("media_disk", "media/ef56ab78cd90.json"),
+        ("media_disk", "media/malformed.json"),
+        ("media_disk", "media/9876543210fe.png"),
+        ("design_projects", "design-old-unknown"),
+        ("design_projects", "orphan-design-dir"),
+    }
+    # Known and inferable rows never appear — including the shapes
+    # Phase 3 would not adopt but the inventory still calls inferable.
+    for absent in [
+        ("uploaded_files", "uflinked0001"),
+        ("uploaded_files", "ufambig00001"),
+        ("uploaded_files", "ufowned00001"),
+        ("chats", "chatprojal01"),
+        ("chats", "chatprojbob01"),
+        ("chats", "chatowned001"),
+        ("messages", "msgprojal001"),
+        ("messages", "msgprojbob001"),
+        ("messages", "msgowned0001"),
+        ("chat_generated_media", "gmclaimed001"),
+        ("chat_generated_media", "gmalice00001"),
+        ("chat_generated_media", "gmproj000001"),
+        ("chat_generated_media", "gmambig00001"),
+        ("media_disk", "media/cd34ef56ab78.json"),
+        ("design_projects", "design-owned-alice"),
+    ]:
+        assert absent not in items
+    # Retention clock: created_at + 30 days, eligibility, removability.
+    place = items[("uploaded_files", "ufoldplace01")]
+    assert place["created_at"] == "2026-01-01T00:00:00+00:00"
+    assert place["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert place["eligible"] is True and place["removable"] is True
+    assert place["reason"] is None
+    assert place["label"] == "old-place.txt"
+    assert "placeholder" in place["detail"]
+    assert items[("uploaded_files", "ufoldbytes01")]["detail"] == \
+        "stored bytes present on disk"
+    assert items[("uploaded_files", "ufoldmiss001")]["detail"] == \
+        "stored bytes missing from disk"
+    new_file = items[("uploaded_files", "ufnewunk0001")]
+    assert new_file["eligible"] is False
+    assert new_file["reason"] == "retention period has not elapsed"
+    assert items[("chats", "chatnewunk01")]["eligible"] is False
+    # Messages are listed but go with their chat.
+    msg = items[("messages", "msgoldunk001")]
+    assert msg["eligible"] is True and msg["removable"] is False
+    assert "parent chat" in msg["reason"]
+    assert msg["label"].startswith("user: old message one")
+    # Blobs have no timestamp and are prune-only / claim-the-chat-first.
+    unref = items[("chat_generated_media", "gmoldunref01")]
+    assert unref["created_at"] is None and unref["review_at"] is None
+    assert unref["eligible"] is False and unref["removable"] is False
+    assert "prune_generated_media" in unref["reason"]
+    assert "unreferenced" in unref["detail"]
+    ownerless = items[("chat_generated_media", "gmoldowner01")]
+    assert "claim its referencing chat first" in ownerless["reason"]
+    # Disk rows with no timestamp can never age out.
+    orphan_bytes = items[("media_disk", "media/9876543210fe.png")]
+    assert orphan_bytes["created_at"] is None and orphan_bytes["eligible"] is False
+    assert "cannot age out" in orphan_bytes["reason"]
+    assert "cannot age out" in items[("media_disk", "media/malformed.json")]["reason"]
+    # Designs are listed as due but never removable by this action.
+    design = items[("design_projects", "design-old-unknown")]
+    assert design["eligible"] is True and design["removable"] is False
+    assert "design delete path" in design["reason"]
+    assert items[("design_projects", "orphan-design-dir")]["eligible"] is False
+    # Summary counts: listed / eligible / removable per category.
+    summary = report["summary"]
+    assert summary["uploaded_files"] == {"listed": 4, "eligible": 3, "removable": 3}
+    assert summary["chats"] == {"listed": 2, "eligible": 1, "removable": 1}
+    assert summary["messages"] == {"listed": 3, "eligible": 2, "removable": 0}
+    assert summary["chat_generated_media"] == {"listed": 2, "eligible": 0, "removable": 0}
+    assert summary["media_disk"] == {"listed": 5, "eligible": 2, "removable": 2}
+    assert summary["design_projects"] == {"listed": 2, "eligible": 1, "removable": 0}
+    assert summary["total_listed"] == 18
+    assert summary["total_eligible"] == 9
+    assert summary["total_removable"] == 6
+    assert summary["not_listed"] == {
+        "project_links_unknown": 0, "provider_keys_total": 0,
+    }
+    assert report["retention_days"] == RETENTION_DAYS
+
+
+def test_review_changes_nothing(seeded, tmp_path, capsys):
+    db, uploads, designs = seeded
+    before_db = file_sha256(db)
+    before_uploads = _dir_snapshot(uploads)
+    before_designs = _dir_snapshot(designs)
+    compute_review(db, retention_days=RETENTION_DAYS,
+                   uploads_dir=uploads, designs_dir=designs)
+    assert file_sha256(db) == before_db
+    assert _dir_snapshot(uploads) == before_uploads
+    assert _dir_snapshot(designs) == before_designs
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    # The CLI path too: it prints JSON and writes nothing.
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs)]) == 0
+    assert file_sha256(db) == before_db
+    out = json.loads(capsys.readouterr().out)
+    assert out["summary"]["total_listed"] == 18
+
+
+def test_remove_placeholder_file_removes_only_that_row(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldplace01", retention_days=RETENTION_DAYS,
+                        confirm=True)
+    assert result["removed"]["row_id"] == "ufoldplace01"
+    assert result["disk_removed"] == "none"
+    assert result["audit_action"] == "legacy.quarantine.remove"
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldplace01'") == [(0,)]
+    # Audit-first: one audit row recording the pre-removal state.
+    audits = _db_rows(
+        db, "SELECT run_id, user_id, action, summary FROM security_audit"
+    )
+    assert len(audits) == 1
+    assert audits[0][0] == "ufoldplace01"
+    assert audits[0][1] == "operator"
+    assert audits[0][2] == "legacy.quarantine.remove"
+    assert "2026-01-01" in audits[0][3] and "retention_days 30" in audits[0][3]
+    # Nothing else touched: other files, chats, blobs, sidecars.
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files") == [(6,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM chats") == [(5,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM chat_generated_media") == [(6,)]
+    assert (uploads / "old.bin").exists()
+    assert (uploads / "media" / "ab12cd34ef56.json").exists()
+    # The removed row no longer appears in a fresh review.
+    assert ("uploaded_files", "ufoldplace01") not in _items(_review(seeded))
+
+
+def test_remove_file_with_bytes_unlinks_inside_uploads_dir(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldbytes01", retention_days=RETENTION_DAYS,
+                        confirm=True, uploads_dir=uploads)
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(uploads / "old.bin")]
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldbytes01'") == [(0,)]
+    assert not (uploads / "old.bin").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+
+
+def test_remove_file_with_missing_bytes_succeeds(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldmiss001", retention_days=RETENTION_DAYS,
+                        confirm=True, uploads_dir=uploads)
+    assert result["disk_removed"] is True
+    assert result["disk_error"] is None
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldmiss001'") == [(0,)]
+
+
+def test_remove_chat_removes_only_its_own_messages(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="chats",
+                        row_id="chatoldunk01", retention_days=RETENTION_DAYS,
+                        confirm=True)
+    assert result["messages_removed"] == 2
+    assert _db_rows(db, "SELECT COUNT(*) FROM chats WHERE id='chatoldunk01'") == [(0,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM messages WHERE chat_id='chatoldunk01'") == [(0,)]
+    # Other chats and their messages survive.
+    assert _db_rows(db, "SELECT COUNT(*) FROM chats") == [(4,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM messages WHERE chat_id='chatnewunk01'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM messages WHERE chat_id='chatprojal01'") == [(1,)]
+    # Blobs referenced only by the removed chat survive as rows —
+    # removal of one row never deletes another row's blob.
+    assert _db_rows(db, "SELECT COUNT(*) FROM chat_generated_media WHERE id='gmoldowner01'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM chat_generated_media WHERE id='gmclaimed001'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    # In a fresh review the orphaned blob is now listed as unreferenced.
+    fresh = _items(_review(seeded))
+    assert ("chats", "chatoldunk01") not in fresh
+    assert ("messages", "msgoldunk001") not in fresh
+    assert "unreferenced" in fresh[("chat_generated_media", "gmoldowner01")]["detail"]
+
+
+def test_remove_media_sidecar_removes_sidecar_and_bytes(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="media_disk",
+                        row_id="media/ab12cd34ef56.json",
+                        retention_days=RETENTION_DAYS,
+                        confirm=True, uploads_dir=uploads)
+    assert result["disk_removed"] is True
+    assert sorted(result["disk_paths"]) == sorted([
+        str(uploads / "media" / "ab12cd34ef56.json"),
+        str(uploads / "media" / "ab12cd34ef56.png"),
+    ])
+    assert not (uploads / "media" / "ab12cd34ef56.json").exists()
+    assert not (uploads / "media" / "ab12cd34ef56.png").exists()
+    # Other sidecars and bytes survive.
+    assert (uploads / "media" / "1234567890ab.json").exists()
+    assert (uploads / "media" / "1234567890ab.png").exists()
+    assert (uploads / "media" / "ef56ab78cd90.json").exists()
+    assert (uploads / "media" / "9876543210fe.png").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    assert ("media_disk", "media/ab12cd34ef56.json") not in _items(_review(seeded))
+
+
+def test_remove_refuses_before_retention_elapsed(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploaded_files",
+                   row_id="ufnewunk0001", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="chats",
+                   row_id="chatnewunk01", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="media_disk",
+                   row_id="media/1234567890ab.json",
+                   retention_days=RETENTION_DAYS,
+                   confirm=True, uploads_dir=uploads)
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert (uploads / "media" / "1234567890ab.png").exists()
+
+
+def test_remove_refuses_non_removable_rows(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    before = file_sha256(db)
+    # Blobs: prunable only via prune_generated_media.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="chat_generated_media",
+                   row_id="gmoldunref01", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    # Messages: removed with their parent chat.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="messages",
+                   row_id="msgoldunk001", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    # Designs: removed only via the design delete path.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+
+
+def test_remove_refuses_without_confirm_and_with_stale_report(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploaded_files",
+                   row_id="ufoldplace01", retention_days=RETENTION_DAYS,
+                   confirm=False)
+    assert file_sha256(db) == before
+    # A report with a different retention period than the removal asks for.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploaded_files",
+                   row_id="ufoldplace01", retention_days=31, confirm=True)
+    assert file_sha256(db) == before
+    # A report for a changed database: the row was claimed out-of-band
+    # after the review, so it is no longer unknown.
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE uploaded_files SET owner_id=? WHERE id='ufoldplace01'", (ALICE,))
+    conn.commit()
+    conn.close()
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploaded_files",
+                   row_id="ufoldplace01", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    # The out-of-band change itself is the only change.
+    assert _db_rows(db, "SELECT owner_id FROM uploaded_files WHERE id='ufoldplace01'") == [(ALICE,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    # A row that was never in the report cannot be removed from it.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploaded_files",
+                   row_id="uflinked0001", retention_days=RETENTION_DAYS,
+                   confirm=True)
+
+
+def test_remove_requires_matching_uploads_dir(seeded, tmp_path):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    before = file_sha256(db)
+    other_dir = tmp_path / "other-uploads"
+    other_dir.mkdir()
+    # A different uploads dir than the review's.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploaded_files",
+                   row_id="ufoldbytes01", retention_days=RETENTION_DAYS,
+                   confirm=True, uploads_dir=other_dir)
+    assert file_sha256(db) == before
+    # No uploads dir anywhere: a review computed without one cannot
+    # resolve the stored bytes, so removal is refused.
+    no_dir_report = compute_review(db, retention_days=RETENTION_DAYS)
+    assert no_dir_report["uploads_dir"] is None
+    with pytest.raises(QuarantineError):
+        remove_row(db, no_dir_report, category="uploaded_files",
+                   row_id="ufoldbytes01", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldbytes01'") == [(1,)]
+    assert (uploads / "old.bin").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    # But omitting --uploads-dir when the reviewed report carries it
+    # reuses the reviewed directory (it is part of the reviewed
+    # document), so the removal succeeds.
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldbytes01", retention_days=RETENTION_DAYS,
+                        confirm=True)
+    assert result["disk_removed"] is True
+    assert not (uploads / "old.bin").exists()
+
+
+def test_review_on_empty_database_and_guards(tmp_path):
+    empty = tmp_path / "empty.db"
+    sqlite3.connect(str(empty)).close()
+    report = compute_review(empty, retention_days=RETENTION_DAYS)
+    assert report["items"] == []
+    assert report["summary"]["total_listed"] == 0
+    result = None
+    with pytest.raises(QuarantineError):
+        remove_row(empty, report, category="uploaded_files", row_id="nope",
+                   retention_days=RETENTION_DAYS, confirm=True)
+    assert result is None
+
+    with pytest.raises(FileNotFoundError):
+        compute_review(tmp_path / "no-such.db", retention_days=RETENTION_DAYS)
+    with pytest.raises(QuarantineError):
+        compute_review(empty, retention_days=0)
+    with pytest.raises(QuarantineError):
+        compute_review(empty, retention_days=-5)
+
+    live = tmp_path / "history" / "sangam.db"
+    live.parent.mkdir()
+    sqlite3.connect(str(live)).close()
+    with pytest.raises(QuarantineError):
+        compute_review(live, retention_days=RETENTION_DAYS)
+
+
+def test_cli_review_and_remove_roundtrip(seeded, tmp_path, capsys):
+    db, uploads, designs = seeded
+    review_path = tmp_path / "review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--output", str(review_path)]) == 0
+    capsys.readouterr()
+    # No --confirm: refused.
+    assert main(["remove", str(db), "--report", str(review_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "uploaded_files", "--row-id", "ufoldplace01"]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    remove_path = tmp_path / "removed.json"
+    assert main(["remove", str(db), "--report", str(review_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "uploaded_files", "--row-id", "ufoldplace01",
+                 "--confirm", "--note", "operator reviewed 2026-12-04",
+                 "--output", str(remove_path)]) == 0
+    capsys.readouterr()
+    result = json.loads(remove_path.read_text())
+    assert result["audit_action"] == "legacy.quarantine.remove"
+    assert result["removed"]["row_id"] == "ufoldplace01"
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldplace01'") == [(0,)]
+    audit = _db_rows(db, "SELECT summary FROM security_audit")
+    assert len(audit) == 1
+    assert "operator reviewed 2026-12-04" in audit[0][0]

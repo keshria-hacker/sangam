@@ -1,0 +1,908 @@
+"""Unknown-row quarantine and retention review (Phase 4).
+
+Legacy migration Phase 4 (SG-0094 / SG-0147;
+``docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`` Phase 4).
+Operator tool, not a server route: there is no admin role in Sangam,
+and removal deletes rows other accounts can still read, so it must
+never be an authenticated-user endpoint. The operator runs it against
+a **copy** of the production database — never the live file — after a
+backup, exactly as the plan SS4 requires. There is no production
+database in this clone.
+
+Audit-first definitions — what the retention review lists, and what
+"quarantine" means here:
+
+* **Unknown** is exactly the inventory's ``unknown`` class in
+  ``legacy_inventory.py`` (``total - known - inferable``) per
+  category: an ``uploaded_files`` row with ``owner_id`` NULL and no
+  ``project_files`` link to a project with an owner (including
+  ``stored_path=""`` placeholders and rows whose disk file is gone);
+  a ``chats`` row with ``owner_id`` NULL and no project, or a project
+  with no owner; a ``messages`` row in such a chat (messages inherit
+  their chat's owner); a ``chat_generated_media`` blob that is
+  unreferenced or referenced only by ownerless chats; an
+  ``uploads/media/`` sidecar with no ``owner_id``, or media bytes
+  with no sidecar; a ``design_projects`` row with ``owner_id`` NULL,
+  or an on-disk ``designs/`` directory with no row. Known and
+  inferable rows never appear — a file linked to projects of two
+  owners and a blob referenced by chats of different owners are
+  inventory-*inferable*, so they are not listed even though Phase 3
+  would not adopt them either.
+* One deliberate deviation from the inventory counts, in the Phase 3
+  spirit: a blob with a ``chat_generated_media_ownership`` row is
+  never listed. The inventory classifies it by its referencing
+  chats, but the ownership row means it is no longer legacy-readable
+  — the serve gate restricts it to the recorded owner — so listing
+  it as unknown (and removing it as legacy) would destroy owned
+  content. That shape arises when a chat is un-adopted (rollback)
+  after its blob was claimed.
+* ``project_files`` / ``project_documents`` / ``project_saved_replies``
+  link rows and ``provider_keys`` are counted in the summary only,
+  never listed: link rows are not content (no timestamp, no
+  independent removal — they go with their file, chat, or project),
+  and provider keys are global keys, out of migration scope.
+* **Quarantine** means *listed in a review report*: the report is
+  the flag. Quarantined rows stay legacy-readable — no gate changes,
+  nothing is hidden, nothing is deleted, no ownership is changed.
+  There is no quarantine column and no schema change; the review
+  opens the database read-only (``mode=ro``) and changes nothing,
+  provable by SHA-256 as in the inventory and adoption batches.
+* **Retention clock**: a row's ``created_at`` plus the
+  operator-supplied retention period. ``review_at = created_at +
+  retention_days``; a row is ``eligible`` only once ``review_at``
+  has passed. The retention period is a policy decision (plan SS5),
+  not an engineering default, so ``--retention-days`` is required
+  and must be positive — there is no default. A row with no
+  timestamp (``chat_generated_media`` has no timestamp column,
+  media bytes with no sidecar have no record at all, a disk
+  directory with no row has none, a malformed sidecar has none
+  readable) can never age out: it is listed as not eligible, with
+  its reason, forever. That is the safe shape, not a bug.
+* The review is modelled on ``GET /privacy/archive-review``: one
+  item per row with its id, label, creation time and review time,
+  and only rows whose review date has arrived are ``eligible``.
+  Differences, deliberate: the archive review is a per-user UI list
+  (visible-chat scope, 50 items plus ``more``, ``no-store``); the
+  operator review is a complete report over the whole database
+  (legacy rows are installation-readable, so a per-user scope would
+  hide rows the operator must see), with no cap — capping would
+  make rows beyond the cap unremovable, since removal requires the
+  row to be in the reviewed report.
+
+Removal (``remove`` command) is a separate, explicit,
+operator-invoked, per-row action — it never runs as part of a
+review, and there is no auto-delete:
+
+1. It requires ``--report`` (a review JSON file), ``--category``
+   and ``--row-id`` identifying exactly one listed row,
+   ``--retention-days`` equal to the report's, and ``--confirm``.
+   It recomputes the review from the live database and refuses
+   (changing nothing) unless that exact row is still listed and
+   was eligible in the reviewed report *and* is still eligible
+   now — so a stale, hand-edited, or time-drifted report cannot
+   remove a row the operator never reviewed as due, and a row
+   claimed or adopted since the review is refused.
+2. Only three categories are removable by this action, each with
+   its own rule:
+   * ``uploaded_files`` — the row is deleted (its ``project_files``
+     links cascade away, as the schema declares). Disk bytes are
+     unlinked only when ``stored_path`` resolves inside the
+     ``--uploads-dir`` the review was computed with; a row with
+     bytes that cannot be resolved inside that directory is
+     refused rather than left half-removed. A ``stored_path=""``
+     placeholder needs no uploads directory.
+   * ``chats`` — the row is deleted. Its messages are part of the
+     chat (``Message.chat_id`` is ``ON DELETE CASCADE``) and go
+     with it; the result reports ``messages_removed``. Media
+     references cascade away too, but the blobs themselves survive
+     as rows (now unreferenced, still listed in the next review).
+   * ``media_disk`` — an ownerless sidecar with a timestamp: the
+     sidecar JSON and the byte files sharing its stem are deleted
+     from ``--uploads-dir/media``. Bytes with no sidecar and
+     malformed sidecars have no timestamp and are never removable.
+3. Everything else is listed with ``removable: false`` and its
+   reason: ``messages`` go with their parent chat; ``chat_generated_media``
+   blobs are prunable only via the existing ``prune_generated_media``
+   path (plan Phase 4) and have no timestamp anyway; ``design_projects``
+   rows and disk directories are removed only via the design delete
+   path, never by this action.
+4. Removal is one transaction, audit-first: a ``security_audit``
+   row (action ``legacy.quarantine.remove``, ``run_id`` carrying
+   the row id, ``user_id`` ``operator`` — the CLI has no signed-in
+   account) recording the pre-removal state (category, label,
+   ``created_at``, retention days, ``review_at``) is written
+   first, then the row delete, then one commit. Disk unlinking
+   happens after the commit (the database is the record; a failed
+   unlink is reported honestly as ``disk_removed: false`` with the
+   error, never silently), except for the pre-transaction refusal
+   above. Any failure before the commit rolls the whole
+   transaction back, so no row is removed without its audit row.
+   There is no rollback command: removal deletes the row, and
+   recovery is the pre-run backup (plan SS4).
+
+Safety: the tool refuses a database path that resolves to the
+live ``history/sangam.db`` (run against a copy, per plan SS4).
+No enforcement change, no guessed owners, no auto-delete. The
+Phase 1 follow-up (owner delete leaving a dangling notebook
+``NotebookSource``) is untouched.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sqlite3
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+REMOVE_ACTION = "legacy.quarantine.remove"
+OPERATOR_USER_ID = "operator"
+
+# Categories that appear as review items (content rows).
+ITEM_CATEGORIES = (
+    "uploaded_files",
+    "chats",
+    "messages",
+    "chat_generated_media",
+    "media_disk",
+    "design_projects",
+)
+
+# Categories this action can remove, one row at a time.
+REMOVABLE_CATEGORIES = ("uploaded_files", "chats", "media_disk")
+
+
+class QuarantineError(Exception):
+    """Refusal to review/remove: nothing was written."""
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _now_sql() -> str:
+    return _now().strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def _audit_id() -> str:
+    return f"sa-{uuid.uuid4().hex[:12]}"
+
+
+def file_sha256(path: str | Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _refuse_live_db(db_path: Path) -> None:
+    parts = db_path.resolve().parts
+    if len(parts) >= 2 and parts[-2] == "history" and parts[-1] == "sangam.db":
+        raise QuarantineError(
+            "refusing to run against the live database history/sangam.db; "
+            "run against a copy, per LEGACY_OWNERSHIP_MIGRATION_PLAN.md §4"
+        )
+
+
+def _require_retention_days(retention_days) -> int:
+    if isinstance(retention_days, bool) or not isinstance(retention_days, int):
+        raise QuarantineError("retention_days must be a positive integer (days)")
+    if retention_days <= 0:
+        raise QuarantineError(
+            "retention_days must be positive; the retention period is an "
+            "operator-set policy, not an engineering default"
+        )
+    return retention_days
+
+
+def _has_table(conn: sqlite3.Connection, table: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone()
+    return row is not None
+
+
+def _connect_ro(db_path: Path) -> sqlite3.Connection:
+    if not db_path.is_file():
+        raise FileNotFoundError(f"database not found: {db_path}")
+    return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+
+
+def _parse_ts(value) -> datetime | None:
+    """Parse a stored timestamp (DB naive UTC, or sidecar ISO) to aware UTC."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _item(category: str, row_id: str, label: str, detail: str,
+          created_at: datetime | None, retention_days: int,
+          removable: bool, reason: str | None) -> dict:
+    review_at = (
+        created_at + timedelta(days=retention_days) if created_at is not None else None
+    )
+    eligible = review_at is not None and review_at <= _now()
+    if not removable and reason is None:
+        reason = "not removable by this action"
+    if removable and not eligible:
+        reason = "retention period has not elapsed"
+    return {
+        "category": category,
+        "row_id": row_id,
+        "label": label,
+        "detail": detail,
+        "created_at": created_at.isoformat() if created_at else None,
+        "review_at": review_at.isoformat() if review_at else None,
+        "eligible": eligible,
+        "removable": removable,
+        "reason": reason if not (eligible and removable) else None,
+    }
+
+
+def _review_uploaded_files(conn: sqlite3.Connection, uploads_dir: Path | None,
+                           retention_days: int) -> list[dict]:
+    items: list[dict] = []
+    if not _has_table(conn, "uploaded_files"):
+        return items
+    has_links = _has_table(conn, "project_files") and _has_table(conn, "projects")
+    for row_id, filename, stored_path, created in conn.execute(
+        "SELECT id, filename, stored_path, created_at FROM uploaded_files "
+        "WHERE owner_id IS NULL ORDER BY id"
+    ).fetchall():
+        if has_links and conn.execute(
+            """SELECT COUNT(*) FROM project_files pf
+               JOIN projects p ON p.id = pf.project_id
+               WHERE pf.file_id = ? AND p.user_id IS NOT NULL""",
+            (row_id,),
+        ).fetchone()[0]:
+            continue  # inferable: linked to an owned project; not listed.
+        created_at = _parse_ts(created)
+        if not stored_path:
+            detail = "placeholder (no stored bytes)"
+        elif uploads_dir is not None and not Path(stored_path).is_absolute():
+            detail = (
+                "stored bytes missing from disk"
+                if not (uploads_dir / stored_path).exists()
+                else "stored bytes present on disk"
+            )
+        elif Path(stored_path).exists():
+            detail = "stored bytes present on disk"
+        else:
+            detail = "stored bytes missing from disk"
+        items.append(_item(
+            "uploaded_files", row_id, filename or row_id, detail,
+            created_at, retention_days, True, None,
+        ))
+    return items
+
+
+def _review_chats(conn: sqlite3.Connection, retention_days: int) -> list[dict]:
+    items: list[dict] = []
+    if not _has_table(conn, "chats"):
+        return items
+    has_projects = _has_table(conn, "projects")
+    for row_id, title, project_id, created in conn.execute(
+        "SELECT id, title, project_id, created_at FROM chats "
+        "WHERE owner_id IS NULL ORDER BY id"
+    ).fetchall():
+        if project_id is not None and has_projects:
+            owner = conn.execute(
+                "SELECT user_id FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            if owner and owner[0] is not None:
+                continue  # inferable: project-owned chat; not listed.
+        items.append(_item(
+            "chats", row_id, title or row_id,
+            f"project {project_id}" if project_id else "no project",
+            _parse_ts(created), retention_days, True, None,
+        ))
+    return items
+
+
+def _review_messages(conn: sqlite3.Connection, retention_days: int) -> list[dict]:
+    items: list[dict] = []
+    if not _has_table(conn, "messages") or not _has_table(conn, "chats"):
+        return items
+    has_projects = _has_table(conn, "projects")
+    for row_id, chat_id, role, content, created in conn.execute(
+        "SELECT m.id, m.chat_id, m.role, m.content, m.created_at "
+        "FROM messages m JOIN chats c ON c.id = m.chat_id "
+        "WHERE c.owner_id IS NULL ORDER BY m.id"
+    ).fetchall():
+        chat = conn.execute(
+            "SELECT project_id FROM chats WHERE id = ?", (chat_id,)
+        ).fetchone()
+        project_id = chat[0] if chat else None
+        if project_id is not None and has_projects:
+            owner = conn.execute(
+                "SELECT user_id FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            if owner and owner[0] is not None:
+                continue  # inferable: message in a project-owned chat.
+        text = (content or "").strip().replace("\n", " ")
+        label = f"{role}: {text[:60]}" if text else f"{role} message"
+        items.append(_item(
+            "messages", row_id, label, f"chat {chat_id}",
+            _parse_ts(created), retention_days, False,
+            "removed with its parent chat; no independent retention action",
+        ))
+    return items
+
+
+def _review_generated_media(conn: sqlite3.Connection, retention_days: int) -> list[dict]:
+    items: list[dict] = []
+    if not _has_table(conn, "chat_generated_media"):
+        return items
+    has_refs = (
+        _has_table(conn, "chat_media_references")
+        and _has_table(conn, "messages")
+        and _has_table(conn, "chats")
+    )
+    has_ownership = _has_table(conn, "chat_generated_media_ownership")
+    has_projects = _has_table(conn, "projects")
+    for media_id, kind, filename, size in conn.execute(
+        "SELECT id, kind, filename, length(content) FROM chat_generated_media ORDER BY id"
+    ).fetchall():
+        if has_ownership and conn.execute(
+            "SELECT 1 FROM chat_generated_media_ownership WHERE media_id = ?",
+            (media_id,),
+        ).fetchone():
+            # Recorded owner exists: no longer legacy-readable, never listed.
+            continue
+        if not has_refs:
+            items.append(_item(
+                "chat_generated_media", media_id, filename or media_id,
+                f"{kind}, {size} bytes; no reference tables",
+                None, retention_days, False,
+                "no creation timestamp; prunable only via prune_generated_media",
+            ))
+            continue
+        chat_rows = conn.execute(
+            """SELECT DISTINCT c.id, c.owner_id, c.project_id
+               FROM chat_media_references r
+               JOIN messages m ON m.id = r.message_id
+               JOIN chats c ON c.id = m.chat_id
+               WHERE r.media_id = ? ORDER BY c.id""",
+            (media_id,),
+        ).fetchall()
+        if not chat_rows:
+            items.append(_item(
+                "chat_generated_media", media_id, filename or media_id,
+                f"{kind}, {size} bytes; unreferenced",
+                None, retention_days, False,
+                "no creation timestamp; prunable only via prune_generated_media",
+            ))
+            continue
+        owners = {}
+        for _, _, project_id in chat_rows:
+            if project_id is not None and has_projects:
+                row = conn.execute(
+                    "SELECT user_id FROM projects WHERE id = ?", (project_id,)
+                ).fetchone()
+                owners[project_id] = row[0] if row else None
+        effective = [
+            direct if direct is not None
+            else owners.get(project_id)
+            for _, direct, project_id in chat_rows
+        ]
+        if any(owner is not None for owner in effective):
+            # Known (a direct owner) or inferable (a project owner): not listed.
+            continue
+        items.append(_item(
+            "chat_generated_media", media_id, filename or media_id,
+            f"{kind}, {size} bytes; referenced only by ownerless chat(s): "
+            + ", ".join(sorted({c for c, _, _ in chat_rows})),
+            None, retention_days, False,
+            "no creation timestamp; claim its referencing chat first (Phase 2); "
+            "prunable only via prune_generated_media once unreferenced",
+        ))
+    return items
+
+
+def _review_media_disk(uploads_dir: Path | None, retention_days: int) -> list[dict]:
+    items: list[dict] = []
+    if uploads_dir is None:
+        return items
+    media_dir = uploads_dir / "media"
+    if not media_dir.is_dir():
+        return items
+    sidecars = sorted(media_dir.glob("*.json"))
+    sidecar_ids = {p.stem for p in sidecars}
+    for sidecar in sidecars:
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            items.append(_item(
+                "media_disk", f"media/{sidecar.name}", sidecar.stem,
+                "malformed sidecar JSON",
+                None, retention_days, False,
+                "no readable creation timestamp; cannot age out",
+            ))
+            continue
+        if not isinstance(data, dict):
+            items.append(_item(
+                "media_disk", f"media/{sidecar.name}", sidecar.stem,
+                "sidecar is not a JSON object",
+                None, retention_days, False,
+                "no readable creation timestamp; cannot age out",
+            ))
+            continue
+        if data.get("owner_id"):
+            continue  # known: owned sidecar; not listed.
+        created_at = _parse_ts(data.get("created_at"))
+        has_bytes = any(
+            p.stem == sidecar.stem and p.suffix != ".json"
+            for p in media_dir.iterdir()
+        )
+        items.append(_item(
+            "media_disk", f"media/{sidecar.name}",
+            data.get("filename") or sidecar.stem,
+            "sidecar without bytes" if not has_bytes else "sidecar + bytes",
+            created_at, retention_days, True,
+            None if created_at is not None
+            else "no creation timestamp in sidecar; cannot age out",
+        ))
+    for byte_file in sorted(media_dir.iterdir()):
+        if not byte_file.is_file() or byte_file.suffix == ".json":
+            continue
+        if byte_file.stem in sidecar_ids:
+            continue
+        items.append(_item(
+            "media_disk", f"media/{byte_file.name}", byte_file.name,
+            "media bytes with no sidecar (no owner record)",
+            None, retention_days, False,
+            "no creation timestamp; cannot age out",
+        ))
+    return items
+
+
+def _review_designs(conn: sqlite3.Connection, designs_dir: Path | None,
+                    retention_days: int) -> list[dict]:
+    items: list[dict] = []
+    if _has_table(conn, "design_projects"):
+        for project_id, created in conn.execute(
+            "SELECT project_id, created_at FROM design_projects "
+            "WHERE owner_id IS NULL ORDER BY project_id"
+        ).fetchall():
+            items.append(_item(
+                "design_projects", project_id, project_id,
+                "ownerless design row",
+                _parse_ts(created), retention_days, False,
+                "removed only via the design delete path; "
+                "this action never deletes design rows or disk directories",
+            ))
+    if designs_dir is not None and designs_dir.is_dir():
+        row_ids = set()
+        if _has_table(conn, "design_projects"):
+            row_ids = {
+                row[0] for row in conn.execute(
+                    "SELECT project_id FROM design_projects"
+                ).fetchall()
+            }
+        for disk_dir in sorted(p for p in designs_dir.iterdir() if p.is_dir()):
+            if disk_dir.name in row_ids:
+                continue
+            items.append(_item(
+                "design_projects", disk_dir.name, disk_dir.name,
+                "disk directory with no design_projects row",
+                None, retention_days, False,
+                "no creation timestamp; no DB row",
+            ))
+    return items
+
+
+def _count_project_links_unknown(conn: sqlite3.Connection) -> int:
+    total = 0
+    if not _has_table(conn, "projects"):
+        return 0
+    for table in ("project_files", "project_documents", "project_saved_replies"):
+        if not _has_table(conn, table):
+            continue
+        total += conn.execute(
+            f"""SELECT COUNT(*) FROM {table} t
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM projects p
+                    WHERE p.id = t.project_id AND p.user_id IS NOT NULL)"""
+        ).fetchone()[0]
+    return total
+
+
+def _count_provider_keys(conn: sqlite3.Connection) -> int:
+    if not _has_table(conn, "provider_keys"):
+        return 0
+    return conn.execute("SELECT COUNT(*) FROM provider_keys").fetchone()[0]
+
+
+def compute_review(db_path: str | Path, *, retention_days: int,
+                   uploads_dir: str | Path | None = None,
+                   designs_dir: str | Path | None = None) -> dict:
+    """Compute the retention review. Read-only; changes nothing."""
+    retention_days = _require_retention_days(retention_days)
+    db_path = Path(db_path)
+    _refuse_live_db(db_path)
+    uploads = Path(uploads_dir).resolve() if uploads_dir else None
+    designs = Path(designs_dir).resolve() if designs_dir else None
+    conn = _connect_ro(db_path)
+    try:
+        items: list[dict] = []
+        items.extend(_review_uploaded_files(conn, uploads, retention_days))
+        items.extend(_review_chats(conn, retention_days))
+        items.extend(_review_messages(conn, retention_days))
+        items.extend(_review_generated_media(conn, retention_days))
+        items.extend(_review_media_disk(uploads, retention_days))
+        items.extend(_review_designs(conn, designs, retention_days))
+        items.sort(key=lambda r: (r["category"], r["row_id"]))
+        summary = {
+            category: {
+                "listed": sum(1 for r in items if r["category"] == category),
+                "eligible": sum(
+                    1 for r in items if r["category"] == category and r["eligible"]
+                ),
+                "removable": sum(
+                    1 for r in items
+                    if r["category"] == category and r["eligible"] and r["removable"]
+                ),
+            }
+            for category in ITEM_CATEGORIES
+        }
+        summary["total_listed"] = len(items)
+        summary["total_eligible"] = sum(1 for r in items if r["eligible"])
+        summary["total_removable"] = sum(
+            1 for r in items if r["eligible"] and r["removable"]
+        )
+        summary["not_listed"] = {
+            "project_links_unknown": _count_project_links_unknown(conn),
+            "provider_keys_total": _count_provider_keys(conn),
+        }
+        return {
+            "db_path": str(db_path),
+            "review": True,
+            "retention_days": retention_days,
+            "generated_at": _now().isoformat(),
+            "uploads_dir": str(uploads) if uploads else None,
+            "designs_dir": str(designs) if designs else None,
+            "items": items,
+            "summary": summary,
+            "notes": [
+                "Quarantine means listed in this report: listed rows stay "
+                "legacy-readable, are not hidden, not deleted, and keep "
+                "their (absent) owner. The report is the flag; there is no "
+                "quarantine column and no schema change.",
+                "Removal is a separate, explicit, per-row operator action "
+                "(remove command); there is no auto-delete.",
+                "chat_generated_media blobs are never removed by this "
+                "action: unreferenced blobs are pruned only via "
+                "prune_generated_media, and blobs have no timestamp, so "
+                "they can never age out here.",
+                "Rows with no creation timestamp can never become "
+                "eligible: media bytes with no sidecar, disk directories "
+                "with no row, and malformed sidecars.",
+                "project_files / project_documents / project_saved_replies "
+                "link rows are counted, not listed: they have no timestamp "
+                "and no independent removal (they go with their file, "
+                "chat, or project). provider_keys are global keys, out of "
+                "migration scope.",
+                "A blob with a chat_generated_media_ownership row is never "
+                "listed: it has a recorded owner and is no longer "
+                "legacy-readable, even if its referencing chats are "
+                "ownerless (e.g. after an adoption rollback).",
+            ],
+        }
+    finally:
+        conn.close()
+
+
+def _find_item(report: dict, category: str, row_id: str) -> dict | None:
+    for item in report.get("items", []):
+        if item.get("category") == category and item.get("row_id") == row_id:
+            return item
+    return None
+
+
+def _ensure_audit_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS security_audit (
+            id VARCHAR(32) PRIMARY KEY,
+            run_id VARCHAR(32),
+            user_id VARCHAR(64),
+            action VARCHAR(128),
+            summary TEXT,
+            poc_reference TEXT,
+            created_at DATETIME)"""
+    )
+
+
+def _insert_audit(conn: sqlite3.Connection, *, run_id: str, summary: str) -> None:
+    conn.execute(
+        "INSERT INTO security_audit "
+        "(id, run_id, user_id, action, summary, poc_reference, created_at) "
+        "VALUES (?, ?, ?, ?, ?, '', ?)",
+        (_audit_id(), run_id, OPERATOR_USER_ID, REMOVE_ACTION,
+         summary[:2000], _now_sql()),
+    )
+
+
+def _resolve_inside(base: Path, stored_path: str) -> Path | None:
+    """Resolve ``stored_path`` inside ``base``; None when it escapes."""
+    candidate = Path(stored_path)
+    if not candidate.is_absolute():
+        candidate = base / candidate
+    try:
+        resolved = candidate.resolve()
+        resolved.relative_to(base.resolve())
+    except (ValueError, OSError):
+        return None
+    return resolved
+
+
+def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
+               retention_days: int, confirm: bool = False,
+               uploads_dir: str | Path | None = None,
+               note: str | None = None) -> dict:
+    """Remove exactly one reviewed, eligible row.
+
+    Refuses (changing nothing) without ``confirm``, without a review
+    report, when ``--retention-days`` differs from the report's, when
+    the row is not in the report or was not eligible there, when the
+    recomputed review no longer lists it as eligible, or when the row
+    is not removable by this action. Otherwise one transaction:
+    audit row first, then the delete, then one commit; disk unlinking
+    after the commit, reported in the result.
+    """
+    db_path = Path(db_path)
+    _refuse_live_db(db_path)
+    if not confirm:
+        raise QuarantineError(
+            "refusing to remove without --confirm (explicit operator action)"
+        )
+    if not isinstance(report, dict) or not report.get("review"):
+        raise QuarantineError("removal requires a retention review report (review: true)")
+    retention_days = _require_retention_days(retention_days)
+    if report.get("retention_days") != retention_days:
+        raise QuarantineError(
+            "retention_days does not match the reviewed report; "
+            "re-run the review with the same retention period"
+        )
+    if category not in REMOVABLE_CATEGORIES:
+        raise QuarantineError(
+            f"category {category!r} is not removable by this action; "
+            "see the review item's reason"
+        )
+    reviewed = _find_item(report, category, row_id)
+    if reviewed is None:
+        raise QuarantineError(
+            f"row {category} {row_id} is not in the reviewed report; "
+            "re-run the review and review the new report before removing"
+        )
+    if not reviewed.get("eligible") or not reviewed.get("removable"):
+        raise QuarantineError(
+            f"row {category} {row_id} was not eligible for removal in the "
+            "reviewed report"
+        )
+    # The report's disk state must match: a removal that touches disk
+    # requires the same uploads directory the review was computed with.
+    report_uploads = (
+        Path(report["uploads_dir"]).resolve() if report.get("uploads_dir") else None
+    )
+    given_uploads = Path(uploads_dir).resolve() if uploads_dir else None
+    if report_uploads is not None and given_uploads is not None \
+            and report_uploads != given_uploads:
+        raise QuarantineError(
+            "uploads_dir does not match the reviewed report; "
+            "re-run the review with the same uploads directory"
+        )
+    uploads = given_uploads if given_uploads is not None else report_uploads
+    fresh = compute_review(
+        db_path, retention_days=retention_days,
+        uploads_dir=uploads,
+        designs_dir=report.get("designs_dir"),
+    )
+    current = _find_item(fresh, category, row_id)
+    if current is None or not current.get("eligible") \
+            or not current.get("removable"):
+        raise QuarantineError(
+            f"row {category} {row_id} is no longer listed as eligible; "
+            "re-run the review and review the new report before removing"
+        )
+
+    # Pre-transaction disk check: a row with stored bytes that cannot be
+    # resolved inside the review's uploads directory is refused rather
+    # than left half-removed.
+    disk_targets: list[Path] = []
+    disk_required = False
+    if category == "uploaded_files":
+        # Re-read the stored path from the live database (the review's
+        # detail is descriptive, not authoritative).
+        conn = sqlite3.connect(str(db_path))
+        try:
+            row = conn.execute(
+                "SELECT stored_path FROM uploaded_files WHERE id = ?", (row_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        stored_path = row[0] if row else None
+        if stored_path:
+            disk_required = True
+            if uploads is None:
+                raise QuarantineError(
+                    "refusing to remove a file with stored bytes without "
+                    "--uploads-dir (must match the reviewed report)"
+                )
+            target = _resolve_inside(uploads, stored_path)
+            if target is None:
+                raise QuarantineError(
+                    "refusing to remove: stored bytes resolve outside "
+                    "--uploads-dir; unlink them by hand instead"
+                )
+            disk_targets = [target]
+    elif category == "media_disk":
+        if uploads is None:
+            raise QuarantineError(
+                "refusing to remove a media_disk item without --uploads-dir "
+                "(must match the reviewed report)"
+            )
+        sidecar = uploads / row_id
+        if _resolve_inside(uploads, row_id) is None or not sidecar.is_file():
+            raise QuarantineError(
+                f"media sidecar {row_id} no longer exists under --uploads-dir"
+            )
+        disk_targets = [sidecar]
+        disk_targets.extend(
+            p for p in (uploads / "media").iterdir()
+            if p.is_file() and p.stem == sidecar.stem and p.suffix != ".json"
+        )
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            _ensure_audit_table(conn)
+            summary = (
+                f"Legacy quarantine removal: {category} {row_id} "
+                f"({current['label']}); created_at {current['created_at']}, "
+                f"retention_days {retention_days}, "
+                f"review_at {current['review_at']}; removed by explicit "
+                f"per-row operator action after the retention period. "
+                f"Recovery is the pre-run backup (no rollback for removal)."
+            )
+            if note:
+                summary += f" Operator note: {note}"
+            _insert_audit(conn, run_id=row_id, summary=summary)
+            messages_removed = 0
+            if category == "uploaded_files":
+                cur = conn.execute(
+                    "DELETE FROM uploaded_files WHERE id = ? AND owner_id IS NULL",
+                    (row_id,),
+                )
+                if cur.rowcount != 1:
+                    raise QuarantineError(
+                        f"row changed during removal: {category} {row_id}"
+                    )
+            elif category == "chats":
+                messages_removed = conn.execute(
+                    "SELECT COUNT(*) FROM messages WHERE chat_id = ?", (row_id,)
+                ).fetchone()[0]
+                cur = conn.execute(
+                    "DELETE FROM chats WHERE id = ? AND owner_id IS NULL",
+                    (row_id,),
+                )
+                if cur.rowcount != 1:
+                    raise QuarantineError(
+                        f"row changed during removal: {category} {row_id}"
+                    )
+            # media_disk has no DB row: the audit row is the record.
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+    disk_removed: bool | str = "none"
+    disk_error: str | None = None
+    if disk_targets:
+        disk_removed = True
+        for target in disk_targets:
+            try:
+                if target.exists():
+                    target.unlink()
+            except OSError as exc:
+                disk_removed = False
+                disk_error = str(exc)
+    return {
+        "db_path": str(db_path),
+        "removed": {
+            "category": category,
+            "row_id": row_id,
+            "label": current["label"],
+            "created_at": current["created_at"],
+            "review_at": current["review_at"],
+            "retention_days": retention_days,
+        },
+        "messages_removed": messages_removed,
+        "disk_removed": disk_removed,
+        "disk_paths": [str(p) for p in disk_targets],
+        "disk_error": disk_error,
+        "removed_at": _now().isoformat(),
+        "audit_action": REMOVE_ACTION,
+        "note": note,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Legacy ownership Phase 4: quarantine (retention review), not deletion."
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    review = sub.add_parser("review", help="read-only retention review of unknown rows")
+    review.add_argument("db", help="path to the SQLite database file (opened read-only)")
+    review.add_argument("--retention-days", type=int, required=True,
+                        help="operator-set retention period in days (required, no default)")
+    review.add_argument("--uploads-dir", default=None,
+                        help="uploads directory (for media_disk and disk state)")
+    review.add_argument("--designs-dir", default=None,
+                        help="designs directory (for disk dirs with no row)")
+    review.add_argument("--output", default=None, help="write JSON report to this file")
+
+    remove = sub.add_parser("remove", help="remove exactly one reviewed, eligible row")
+    remove.add_argument("db", help="path to the SQLite database file")
+    remove.add_argument("--report", required=True,
+                        help="retention review JSON report to remove from")
+    remove.add_argument("--retention-days", type=int, required=True,
+                        help="must equal the reviewed report's retention_days")
+    remove.add_argument("--category", required=True,
+                        help="category of the row to remove")
+    remove.add_argument("--row-id", required=True,
+                        help="row id of the row to remove")
+    remove.add_argument("--confirm", action="store_true",
+                        help="explicit operator confirmation; without it removal is refused")
+    remove.add_argument("--uploads-dir", default=None,
+                        help="uploads directory (must match the reviewed report when disk is touched)")
+    remove.add_argument("--note", default=None,
+                        help="operator note recorded in the audit row")
+    remove.add_argument("--output", default=None, help="write removal result JSON to this file")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "review":
+            report = compute_review(
+                args.db, retention_days=args.retention_days,
+                uploads_dir=args.uploads_dir, designs_dir=args.designs_dir,
+            )
+            text = json.dumps(report, indent=2, sort_keys=True)
+            if args.output:
+                Path(args.output).write_text(text + "\n", encoding="utf-8")
+            print(text)
+        else:
+            report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+            result = remove_row(
+                args.db, report, category=args.category, row_id=args.row_id,
+                retention_days=args.retention_days, confirm=args.confirm,
+                uploads_dir=args.uploads_dir, note=args.note,
+            )
+            text = json.dumps(result, indent=2, sort_keys=True)
+            if args.output:
+                Path(args.output).write_text(text + "\n", encoding="utf-8")
+            print(text)
+    except (QuarantineError, FileNotFoundError, ValueError, OSError) as exc:
+        print(f"legacy_quarantine: refused: {exc}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
