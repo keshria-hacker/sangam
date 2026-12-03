@@ -9,7 +9,7 @@ This is the starting document for the next AI agent. It states what is verified,
 | Item | Verified state |
 | --- | --- |
 | Working branch | `integration/full-program` |
-| Verified implementation checkpoint | Design ownership batch, 2026-12-03 (commit to be recorded after the push below; previous checkpoint `9974286 docs(sangam): record verified release and working history`) |
+| Verified implementation checkpoint | `8d672a2 docs(sangam): record verified full-suite result for Design ownership` (batch commit `b484592 feat(design): scope Design projects to the owning account`; previous checkpoint `9974286 docs(sangam): record verified release and working history`) |
 | Remote branch tip last checked | `origin/integration/full-program` at `5594bb9`, 0 ahead / 0 behind at the start of the December 3 batch |
 | Divergence before this handoff update | 0 ahead, 0 behind at batch start; the batch adds one scoped commit, pushed to the existing branch |
 | Working tree at handoff | clean except the batch files listed below |
@@ -50,7 +50,7 @@ Generated Design projects are account-scoped: a new `design_projects` table reco
 
 | Commit | Completed work | Primary evidence |
 | --- | --- | --- |
-| Design ownership, 2026-12-03 | Account-scoped Design previews, downloads, linked assets and Code Agent generation, with legacy compatibility and explicit claim | Four focused two-account backend checks, 40 regression checks, 91 frontend modules, real-browser two-account checks |
+| `b484592` + `8d672a2` | Design ownership, 2026-12-03: account-scoped Design previews, downloads, linked assets and Code Agent generation, with legacy compatibility and explicit claim; full suite 1,851 passed | Four focused two-account backend checks, 40 regression checks, 91 frontend modules, real-browser two-account checks, full isolated suite |
 | `38d07a0` | Responsive Design preview widths and narrow-layout scrolling | Four focused Chromium checks |
 | `f4a46a7` | Design preview recovery that retains the last good preview | Focused API and Chromium checks |
 | `adb048a` | Mixed legacy and current upload cursor ordering | Eight isolated checks and 25,000-row measurement |
