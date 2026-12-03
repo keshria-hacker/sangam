@@ -3,6 +3,7 @@ api_routes/code_agent_routes.py — Code Agent (autonomous coding) endpoints.
 Sangam-native; no external product names in the API.
 """
 import json
+from dataclasses import replace
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -15,6 +16,9 @@ from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent, run_code
 from ..database import get_db
 from ..design_preview import prepare_design_preview
 from ..models import UserPreference
+from ..providers import CURATED_MODELS, get_catalog_model, load_openrouter_catalog_model
+from ..providers.model_discovery import _infer_capabilities
+from ..providers.ollama import ollama_chat_capabilities, read_ollama_chat_details
 from .common import router
 
 
@@ -80,23 +84,73 @@ class ChatAgentIn(BaseModel):
     tools: list[str] | None = None
 
 
+async def _resolve_agent_model(model_id, db):
+    """Resolve a model for the Agent capability gate, with capability data.
+
+    The catalog (populated by discovery) is the source of truth. Without a
+    catalog entry, llm._resolve_model's on-the-fly fallback carries no
+    capability data at all, so a curated entry is used as-is and any other
+    model gets the same discovery heuristic (_infer_capabilities) that
+    populates the catalog — otherwise every non-catalogued model would be
+    rejected, including GPT-4o-mini. Returns None for an unknown model id.
+    """
+    model_info = get_catalog_model(model_id)
+    if model_info is None and model_id.startswith("openrouter::"):
+        model_info = await load_openrouter_catalog_model(model_id, db)
+    if model_info is not None:
+        return model_info
+    resolved = llm._resolve_model(model_id)
+    if resolved is None:
+        return None
+    if any(resolved is entry for entry in CURATED_MODELS.values()):
+        return resolved
+    return replace(resolved, capabilities=_infer_capabilities(
+        resolved.litellm_id or model_id, resolved.provider_id))
+
+
 @router.post("/agent/run")
 async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db)):
     """Chat Agent mode: tool-using loop. Streams SSE: thought, tool_call, tool_result, answer, done, error."""
+    from fastapi import HTTPException
+
     message = (payload.message or "").strip()
     if not message:
-        from fastapi import HTTPException
         raise HTTPException(status_code=422, detail="Message is required")
 
     model_id = payload.model or await llm.default_model_id(db)
     if not model_id:
-        from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="No model available")
 
     max_steps = max(1, min(int(payload.max_steps or 8), 15))
     # Only allow known-safe chat tools
     requested_tools = CHAT_AGENT_TOOLS if payload.tools is None else payload.tools
     tool_names = [name for name in requested_tools if name in CHAT_AGENT_TOOLS]
+
+    # SG-0045: Agent mode is a tool-using loop, so reject a model that
+    # cannot call tools before any work starts — the same resolve-then-check
+    # pattern as the SG-0043 reasoning-effort guard in the Chat route.
+    # A tool-free run (explicit empty tool list, e.g. a built-in writer)
+    # needs no tool capability and is allowed through unchanged.
+    if tool_names:
+        model_info = await _resolve_agent_model(model_id, db)
+        if model_info is None:
+            raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+        capabilities = model_info.capabilities
+        if model_info.provider_id == "ollama":
+            # The catalog heuristic gives Ollama tools=False; the installed
+            # model's advertised capabilities are the source of truth.
+            try:
+                local_capabilities = ollama_chat_capabilities(
+                    await read_ollama_chat_details(model_id))
+                capabilities = local_capabilities
+            except Exception:
+                pass
+        if not (capabilities.tools or capabilities.chart_tools):
+            raise HTTPException(
+                status_code=422,
+                detail=(f"Model {model_id} does not support tool calling. "
+                        "Choose a model that supports tool calling to use Agent mode."),
+            )
 
     async def _stream():
         latest_usage: dict = {}

@@ -3021,6 +3021,117 @@ def verify_chat_preset_availability(page, url):
     print('PASS: both Chat composers follow model and search availability while keyboard presets retain drafts')
 
 
+def verify_agent_mode_truthfulness(page, url):
+    # SG-0045/SG-0054: Agent/Council are tool-using modes, so they must be
+    # unavailable for a model that cannot call tools, re-validated when the
+    # model changes (like Think), and Tune must disclose the actual fixed
+    # parameters instead of "uses its own settings". The "Default max steps"
+    # setting must also reach /agent/run instead of the old hardcoded 8.
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
+          <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
+          <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
+        </div>
+        <section id="agentTest" class="tool-tab-body">
+          <div><button type="button" data-chat-field="chatWorkspaceModel">Choose a model</button></div>
+          <label>Task mode <select data-chat-field="chatWorkspaceMode">
+            <option value="chat">Chat</option><option value="think">Think</option>
+            <option value="analyze">Analyze</option><option value="research">Research</option>
+          </select></label>
+          <span data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
+          <div data-chat-field="chatWorkspaceTune"></div>
+          <textarea aria-label="Draft" data-chat-field="messageInput"></textarea>
+          <div data-chat-field="messages"></div>
+        </section>
+        <div id="agentRun"></div>''')
+    page.evaluate('''async () => {
+      const core = await import('/js/core/state.js');
+      const {setSetting} = await import('/js/shared/settings_store.js');
+      const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+      const composer = await import('/js/features/composer/popovers.js');
+      window.agentSettings = setSetting;
+      core.setModels([
+        {id:'plain', name:'Plain model', provider:'fixture', capabilities:{}},
+        {id:'tooler', name:'Tool model', provider:'fixture', capabilities:{tools:true, reasoning_efforts:['off','medium']}},
+      ]);
+      const workspace = createChatWorkspace(core.createChatWorkspaceState(),
+        () => document.getElementById('agentTest'), 'fixture', {initialTaskMode:'chat'});
+      workspace.initChatEvents();
+      composer.initPopovers();
+      window.selectAgentFixture = id => core.setSelectedModel(core.getModels().find(model => model.id === id) ?? null);
+      window.agentReason = (mode) => composer.modeUnavailableReason(mode);
+      window.agentMode = () => composer.getMode();
+    }''')
+    pinned = page.locator('#modeBtn')
+    page.evaluate("selectAgentFixture('plain')")
+    assert page.evaluate("agentReason('agent')") == 'Choose a model that supports tool calling.'
+    assert page.evaluate("agentReason('council')") == 'Choose a model that supports tool calling.'
+    pinned.press('Enter')
+    agent = page.locator('#modePopover [data-mode="agent"]')
+    expect(agent).to_be_disabled()
+    expect(agent).to_contain_text('Choose a model that supports tool calling.')
+    council = page.locator('#modePopover [data-mode="council"]')
+    expect(council).to_be_disabled()
+    expect(council).to_contain_text('Choose a model that supports tool calling.')
+    agent.press('Enter')
+    expect(pinned).to_contain_text('Chat')
+    page.evaluate("selectAgentFixture('tooler')")
+    assert page.evaluate("agentReason('agent')") == ''
+    assert page.evaluate("agentReason('council')") == ''
+    pinned.press('Enter')
+    page.locator('#modePopover [data-mode="agent"]').press('Enter')
+    expect(pinned).to_contain_text('Agent')
+    # Tune in Agent mode discloses the fixed parameters, with controls disabled.
+    page.locator('#tuneBtn').press('Enter')
+    tune = page.locator('#tunePopover')
+    expect(tune.locator('.settings-hint').first).to_contain_text('up to 8 tool steps')
+    expect(tune.locator('.settings-hint').first).to_contain_text('web search')
+    expect(tune.locator('#tuneTokens')).to_be_disabled()
+    page.keyboard.press('Escape')
+    # Tune in Council discloses its fixed parameters.
+    pinned.press('Enter')
+    page.locator('#modePopover [data-mode="council"]').press('Enter')
+    expect(pinned).to_contain_text('Council')
+    page.locator('#tuneBtn').press('Enter')
+    expect(tune.locator('.settings-hint').first).to_contain_text('temperature 0.7')
+    expect(tune.locator('.settings-hint').first).to_contain_text('classic panel')
+    page.keyboard.press('Escape')
+    # Changing to a model without tool calling falls back to Chat.
+    page.evaluate("selectAgentFixture('plain')")
+    expect(pinned).to_contain_text('Chat')
+    # The "Default max steps" setting reaches /agent/run.
+    result = page.evaluate(r'''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const {setSetting} = await import('/js/shared/settings_store.js');
+        const requests = [];
+        window.fetch = async (url, options) => {
+            const request = JSON.parse(options.body);
+            requests.push(request.max_steps);
+            const firstFrame = 'data: ' + JSON.stringify({kind:'answer', content:'done'});
+            return new Response(new ReadableStream({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode(firstFrame + '\r\n\r\n'));
+                    controller.enqueue(new TextEncoder().encode('data: {"kind":"end"}\r\n\r\n'));
+                    controller.close();
+                },
+            }));
+        };
+        setSetting('agentMaxSteps', 12);
+        await runAgentGeneration({content: 'complete', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+        setSetting('agentMaxSteps', 8);
+        await runAgentGeneration({content: 'complete', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+        return requests;
+    }''')
+    assert result == [12, 8], result
+    print('PASS: Agent/Council follow tool-calling availability, Tune discloses fixed parameters, and Default max steps reaches Agent runs')
+
+
 def verify_runlog_approval_decision(page, url):
     page.goto(url)
     page.set_content('<div id="approvalLog"></div>')
@@ -7940,6 +8051,7 @@ def main():
             verify_image_operation_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_media_job_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_preset_availability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agent_mode_truthfulness(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_runlog_approval_decision(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workspace_reply_limits(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_openrouter_capability_defaults(page, f'http://127.0.0.1:{server.server_port}/package.json')
