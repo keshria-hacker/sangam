@@ -72,6 +72,7 @@
 - Design restores the account's last completed preview, keeps preview files out of the browser cache and downloads the original HTML. A local frontend on a different port can open the signed-in preview after login.
 - Generated Design projects belong to the account that created them: previews, downloads, and linked assets are served only to that account, and a Code Agent write or read of another account's design is denied. Designs created before ownership stay readable by any signed-in account until the first account claims one explicitly or generates into it, and the Design workspace says plainly when a design belongs to another account.
 - Security allowlist, run and scope-check inputs show an unsaved-change indicator on their tab and warn before closing; a successful save clears only its own form, and a failed save keeps the typed text. A Media tab warns before closing while its job is still running after submission, and closing never cancels that job; a Workflows tab warns while a run request is in flight.
+- A Media tab announces when a job succeeds, fails, or awaits approval, naming the job and its kind in both the status region and a toast, and a list refresh keeps keyboard focus on the same job.
 
 - Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.
 - Activity confirms bulk pruning and named artifact deletion. A failed prune keeps the open preview, and closing during a submitted delete warns that the request can continue.
