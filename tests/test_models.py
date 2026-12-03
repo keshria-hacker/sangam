@@ -472,6 +472,35 @@ class FetchModelsFromProviderTests(unittest.TestCase):
         self.assertEqual(other.name, "fixture-gpt-oss-preview")
         self.assertIsNone(other.capabilities.reasoning_efforts)
 
+    def test_heuristic_reasoning_models_advertise_reasoning_without_efforts(self):
+        # SG-0043: catalog discovery infers reasoning from the model name
+        # (qwq / r1 / o1) but no provider publishes effort levels for these
+        # models, so reasoning_efforts stays None. That is the input the
+        # chat-stream guard must handle: an effort sent for one of these
+        # models was invented by the client, never advertised by the
+        # provider, and must be cleared before it reaches LiteLLM.
+        from backend.providers import _ensure_initialized, registry
+        from backend.providers.model_discovery import fetch_models_from_provider
+
+        _ensure_initialized()
+        cases = [
+            ("together", [{"id": "together_ai/qwq-32b"}], "together::together_ai/qwq-32b"),
+            ("nvidia", [{"id": "deepseek-ai/deepseek-r1"}], "nvidia::nvidia_nim/deepseek-ai/deepseek-r1"),
+            ("openai", [{"id": "o1-mini"}], "openai::openai/o1-mini"),
+        ]
+        for provider_id, entries, expected_id in cases:
+            with self.subTest(provider=provider_id), _make_client(
+                lambda *_args, **_kwargs: FakeResponse({"data": entries}),
+            ):
+                models = asyncio.run(fetch_models_from_provider(
+                    "fixture", registry.get_config(provider_id),
+                ))
+            self.assertEqual(len(models), 1)
+            model = models[0]
+            self.assertEqual(model.id, expected_id)
+            self.assertTrue(model.capabilities.reasoning)
+            self.assertIsNone(model.capabilities.reasoning_efforts)
+
     def test_bearer_auth(self):
         """Bearer token auth (OpenAI, Together, Groq, OpenRouter, …)."""
         def handler(url, **kw):

@@ -257,6 +257,25 @@ async def chat_stream(  # noqa: PLR0912
         reasoning_effort = None
     if verify_openrouter and reasoning_effort not in (capabilities.reasoning_efforts or ()):
         reasoning_effort = None
+    # SG-0043: never forward an effort no provider mapping validated. The
+    # frontend used to invent low/medium/high/extra_high for any model that
+    # merely advertised reasoning, and the branches above only validate
+    # groq-OSS, mistral, deepseek-slug, OpenAI-profile, Claude, Gemini and
+    # OpenRouter models — Together, Smart Gateway, NVIDIA, OpenAI
+    # non-profile, DeepSeek non-slug and Groq non-OSS efforts would otherwise
+    # reach LiteLLM verbatim. Ollama is skipped: its re-probe below is the
+    # source of truth. A surviving profile effort, a non-empty Claude
+    # effort list, and Gemini (validated by its own branch against
+    # gemini_reasoning_options, not capabilities.reasoning_efforts) are
+    # already validated, so those are skipped too.
+    if (
+        model_info.provider_id not in {"ollama", "gemini"}
+        and profile is None
+        and not claude_efforts
+        and reasoning_effort is not None
+        and reasoning_effort not in ((capabilities.reasoning_efforts if capabilities else None) or ())
+    ):
+        reasoning_effort = None
     adjustable_limit = capabilities.max_tokens_adjustable
     max_tokens = payload.max_tokens if adjustable_limit is True or (adjustable_limit is None and not verify_openrouter) else None
     output_limit = profile.max_output_tokens if profile else capabilities.max_output_tokens

@@ -3383,6 +3383,49 @@ def verify_groq_tune_profiles(page, url):
     print('PASS: both Tune panels apply the Groq GPT-OSS effort choices, output cap and Top-p only')
 
 
+def verify_heuristic_reasoning_model_hides_tune_effort(page, url):
+    # SG-0043: a model that only advertises reasoning, without listing its
+    # effort levels (Together QwQ here), must offer no reasoning-effort
+    # choices in either Tune panel and no Think mode — the frontend used to
+    # invent low/medium/high/extra_high for such models and the invented
+    # effort was forwarded to the provider verbatim.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
+          <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
+        </div>
+        <div class="tool-tab-body" style="left:60%"><div id="tuneFixture"></div></div>''')
+    page.evaluate('''async () => {
+      const composer = await import('/js/features/composer/popovers.js');
+      const core = await import('/js/core/state.js');
+      const model = {id:'together::together_ai/qwq-32b', provider:'together', context_window:131072,
+        capabilities:{reasoning:true, temperature_adjustable:true, max_tokens_adjustable:true}};
+      core.setSelectedModel(model);
+      composer.initPopovers();
+      const workspace = composer.wireWorkspaceTune(document.querySelector('#tuneFixture'), () => model,
+        new AbortController().signal, {initialValues:{
+          tokens:'auto',temperature:0.7,effort:'none',style:'normal',sampling:{},
+        }});
+      window.switchToMappedEfforts = () => {
+        model.capabilities = {...model.capabilities, reasoning_efforts:['low','medium','high']};
+        core.setSelectedModel({...model});
+        workspace.syncModel();
+      };
+      window.thinkUnavailableReason = () => composer.modeUnavailableReason('think');
+    }''')
+    assert page.evaluate('thinkUnavailableReason()') == 'Choose a model with adjustable reasoning.'
+    for button, panel in [
+        (page.locator('#tuneBtn'), page.locator('#tunePopover')),
+        (page.locator('#tuneFixture > button'), page.locator('.workspace-tune-panel')),
+    ]:
+        button.press('Enter')
+        expect(panel.locator('[data-tune="effort"], #tuneEffort')).to_be_hidden()
+    page.evaluate('switchToMappedEfforts()')
+    page.locator('#tuneBtn').press('Enter')
+    expect(page.locator('#tunePopover #tuneEffort option')).to_have_text(['Auto', 'Low', 'Medium', 'High'])
+    print('PASS: Tune offers no reasoning-effort choices for a heuristic-reasoning model without advertised efforts')
+
+
 def verify_live_activity(page, url):
     page.goto(url)
     page.set_content('<main id="activityTest"></main>')
@@ -7903,6 +7946,7 @@ def main():
             verify_deepseek_tune_follows_thinking_mode(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_mistral_tune_profiles(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_groq_tune_profiles(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_heuristic_reasoning_model_hides_tune_effort(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
