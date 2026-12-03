@@ -138,10 +138,11 @@
       "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
       "docs/planning/CODEX_PROGRESS.md: Continuous pass on graph caching, run outcomes, and conversation drafts",
       "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
-      "docs/planning/CODEX_PROGRESS.md: November 16 continuation"
+      "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance"
     ],
     "dependencies": [],
-    "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Other editable surfaces still need audit.",
+    "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Security allowlist, run and scope-check inputs now also mark the workspace draft. Other editable surfaces still need audit: the Chat import picker is dialog-scoped and the Studio pipeline form already marks its own drafts.",
     "acceptance": "Show unsaved-change indicators on editable tabs.",
     "tests": [
       "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -158,7 +159,8 @@
       "2026-11-27: Chromium verifies a device-name edit through category navigation and a failed pairing request.",
       "2026-11-28: Dev & QA retains writing and registration drafts through canceled close, outdated results and delayed submissions.",
       "2026-11-29: Code retains newer spec inputs and pending lookup drafts at 320 pixels.",
-      "2026-11-29: Projects keeps staged document, title and import drafts through refresh and retries. Files keeps a selected document when browsing or recovering its upload destination."
+      "2026-11-29: Projects keeps staged document, title and import drafts through refresh and retries. Files keeps a selected document when browsing or recovering its upload destination.",
+      "2026-12-03: Chromium verified a Security allowlist draft survives a canceled close, clears only its own group on a successful save, and stays dirty with its text kept on a failed run save; scope-check inputs also mark the draft. Voice auto-speak and Chat share review were confirmed immediate-persist / not drafts, so they need no indicator."
     ],
     "commits": []
   },
@@ -173,10 +175,11 @@
       "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
       "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
       "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
-      "mainfiles/frontend/js/features/chat/message_view.js"
+      "mainfiles/frontend/js/features/chat/message_view.js",
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance"
     ],
     "dependencies": [],
-    "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. Additional editors and server actions still need audit.",
+    "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA, Security forms and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. A Media tab now warns while its job runs after submit, and workflow runs warn while their run request is in flight. Additional server actions still need audit: Knowledge crawls, Engineering chain runs and Teams debates have no frontend caller, so the close dialog cannot warn about them; debate jobs and Ollama pulls are not owner-scoped.",
     "acceptance": "Confirm closing tabs with unsaved work or running actions.",
     "tests": [
       "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -192,7 +195,8 @@
       "2026-11-28: Chromium cancels close for a Dev & QA draft with a submitted writing check and verifies registration field recovery.",
       "2026-11-29: The Projects deletion dialog protects a submitted request and verifies Cancel, Escape, focus restoration and fresh confirmation after a conflict.",
       "2026-11-29: Code warns before closing during a spec build or Find Code lookup across Code section switches.",
-      "2026-11-29: A Projects tab warns before closing with a file, title or snapshot draft, and changing projects requires discarding that project's staged inputs."
+      "2026-11-29: A Projects tab warns before closing with a file, title or snapshot draft, and changing projects requires discarding that project's staged inputs.",
+      "2026-12-03: Chromium verified a Media tab warns while its job runs after submit, keeps the tab on cancel, and closes once the job finishes; and a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes. Backend checks proved a media job survives after submit and is readable only by its owner (404 for another account), a workflow run completes and persists after submit, and the Teams debate stop control ends a running debate with a partial transcript and no synthesis."
     ],
     "commits": []
   },

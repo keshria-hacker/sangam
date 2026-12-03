@@ -9,11 +9,11 @@ This is the starting document for the next AI agent. It states what is verified,
 | Item | Verified state |
 | --- | --- |
 | Working branch | `integration/full-program` |
-| Verified implementation checkpoint | `8d672a2 docs(sangam): record verified full-suite result for Design ownership` (batch commit `b484592 feat(design): scope Design projects to the owning account`; previous checkpoint `9974286 docs(sangam): record verified release and working history`) |
-| Remote branch tip last checked | `origin/integration/full-program` at `5594bb9`, 0 ahead / 0 behind at the start of the December 3 batch |
-| Divergence before this handoff update | 0 ahead, 0 behind at batch start; the batch adds one scoped commit, pushed to the existing branch |
-| Working tree at handoff | clean except the batch files listed below |
-| Git policy | Preserve existing work. Do not reset, rebase, force-push, or switch branches. On 2026-12-03 the user explicitly authorized pushing verified commits to the existing branch, checking CI after each push, and continuing automatically to the next highest-value batch. |
+| Verified implementation checkpoint | SG-0009/SG-0010 remaining acceptance batch, 2026-12-03 (commit `6e28e22 feat(sg-0009,sg-0010): Security draft indicators and media-job close warning`; previous checkpoint `8d672a2` / batch `b484592` Design ownership) |
+| Remote branch tip last checked | `origin/integration/full-program` at `5594bb9`, 0 ahead / 0 behind at the start of the December 3 Design ownership batch; local is now 4 ahead after the Design ownership (3) and SG-0009/SG-0010 (1) batches |
+| Divergence before this handoff update | 4 ahead, 0 behind; both December 3 batches are local only — the push is BLOCKED (no git credentials in this environment, SSH blocked, `gh` not logged in, GitHub connector snapshot push would squash the local commits) and the user said on 2026-12-03 "I don't know but don't stop the work", so keep implementing and committing locally and do not push or ask the push question again |
+| Working tree at handoff | clean except untracked `.venv-linux/` (never stage it) |
+| Git policy | Preserve existing work. Do not reset, rebase, force-push, or switch branches. Do not push — the push decision is pending with the user. |
 
 Recheck the branch, status, and divergence before editing because the next session may start from a different state.
 
@@ -22,7 +22,11 @@ Recheck the branch, status, and divergence before editing because the next sessi
 - When the user says **continue** or **next**, select a concrete unfinished Sangam batch and implement it through verification and a local Git checkpoint.
 - Work persistently in related batches. Preserve verified behavior and avoid repeating broad research that the progress log already records.
 - Keep durable handoff material current after every verified batch.
-- Push verified commits to the existing branch when the user has explicitly authorized it (authorized 2026-12-03 for this continuation), check CI after each push, fix failures related to the changed code, and continue automatically with the next highest-value batch. The GitHub CI workflow only runs on pushes to `main` and on pull requests, so a push to `integration/full-program` triggers no CI run there; record the local CI-equivalent evidence instead.
+- Push verified commits to the existing branch when the user has explicitly authorized it (authorized 2026-12-03 for this continuation), check CI after each push, fix failures related to the changed code, and continue automatically with the next highest-value batch. The GitHub CI workflow only runs on pushes to `main` and on pull requests, so a push to `integration/full-program` triggers no CI run there; record the local CI-equivalent evidence instead. **Superseded for now: the push is blocked (no git credentials, SSH blocked, `gh` not logged in, connector snapshot push would squash commits) and on 2026-12-03 the user said "I don't know but don't stop the work" — commit locally only, do not push, do not ask the push question again.**
+
+## December 3 SG-0009/SG-0010 batch (verified)
+
+Security allowlist, run and scope-check inputs now mark the workspace draft (per-group baselines; a successful submit clears only its own group, a failed submit keeps the text dirty). A Media tab keeps its pending-action marker after the job's 202 until the job reaches a terminal state, so closing warns that the submitted request will keep running — the close never cancels the job. Workflow runs warn while their run request is in flight (synchronous POST, no code change). Evidence: 3 new backend checks, 3 new browser checks plus 4 regression-guard browser checks, 55-check focused regression, 91 frontend modules, full isolated suite **1,854 passed, 101 skipped, 0 failed** (`test-results/isolated-pytest-dec03-sg0009-sg0010-full.log`, `--cached-embeddings --scratch-dir /dev/shm/sangam-suite`, 602s). Both requirements stay Partially implemented. Remaining SG-0009/SG-0010 follow-ups: Media Studio pipeline warn-after-submit, owner-scoping for debate jobs and Ollama pulls (and the unfiltered benchmark list), frontend callers for Knowledge crawls / Engineering chain runs / Teams debates, and the dialog-scoped Chat import picker. No cancel endpoint was added for workflow/crawl/engineering/benchmark runs — warn + continues is the accepted semantics.
 
 ## Verified baseline
 
@@ -50,6 +54,7 @@ Generated Design projects are account-scoped: a new `design_projects` table reco
 
 | Commit | Completed work | Primary evidence |
 | --- | --- | --- |
+| `6e28e22` | SG-0009/SG-0010 remaining acceptance, 2026-12-03: Security draft indicators, Media-tab close warning while a job runs after submit, workflow-run close warning, backend proof for media survival, workflow completion and debate stop; full suite 1,854 passed | Three new backend checks, three new browser checks, 55-check regression, 91 frontend modules, full isolated suite |
 | `b484592` + `8d672a2` | Design ownership, 2026-12-03: account-scoped Design previews, downloads, linked assets and Code Agent generation, with legacy compatibility and explicit claim; full suite 1,851 passed | Four focused two-account backend checks, 40 regression checks, 91 frontend modules, real-browser two-account checks, full isolated suite |
 | `38d07a0` | Responsive Design preview widths and narrow-layout scrolling | Four focused Chromium checks |
 | `f4a46a7` | Design preview recovery that retains the last good preview | Focused API and Chromium checks |
@@ -68,8 +73,8 @@ Read the matching section in [CODEX_PROGRESS.md](CODEX_PROGRESS.md) for behavior
 
 Select one coherent batch. Read the exact row in [FEATURE_TRACEABILITY.json](FEATURE_TRACEABILITY.json), trace its UI and API paths, then update its evidence only after running the related checks.
 
-1. **Remaining P0 cross-cutting acceptance** (next batch; Design ownership above is complete)
-   - SG-0009 and SG-0010 need an audit of remaining editable surfaces and long-running server actions.
+1. **Remaining P0 cross-cutting acceptance** (next batch; Design ownership and the SG-0009/SG-0010 audit batch above are complete)
+   - SG-0009 and SG-0010: the highest-value gaps are closed; the remaining follow-ups are the Media Studio pipeline warn-after-submit, owner-scoping for debate jobs and Ollama pulls, frontend callers for Knowledge crawls / Engineering chain runs / Teams debates, and the dialog-scoped Chat import picker. Do not start these as a bundle — pick one narrow slice.
    - SG-0033 and SG-0086 need broader assistive-technology and rich-content acceptance beyond current keyboard and zoom evidence.
    - SG-0040 through SG-0054 need live hosted-provider acceptance and the remaining capability mappings.
    - Keep the scope narrow. Do not relabel a requirement as implemented only from code inspection.

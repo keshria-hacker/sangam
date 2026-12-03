@@ -408,6 +408,8 @@ export const [getBackendReachable, setBackendReachable] = createSignal(null);
 
 Components subscribe to signals they care about — when state changes, only dependent UI updates.
 
+Workspace draft and pending-action markers are DOM attributes, not store state: an editable surface calls `setWorkspaceDraftStatus(root, dirty)` (`shared/utils.js`), which sets `data-workspace-draft` on its mount and fires `sangam:workspace-draft-changed` so the tab strip shows the unsaved dot; a submitted request sets `data-workspace-pending-action` while it is in flight. `closeTabs()` (`features/tabs/tabs.js`) confirms before closing a tab with a draft, a registered client job, or a pending request, and distinguishes the two outcomes in its prompt: registered client jobs are stopped on confirm, while submitted server requests are left running. A surface whose work continues server-side after its response (for example a Media job after its 202) must keep the pending marker until the work reaches a terminal state, or the tab will close silently.
+
 ### 4.5 Design System
 
 Sangam uses a **Paper / Ink** design language — a monochrome "premium electronic paper" chrome for a high-end desktop productivity tool. Two themes are applied via the `data-theme` attribute on `<html>` (`light` / `dark`, or `system` resolved at runtime). The chrome is intentionally monochrome: `--accent` is *ink*, not a brand hue, and there are **no user-selectable accent swatches**.
