@@ -319,6 +319,7 @@ async def ingest_url(
     filename = slug_from_url(url)
     record = UserFile(
         filename=filename,
+        owner_id=user.id,
         stored_path="",
         extension="txt",
         size_bytes=len(text.encode("utf-8")),
@@ -445,7 +446,7 @@ async def start_crawl(
     for page in summary["pages"]:
         text = page.get("text", "")
         record = UserFile(
-            filename=slug_from_url(page["url"]), stored_path="",
+            filename=slug_from_url(page["url"]), owner_id=user.id, stored_path="",
             extension="txt", size_bytes=len(text.encode("utf-8")),
             extracted_text=text)
         db.add(record)

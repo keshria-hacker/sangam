@@ -187,10 +187,13 @@ async def delete_owned_upload(
                 "code": "file_cleanup_pending", "message": "Search data is unavailable. Retry deleting this file.",
             })
         try:
-            path = await run_in_threadpool(_original_path, record, allow_missing=True)
-            if path is None:
-                raise OSError("The saved location is outside the upload store or inaccessible")
-            await run_in_threadpool(path.unlink, missing_ok=True)
+            # URL/crawl-ingested rows have no original bytes
+            # (stored_path=""); there is nothing to unlink for them.
+            if record.stored_path:
+                path = await run_in_threadpool(_original_path, record, allow_missing=True)
+                if path is None:
+                    raise OSError("The saved location is outside the upload store or inaccessible")
+                await run_in_threadpool(path.unlink, missing_ok=True)
         except OSError as error:
             logger.warning("Could not remove original upload %s (%s)", file_id, type(error).__name__)
             raise HTTPException(status_code=503, detail={

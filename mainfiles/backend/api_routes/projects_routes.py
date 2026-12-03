@@ -217,6 +217,7 @@ async def _restore_project_sources(db: AsyncSession, project: Project, snapshot:
 
     def store_excerpt(filename: str, content: str) -> UploadedFile:
         record = UploadedFile(id=uuid4().hex[:12], filename=filename, extension="txt",
+                              owner_id=project.user_id,
                               stored_path="", size_bytes=len(content.encode("utf-8")),
                               extracted_text=content)
         db.add(record)

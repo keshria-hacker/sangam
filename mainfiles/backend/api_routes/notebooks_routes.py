@@ -393,6 +393,7 @@ async def _ingest_url_for_source(
         return None, "failed", str(exc)[:300]
     record = UploadedFile(
         filename=slug_from_url(url),
+        owner_id=user_id,
         stored_path="",
         extension="txt",
         size_bytes=len(text.encode("utf-8")),
