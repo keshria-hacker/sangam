@@ -5350,6 +5350,215 @@ def verify_media_job_close(page, url):
         page.unroute(route_pattern, route_media)
 
 
+def verify_media_job_completion_announced(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': [{'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]}]})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        poll_status[0] = 'succeeded'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        status = body.get_by_role('status')
+        expect(status).to_contain_text('mj-one')
+        expect(status).to_contain_text('succeeded')
+        toast = page.locator('#toastContainer .toast.success', has_text='succeeded')
+        expect(toast).to_have_count(1)
+        expect(toast).to_contain_text('mj-one')
+        expect(body.locator('#mjList')).to_contain_text('succeeded')
+        print('PASS: a finished media job announces its success in the live region and a toast, and clears the pending marker')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_failure_announced(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    poll_status = ['running']
+    poll_error = [None]
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0], 'error': poll_error[0]})
+        else:
+            route.fulfill(json={'jobs': [{'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0], 'error': poll_error[0]}]})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        poll_status[0] = 'failed'
+        poll_error[0] = 'Fixture transcription failed'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        status = body.get_by_role('status')
+        expect(status).to_contain_text('mj-one')
+        expect(status).to_contain_text('failed')
+        expect(status).to_contain_text('Fixture transcription failed')
+        toast = page.locator('#toastContainer .toast.error', has_text='failed')
+        expect(toast).to_have_count(1)
+        expect(toast).to_contain_text('Fixture transcription failed')
+        expect(body.locator('#mjList')).to_contain_text('Error: Fixture transcription failed')
+        print('PASS: a failed media job announces the failure and its error in the live region and a toast, and clears the pending marker')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_awaiting_approval_announced(page, url):
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'mj-one', 'status': 'pending'})
+        elif request.url.endswith('/mj-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': [{'id': 'mj-one', 'kind': 'tts', 'status': poll_status[0]}]})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.media');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.media')
+        input_field = body.get_by_role('textbox', name='Media job input')
+        create = body.get_by_role('button', name='Create job', exact=True)
+        input_field.fill('First media script')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            create.click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        poll_status[0] = 'awaiting_approval'
+        page.wait_for_function(
+            "() => document.querySelector('#tabbody-feat-create\\\\.media #mjCreateStatus')?.textContent.includes('awaiting approval')",
+            timeout=15000)
+        status = body.get_by_role('status')
+        expect(status).to_contain_text('mj-one')
+        expect(status).to_contain_text('awaiting approval')
+        expect(body.locator('#mjList')).to_contain_text('awaiting_approval')
+        # Still pending: the paused job needs the user, and polling continues.
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        count_before = poll_count[0]
+        page.wait_for_timeout(2500)
+        assert poll_count[0] > count_before
+        # Announced exactly once despite the repeated polls.
+        expect(page.locator('#toastContainer .toast.info', has_text='awaiting approval')).to_have_count(1)
+        print('PASS: a media job paused for approval announces once, re-renders the paused state, stays pending, and keeps polling')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_media_job_refresh_keeps_focus(page, url):
+    page.goto(url)
+    page.set_content('<main id="mediaTest" class="tool-tab-body"></main>')
+    jobs = [
+        {'id': 'mj-new', 'kind': 'tts', 'status': 'running'},
+        {'id': 'mj-old', 'kind': 'image', 'status': 'running'},
+    ]
+
+    def route_media(route):
+        route.fulfill(json={'jobs': list(jobs)})
+
+    route_pattern = '**/api/media-jobs'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          const {renderMediaTab} = await import('/js/features/media/media.js');
+          await renderMediaTab(document.getElementById('mediaTest'));
+        }''')
+        body = page.locator('#mediaTest')
+        old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
+        expect(old_refresh).to_be_visible()
+        old_refresh.focus()
+        expect(old_refresh).to_be_focused()
+        # A refresh re-renders the whole list; focus must return to
+        # the same job's Refresh control, by job id, not by index.
+        old_refresh.click()
+        expect(body.get_by_role('button', name='Refresh image job mj-old')).to_be_focused()
+        # The job disappears from the next refresh: focus falls back
+        # to the same-index control, clamped to the last row.
+        jobs.pop()
+        body.get_by_role('button', name='Refresh image job mj-old').click()
+        expect(body.get_by_role('button', name='Refresh tts job mj-new')).to_be_focused()
+        print('PASS: refreshing the media job list keeps keyboard focus on the same job, falling back by index when it disappears')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
 def verify_workflow_run_close(page, url):
     page.goto(url)
     page.set_content('''
@@ -7720,6 +7929,10 @@ def main():
             verify_devqa_draft_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_security_allowlist_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_media_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_completion_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_failure_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_awaiting_approval_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_media_job_refresh_keeps_focus(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
