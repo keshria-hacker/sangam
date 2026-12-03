@@ -49,6 +49,7 @@ from ..auth import get_current_user
 from ..browser_agent import (
     BrowserActionError,
     BrowserDriverUnavailable,
+    detect_access_barrier,
     run_browser_actions,
 )
 from ..database import get_db
@@ -573,9 +574,24 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                      f"Browser actions: {len(result.results)}; "
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}",
                      poc_reference=json.dumps(result.results)[:2000]))
+    # SG-0656: detection-only. A login / CAPTCHA / access-denied barrier
+    # stops the run (no auto-retry, no bypass, no login attempt) and is
+    # handed off to the user via the response + audit trail. The run
+    # status itself is unchanged in this slice.
+    barrier = detect_access_barrier(result.results)
+    if barrier is not None:
+        barrier_url = next(
+            (r.get("url") for r in result.results
+             if isinstance(r, dict) and isinstance(r.get("url"), str) and r.get("url")),
+            "")
+        db.add(audit_row(
+            run.id, user.id, "browser.barrier_detected",
+            f"Browser access barrier detected: {barrier['kind']}"
+            + (f" at {barrier_url[:200]}" if barrier_url else "")))
     await db.commit()
     return {"mode": result.mode, "results": result.results,
-            "screenshot_paths": result.screenshot_paths}
+            "screenshot_paths": result.screenshot_paths,
+            "barrier": barrier, "stopped": barrier is not None}
 
 
 @router.get("/security/runs/{run_id}/audit")

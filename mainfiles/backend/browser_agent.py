@@ -21,9 +21,10 @@ and never launch a real browser.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -31,6 +32,23 @@ MODES = ("automation", "security-test")
 ACTIONS = ("navigate", "click", "type", "extract", "screenshot")
 
 DRIVER_TIMEOUT_SECONDS = 120.0
+
+# SG-0656: access-barrier detection is detection-only. It never bypasses
+# a barrier, never retries past one, and never echoes typed text,
+# password-field values, or full page text — evidence is a matched
+# signal phrase, a page title, or a URL only, capped at 200 chars.
+_EVIDENCE_MAX_CHARS = 200
+# URL path/query tokens that mark a redirect to a gate (matched as whole
+# tokens, so "/author/" or "?q=authentication" do not fire).
+_URL_BARRIER_TOKENS = {
+    "login": "login", "signin": "login", "sign-in": "login",
+    "auth": "login", "captcha": "captcha", "challenge": "captcha",
+}
+_CAPTCHA_MARKERS = ("recaptcha", "hcaptcha", "captcha",
+                    "verify you are human", "verify you're human",
+                    "i'm not a robot")
+_DENIED_MARKERS = ("access denied", "403 forbidden", "forbidden")
+_TIMEOUT_MARKERS = ("timeout", "timed out")
 
 
 class BrowserDriverUnavailable(RuntimeError):
@@ -70,6 +88,105 @@ class BrowserResult:
     mode: str
     results: list[dict]
     screenshot_paths: list[str]
+    # SG-0656: detector output for the run, or None when no barrier fired.
+    barrier: dict | None = None
+
+
+def _evidence(text: str) -> str:
+    """Cap detector evidence; callers only ever pass a signal phrase,
+    a page title, a URL, or a short driver error — never page text or
+    typed values."""
+    return str(text or "")[:_EVIDENCE_MAX_CHARS]
+
+
+def _url_barrier(url: object) -> dict | None:
+    if not isinstance(url, str) or not url:
+        return None
+    lowered = url.lower()
+    # Path + query only (drop scheme/host so a host like login.example.com
+    # alone does not fire); split into tokens on URL delimiters.
+    rest = re.sub(r"^[a-z][a-z0-9+.-]*://[^/?#]*", "", lowered)
+    tokens = re.split(r"[/:?&#=._-]+", rest)
+    for token in tokens:
+        kind = _URL_BARRIER_TOKENS.get(token)
+        if kind:
+            return {"kind": kind, "signal": f"redirect to {token} URL",
+                    "evidence": _evidence(url)}
+    return None
+
+
+def _check_text_markers(text: str) -> dict | None:
+    """Markers inside extracted page text. A lone 'login'/'account'
+    word in ordinary prose deliberately does NOT fire: login needs a
+    sign-in phrase together with a password prompt, and CAPTCHA /
+    access-denied need their own challenge markers."""
+    lowered = text.lower()
+    for marker in _CAPTCHA_MARKERS:
+        if marker in lowered:
+            return {"kind": "captcha", "signal": f"challenge marker: {marker}",
+                    "evidence": _evidence(marker)}
+    for marker in _DENIED_MARKERS:
+        if marker in lowered:
+            return {"kind": "access_denied", "signal": f"denied marker: {marker}",
+                    "evidence": _evidence(marker)}
+    if ("sign in" in lowered or "log in" in lowered) and "password" in lowered:
+        return {"kind": "login",
+                "signal": "sign-in prompt with password",
+                "evidence": "sign-in prompt with password"}
+    return None
+
+
+def detect_access_barrier(results: list[dict]) -> dict | None:
+    """Detect a login / CAPTCHA / access-denied barrier from driver
+    output, and nothing else.
+
+    Pure function over the existing per-action results (navigate url +
+    title, extract text, per-action error). Returns
+    {"kind", "signal", "evidence"} or None. Timeout and other
+    mechanical failures return None — they are errors/unknown, never
+    a barrier. Evidence is a matched signal phrase, a page title, or
+    a URL only (<=200 chars); typed text, password-field values, and
+    full page text are never returned. Detection stops the run and
+    hands off to the user; it never bypasses, logs in, or retries.
+    """
+    if not isinstance(results, list):
+        return None
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        # 1. Redirect to a login/auth/captcha/challenge URL.
+        hit = _url_barrier(result.get("url"))
+        if hit:
+            return hit
+        error = result.get("error")
+        if isinstance(error, str) and error:
+            lowered_err = error.lower()
+            # 2. Mechanical failure (e.g. timeout) is not a barrier.
+            if any(m in lowered_err for m in _TIMEOUT_MARKERS):
+                continue
+            if re.search(r"\b401\b|\b403\b", lowered_err):
+                return {"kind": "access_denied",
+                        "signal": "HTTP 401/403 in driver error",
+                        "evidence": _evidence(error)}
+        title = result.get("title")
+        if isinstance(title, str) and title:
+            lowered_title = title.lower()
+            for marker in _CAPTCHA_MARKERS:
+                if marker in lowered_title:
+                    return {"kind": "captcha",
+                            "signal": f"challenge marker in title: {marker}",
+                            "evidence": _evidence(title)}
+            if ("sign in" in lowered_title or "log in" in lowered_title
+                    or "login" in lowered_title):
+                return {"kind": "login",
+                        "signal": "login page title",
+                        "evidence": _evidence(title)}
+        text = result.get("text")
+        if isinstance(text, str) and text:
+            hit = _check_text_markers(text)
+            if hit:
+                return hit
+    return None
 
 
 def default_driver_path() -> Path:
@@ -119,4 +236,5 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     results = parsed.get("results", [])
     screenshots = [r["screenshot"] for r in results
                    if isinstance(r, dict) and r.get("screenshot")]
-    return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots)
+    return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots,
+                         barrier=detect_access_barrier(results))
