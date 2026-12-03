@@ -7978,13 +7978,13 @@
     "feature_id": "SG-0656",
     "feature_name": "Detect login, CAPTCHA, and access restrictions.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/api_routes/security_routes.py", "tests/test_sg0656_browser_access_detection.py", "ARCHITECTURE.md"],
     "dependencies": [],
-    "decision": "The browser driver reports generic action results and errors. Detection and a user handoff are absent.",
+    "decision": "Detection-only: detect_access_barrier() spots login/CAPTCHA/access-denied barriers in driver output and the browser route stops with a browser.barrier_detected audit row and hands off to the user; no bypass, no login, no auto-retry. Full user handoff UI and early-stop between actions remain open.",
     "acceptance": "Detect login, CAPTCHA, and access restrictions.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-12-03: 9 new fake-driver-only checks in tests/test_sg0656_browser_access_detection.py (login redirect/title, password prompt, CAPTCHA stop/handoff, access-denied, no false positive on login/account prose, timeout is not a barrier, no credential/full-text echo, run stops via fake driver, route-level barrier + audit row); full isolated suite 1,876 passed, 101 skipped, 0 failed (test-results/isolated-pytest-dec03-sg0656-full.log)."],
+    "commits": ["b0a9a19"]
   },
   {
     "feature_id": "SG-0657",
