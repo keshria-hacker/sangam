@@ -86,6 +86,17 @@ only after claiming — rather than a bulk backfill that guesses owners.
   `notebooks_routes.py` (today they are created with no owner and
   `stored_path=""`, so they are indistinguishable from legacy rows).
 - No historic row is touched in this phase.
+- Phase 1 follow-up (delivered 2026-12-03, SG-0094/SG-0147):
+  owner delete of a URL-ingested row also deletes the deleter's
+  own `kind="url"` `NotebookSource` rows backed by that file
+  (`NotebookSource.file_id == file_id`), in the same commit as
+  the file delete and only after chunk/unlink cleanup succeeds;
+  `ProjectWebpage` links on the deleted sources cascade away.
+  Decision: delete the row, not clear `file_id` — the source's
+  whole retrievable content was the ingested document, so a
+  cleared row would linger as "ingested" with no text. Tests in
+  `tests/test_legacy_phase1_followup_url_delete_detach.py` (5
+  passed, 4 fail on unmodified code).
 
 ### Phase 2 — Claim endpoints, one category at a time (code + tests)
 For each category, in this order (easiest provenance first):
