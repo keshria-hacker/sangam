@@ -2674,6 +2674,18 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(chart.get_by_role('cell', name='-3', exact=True)).to_be_visible()
             expect(chart.locator('.chart-bar.negative')).to_have_count(1)
             expect(chart.locator('.chart-track').first.locator('.chart-bar')).to_have_css('position', 'absolute')
+            bar_container = chart.locator('xpath=..')
+            bar_select = bar_container.get_by_role('combobox', name='Highlight bar')
+            bar_select.press('Home')
+            bar_select.press('ArrowDown')
+            expect(bar_container.get_by_role('status').filter(has_text='Orchard: 6')).to_be_visible()
+            expect(bar_container.locator('.chart-bar.selected')).to_have_count(1)
+            bar_filter = bar_container.get_by_role('searchbox', name='Filter chart data')
+            bar_filter.fill('orch')
+            expect(chart.get_by_role('rowheader')).to_have_text(['Orchard'])
+            expect(bar_container.get_by_role('status').filter(has_text='1 of 3 values')).to_be_visible()
+            bar_filter.clear()
+            expect(chart.get_by_role('rowheader')).to_have_text(['Orchard', 'Garden', 'Ponds'])
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             chart_chat = page.evaluate('''async () => {
                 const {getActiveChatId} = await import('/js/core/state.js');

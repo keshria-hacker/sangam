@@ -1216,7 +1216,8 @@ def verify_rich_chat_replies(page, url):
                 '- First\n  - Nested\n- [x] Done\n\n'
                 '3. Review the **mean value**.\n4. Record the *sampling rate* before testing `1 < 2`.\n\n'
                 '$$' + display_math + '$$\n\n'
-                '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n\n'
+                '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n| Question | =1+1 |\n\n'
+                '| # | Item |\n| --- | --- |\n| 1 | Apple |\n| 2 | Banana |\n\n'
                 '[See source](#cite-1)\n\n## Example\n\n```js\n' + code + '\n```\n\n'
                 '```mermaid\nflowchart LR\n A[Start] --> B[Review each section with the team] --> C[Finish]\n```\n\n'
                 'Repeat[^source], missing[^missing], and a literal `[^source]`.\n\n'
@@ -1269,6 +1270,13 @@ def verify_rich_chat_replies(page, url):
     page.set_viewport_size(viewport)
     print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
     print('PASS: Wide inline math scrolls using the keyboard at 320 pixels and Copy LaTeX buttons have distinct equation names')
+    reply_tables = page.locator('.assistant-response table')
+    expect(reply_tables.nth(0).get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
+    expect(reply_tables.nth(0).get_by_role('rowheader', name='Question')).to_have_attribute('scope', 'row')
+    expect(reply_tables.nth(0).get_by_role('columnheader', name='Name')).to_have_attribute('scope', 'col')
+    expect(reply_tables.nth(0).get_by_role('columnheader', name='Value')).to_have_attribute('scope', 'col')
+    expect(reply_tables.nth(1).get_by_role('rowheader')).to_have_count(0)
+    print('PASS: A label-like Markdown table gains row headers; a numeric-first-column table gains none')
     notes = page.get_by_role('region', name='Footnotes')
     expect(notes.locator('strong')).to_have_text('formatted')
     expect(notes).to_contain_text('With a continuation.')
@@ -1343,7 +1351,7 @@ def verify_rich_chat_replies(page, url):
     expect(more).to_be_focused()
     expect(more).to_have_attribute('aria-expanded', 'false')
     with page.expect_download() as csv_file:
-        page.get_by_role('button', name='Download CSV').click()
+        reply_tables.nth(0).locator('xpath=../..').get_by_role('button', name='Download CSV').click()
     assert '"Answer","\'=2+2"' in csv_file.value.path().read_text(encoding='utf-8')
     page.get_by_role('link', name='See source').press('Enter')
     expect(page.locator('[data-citation-index="1"]')).to_be_focused()
@@ -1442,7 +1450,7 @@ def verify_artifacts_workspace(page, url):
                                 'content': 'A{Start & plan}\nB[End]\nC[Notes <draft>]\nA -- approved --> B'})
         elif path == '/artifacts/art-chart':
             route.fulfill(json={'type': 'chart', 'content': json.dumps({
-                'title': 'Saved chart values', 'rows': [{'label': 'Trials', 'value': 2}],
+                'title': 'Saved chart values', 'rows': [{'label': 'Trials', 'value': 2}, {'label': 'Errors', 'value': 5}],
             })})
         elif path == '/artifacts/art-line-chart':
             route.fulfill(json={'type': 'chart', 'content': json.dumps({
@@ -1539,6 +1547,21 @@ def verify_artifacts_workspace(page, url):
         page.get_by_role('button', name='Preview artifact Saved chart').click()
         chart = page.get_by_role('table', name='Saved chart values')
         expect(chart.get_by_role('rowheader', name='Trials')).to_be_visible()
+        expect(chart.get_by_role('rowheader', name='Errors')).to_be_visible()
+        bar_preview = page.locator('[data-art-preview="art-chart"]')
+        bar_preview.get_by_role('combobox', name='Highlight bar').select_option('1')
+        expect(bar_preview.get_by_role('status').filter(has_text='Errors: 5')).to_be_visible()
+        expect(bar_preview.locator('.chart-bar.selected')).to_have_count(1)
+        bar_filter = bar_preview.get_by_role('searchbox', name='Filter chart data')
+        bar_filter.fill('trials')
+        expect(chart.get_by_role('rowheader')).to_have_text(['Trials'])
+        expect(bar_preview.get_by_role('status').filter(has_text='1 of 2 values')).to_be_visible()
+        bar_filter.clear()
+        expect(chart.get_by_role('rowheader')).to_have_text(['Trials', 'Errors'])
+        page.set_viewport_size({'width': 320, 'height': 800})
+        assert chart.evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        page.set_viewport_size(viewport)
+        print('PASS: A bar chart highlights a bar, announces the selection and filters its rows')
         page.locator('[data-art-preview="art-chart"]').get_by_text('View source', exact=True).click()
         expect(page.locator('[data-art-preview="art-chart"] pre')).to_contain_text('"value": 2')
         page.set_viewport_size({'width': 320, 'height': 800})
@@ -4742,6 +4765,10 @@ def verify_compare_and_arena(page, url):
         {model:'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces',wins:0,losses:1,win_rate:0},
     ],total_votes:1})''')
     expect(root.get_by_role('table', name='Arena leaderboard').get_by_role('rowheader', name='Alpha')).to_be_visible()
+    leaderboard = root.get_by_role('table', name='Arena leaderboard')
+    for heading in ('Model', 'Wins', 'Losses', 'Win rate'):
+        expect(leaderboard.get_by_role('columnheader', name=heading)).to_have_attribute('scope', 'col')
+    expect(leaderboard.get_by_role('rowheader', name='Alpha')).to_have_attribute('scope', 'row')
     print('PASS: Compare recovers catalog and stream failures, preserves newer drafts, and retries one Arena vote')
     original_viewport = page.viewport_size
     try:
@@ -4752,6 +4779,33 @@ def verify_compare_and_arena(page, url):
         print('PASS: Compare cards and Arena standings fit at 320 pixels')
     finally:
         page.set_viewport_size(original_viewport)
+
+
+def verify_analytics_leaderboard(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
+        window.fetch = async url => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
+            if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
+                {model: 'Alpha', wins: 3, losses: 1, win_rate: 0.75},
+                {model: 'Beta', wins: 1, losses: 2, win_rate: 0.333},
+            ], total_votes: 7}));
+            return new Response(JSON.stringify({enabled: true, days: 14, total_events: 0, per_day: [],
+                by_type: [], top_models: [], by_provider: [], stream_health: null,
+                summary: {messages: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0,
+                    first_text_samples: 0, duration_samples: 0}}));
+        };
+        await renderAnalyticsTab(document.querySelector('#analytics-test'));
+    }''')
+    board = page.locator('#arenaSection table')
+    for heading in ('Model', 'Wins', 'Losses', 'Win rate'):
+        expect(board.get_by_role('columnheader', name=heading)).to_have_attribute('scope', 'col')
+    expect(board.get_by_role('rowheader', name='Alpha')).to_have_attribute('scope', 'row')
+    expect(board.get_by_role('rowheader', name='Beta')).to_have_attribute('scope', 'row')
+    print('PASS: Analytics leaderboard marks column headers and model row headers')
 
 
 def verify_rich_workspace_previews(page, url):
@@ -4772,6 +4826,7 @@ def verify_rich_workspace_previews(page, url):
         def make_table(cell_text):
             return '\n'.join('| ' + ' | '.join(cells) + ' |' for cells in (
                 columns, ['---'] * len(columns), [cell_text] * len(columns),
+                ['Second'] * len(columns),
             ))
 
         page.evaluate('''async (content) => {
@@ -4787,9 +4842,11 @@ def verify_rich_workspace_previews(page, url):
         document_preview = page.get_by_role('region', name='Document preview')
         table = document_preview.get_by_role('region', name='Scrollable response table')
         expect(table.get_by_role('columnheader', name='Section 1')).to_have_attribute('scope', 'col')
+        expect(table.get_by_role('rowheader', name='Saved')).to_have_attribute('scope', 'row')
         source.fill(make_table('Edited'))
         source.press('Tab')
         expect(table.get_by_role('cell', name='Edited').first).to_be_visible()
+        expect(table.get_by_role('rowheader', name='Edited')).to_have_attribute('scope', 'row')
         expect(document_preview.get_by_role('button', name='Copy table')).to_be_focused()
         assert table.evaluate('(node) => node.scrollWidth > node.clientWidth')
         table.press('ArrowRight')
@@ -4820,10 +4877,12 @@ def verify_rich_workspace_previews(page, url):
         first = page.get_by_role('region', name='First response')
         table = first.get_by_role('region', name='Scrollable response table')
         expect(table.get_by_role('columnheader', name='Section 8')).to_have_attribute('scope', 'col')
+        expect(table.get_by_role('rowheader', name='Compared')).to_have_attribute('scope', 'row')
         assert table.evaluate('(node) => node.scrollWidth > node.clientWidth')
         table.press('ArrowRight')
         page.wait_for_function('document.querySelector("#comparison-preview .table-scroll").scrollLeft > 0')
         assert page.locator('#cmpResults').evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        print('PASS: Label-like Markdown tables gain row headers in Documents and Compare previews')
         print('PASS: Documents and Compare expose named Markdown tables and keyboard scrolling at 320 pixels')
     finally:
         page.set_viewport_size(viewport)
@@ -4844,7 +4903,7 @@ def verify_study_and_team_rich_results(page, url):
     try:
         page.set_viewport_size({'width': 320, 'height': 720})
         table = '\n'.join('| ' + ' | '.join(cells) + ' |' for cells in (
-            [f'Section {index}' for index in range(1, 9)], ['---'] * 8, ['Value'] * 8,
+            [f'Section {index}' for index in range(1, 9)], ['---'] * 8, ['Value'] * 8, ['Other'] * 8,
         ))
         page.evaluate(r'''async content => {
             const {renderLearnTab} = await import('/js/features/learn/learn.js');
@@ -4880,6 +4939,7 @@ def verify_study_and_team_rich_results(page, url):
         study.get_by_role('button', name='Start lesson').press('Enter')
         lesson_table = study.get_by_role('region', name='Scrollable response table')
         expect(lesson_table.get_by_role('columnheader', name='Section 1')).to_have_attribute('scope', 'col')
+        expect(lesson_table.get_by_role('rowheader', name='Value')).to_have_attribute('scope', 'row')
         lesson_table.press('ArrowRight')
         page.wait_for_function('document.querySelector("#study-rich .table-scroll").scrollLeft > 0')
         answer_code = study.get_by_role('region', name='Scrollable code sample', include_hidden=True)
@@ -4898,6 +4958,7 @@ def verify_study_and_team_rich_results(page, url):
         response = team.get_by_role('region', name='Reviewer response')
         specialist_table = response.get_by_role('region', name='Scrollable response table')
         expect(specialist_table.get_by_role('columnheader', name='Section 8')).to_have_attribute('scope', 'col')
+        expect(specialist_table.get_by_role('rowheader', name='Value')).to_have_attribute('scope', 'row')
         specialist_table.press('ArrowRight')
         page.wait_for_function('document.querySelector("#team-rich [data-body] .table-scroll").scrollLeft > 0')
         expect(team.locator('#teamsSynthesis').get_by_role('button', name='Download CSV')).to_be_visible()
@@ -8295,6 +8356,7 @@ def main():
             verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_comparison_metadata(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_workspace_previews(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_and_team_rich_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_code_view(page, f'http://127.0.0.1:{server.server_port}/package.json')

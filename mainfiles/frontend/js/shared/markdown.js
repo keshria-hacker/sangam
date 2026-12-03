@@ -486,6 +486,66 @@ function makeButton(text, onClick) {
   return button;
 }
 
+// First-column values that look like data, not row labels: a row header
+// announced for its whole row would be worse than leaving the column
+// unscoped, so any match here disqualifies the whole table (H5/H6).
+const NUMERIC_OR_DATE_LIKE = [
+  /^[+-]?#?[\d,]+(\.\d+)?%?$/, // 42, 1,234, 3.14, -7, 12%, #1, 001
+  /^[$€£¥]\s?[\d,]+(\.\d+)?$/, // $12, €5.00
+  /^\d{4}$/, // year
+  /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/, // 2024-01-15
+  /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}$/i, // Jan 2024
+  /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}(?:,?\s+\d{4})?$/i, // Jan 3, Jan 3, 2024
+  /^\d{1,2}\/\d{1,2}\/\d{4}$/, // 12/03/2026
+  /^\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M)?$/i, // time
+];
+
+function isNumericOrDateLike(text) {
+  return NUMERIC_OR_DATE_LIKE.some((pattern) => pattern.test(text));
+}
+
+// Convert the first body column to row headers, but only when the table is
+// conservatively, unambiguously label-like. A false positive (data announced
+// as a header for its whole row) is worse than a false negative, so ALL of
+// H1–H6 must hold; otherwise the table is left untouched. All-or-nothing
+// per table: either every body row converts or none does.
+function convertFirstColumnToRowHeaders(table) {
+  // H1: a real single-row header (the col-scope gate above already requires it).
+  const headings = table.tHead?.rows;
+  if (headings?.length !== 1) return;
+  const headerCells = headings[0].cells;
+  const bodyRows = table.tBodies[0] ? Array.from(table.tBodies[0].rows) : [];
+  // H2: at least two columns and at least two body rows. A single-row
+  // key-value table stays unscoped — a known false negative.
+  if (headerCells.length < 2 || bodyRows.length < 2) return;
+  // H3: uniform grid, no spanning anywhere — one spanned cell disqualifies
+  // the whole table.
+  const allRows = Array.from(table.rows);
+  if (!allRows.every((row) => row.cells.length === headerCells.length)) return;
+  if (allRows.some((row) => Array.from(row.cells).some((cell) => cell.colSpan > 1 || cell.rowSpan > 1))) return;
+  const firstCells = bodyRows.map((row) => row.cells[0]);
+  // H4: every first-column body cell has non-empty text.
+  if (firstCells.some((cell) => !cell.textContent.trim())) return;
+  // H5: no first-column body cell is purely numeric or date-like.
+  if (firstCells.some((cell) => isNumericOrDateLike(cell.textContent.trim()))) return;
+  // H6: the first header cell is a non-empty, non-numeric label (Name/Model/Feature).
+  // It keeps scope="col"; only body cells become row headers.
+  const firstHeader = headerCells[0].textContent.trim();
+  if (!firstHeader || isNumericOrDateLike(firstHeader)) return;
+  for (const row of bodyRows) {
+    const cell = row.cells[0];
+    if (cell.tagName === 'TH') {
+      if (!cell.hasAttribute('scope')) cell.scope = 'row';
+      continue;
+    }
+    const header = document.createElement('th');
+    for (const { name, value } of Array.from(cell.attributes)) header.setAttribute(name, value);
+    if (!header.hasAttribute('scope')) header.scope = 'row';
+    header.replaceChildren(...cell.childNodes);
+    row.replaceChild(header, cell);
+  }
+}
+
 function enhanceTables(container) {
   for (const table of container.querySelectorAll('table')) {
     if (table.closest('.table-scroll')) continue;
@@ -495,6 +555,7 @@ function enhanceTables(container) {
         if (cell.tagName === 'TH' && !cell.hasAttribute('scope')) cell.scope = 'col';
       }
     }
+    convertFirstColumnToRowHeaders(table);
     const wrapper = document.createElement('div');
     const scroller = document.createElement('div');
     scroller.className = 'table-scroll';

@@ -162,9 +162,9 @@ async function loadArena(section, signal) {
     }
     section.innerHTML = `<h4>Arena leaderboard</h4>
       <table class="cmp-lb">
-        <thead><tr><th>Model</th><th>Wins</th><th>Losses</th><th>Win rate</th></tr></thead>
+        <thead><tr><th scope="col">Model</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead>
         <tbody>${board.map((r) => `
-          <tr><td>${escapeHtml(r.model)}</td><td>${r.wins}</td><td>${r.losses}</td>
+          <tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.wins}</td><td>${r.losses}</td>
           <td>${(r.win_rate * 100).toFixed(1)}%</td></tr>`).join('')}
         </tbody>
       </table>

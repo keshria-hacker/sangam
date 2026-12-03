@@ -75,6 +75,48 @@ function dataTable(chart, className, addBar) {
   return table;
 }
 
+function chartControls(chart, rows, { controlsClass, selectLabel, applyHighlight }) {
+  const controls = document.createElement('div');
+  controls.className = controlsClass;
+  const selectLabelElement = document.createElement('label');
+  selectLabelElement.textContent = selectLabel;
+  const select = document.createElement('select');
+  select.className = 'provider-key-input';
+  select.add(new Option('None', ''));
+  chart.rows.forEach(({ label, value }, index) => select.add(new Option(`${label}: ${value}`, String(index))));
+  selectLabelElement.append(select);
+  const detail = document.createElement('p');
+  detail.className = 'chart-status';
+  detail.setAttribute('role', 'status');
+  const filterLabel = document.createElement('label');
+  filterLabel.textContent = 'Filter chart data';
+  const filter = document.createElement('input');
+  filter.type = 'search';
+  filter.className = 'provider-key-input';
+  filterLabel.append(filter);
+  controls.append(selectLabelElement, filterLabel);
+  const filterStatus = document.createElement('p');
+  filterStatus.className = 'chart-status';
+  filterStatus.setAttribute('role', 'status');
+  select.addEventListener('change', () => {
+    const index = select.value === '' ? -1 : Number(select.value);
+    applyHighlight(index);
+    const selected = chart.rows[index];
+    detail.textContent = selected ? `${selected.label}: ${selected.value}` : '';
+  });
+  filter.addEventListener('input', () => {
+    const query = filter.value.trim().toLocaleLowerCase();
+    let count = 0;
+    chart.rows.forEach(({ label, value }, index) => {
+      const match = label.toLocaleLowerCase().includes(query) || String(value).includes(query);
+      rows[index].hidden = !match;
+      if (match) count += 1;
+    });
+    filterStatus.textContent = query ? `${count} of ${chart.rows.length} values` : '';
+  });
+  return { controls, detail, filterStatus };
+}
+
 function renderBarChart(container, chart) {
   const values = chart.rows.map(({ value }) => value);
   const lower = Math.min(0, ...values);
@@ -96,7 +138,14 @@ function renderBarChart(container, chart) {
     graphical.append(track);
   });
   table.style.setProperty('--chart-zero', `${zero}%`);
-  container.append(table);
+  const rows = table.tBodies[0].rows;
+  const bars = Array.from(table.querySelectorAll('.chart-bar'));
+  const { controls, detail, filterStatus } = chartControls(chart, rows, {
+    controlsClass: 'chart-bar-controls',
+    selectLabel: 'Highlight bar',
+    applyHighlight: (index) => bars.forEach((bar, position) => bar.classList.toggle('selected', index === position)),
+  });
+  container.append(table, controls, detail, filterStatus);
 }
 
 function svgNode(name, attributes, label) {
@@ -145,25 +194,6 @@ function renderLineChart(container, chart) {
     svg.append(svgNode('text', { x: xAt(index), y: 204, 'text-anchor': align }, short));
   }
 
-  const controls = document.createElement('div');
-  controls.className = 'chart-line-controls';
-  const pointLabel = document.createElement('label');
-  pointLabel.textContent = 'Highlight point';
-  const pointSelect = document.createElement('select');
-  pointSelect.className = 'provider-key-input';
-  pointSelect.add(new Option('None', ''));
-  chart.rows.forEach(({ label, value }, index) => pointSelect.add(new Option(`${label}: ${value}`, String(index))));
-  pointLabel.append(pointSelect);
-  const detail = document.createElement('p');
-  detail.setAttribute('role', 'status');
-  const filterLabel = document.createElement('label');
-  filterLabel.textContent = 'Filter chart data';
-  const filter = document.createElement('input');
-  filter.type = 'search';
-  filter.className = 'provider-key-input';
-  filterLabel.append(filter);
-  controls.append(pointLabel, filterLabel);
-
   const plot = document.createElement('div');
   plot.className = 'chart-line-scroll';
   plot.setAttribute('role', 'region');
@@ -172,30 +202,20 @@ function renderLineChart(container, chart) {
   plot.append(svg);
   const table = dataTable(chart, 'response-line-data');
   const rows = table.tBodies[0].rows;
-  pointSelect.addEventListener('change', () => {
-    const index = pointSelect.value === '' ? -1 : Number(pointSelect.value);
-    markers.forEach((marker, position) => marker.classList.toggle('selected', index === position));
-    const selected = chart.rows[index];
-    detail.textContent = selected ? `${selected.label}: ${selected.value}` : '';
-    if (selected && plot.scrollWidth > plot.clientWidth) {
-      const marker = markers[index].getBoundingClientRect();
-      const viewport = plot.getBoundingClientRect();
-      if (marker.left < viewport.left || marker.right > viewport.right) {
-        plot.scrollLeft += marker.left + marker.width / 2 - viewport.left - viewport.width / 2;
+  const { controls, detail, filterStatus } = chartControls(chart, rows, {
+    controlsClass: 'chart-line-controls',
+    selectLabel: 'Highlight point',
+    applyHighlight: (index) => {
+      markers.forEach((marker, position) => marker.classList.toggle('selected', index === position));
+      const selected = chart.rows[index];
+      if (selected && plot.scrollWidth > plot.clientWidth) {
+        const marker = markers[index].getBoundingClientRect();
+        const viewport = plot.getBoundingClientRect();
+        if (marker.left < viewport.left || marker.right > viewport.right) {
+          plot.scrollLeft += marker.left + marker.width / 2 - viewport.left - viewport.width / 2;
+        }
       }
-    }
-  });
-  const filterStatus = document.createElement('p');
-  filterStatus.setAttribute('role', 'status');
-  filter.addEventListener('input', () => {
-    const query = filter.value.trim().toLocaleLowerCase();
-    let count = 0;
-    chart.rows.forEach(({ label, value }, index) => {
-      const match = label.toLocaleLowerCase().includes(query) || String(value).includes(query);
-      rows[index].hidden = !match;
-      if (match) count += 1;
-    });
-    filterStatus.textContent = query ? `${count} of ${chart.rows.length} values` : '';
+    },
   });
   chartView.append(plot, controls, detail, filterStatus, table);
   container.append(chartView);
