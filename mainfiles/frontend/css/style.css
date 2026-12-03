@@ -3208,6 +3208,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-related-btn:hover{background:var(--bg-hover);}
 .kn-related-btn i{font-size:8px;}
 .kn-related-btn small{margin-left:auto; color:var(--text-tertiary); font-size:10px;}
+.kn-graph-text{margin-bottom:20px;}
+.kn-graph-text .kn-graph-node-btn.selected{background:var(--bg-hover);}
+.kn-graph-text .kn-graph-node-btn[aria-current="true"]{font-weight:600;}
 .kn-section{margin-bottom:24px;}
 .kn-section h3{font-size:15px; margin:0 0 12px; display:flex; align-items:center; gap:8px;}
 .kn-mcp-server{display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--surface-raised);

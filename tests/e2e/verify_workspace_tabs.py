@@ -6439,6 +6439,101 @@ def verify_notebook_ownership(page, url):
     print('PASS: notebook source and transform writes track separate requests and retain drafts after a failure')
 
 
+def verify_knowledge_graph_keyboard(page, url):
+    # SG-0086/SG-0033 Knowledge graph keyboard access: the SVG graph is
+    # mouse-only — node circles and edge lines carry click handlers only,
+    # with no tabindex, role or key handling, and there is no pan to make
+    # keyboard-equivalent (zoom is the three native buttons). The keyboard
+    # path is the "Read graph" text view following the flow/Mermaid
+    # "Read diagram" pattern: a native disclosure listing nodes and
+    # connections, with a button per node (selects it, like clicking its
+    # circle) and per connection (opens the edge-provenance detail, like
+    # clicking its line). Prove it all by keyboard: open the disclosure,
+    # select a node, open a connection, and close each detail with focus
+    # restored — and that selecting a node does not rebuild the text view
+    # (the disclosure stays open, focus stays on the node button).
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.knowledge = await import('/js/features/knowledge/knowledge.js');
+        window.graphRequests = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url:path, resolve}));
+            if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
+            if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
+            if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+            if (path.includes('/memory?')) return Promise.resolve(Response.json([]));
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        window.finishGraph = async () => {
+            graphRequests[0].resolve(new Response(JSON.stringify({
+                nodes: [
+                    {id: 'mem:alpha', label: 'Alpha note', type: 'memory', metadata: {kind: 'semantic'}},
+                    {id: 'doc:beta', label: 'Beta document', type: 'document', metadata: {mime: 'text/plain'}},
+                ],
+                edges: [{from: 'mem:alpha', to: 'doc:beta', type: 'mentions', provenance: 'INFERRED', source: 'keyword_match'}],
+                stats: {memories: 1, documents: 1},
+            })));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
+        window.knowledgeJob = knowledge.renderKnowledgeTab(document.querySelector('#knowledge'));
+        await finishGraph();
+        await knowledgeJob;
+    }''')
+    expect(page.locator('#knGraph .kn-node')).to_have_count(2)
+    # The SVG nodes themselves are not keyboard-reachable: no tabindex.
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).every(n => !n.hasAttribute('tabindex'))")
+    # Zoom is already keyboard-reachable, but only via title — it now has
+    # explicit accessible names.
+    for name in ('Zoom in', 'Zoom out', 'Reset zoom'):
+        expect(page.get_by_role('button', name=name)).to_be_visible()
+    text_view = page.locator('#knGraphText details.create-diagram-text')
+    summary = text_view.locator('summary')
+    expect(summary).to_have_text('Read graph')
+    summary.press('Enter')
+    expect(text_view).to_have_attribute('open', '')
+    expect(text_view).to_contain_text('Alpha note')
+    expect(text_view).to_contain_text('Beta document')
+    expect(text_view).to_contain_text('From Alpha note to Beta document, mentions (INFERRED)')
+    node_btn = text_view.locator('.kn-graph-node-btn', has_text='Alpha note')
+    node_btn.press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Alpha note')
+    expect(page.locator('#knDetail')).to_contain_text('semantic')
+    expect(node_btn).to_be_focused()
+    expect(node_btn).to_have_attribute('aria-current', 'true')
+    # Selecting a node re-renders the SVG but must not rebuild the text
+    # view: the disclosure stays open and focus stays on the node button.
+    expect(text_view).to_have_attribute('open', '')
+    print('PASS: Knowledge graph text view lists nodes and connections, and a keyboard node selection opens its details without losing focus')
+    edge_btn = text_view.locator('.kn-graph-edge-btn', has_text='From Alpha note to Beta document')
+    edge_btn.press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Connection')
+    expect(page.locator('#knDetail')).to_contain_text('INFERRED')
+    expect(page.locator('#knDetail')).to_contain_text('keyword_match')
+    expect(page.locator('#knDetail')).to_contain_text('Inferred by heuristic')
+    expect(edge_btn).to_be_focused()
+    page.get_by_role('button', name='Close details').press('Enter')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(edge_btn).to_be_focused()
+    print('PASS: Knowledge graph connection button opens the edge-provenance detail by keyboard, and closing returns focus to it')
+    node_btn.press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Alpha note')
+    page.get_by_role('button', name='Close details').press('Enter')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(node_btn).to_be_focused()
+    expect(node_btn).not_to_have_attribute('aria-current', 'true')
+    print('PASS: Closing the node detail by keyboard returns focus to its graph text-view button and clears its selection')
+    # verify_knowledge_state unroutes the same stub for the same reason:
+    # the Study checks that follow import the real learn.js.
+    page.unroute('**/js/features/learn/learn.js')
+
+
 def verify_knowledge_state(page, url):
     page.goto(url)
     page.set_content('<style>.hidden{display:none}</style><div id="knowledge-a"></div>'
@@ -8538,6 +8633,7 @@ def main():
             verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_knowledge_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_graph_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_scenes(page, f'http://127.0.0.1:{server.server_port}/package.json')

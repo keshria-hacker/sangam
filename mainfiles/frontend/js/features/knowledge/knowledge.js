@@ -55,15 +55,16 @@ export async function renderKnowledgeTab(bodyEl) {
       <div class="kn-graph-row">
         <div class="kn-graph-wrap">
           <div class="kn-graph-controls">
-            <button class="icon-btn" id="knZoomIn" title="Zoom in"><i class="fa-solid fa-plus"></i></button>
-            <button class="icon-btn" id="knZoomOut" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
-            <button class="icon-btn" id="knZoomReset" title="Reset zoom"><i class="fa-solid fa-maximize"></i></button>
+            <button class="icon-btn" id="knZoomIn" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i></button>
           </div>
           <svg id="knGraph" class="kn-graph" role="img" aria-label="Knowledge graph"></svg>
           <div class="kn-tooltip hidden" id="knTooltip"></div>
         </div>
         <div class="kn-detail hidden" id="knDetail"></div>
       </div>
+      <div id="knGraphText" class="kn-graph-text"></div>
       <div id="knGraphEmpty"></div>
       <section class="kn-section">
         <h3><i class="fa-solid fa-plug"></i> MCP tools</h3>
@@ -323,6 +324,8 @@ async function loadGraph(bodyEl) {
   } catch (err) {
     if (!isCurrent()) return;
     svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" class="kn-loading">Could not load graph.</text>';
+    // Do not leave a text view describing a graph that failed to load.
+    bodyEl.querySelector('#knGraphText')?.replaceChildren();
   } finally {
     if (isCurrent()) svg.setAttribute('aria-busy', 'false');
   }
@@ -405,6 +408,7 @@ function layoutAndRender(bodyEl) {
   const edges = graphData.edges || [];
   const emptyBox = bodyEl.querySelector('#knGraphEmpty');
   if (!nodes.length) {
+    renderGraphText(bodyEl);
     svg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" class="kn-loading">No knowledge yet — chat, upload files, or save memories.</text>`;
     if (emptyBox) {
       emptyBox.innerHTML = `<button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>`;
@@ -477,6 +481,70 @@ function layoutAndRender(bodyEl) {
     g.appendChild(text);
   }
   applyZoom(bodyEl);
+  renderGraphText(bodyEl);
+}
+
+/**
+ * SG-0086/SG-0033 Knowledge graph keyboard access: the SVG itself is
+ * mouse-only (circles and lines carry click handlers only, no tabindex,
+ * role or key handling, and there is no pan to make keyboard-equivalent —
+ * zoom is the three native buttons above). The keyboard path is a text
+ * view following the saved-flow / Mermaid "Read diagram" pattern: a
+ * native disclosure listing every node and connection, with a button per
+ * node (selects it, exactly like clicking its circle) and per connection
+ * (opens the same edge-provenance detail as clicking its line). The view
+ * is rebuilt only when the node/edge set changes (signature-gated):
+ * selection re-renders call layoutAndRender, and rebuilding here would
+ * destroy the disclosure's open state and the focused button, so on
+ * selection changes only aria-current / the selected class are synced.
+ */
+function renderGraphText(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  const box = bodyEl.querySelector('#knGraphText');
+  if (!box) return;
+  const nodes = state.graphData.nodes || [];
+  const edges = state.graphData.edges || [];
+  const signature = JSON.stringify([
+    nodes.map((n) => [n.id, n.label, n.type]),
+    edges.map((e) => [e.from, e.to, e.type, e.provenance, e.source]),
+  ]);
+  if (box.dataset.signature !== signature) {
+    box.dataset.signature = signature;
+    if (!nodes.length) { box.innerHTML = ''; return; }
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const nodeName = (n) => escapeHtml(n.label || n.id);
+    const endpoint = (id) => {
+      const n = byId.get(id);
+      return n ? nodeName(n) : escapeHtml(id);
+    };
+    box.innerHTML = `<details class="create-diagram-text"><summary>Read graph</summary>
+      <p>Nodes</p><ul>${nodes.map((n) => `<li><button type="button" class="kn-related-btn kn-graph-node-btn" data-node-id="${escapeHtml(n.id)}">${nodeName(n)}<small>${escapeHtml(n.type || '')}</small></button></li>`).join('')}</ul>
+      ${edges.length ? `<p>Connections</p><ul>${edges.map((e, i) => {
+        const prov = (e.provenance || 'EXTRACTED').toUpperCase();
+        return `<li><button type="button" class="kn-related-btn kn-graph-edge-btn" data-edge-index="${i}">From ${endpoint(e.from)} to ${endpoint(e.to)}${e.type ? `, ${escapeHtml(e.type)}` : ''}${prov !== 'EXTRACTED' ? ` (${escapeHtml(prov)})` : ''}</button></li>`;
+      }).join('')}</ul>` : ''}</details>`;
+    box.querySelectorAll('.kn-graph-node-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = (state.graphData.nodes || []).find((n) => n.id === btn.dataset.nodeId);
+        if (!target) return;
+        state.selectedNode = target;
+        renderDetail(bodyEl);
+        layoutAndRender(bodyEl);
+      });
+    });
+    box.querySelectorAll('.kn-graph-edge-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const edge = (state.graphData.edges || [])[Number(btn.dataset.edgeIndex)];
+        if (edge) showEdgeDetail(bodyEl, edge);
+      });
+    });
+  }
+  box.querySelectorAll('.kn-graph-node-btn').forEach((btn) => {
+    const selected = state.selectedNode?.id === btn.dataset.nodeId;
+    btn.classList.toggle('selected', selected);
+    if (selected) btn.setAttribute('aria-current', 'true');
+    else btn.removeAttribute('aria-current');
+  });
 }
 
 function applyZoom(bodyEl) {
@@ -515,7 +583,7 @@ function renderDetail(bodyEl) {
       <span class="kn-chip" style="--chip-color:${TYPE_COLORS[nd.type] || '#888'}">
         <i class="fa-solid fa-circle"></i> ${escapeHtml(nd.type || '')}
       </span>
-      <button class="icon-btn" id="knDetailClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <button class="icon-btn" id="knDetailClose" aria-label="Close details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <h4>${escapeHtml(nd.label || nd.id)}</h4>
     ${metaRows ? `<div class="kn-meta">${metaRows}</div>` : ''}
@@ -528,9 +596,18 @@ function renderDetail(bodyEl) {
         </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}`;
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
+    const closedId = state.selectedNode?.id;
     state.selectedNode = null;
     panel.classList.add('hidden');
     layoutAndRender(bodyEl);
+    // The close button is hidden with the panel, so return focus to the
+    // text-view button for the node just closed (or the graph text view).
+    const fallback = bodyEl.querySelector('#knGraphText summary')
+      || bodyEl.querySelector('#knGraphText');
+    const target = (closedId
+      && bodyEl.querySelector(`.kn-graph-node-btn[data-node-id="${CSS.escape(closedId)}"]`))
+      || fallback;
+    target?.focus();
   });
   panel.querySelectorAll('.kn-related-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -550,7 +627,7 @@ function showEdgeDetail(bodyEl, edge) {
   panel.innerHTML = `
     <div class="kn-detail-head">
       <span class="kn-chip ${provClass}">${escapeHtml(prov)}</span>
-      <button class="icon-btn" id="knDetailClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <button class="icon-btn" id="knDetailClose" aria-label="Close details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <h4>Connection</h4>
     <div class="kn-meta">
@@ -563,6 +640,13 @@ function showEdgeDetail(bodyEl, edge) {
     <p class="settings-hint">${prov === 'EXTRACTED' ? 'Directly extracted from data.' : prov === 'INFERRED' ? 'Inferred by heuristic — may be wrong.' : 'Uncertain — verify before trusting.'}</p>`;
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     panel.classList.add('hidden');
+    // Return focus to the text-view button for this connection, if the
+    // graph text view is still showing it.
+    const index = (knowledgeStates.get(bodyEl)?.graphData.edges || []).indexOf(edge);
+    const target = (index >= 0
+      && bodyEl.querySelector(`.kn-graph-edge-btn[data-edge-index="${index}"]`))
+      || bodyEl.querySelector('#knGraphText summary');
+    target?.focus();
   });
 }
 
