@@ -13,7 +13,11 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..browser_agent import get_browser_live
+from ..browser_agent import (
+    cancel_marker_exists,
+    get_browser_live,
+    is_browser_cancel_requested,
+)
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
 from ..models import AgentRun
@@ -116,7 +120,9 @@ async def list_live_runs(user=Depends(get_current_user),
     is terminal (a security run is already SUCCEEDED before browsing
     starts, and SUCCEEDED has no outgoing transitions), and it is
     enriched in place with browser_running / browser_mode /
-    browser_started_at / browser_latest_screenshot. RunRecord.to_dict
+    browser_started_at / browser_latest_screenshot. SG-0655 adds
+    browser_cancel_requested (True once a cancel has been requested
+    for the in-flight run). RunRecord.to_dict
     and the transition table are unchanged.
     """
     from .security_routes import _browser_profile_dir
@@ -145,6 +151,11 @@ async def list_live_runs(user=Depends(get_current_user),
             item["browser_mode"] = live["mode"]
             item["browser_started_at"] = live["started_at"]
             item["browser_latest_screenshot"] = latest
+            # SG-0655: True once a cancel has been requested for this
+            # in-flight run (in-process flag or on-disk marker).
+            item["browser_cancel_requested"] = (
+                is_browser_cancel_requested(record.run_id)
+                or cancel_marker_exists(_browser_profile_dir(record.run_id)))
         items.append(item)
     return {"runs": items, "pagination": paginate(items, len(records), params)["pagination"]}
 

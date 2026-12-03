@@ -48,6 +48,66 @@ DRIVER_TIMEOUT_SECONDS = 120.0
 _BROWSER_LIVE: dict[str, dict[str, str]] = {}
 _BROWSER_LIVE_LOCK = threading.Lock()
 
+# SG-0655: cancel registry, kept next to _BROWSER_LIVE under the same
+# lock so the route / live endpoint see cancel_requested atomically
+# with the in-flight flag. Same limits as the live registry:
+# in-process only, does not survive a restart or span workers. The
+# on-disk marker (cancel.requested under the run's profile dir) is the
+# second home for the flag — it is what the Node driver polls, since
+# the driver cannot see this process's memory. "Cancelled" describes
+# the browser INVOCATION, never the run: run.status is untouched
+# (a run is already terminal SUCCEEDED before browsing starts).
+_BROWSER_CANCEL: set[str] = set()
+CANCEL_MARKER_NAME = "cancel.requested"
+
+
+def request_browser_cancel(run_id: str) -> None:
+    """Record a cancel request for an in-flight browser run (SG-0655)."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_CANCEL.add(run_id)
+
+
+def is_browser_cancel_requested(run_id: str) -> bool:
+    """True when a cancel has been requested and not yet cleared."""
+    with _BROWSER_LIVE_LOCK:
+        return run_id in _BROWSER_CANCEL
+
+
+def clear_browser_cancel(run_id: str) -> None:
+    """Clear a run's cancel request (SG-0655). No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_CANCEL.discard(run_id)
+
+
+def cancel_marker_path(profile_dir: str | Path) -> Path:
+    """On-disk cancel marker for a run's profile dir (SG-0655)."""
+    return Path(profile_dir) / CANCEL_MARKER_NAME
+
+
+def create_cancel_marker(profile_dir: str | Path) -> Path:
+    """Create the on-disk cancel marker the driver polls (SG-0655)."""
+    profile = Path(profile_dir)
+    profile.mkdir(parents=True, exist_ok=True)
+    marker = cancel_marker_path(profile)
+    marker.touch(exist_ok=True)
+    return marker
+
+
+def cancel_marker_exists(profile_dir: str | Path) -> bool:
+    """True when the on-disk cancel marker exists (SG-0655)."""
+    try:
+        return cancel_marker_path(profile_dir).is_file()
+    except OSError:
+        return False
+
+
+def clear_cancel_marker(profile_dir: str | Path) -> None:
+    """Remove the on-disk cancel marker, if present (SG-0655)."""
+    try:
+        cancel_marker_path(profile_dir).unlink(missing_ok=True)
+    except OSError:
+        pass
+
 
 def set_browser_live(run_id: str, mode: str) -> None:
     """Mark a browser run in flight (SG-0654)."""
@@ -149,6 +209,10 @@ class BrowserResult:
     screenshot_paths: list[str]
     # SG-0656: detector output for the run, or None when no barrier fired.
     barrier: dict | None = None
+    # SG-0655: True when the invocation was cancelled (stop after the
+    # current action). Partial results / screenshots are still in
+    # results / screenshot_paths; the run itself is not "cancelled".
+    cancelled: bool = False
 
 
 def _evidence(text: str) -> str:
@@ -297,11 +361,23 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
             "download actions are handled server-side and are never sent to the driver")
     profile = Path(profile_dir)
     profile.mkdir(parents=True, exist_ok=True)
-    payload = {"actions": clean, "profileDir": str(profile)}
+    # SG-0655: the driver polls this marker file at the top of each
+    # action iteration and breaks (keeping partial results +
+    # screenshots) when it appears. The in-process flag is the route's
+    # view; the file is the driver's view.
+    payload = {"actions": clean, "profileDir": str(profile),
+               "cancelFile": str(cancel_marker_path(profile))}
     runner = driver_runner or _default_runner
     parsed = runner(payload, driver or default_driver_path(), timeout)
     results = parsed.get("results", [])
     screenshots = [r["screenshot"] for r in results
                    if isinstance(r, dict) and r.get("screenshot")]
+    # SG-0655: cancelled when the driver says so (its own marker
+    # result or a "cancelled" flag), or when the on-disk marker
+    # appeared while it ran — a fake / older driver that ignores the
+    # file still yields a cancelled result here.
+    cancelled = bool(parsed.get("cancelled")) or cancel_marker_exists(profile) or any(
+        isinstance(r, dict) and r.get("cancelled") for r in results)
     return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots,
-                         barrier=detect_access_barrier(results))
+                         barrier=detect_access_barrier(results),
+                         cancelled=cancelled)

@@ -62,6 +62,15 @@ const main = async () => {
   }
   const actions = payload.actions || [];
   const profileDir = payload.profileDir || path.join(os.tmpdir(), 'sangam-browser-profile');
+  // SG-0655: on-disk cancel marker, polled at the top of each action
+  // iteration. The route creates it under the run's profile dir;
+  // payload.cancelFile carries the exact path, defaulting to
+  // <profileDir>/cancel.requested. No kill / signal handling: the
+  // current action finishes (up to its timeout), then the loop
+  // breaks, a cancelled marker result is appended, and the run falls
+  // through the existing finally + single console.log, so partial
+  // results and screenshots already on disk survive.
+  const cancelFile = payload.cancelFile || path.join(profileDir, 'cancel.requested');
   fs.mkdirSync(profileDir, { recursive: true });
   const shotDir = path.join(profileDir, 'screenshots');
   fs.mkdirSync(shotDir, { recursive: true });
@@ -94,6 +103,13 @@ const main = async () => {
   const results = [];
   try {
     for (const a of actions) {
+      // SG-0655: stop after the current action when cancel was
+      // requested; the marker result records where the run stopped.
+      if (fs.existsSync(cancelFile)) {
+        results.push({ action: a.action || '?', ok: false, cancelled: true,
+                       error: 'browser run cancelled' });
+        break;
+      }
       try {
         if (a.action === 'navigate') {
           await page.goto(a.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -124,7 +140,12 @@ const main = async () => {
   } finally {
     await context.close();
   }
-  console.log(JSON.stringify({ results }));
+  console.log(JSON.stringify({
+    results,
+    // SG-0655: top-level flag so the Python wrapper need not infer
+    // cancellation from the marker result alone.
+    cancelled: results.some((r) => r.cancelled === true),
+  }));
 };
 
 main();

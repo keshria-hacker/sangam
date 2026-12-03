@@ -3566,6 +3566,15 @@ def verify_live_activity(page, url):
         requests.append(route.request.url)
         route.fulfill(json={'runs': server_runs})
 
+    # SG-0655: mocked cancel endpoint for the live security run.
+    cancel_requests = []
+    cancel_pattern = '**/api/security/runs/sec-live/browser/cancel'
+
+    def route_cancel(route):
+        cancel_requests.append(route.request.url)
+        route.fulfill(json={'run_id': 'sec-live', 'cancelled_requested': True,
+                            'browser_running': True})
+
     def route_history(route):
         history_requests.append(route.request.url)
         if 'q=queued-' in route.request.url:
@@ -3594,6 +3603,7 @@ def verify_live_activity(page, url):
                                 'model': 'fixture::model'})
 
     page.route(route_pattern, route_live)
+    page.route(cancel_pattern, route_cancel)
     page.route(history_pattern, route_history)
     page.route(detail_pattern, route_details)
     page.route(workflow_pattern, lambda route: route.fulfill(json={
@@ -3640,6 +3650,29 @@ def verify_live_activity(page, url):
             'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot2\.png\?v='))
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
         assert len(requests) == 3
+        # SG-0655: the live security run has a Cancel button that
+        # POSTs the cancel endpoint (confirm accepted), then reads
+        # "Cancelling…" and disables once the next poll reports
+        # cancel_requested, and disappears with the row once the run
+        # is gone — focus moves to the stable Refresh control.
+        cancel = live.get_by_role('button', name='Cancel browser run Security browser run')
+        expect(cancel).to_be_visible()
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/cancel')):
+            cancel.click()
+        assert len(cancel_requests) == 1
+        server_runs[2]['browser_cancel_requested'] = True
+        page.evaluate('activityTick()')
+        cancelling = live.get_by_role('button', name='Cancel browser run Security browser run')
+        expect(cancelling).to_be_disabled()
+        expect(cancelling).to_have_text('Cancelling…')
+        expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
+        server_runs.pop(2)
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
+        expect(live.get_by_role('button', name='Cancel browser run Security browser run')).to_have_count(0)
+        expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
+        print('PASS: Runs centre Cancel button posts the browser cancel endpoint, shows Cancelling… while requested, and drops the row with focus restored once the run is gone')
         history = page.get_by_role('region', name='Run history', exact=True)
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.locator('time')).to_have_attribute('datetime', '2026-11-16T18:00:00.000Z')
@@ -3701,12 +3734,14 @@ def verify_live_activity(page, url):
         print('PASS: Run history preserves failed results, retries the same request, and safely restores focus after updates')
         page.locator('#activityTest').evaluate('(el) => { el.hidden = true; }')
         page.evaluate('activityTick()')
-        assert len(requests) == 3
+        # SG-0655: two extra live polls above (Cancelling… + row gone).
+        assert len(requests) == 5
         page.evaluate('disposeActivity(); activityJobs.finishJob(localActivity);')
         assert page.evaluate('activityCleared')
         print('PASS: Activity follows server progress and local jobs, skips hidden polling, and disposes its timer')
     finally:
         page.unroute(route_pattern, route_live)
+        page.unroute(cancel_pattern, route_cancel)
         page.unroute(history_pattern, route_history)
         page.unroute(detail_pattern, route_details)
         page.unroute(workflow_pattern)
