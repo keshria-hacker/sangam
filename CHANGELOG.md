@@ -113,6 +113,7 @@
 - The standalone saved-memory download includes all visible records, including inventories over 200 entries. An interrupted download can be retried from the same control.
 - Knowledge export keeps its place when uploads are added or removed during pagination. New uploads record their own creation times.
 - Image and audio uploads belong to the signed-in account. Media jobs check the owner's access before transcribing and keep generated audio in that account.
+- A legacy upload with no recorded owner can now be claimed by a signed-in account: after the claim it is visible, previewable, downloadable (when its original bytes exist) and deletable only by the claimer, and the claim is recorded in the audit log as well as on the row. A row already owned by another account is refused and unchanged.
 - Image Studio, image edits, media jobs and media graphs store their generated images in the submitting account.
 
 - Files can upload documents, filter by project, and add or remove project links. File search and extracted text previews offer keyboard retry.
