@@ -224,6 +224,34 @@ class ChatMediaReference(Base):
         ForeignKey("chat_generated_media.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
+class ChatGeneratedMediaOwnership(Base):
+    """Claimed owner of one chat-generated media blob.
+
+    Legacy migration Phase 2, third category (SG-0094 / SG-0147).
+    ``ChatGeneratedMedia`` has no owner column (and no timestamp),
+    and the binary blob must never be altered, so a claim cannot
+    be recorded on the blob row itself. This table is the claim's
+    ownership record instead — one row per claimed blob, created
+    by ``Base.metadata.create_all`` on startup (the ``DesignProject``
+    precedent), so existing installations gain it with no data
+    migration and no historic blob is rewritten. A blob with no
+    row here is legacy: it stays servable through any referencing
+    chat the requester can see, exactly as before. A blob with a
+    row is servable only by the recorded owner (the attachment
+    serve route checks this table before returning generated
+    bytes). The row is deleted with the blob (FK CASCADE) if the
+    blob is ever pruned as unreferenced.
+    """
+
+    __tablename__ = "chat_generated_media_ownership"
+
+    media_id: Mapped[str] = mapped_column(
+        ForeignKey("chat_generated_media.id", ondelete="CASCADE"), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class ChatReplyFailure(Base):
     """Latest failed replacement the account requested for this saved reply."""
 

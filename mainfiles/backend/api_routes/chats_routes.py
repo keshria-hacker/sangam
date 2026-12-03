@@ -772,6 +772,15 @@ async def get_chat_attachment(
     if source is None:
         raise HTTPException(status_code=404, detail="Message not found")
     if source.generated_content is not None:
+        # A claimed blob serves only to its recorded owner, even
+        # if a later fork/copy added a reference from another
+        # account's chat; an unclaimed (legacy) blob serves
+        # exactly as before (see generated_media_ownership).
+        from ..generated_media_ownership import get_generated_media_owner
+
+        recorded = await get_generated_media_owner(db, attachment_id)
+        if recorded is not None and recorded != current_user.id:
+            raise HTTPException(status_code=404, detail="Attachment not found in this message")
         return Response(source.generated_content, media_type=source.generated_mime, headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -790,6 +799,44 @@ async def get_chat_attachment(
         if attachment.get("url") == media_attachment_url(attachment_id):
             return media_file_response(attachment_id, user_id=current_user.id, require_owner=True)
     raise HTTPException(status_code=404, detail="Attachment not found in this message")
+
+
+@router.post("/chat-generated-media/{media_id}/claim")
+async def claim_chat_generated_media(
+    media_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Claim a legacy chat-generated media blob for the signed-in account.
+
+    Legacy migration Phase 2, third category (SG-0094/SG-0147).
+    Mirrors ``POST /files/{id}/claim`` and
+    ``POST /media/{media_id}/claim``: a blob is claimable only
+    when the caller effectively owns every referencing chat
+    (``Chat.owner_id``, else the owning user of its project) —
+    a blob referenced by another account's chat, or by chats of
+    different owners, returns 403 and stays legacy, and a blob
+    with no referencing chats or with an ownerless referencing
+    chat returns 409 (no provenance, or claim the chat first).
+    Claiming your own blob, or a legacy one you own every
+    reference to, returns its owner and whether it was legacy
+    before this call; a missing blob returns 404. Ownership is
+    recorded in the ``chat_generated_media_ownership`` table
+    (the blob itself has no owner column and its bytes are never
+    altered) and in the audit log (``generated_media.claim``).
+    After the claim the blob's bytes serve only to the claimer,
+    via the ownership check in the attachment route; an
+    unclaimed blob serves exactly as before. Nothing is claimed
+    implicitly by merely reading an attachment.
+    """
+    from ..generated_media_ownership import claim_generated_media
+
+    status, payload = await claim_generated_media(db, media_id, current_user.id)
+    if status == "missing":
+        raise HTTPException(status_code=404, detail="Chat-generated media not found")
+    if status == "forbidden":
+        raise HTTPException(status_code=403, detail="Chat-generated media belongs to another account")
+    if status == "unclaimable":
+        raise HTTPException(status_code=409, detail=payload or "Chat-generated media cannot be claimed")
+    return payload
 
 
 class ChatInstructionsIn(BaseModel):
