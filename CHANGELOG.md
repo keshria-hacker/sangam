@@ -26,6 +26,7 @@
 - History keeps the last confirmed results when a refresh fails and offers a keyboard-accessible retry for both the main list and filtered searches.
 - History can load older conversations in the main list, archives and filtered searches after the first 100 results.
 - Streaming code keeps its selection and horizontal reading position. Final formatting preserves focus and scroll.
+- Wide inline equations in rich replies scroll by keyboard at narrow widths and carry an equation-specific name, and each Copy LaTeX button names its own equation and copies that equation's source.
 - Streamed chart controls, source previews and tool details keep their state when the reply finishes. Tool activity shows each call's input and outcome.
 - Inspector shows an interrupted reply’s status, keeps completed reply timing consistent after reload, and returns keyboard focus to the selected reply’s More button.
 - Opted-in Usage shows observed Chat stream gaps and counts visible reply updates that take at least 16 ms.

@@ -1363,6 +1363,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .assistant-response .table-scroll{max-width:100%; overflow-x:auto;}
 .assistant-response .table-scroll:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
 .assistant-response .math-display{display:block; max-width:100%; overflow-x:auto; white-space:nowrap;}
+.assistant-response .math-inline{display:inline-block; max-width:100%; overflow-x:auto; white-space:nowrap;}
+.assistant-response .math-inline:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
 .assistant-response .math-display > .katex-display{min-inline-size:max-content;}
 .assistant-response .math-display:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
 .assistant-response .copy-latex-btn{margin-inline:4px; vertical-align:middle;}

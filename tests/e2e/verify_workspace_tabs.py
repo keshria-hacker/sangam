@@ -1210,10 +1210,12 @@ def verify_rich_chat_replies(page, url):
         page.add_script_tag(path=str(fixture_root / name))
     code = ('/* A comment\n   across lines */\n\n'
             + '\n'.join(f'const value{i} = {i};' for i in range(30)))
-    markdown = ('# Heading\n\nParagraph with $x$ and a footnote[^source].\n\n## Evidence\n\n> Quoted\n\n---\n\n'
+    display_math = '+'.join(f'x_{{{index}}}' for index in range(28))
+    inline_math = '+'.join(f'x_{{{index}}}' for index in range(28))
+    markdown = ('# Heading\n\nParagraph with $x$ and a footnote[^source].\n\nA long inline equation $' + inline_math + '$ follows.\n\n## Evidence\n\n> Quoted\n\n---\n\n'
                 '- First\n  - Nested\n- [x] Done\n\n'
                 '3. Review the **mean value**.\n4. Record the *sampling rate* before testing `1 < 2`.\n\n'
-                '$$' + '+'.join(f'x_{{{index}}}' for index in range(28)) + '$$\n\n'
+                '$$' + display_math + '$$\n\n'
                 '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n\n'
                 '[See source](#cite-1)\n\n## Example\n\n```js\n' + code + '\n```\n\n'
                 '```mermaid\nflowchart LR\n A[Start] --> B[Review each section with the team] --> C[Finish]\n```\n\n'
@@ -1245,7 +1247,7 @@ def verify_rich_chat_replies(page, url):
     expect(page.locator('.assistant-response input[type=checkbox]')).to_be_checked()
     expect(page.locator('.assistant-response blockquote')).to_contain_text('Quoted')
     expect(page.locator('.assistant-response hr')).to_have_count(1)
-    expect(page.locator('.math-inline .katex')).to_have_count(1)
+    expect(page.locator('.math-inline .katex')).to_have_count(2)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
     equation = page.get_by_role('region', name='Scrollable equation')
@@ -1253,8 +1255,20 @@ def verify_rich_chat_replies(page, url):
     assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
     equation.press('ArrowRight')
     page.wait_for_function('document.querySelector(".math-display").scrollLeft > 0')
+    inline_equation = page.get_by_role('region', name='Scrollable inline equation 2')
+    expect(inline_equation).to_be_visible()
+    assert inline_equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    inline_equation.press('ArrowRight')
+    page.wait_for_function('document.querySelectorAll(".math-inline")[1].scrollLeft > 0')
+    inline_copy = page.get_by_role('button', name='Copy LaTeX for equation 2')
+    display_copy = page.get_by_role('button', name='Copy LaTeX for equation 3')
+    expect(inline_copy).to_have_count(1)
+    expect(display_copy).to_have_count(1)
+    expect(page.locator('.copy-latex-btn')).to_have_count(3)
+    assert inline_copy.get_attribute('aria-label') != display_copy.get_attribute('aria-label')
     page.set_viewport_size(viewport)
     print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
+    print('PASS: Wide inline math scrolls using the keyboard at 320 pixels and Copy LaTeX buttons have distinct equation names')
     notes = page.get_by_role('region', name='Footnotes')
     expect(notes.locator('strong')).to_have_text('formatted')
     expect(notes).to_contain_text('With a continuation.')
@@ -1282,6 +1296,11 @@ def verify_rich_chat_replies(page, url):
     page.get_by_role('button', name='Expand').click()
     expect(page.get_by_role('button', name='Collapse')).to_have_attribute('aria-expanded', 'true')
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    inline_copy.click()
+    assert page.evaluate('navigator.clipboard.readText()') == inline_math
+    display_copy.click()
+    assert page.evaluate('navigator.clipboard.readText()') == display_math
+    print('PASS: Copy LaTeX buttons copy their own equation source')
     page.get_by_role('button', name='Copy code').press('Enter')
     expect(page.get_by_role('button', name='Copied!')).to_be_focused()
     assert page.evaluate('navigator.clipboard.readText()').replace('\r\n', '\n') == code + '\n'
