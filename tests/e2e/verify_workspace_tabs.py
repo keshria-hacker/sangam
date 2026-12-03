@@ -3544,6 +3544,13 @@ def verify_live_activity(page, url):
     server_runs = [
         {'run_id': 'ongoing', 'title': 'Server review', 'kind': 'agent', 'state': 'running', 'progress': 0.25},
         {'run_id': 'finished', 'title': 'Finished review', 'kind': 'agent', 'state': 'succeeded'},
+        # SG-0654: a security run is already terminal (succeeded) before
+        # browsing starts, so it only appears in the live list via its
+        # browser_running flag, with a mode word and a latest
+        # screenshot — never a URL or typed/extracted text.
+        {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
+         'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
+         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z'},
     ]
     route_pattern = '**/api/runs/live**'
     history_requests = []
@@ -3606,6 +3613,13 @@ def verify_live_activity(page, url):
         live = page.get_by_role('region', name='Live runs')
         expect(live.get_by_role('progressbar', name='Progress for Server review')).to_have_attribute('value', '0.25')
         expect(live.get_by_text('Finished review')).to_have_count(0)
+        # SG-0654: the terminal security run shows via browser_running.
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        shot = live.locator('img[alt="Live browser view"]')
+        expect(shot).to_have_attribute(
+            'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot1\.png\?v='))
+        expect(live).not_to_contain_text('https://')
+        expect(live).not_to_contain_text('app.example.com')
         expect(page.get_by_role('region', name='Workflow runs')).to_contain_text('Recent workflow')
         page.evaluate('''() => {
             window.localActivity = activityJobs.startJob({kind:'research', title:'Local review'});
@@ -3617,6 +3631,15 @@ def verify_live_activity(page, url):
         page.evaluate('activityTick()')
         expect(live.get_by_role('progressbar', name='Progress for Server review')).to_have_attribute('value', '0.75')
         assert len(requests) == 2
+        # SG-0654: the next 5s poll refreshes the live screenshot via
+        # the same timer — no new timer is created.
+        server_runs[2]['browser_latest_screenshot'] = 'shot2.png'
+        server_runs[2]['updated_at'] = '2026-12-03T10:05:00Z'
+        page.evaluate('activityTick()')
+        expect(shot).to_have_attribute(
+            'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot2\.png\?v='))
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        assert len(requests) == 3
         history = page.get_by_role('region', name='Run history', exact=True)
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.locator('time')).to_have_attribute('datetime', '2026-11-16T18:00:00.000Z')
@@ -3678,7 +3701,7 @@ def verify_live_activity(page, url):
         print('PASS: Run history preserves failed results, retries the same request, and safely restores focus after updates')
         page.locator('#activityTest').evaluate('(el) => { el.hidden = true; }')
         page.evaluate('activityTick()')
-        assert len(requests) == 2
+        assert len(requests) == 3
         page.evaluate('disposeActivity(); activityJobs.finishJob(localActivity);')
         assert page.evaluate('activityCleared')
         print('PASS: Activity follows server progress and local jobs, skips hidden polling, and disposes its timer')

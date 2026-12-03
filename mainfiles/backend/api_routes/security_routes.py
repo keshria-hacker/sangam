@@ -16,6 +16,8 @@ shared router AND registers the security tables with Base.metadata):
   POST   /security/runs/{run_id}/approve
   POST   /security/runs/{run_id}/phase
   POST   /security/runs/{run_id}/browser
+  GET    /security/runs/{run_id}/browser/live
+  GET    /security/runs/{run_id}/browser/screenshots/{filename}
   GET    /security/runs/{run_id}/downloads
   GET    /security/runs/{run_id}/downloads/{filename}
   GET    /security/runs/{run_id}/audit
@@ -36,6 +38,7 @@ Honest limits (see also the guardrails module docstring):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import uuid
@@ -53,8 +56,11 @@ from ..browser_agent import (
     BrowserActionError,
     BrowserDriverUnavailable,
     BrowserResult,
+    clear_browser_live,
     detect_access_barrier,
+    get_browser_live,
     run_browser_actions,
+    set_browser_live,
 )
 from ..database import get_db
 from ..security_catalog import (
@@ -642,13 +648,24 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         # later driver failure cannot roll them back.
         await db.commit()
     if driver_actions:
+        # SG-0654: mark the run in flight before the driver starts and
+        # clear it in a finally block (also on driver errors). The
+        # driver is synchronous, so run it via asyncio.to_thread —
+        # calling it directly blocks the event loop and no concurrent
+        # poll of the live endpoint could ever see the run in flight
+        # (crawl_job.py is the precedent). run_browser_actions takes
+        # no DB session, so off-thread execution is safe here.
+        set_browser_live(run.id, payload.mode)
         try:
-            result = run_browser_actions(payload.mode, driver_actions, profile_dir,
-                                         patterns=patterns)
+            result = await asyncio.to_thread(
+                run_browser_actions, payload.mode, driver_actions, profile_dir,
+                patterns=patterns)
         except BrowserActionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except BrowserDriverUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        finally:
+            clear_browser_live(run.id)
     else:
         # Download-only request: no driver needed at all.
         result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[])
@@ -713,6 +730,105 @@ async def serve_run_download(run_id: str, filename: str, db: AsyncSession = Depe
         raise HTTPException(status_code=404, detail="Download not found")
     return FileResponse(
         path, media_type="application/octet-stream", filename=path.name,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+# ------------------------------------------------- SG-0654 live view
+
+def _screenshots_dir(run_id: str) -> Path:
+    """Screenshots land under <profile_root>/<run.id>/screenshots/
+    (the driver writes them there per screenshot action)."""
+    return _browser_profile_dir(run_id) / "screenshots"
+
+
+def _list_screenshots(run_id: str) -> list[dict]:
+    """PNG screenshots on disk for a run, oldest first.
+
+    Entries carry filename + size + mtime + the same-origin serve URL
+    only — never a filesystem path, never extracted/typed text, never
+    a full page URL. Non-PNG files and symlinks are never listed.
+    """
+    shots_dir = _screenshots_dir(run_id)
+    entries: list[dict] = []
+    if shots_dir.is_dir():
+        for path in sorted(shots_dir.iterdir(), key=lambda p: p.stat().st_mtime):
+            if (path.is_file() and not path.is_symlink()
+                    and path.suffix.lower() == ".png"):
+                entries.append({
+                    "filename": path.name,
+                    "size_bytes": path.stat().st_size,
+                    "modified_at": datetime.fromtimestamp(
+                        path.stat().st_mtime, UTC).isoformat(),
+                    "url": (f"/api/security/runs/{run_id}/browser/"
+                            f"screenshots/{path.name}"),
+                })
+    return entries
+
+
+def _resolve_screenshot(screenshots_dir: Path, filename: str) -> Path | None:
+    """Resolve a requested screenshot filename inside the run's
+    screenshots dir, or None. Mirrors _resolve_download (bare name,
+    resolved parent, real file, not a symlink) plus a .png-only rule."""
+    if not filename or Path(filename).name != filename:
+        return None
+    if Path(filename).suffix.lower() != ".png":
+        return None
+    try:
+        root = screenshots_dir.resolve()
+        resolved = (screenshots_dir / filename).resolve()
+        if resolved.parent != root or not resolved.is_file() or resolved.is_symlink():
+            return None
+        return resolved
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+@router.get("/security/runs/{run_id}/browser/live")
+async def live_browser(run_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """SG-0654 snapshot live view for a browser run.
+
+    Owner-checked via _get_run (404 for another account). The driver
+    is synchronous with no per-action progress channel, so the honest
+    live slice is: an in-flight flag + mode + started_at from the
+    in-process registry, plus the PNG screenshots on disk as they
+    appear. No status gate beyond ownership — a pending run reports
+    an empty screenshot list. The payload never carries extracted or
+    typed text, results, or server paths.
+    """
+    run = await _get_run(db, user.id, run_id)
+    live = get_browser_live(run.id)
+    screenshots = _list_screenshots(run.id)
+    return {
+        "run_id": run.id,
+        "status": run.status,
+        "browser_running": live is not None,
+        "mode": live["mode"] if live is not None else None,
+        "started_at": live["started_at"] if live is not None else None,
+        "screenshots": screenshots,
+        "latest_screenshot": screenshots[-1] if screenshots else None,
+    }
+
+
+@router.get("/security/runs/{run_id}/browser/screenshots/{filename}",
+            response_class=FileResponse)
+async def serve_run_screenshot(run_id: str, filename: str,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Serve one live screenshot, owner-checked only.
+
+    Same-origin only, never a public URL: served as image/png with
+    Cache-Control private, no-store and X-Content-Type-Options
+    nosniff. Traversal / absolute / subdir / symlink / non-PNG names
+    are all 404.
+    """
+    run = await _get_run(db, user.id, run_id)
+    path = _resolve_screenshot(_screenshots_dir(run.id), filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return FileResponse(
+        path, media_type="image/png",
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 

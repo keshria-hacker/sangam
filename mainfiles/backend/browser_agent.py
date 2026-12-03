@@ -24,7 +24,9 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
 
@@ -36,6 +38,43 @@ MODES = ("automation", "security-test")
 ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download")
 
 DRIVER_TIMEOUT_SECONDS = 120.0
+
+# SG-0654: in-process live registry for browser runs in flight.
+# Keyed by run_id -> {"mode", "started_at" (ISO UTC)}. The driver is
+# synchronous with no per-action progress channel, so this is the whole
+# live signal: an in-flight flag plus mode and start time. It is
+# in-process only and does not survive a restart or span workers;
+# screenshots on disk (listed by the live route) are the durable part.
+_BROWSER_LIVE: dict[str, dict[str, str]] = {}
+_BROWSER_LIVE_LOCK = threading.Lock()
+
+
+def set_browser_live(run_id: str, mode: str) -> None:
+    """Mark a browser run in flight (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_LIVE[run_id] = {
+            "mode": mode,
+            "started_at": datetime.now(UTC).isoformat(),
+        }
+
+
+def clear_browser_live(run_id: str) -> None:
+    """Clear a browser run's in-flight flag (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_LIVE.pop(run_id, None)
+
+
+def get_browser_live(run_id: str) -> dict[str, str] | None:
+    """Copy of the in-flight entry for a run, or None (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_LIVE.get(run_id)
+        return dict(entry) if entry is not None else None
+
+
+def list_browser_live() -> dict[str, dict[str, str]]:
+    """Copy of the whole in-flight registry (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        return {run_id: dict(entry) for run_id, entry in _BROWSER_LIVE.items()}
 
 # SG-0656: access-barrier detection is detection-only. It never bypasses
 # a barrier, never retries past one, and never echoes typed text,

@@ -266,7 +266,7 @@ async function refreshLive(bodyEl, snapshot) {
     const data = await (await apiFetch('/runs/live?active_only=true', { signal: snapshot.controller.signal })).json();
     if (!Array.isArray(data.runs)) throw new Error('Invalid live runs response.');
     snapshot.ready = true;
-    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state));
+    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state) || run.browser_running);
     snapshot.error = '';
   } catch (err) {
     if (snapshot.controller.signal.aborted) return;
@@ -284,10 +284,19 @@ function renderLive(bodyEl, snapshot) {
   const renderRun = (run) => {
     const title = escapeHtml(run.title || run.kind || 'Run');
     const progress = Number(run.progress);
+    // SG-0654: a security run is already terminal (succeeded) before
+    // browsing starts, so a browser run in flight is shown by its
+    // browser_running flag, not its state. Mode word only, never an
+    // action, URL, or typed/extracted text. The screenshot refreshes
+    // via the existing 5s poll — no new timer.
+    const liveBadge = run.browser_running
+      ? ` <span class="lib-kind" role="status">Live — browser running${run.browser_mode ? ` (${escapeHtml(run.browser_mode)})` : ''}</span>` : '';
+    const liveShot = run.browser_running && run.browser_latest_screenshot
+      ? ` <img src="${getApiBaseUrl()}/security/runs/${encodeURIComponent(run.run_id)}/browser/screenshots/${encodeURIComponent(run.browser_latest_screenshot)}?v=${encodeURIComponent(run.updated_at || '')}" alt="Live browser view">` : '';
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
-      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}`;
+      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveShot}`;
   };
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
