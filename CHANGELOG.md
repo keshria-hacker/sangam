@@ -33,6 +33,7 @@
 - Scrolling triggered from Agents, Automations, Knowledge, Library and Settings now jumps instantly instead of animating when reduced motion is preferred (system setting or the in-app reduce-motion setting); chat streaming scroll is unchanged.
 - Design Studio announces a finished or failed design ("Design ready" / "Design failed: …") to screen readers, without announcing each step along the way.
 - Wide inline equations in rich replies scroll by keyboard at narrow widths and carry an equation-specific name, and each Copy LaTeX button names its own equation and copies that equation's source.
+- Bar charts now match line charts: a Highlight bar control, a persistent highlighted bar, a spoken selection, and a data filter with a count announcement. Markdown tables whose first column is a label gain row headers; numeric or date-like first columns stay plain data. Compare and Analytics leaderboards mark their column and model headers.
 - Streamed chart controls, source previews and tool details keep their state when the reply finishes. Tool activity shows each call's input and outcome.
 - Inspector shows an interrupted reply’s status, keeps completed reply timing consistent after reload, and returns keyboard focus to the selected reply’s More button.
 - Opted-in Usage shows observed Chat stream gaps and counts visible reply updates that take at least 16 ms.

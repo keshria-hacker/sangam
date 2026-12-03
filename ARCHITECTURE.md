@@ -317,7 +317,7 @@ feature owns its own DOM, state, and logic. 50 modules total (verified by
 |--------|----------------|
 | `constants.js` | `DEFAULT_SETTINGS`, `CHAT_BUCKETS`, `STORAGE_KEYS`, provider color/label maps |
 | `http.js` | `apiFetch`, `apiGet/apiPost/apiPut/apiDelete`, `streamChatCompletion`, `parseSSE` |
-| `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX) |
+| `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
 | `settings_schema.js` | Typed settings schema (14 categories, 30+ settings) |
@@ -330,7 +330,7 @@ feature owns its own DOM, state, and logic. 50 modules total (verified by
 | Module | Responsibility |
 |--------|----------------|
 | `auth/` | Login, register, forgot/reset password, session check, logout |
-| `chat/` | SSE streaming orchestration, send/regenerate, file attachments, clarification cards, agent mode |
+| `chat/` | SSE streaming orchestration, send/regenerate, file attachments, clarification cards, agent mode. `data_chart.js` renders bar/line chart artifacts: both kinds share a `chartControls()` helper (Highlight select, persistent selected state, `role="status"` selection announcement, data filter with "`<n> of <total> values`" announcement, CSV download); the line chart additionally scrolls the selected point into view, while the bar table does not overflow at 320 pixels so it has no scroll region. |
 | `models/` | Model selector dropdown, provider status badges |
 | `settings/` | `settings.js` (legacy modal: theme, API keys) + `settings_page.js` (schema-driven full page) |
 | `sidebar/` | Chat history list (bucketed by date), new chat, delete chat |
