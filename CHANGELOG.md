@@ -121,6 +121,7 @@
 ### Routing, connected services and model comparison
 
 - Routing rules can be edited and reordered with the keyboard. The new priority applies immediately while Settings saves it.
+- The unused enhanced provider-routing prototype's LiteLLM fallback, stream wrappers, event conversion and saved-config reload are fixed, and the prototype now defaults to disabled; it is still not connected to Chat, so Chat routing behaviour is unchanged.
 - Connected Services offers retryable loading and disconnect actions. Gateway configuration keeps later endpoint and key edits when a submitted save finishes.
 - Compare preserves the prompt after an interrupted stream and makes model provider labels visible in the pickers. A submitted Arena vote can retry as the same vote.
 - Compare lists which providers receive the prompt and retains earlier model entries after a partial refresh.
