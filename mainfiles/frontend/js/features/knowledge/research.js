@@ -136,6 +136,13 @@ export async function renderResearchWorkspace(body) {
     if (job.report) {
       const report = document.createElement('pre');
       report.textContent = job.report;
+      // Wide reports are keyboard-scrollable like the tool-call <pre> regions:
+      // the <pre> itself is the focusable named scroll region, so a keyboard
+      // user can reach lines that run past the viewport and scroll them with
+      // the arrow keys. The global :focus-visible ring names the region.
+      report.tabIndex = 0;
+      report.setAttribute('role', 'region');
+      report.setAttribute('aria-label', 'Scrollable cited report');
       section('Cited report', report);
     }
   }

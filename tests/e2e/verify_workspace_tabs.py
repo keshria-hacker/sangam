@@ -2380,6 +2380,51 @@ def verify_research_workspace(page, url):
         page.unroute('**/api/research/search-provider', route_setup)
 
 
+def verify_research_report_keyboard_scroll(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+    long_line = 'A very long cited report line with no breaks at all. ' * 12
+
+    def route_setup(route):
+        route.fulfill(json={'provider': 'tavily', 'enabled': True})
+
+    def route_research(route):
+        request = route.request
+        if request.url.endswith('/jobs') and request.method == 'GET':
+            route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
+        elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
+            route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
+                                'report': long_line + '\nSecond line ' + 'word ' * 40})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+    page.route('**/api/research/jobs**', route_research)
+    page.route('**/api/research/search-provider', route_setup)
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 320, 'height': 720})
+        page.evaluate('''async () => {
+          const {renderResearchWorkspace} = await import('/js/features/knowledge/research.js');
+          await renderResearchWorkspace(document.getElementById('researchTest'));
+        }''')
+        page.get_by_label('Recent research').select_option('rj-report')
+        expect(page.get_by_role('heading', name='Wide report fixture')).to_be_visible()
+        summary = page.get_by_text('Cited report', exact=True)
+        summary.press('Enter')
+        region = page.get_by_role('region', name='Scrollable cited report')
+        expect(region).to_be_visible()
+        assert region.evaluate('(node) => node.scrollWidth > node.clientWidth')
+        assert page.locator('#researchTest').evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        summary.press('Tab')
+        expect(region).to_be_focused()
+        region.press('ArrowRight')
+        page.wait_for_function("document.querySelector('#researchTest [data-results] pre').scrollLeft > 0")
+        print('PASS: Research cited report is a focusable named scroll region at 320 pixels')
+    finally:
+        page.set_viewport_size(viewport)
+        page.unroute('**/api/research/jobs**', route_research)
+        page.unroute('**/api/research/search-provider', route_setup)
+
+
 def verify_workflow_drafts(page, url):
     page.goto(url)
     page.set_content('<main id="workflowTest"></main>')
@@ -8579,6 +8624,7 @@ def main():
             verify_project_member_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_deletion_review(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_research_report_keyboard_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_web_search_settings_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_design_draft_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')

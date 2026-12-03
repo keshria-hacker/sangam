@@ -3399,6 +3399,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 
 /* ---------- Library ---------- */
 .library{padding:4px;}
+/* Research cited report: the <pre> is a focusable named scroll region
+   (role="region", tabindex 0), so long unbroken report lines scroll inside
+   it at every width instead of overflowing the page. The narrow-width
+   media query below repeats overflow-x for the same element. */
+.library [data-results] pre{max-width:100%; overflow-x:auto;}
 .library-tabs{display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--border-soft); margin-bottom:16px; padding-bottom:0;}
 .library-tab{background:none; border:none; border-bottom:2px solid transparent; padding:10px 14px; font-size:13px; font-weight:600; color:var(--text-secondary); cursor:pointer; display:flex; align-items:center; gap:8px; margin-bottom:-1px;}
 .library-tab:hover{color:var(--text-primary);}
