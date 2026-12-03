@@ -5061,6 +5061,246 @@ def verify_analytics_activity_text_view(page, url):
     print('PASS: Analytics Activity text view stays in sync with the bars after refresh')
 
 
+def verify_zoom_beyond_chat_projects(page, url):
+    # SG-0086 200% zoom beyond Chat/Projects: true Chromium zoom (tabs.setZoom)
+    # is proven only for Chat + Projects in verify_app_smoke.py
+    # (verify_workspace_browser_zoom). A 1280px viewport at 200% zoom has a
+    # 640 CSS px layout viewport, so each surface below is rendered with its
+    # real renderer and the real stylesheet at 640x400 — the zoom-equivalent
+    # width — and must show no page-level horizontal overflow, with its
+    # primary controls reachable by keyboard and not clipped past the right
+    # edge. Long unbroken names/titles are used throughout: wrapping text is
+    # easy, unbroken text is what overflows at zoom.
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 640, 'height': 400})
+
+        def assert_no_page_overflow(label):
+            measured = page.evaluate('''() => ({
+                vw: innerWidth,
+                docScroll: document.documentElement.scrollWidth,
+                overflowing: Array.from(document.querySelectorAll('body *'))
+                    .filter(el => { const r = el.getBoundingClientRect();
+                        return r.width && (r.right > innerWidth + 1 || r.left < -1)
+                            && getComputedStyle(el).position !== 'fixed'
+                            && getComputedStyle(el).visibility !== 'hidden'; })
+                    .slice(0, 5).map(el => (el.tagName + '.' + String(el.className.baseVal ?? el.className).split(' ')[0]
+                        + '#' + el.id + ' left=' + Math.round(el.getBoundingClientRect().left)
+                        + ' right=' + Math.round(el.getBoundingClientRect().right))),
+            })''')
+            assert measured['docScroll'] <= measured['vw'], (label, measured)
+            assert not measured['overflowing'], (label, measured)
+
+        def assert_fits_right(locator, label):
+            box = locator.bounding_box()
+            assert box and box['x'] >= 0 and box['x'] + box['width'] <= 640, (label, box)
+
+        # Library (Prompts): built-in templates render in a grid of cards.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="lib" class="tool-tab-body"></main>')
+        page.evaluate('''async () => {
+            const {renderLibrarySection} = await import('/js/features/library/library.js');
+            await renderLibrarySection(document.getElementById('lib'), 'templates');
+        }''')
+        expect(page.get_by_role('heading', name='Prompt templates')).to_be_visible()
+        copy_btn = page.locator('#lib [data-copy-tpl]').first
+        expect(copy_btn).to_be_visible()
+        assert_fits_right(copy_btn, 'Library Copy button')
+        copy_btn.focus()
+        expect(copy_btn).to_be_focused()
+        assert_no_page_overflow('Library templates at 640px')
+        print('PASS: Library templates fit at 200% zoom width with Copy reachable by keyboard')
+
+        # Research: wide cited report (already a named scroll region) plus a
+        # long unbroken source title and URL.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+        long_line = 'A very long cited report line with no breaks at all. ' * 12
+
+        def route_research(route):
+            request = route.request
+            if request.url.endswith('/jobs') and request.method == 'GET':
+                route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
+            elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
+                route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
+                                    'queries': ['Fixture query'],
+                                    'sources': [{'source_id': 'src-1',
+                                                 'title': 'A very long source title with no breaks at all longlonglonglonglonglong',
+                                                 'url': 'https://example.com/a/very/long/path/with/no/breaks/at/all/reference',
+                                                 'snippet': 'x'}],
+                                    'learnings': [{'source_id': 'src-1', 'text': 'A finding'}],
+                                    'report': long_line + '\nSecond line ' + 'word ' * 40})
+            else:
+                route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+        def route_setup(route):
+            route.fulfill(json={'provider': 'tavily', 'enabled': True})
+        page.route('**/api/research/jobs**', route_research)
+        page.route('**/api/research/search-provider', route_setup)
+        try:
+            page.evaluate('''async () => {
+                const {renderResearchWorkspace} = await import('/js/features/knowledge/research.js');
+                await renderResearchWorkspace(document.getElementById('researchTest'));
+            }''')
+            page.get_by_label('Recent research').select_option('rj-report')
+            page.get_by_text('Cited report', exact=True).click()
+            region = page.get_by_role('region', name='Scrollable cited report')
+            expect(region).to_be_visible()
+            assert region.evaluate('(node) => node.scrollWidth > node.clientWidth')
+            question = page.get_by_role('textbox', name='Research question')
+            question.focus()
+            expect(question).to_be_focused()
+            assert_fits_right(question, 'Research question box')
+            assert_fits_right(page.get_by_role('button', name='Run research'), 'Research Run button')
+            assert_no_page_overflow('Research at 640px')
+            print('PASS: Research fits at 200% zoom width with the wide report kept inside its named scroll region')
+        finally:
+            page.unroute('**/api/research/jobs**', route_research)
+            page.unroute('**/api/research/search-provider', route_setup)
+
+        # Analytics: full stats with long unbroken model/provider/type names,
+        # the Activity bars and their text view open.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+        days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
+        page.evaluate('''async (days) => {
+            const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
+            window.fetch = async url => {
+                const path = new URL(url).pathname;
+                if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
+                if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
+                    {model: 'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces', wins: 3, losses: 1, win_rate: 0.75},
+                    {model: 'Alpha', wins: 1, losses: 2, win_rate: 0.333}], total_votes: 7}));
+                return new Response(JSON.stringify({enabled: true, days: 14, total_events: 42, per_day: days,
+                    by_type: [{type: 'chat-with-a-very-long-type-name-without-spaces', count: 30}, {type: 'agent', count: 12}],
+                    top_models: [{model: 'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces', count: 25}],
+                    by_provider: [{provider: 'provider-with-a-very-long-name-without-spaces', count: 20}],
+                    stream_health: {numbered_streams: 3, streams_with_gaps: 0, missing_events: 0, render_updates: 3,
+                        slow_render_updates: 0, frame_samples: 3, delayed_frames: 0},
+                    summary: {messages: 42, input_tokens: 1000, output_tokens: 500, cost_usd: 0.01,
+                        first_text_samples: 5, duration_samples: 5}}));
+            };
+            await renderAnalyticsTab(document.querySelector('#analytics-test'));
+        }''', days)
+        expect(page.locator('#analytics-test .abar-row')).to_have_count(14)
+        refresh = page.get_by_role('button', name='Refresh usage')
+        assert_fits_right(refresh, 'Analytics Refresh button')
+        refresh.focus()
+        expect(refresh).to_be_focused()
+        page.get_by_text('Read activity', exact=True).press('Enter')
+        expect(page.locator('#analytics-test .create-diagram-text table')).to_be_visible()
+        assert_no_page_overflow('Analytics at 640px')
+        print('PASS: Analytics fits at 200% zoom width with long model names and the Activity text view open')
+
+        # Runs centre: live run with a long title, history and workflow runs.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="activityTest"></main>')
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            const originalInterval = window.setInterval;
+            window.setInterval = () => 1;
+            window.fetch = async url => {
+                const u = String(url);
+                if (u.includes('/runs/live')) return Response.json({runs: [
+                    {run_id: 'ongoing', title: 'Server review with a very long title that keeps going without breaks longlonglong', kind: 'agent', state: 'running', progress: 0.25}]});
+                if (u.includes('/runs?')) return Response.json({runs: [{id: 'history-one',
+                    title: 'Completed Review with a very long title without breaks longlonglonglong',
+                    kind: 'agent', status: 'done', created_at: '2026-11-16T18:00:00', tokens: 12}],
+                    pagination: {total: 51}});
+                if (u.includes('/workflow-runs')) return Response.json({runs: [
+                    {id: 'wfr-recent', workflow_name: 'Recent workflow with a long name', status: 'succeeded'}]});
+                if (u.includes('/runs/history-one')) return Response.json({steps: [{name: 'Reviewed draft', status: 'done'}], model: 'fixture::model'});
+                return Response.json({});
+            };
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = originalInterval; }
+        }''')
+        refresh_runs = page.get_by_role('button', name='Refresh runs and artifacts')
+        expect(refresh_runs).to_be_visible()
+        assert_fits_right(refresh_runs, 'Runs Refresh button')
+        query = page.get_by_role('searchbox', name='Search run title')
+        query.focus()
+        expect(query).to_be_focused()
+        assert_fits_right(query, 'Runs search box')
+        assert_no_page_overflow('Runs centre at 640px')
+        page.evaluate('window.disposeActivity && window.disposeActivity()')
+        print('PASS: Runs centre fits at 200% zoom width with long run titles and search reachable by keyboard')
+
+        # Settings page: full page with its controls and reset action.
+        page.goto(url)
+        page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+            <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+        page.evaluate('''async () => {
+            window.store = await import('/js/shared/settings_store.js');
+            window.fetch = async (url, options) => {
+                if (String(url).endsWith('/user/settings') && options?.method === 'PUT') return Response.json({});
+                return Response.json({});
+            };
+            store.initSettingsAccount('zoom-beyond-chat');
+            const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+            renderSettingsPage(document.getElementById('settings-test'));
+        }''')
+        reset_all = page.locator('#settings-test').get_by_role('button', name='Reset all', exact=True)
+        expect(reset_all).to_be_visible()
+        assert_fits_right(reset_all, 'Settings Reset all button')
+        reset_all.focus()
+        expect(reset_all).to_be_focused()
+        assert_no_page_overflow('Settings at 640px')
+        print('PASS: Settings fits at 200% zoom width with Reset all reachable by keyboard')
+
+        # Knowledge graph: long node labels, Read graph text view open.
+        page.goto(url)
+        page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
+        page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+            content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+        try:
+            page.evaluate('''async () => {
+                window.knowledge = await import('/js/features/knowledge/knowledge.js');
+                window.graphRequests = [];
+                const original = window.fetch;
+                window.fetch = (url, options) => {
+                    const path = String(url);
+                    if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url: path, resolve}));
+                    if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
+                    if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
+                    if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+                    if (path.includes('/memory?')) return Promise.resolve(Response.json([]));
+                    if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+                    return original(url, options);
+                };
+                window.finishGraph = async () => {
+                    graphRequests[0].resolve(new Response(JSON.stringify({nodes: [
+                        {id: 'mem:alpha', label: 'Alpha note with a very long label without any breaks longlonglonglong', type: 'memory', metadata: {kind: 'semantic'}},
+                        {id: 'doc:beta', label: 'Beta document with another very long label without breaks', type: 'document', metadata: {mime: 'text/plain'}}],
+                        edges: [{from: 'mem:alpha', to: 'doc:beta', type: 'mentions', provenance: 'INFERRED', source: 'keyword_match'}],
+                        stats: {memories: 1, documents: 1}})));
+                    await new Promise(requestAnimationFrame);
+                    await new Promise(requestAnimationFrame);
+                };
+                window.knowledgeJob = knowledge.renderKnowledgeTab(document.querySelector('#knowledge'));
+                await finishGraph();
+                await knowledgeJob;
+            }''')
+            summary = page.locator('#knGraphText details.create-diagram-text summary')
+            summary.press('Enter')
+            node_btn = page.locator('#knGraphText .kn-graph-node-btn', has_text='Alpha note')
+            expect(node_btn).to_be_visible()
+            assert_fits_right(node_btn, 'Knowledge graph node button')
+            node_btn.focus()
+            expect(node_btn).to_be_focused()
+            assert_no_page_overflow('Knowledge graph at 640px')
+            # Selecting a node opens the 300px detail panel beside the graph,
+            # so the graph re-renders narrower — its labels must still fit.
+            node_btn.press('Enter')
+            expect(page.locator('#knDetail')).to_contain_text('Alpha note')
+            assert_no_page_overflow('Knowledge graph with detail open at 640px')
+            print('PASS: Knowledge graph fits at 200% zoom width with the Read graph text view open')
+        finally:
+            page.unroute('**/js/features/learn/learn.js')
+    finally:
+        page.set_viewport_size(viewport)
+
+
 def verify_rich_workspace_previews(page, url):
     libraries = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
     if not all(path.is_file() for path in libraries):
@@ -8707,6 +8947,7 @@ def main():
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_zoom_beyond_chat_projects(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_workspace_previews(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_and_team_rich_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_code_view(page, f'http://127.0.0.1:{server.server_port}/package.json')

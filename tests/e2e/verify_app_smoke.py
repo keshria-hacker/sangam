@@ -4948,6 +4948,73 @@ def verify_workspace_browser_zoom(page):
         setup_action.focus()
         expect(setup_action).to_be_in_viewport()
         expect(page.locator('#sendBtn')).to_be_in_viewport()
+        # SG-0086 200% zoom beyond Chat/Projects: the same zoom level must
+        # keep the next highest-value surfaces usable — no page-level
+        # horizontal overflow, primary controls visible and not clipped
+        # past the right edge. Analytics is the Settings > Usage sub-page
+        # (flag-gated, so enable it first, as the analytics smoke checks do).
+        page.evaluate('''async () => {
+            const {apiPost} = await import('/js/shared/http.js');
+            await apiPost('/features/analytics', {enabled: true});
+        }''')
+
+        def assert_zoom_surface(label):
+            measured = page.evaluate('''() => ({
+                vw: innerWidth,
+                docScroll: document.documentElement.scrollWidth,
+                bodyScroll: document.body.scrollWidth,
+            })''')
+            assert measured['docScroll'] <= measured['vw'], (label, measured)
+            assert measured['bodyScroll'] <= measured['vw'], (label, measured)
+
+        def open_picker_tab(selector):
+            page.locator('#tabAdd').click()
+            page.locator(selector).click()
+
+        def assert_control_fits(locator, label):
+            expect(locator).to_be_visible()
+            box = locator.bounding_box()
+            assert box and box['x'] >= 0 and box['x'] + box['width'] <= page.evaluate('innerWidth'), (label, box)
+
+        open_picker_tab('[data-tab-tool="library.templates"]')
+        expect(page.get_by_role('heading', name='Prompt templates')).to_be_visible()
+        assert_control_fits(page.locator('[data-copy-tpl]').first, 'Library Copy at 200% zoom')
+        assert_zoom_surface('Library at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Library templates usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-tool="knowledge.research"]')
+        question = page.get_by_role('textbox', name='Research question')
+        assert_control_fits(question, 'Research question at 200% zoom')
+        assert_control_fits(page.get_by_role('button', name='Run research'), 'Research Run at 200% zoom')
+        assert_zoom_surface('Research at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Research usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-tool="work.activity"]')
+        assert_control_fits(
+            page.get_by_role('button', name='Refresh runs and artifacts'), 'Runs Refresh at 200% zoom')
+        assert_control_fits(page.get_by_role('searchbox', name='Search run title'), 'Runs search at 200% zoom')
+        assert_zoom_surface('Runs centre at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps the Runs centre usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-page="settings"]')
+        # #spResetAll, not a name match: in the real app Font Awesome loads,
+        # so the reset icon's glyph joins the button's accessible name and
+        # an exact "Reset all" name match finds nothing (the fragment check,
+        # without the icon font, matches by name).
+        settings_reset = page.locator('#spResetAll')
+        assert_control_fits(settings_reset, 'Settings Reset all at 200% zoom')
+        assert_zoom_surface('Settings at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Settings usable with no page overflow', flush=True)
+        page.evaluate('''async () => {
+            const tabs = await import('/js/features/tabs/tabs.js');
+            tabs.showToolSection('settings', 'usage');
+        }''')
+        usage_refresh = page.get_by_role('button', name='Refresh usage')
+        assert_control_fits(usage_refresh, 'Analytics Refresh at 200% zoom')
+        assert_control_fits(page.get_by_label('Usage date range'), 'Analytics range at 200% zoom')
+        assert_zoom_surface('Analytics at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Analytics (Settings > Usage) usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-page="knowledge"]')
+        expect(page.locator('#knowledge, [data-knowledge], #knGraph, #knGraphEmpty').first).to_be_visible()
+        assert_zoom_surface('Knowledge at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps the Knowledge page usable with no page overflow', flush=True)
     finally:
         zoom(1)
     project_tab.press('Enter')

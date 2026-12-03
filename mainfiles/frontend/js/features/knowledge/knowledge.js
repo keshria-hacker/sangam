@@ -479,6 +479,23 @@ function layoutAndRender(bodyEl) {
     text.setAttribute('class', 'kn-label');
     text.textContent = (nd.label || '').slice(0, 28);
     g.appendChild(text);
+    // SG-0086 200% zoom: a node near the right edge (forceLayout clamps
+    // centres to width-30) had its label drawn past the viewBox, where the
+    // wrap's overflow:hidden clipped it with no way to read it. Flip a
+    // label to the left of its node when it would cross the right edge,
+    // and shorten it when neither side fits (very narrow graph).
+    const labelLength = text.getComputedTextLength();
+    if (p.x + 13 + labelLength > width - 8) {
+      if (p.x - 13 - labelLength >= 8) {
+        text.setAttribute('x', p.x - 13);
+        text.setAttribute('text-anchor', 'end');
+      } else {
+        const available = Math.max(0, width - 16 - 13);
+        const approxChar = labelLength / Math.max(text.textContent.length, 1);
+        const keep = Math.max(0, Math.floor(available / Math.max(approxChar, 1)));
+        text.textContent = text.textContent.slice(0, keep);
+      }
+    }
   }
   applyZoom(bodyEl);
   renderGraphText(bodyEl);
