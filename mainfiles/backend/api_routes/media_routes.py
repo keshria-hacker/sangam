@@ -18,10 +18,12 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from ..config import settings
+from ..database import get_db
 from ..schemas import MediaAttachment
 from .common import _get_magic, router
 
@@ -266,6 +268,36 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
 @router.get("/media/{media_id}")
 async def get_media(media_id: str, current_user=Depends(get_current_user)):
     return media_file_response(media_id, user_id=current_user.id)
+
+
+@router.post("/media/{media_id}/claim")
+async def claim_media(
+    media_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Claim a legacy (ownerless) media sidecar for the signed-in account.
+
+    Legacy migration Phase 2, second category (SG-0094/SG-0147).
+    Mirrors ``POST /files/{id}/claim``: claiming a sidecar that
+    already belongs to another account returns 403 and never
+    changes its owner; claiming your own sidecar, or a legacy one,
+    returns its owner and whether it was legacy before this call.
+    A media id with no sidecar (missing, malformed, or bytes with
+    no sidecar at all) returns 404. Only the claiming account's
+    future access changes — after the claim the media is servable
+    only by the claimer, via the existing ``load_media_attachment``
+    owner check; there is no media list or delete route, so a claim
+    proves servability only. Nothing is claimed implicitly by
+    merely serving the media. The claim is recorded in the audit
+    log (``media.claim``) as well as in the sidecar itself.
+    """
+    from ..media_ownership import claim_media_sidecar, get_sidecar_record
+
+    if get_sidecar_record(media_id) is None:
+        raise HTTPException(status_code=404, detail="Media not found")
+    claimed = await claim_media_sidecar(db, media_id, current_user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Media belongs to another account")
+    return claimed
 
 
 def media_file_response(
