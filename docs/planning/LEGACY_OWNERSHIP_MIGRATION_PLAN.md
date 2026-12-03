@@ -107,14 +107,63 @@ account refused, re-claim refused, unclaimable ambiguous case
 refused) before the next category starts.
 
 ### Phase 3 — Inferable auto-adoption (dry-run first, code)
+
+**Delivered 2026-12-03 (SG-0094/SG-0147): operator CLI
+`mainfiles/backend/legacy_adoption.py`, tests
+`tests/test_legacy_phase3_adoption.py` (8 passed, incl. SHA-256
+non-mutation proof for the dry-run).** There is deliberately no
+HTTP endpoint: adoption writes ownership for *other* accounts
+(the inferred owner), and there is no admin role in Sangam, so
+adoption is an operator action run against a copy of the
+production database, never the live file (the tool refuses a
+path resolving to `history/sangam.db`).
+
 - For rows the inventory classifies **inferable** (legacy upload
   linked to an owned project; message in a project-owned chat),
-  run a dry-run report listing exactly which rows would be adopted
-  and by whom. An operator reviews the report; adoption then runs as
-  a single transaction that sets `owner_id` from the inferred chain.
-- Adoption is reversible per-row: the pre-adoption `owner_id` (NULL)
-  and the inference chain are written to an audit table first, so
-  rollback is `UPDATE … SET owner_id = NULL` for exactly those rows.
+  `dry-run` prints a report listing exactly which rows would be
+  adopted and by whom: one entry per row with `row_id`,
+  `category`, `inferred_owner`, the structured FK
+  `inference_chain`, and the same chain as a human-readable
+  `inference` string; plus every legacy row considered and not
+  adopted under `excluded` with a reason, and the inheritance
+  counts (messages in adopted chats, attachments referencing
+  adopted files). The dry-run opens the database read-only
+  (`mode=ro`) and changes nothing. An operator reviews the
+  report; adoption is a separate, explicit action — `adopt`
+  requires `--report` (the dry-run JSON) **and** `--confirm`,
+  recomputes the adoptable set, and refuses (changing nothing)
+  unless it matches the report exactly, so a stale or
+  hand-edited report cannot adopt unreviewed rows.
+- Adoption runs as a single transaction that sets `owner_id`
+  from the inferred chain, with the pre-adoption `owner_id`
+  (NULL) and the inference chain written to the audit table
+  (`security_audit`, action `legacy.adoption`, `run_id` carrying
+  the row id) **first**, so rollback is `UPDATE … SET owner_id
+  = NULL` for exactly those rows (`rollback` command, audit
+  action `legacy.adoption.rollback`; a row whose owner changed
+  after adoption is reported skipped and left alone, never
+  blindly NULLed).
+- Adoption is stricter than the inventory counts in two places,
+  and the dry-run says so: an `uploaded_files` row linked to
+  projects of two different owners is ambiguous and excluded
+  (the inventory counts it as inferable once); a
+  `chat_generated_media` blob is adoptable only when no
+  referencing chat has a direct owner and every referencing
+  chat's effective owner resolves to one user — multi-owner
+  blobs (which the inventory counts as inferable), blobs
+  already effectively owned (inventory *known*), blobs
+  referenced only by an ownerless chat, and unreferenced blobs
+  are all excluded, never adopted. Adoptable categories are
+  `uploaded_files`, `chats`, and `chat_generated_media` (the
+  blob's ownership row goes in `chat_generated_media_ownership`;
+  its bytes are never altered). Messages, `Message.file_ids`
+  attachments, project link rows, media sidecars, design
+  projects and provider keys have no adoptable owner record:
+  messages and attachments inherit the adopted chat/file owner,
+  sidecars and designs keep only their Phase 2 claim path.
+- No enforcement change, no quarantine, no deletion, no guessed
+  owners. The Phase 1 follow-up (owner delete leaving a dangling
+  notebook `NotebookSource`) is untouched.
 
 ### Phase 4 — Unknown rows: quarantine, not deletion (policy + code)
 - Unknown rows (unreferenced generated-media blobs, ownerless
