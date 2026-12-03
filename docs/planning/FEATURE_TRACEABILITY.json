@@ -7954,13 +7954,13 @@
     "feature_id": "SG-0654",
     "feature_name": "Display a live view of agent browser activity.",
     "priority": "P1",
-    "observed_status": "Not implemented",
-    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py"],
+    "observed_status": "Partially implemented",
+    "evidence": ["mainfiles/backend/browser_agent.py", "mainfiles/backend/browser_driver.mjs", "mainfiles/backend/api_routes/security_routes.py", "tests/test_batch2_security.py", "mainfiles/backend/api_routes/runs_routes.py", "mainfiles/frontend/js/features/runs/runs.js", "tests/test_sg0654_browser_live_view.py", "tests/e2e/verify_workspace_tabs.py"],
     "dependencies": [],
-    "decision": "The API can return screenshots once a run finishes. A live view is absent.",
+    "decision": "Snapshot live view implemented 2026-12-03: an in-process registry flags a browser run in flight (mode + started_at) while the driver runs via asyncio.to_thread, GET /security/runs/{run_id}/browser/live returns the flag plus on-disk PNG screenshots (owner-checked only, no extracted/typed text, no server paths), GET /security/runs/{run_id}/browser/screenshots/{filename} serves one PNG as image/png with no-store + nosniff, GET /api/runs/live?active_only=true includes the terminal security run while in flight, and the Runs centre shows a Live badge + latest screenshot on its existing 5s poll. No per-action current action/URL is exposed (the driver has no progress channel), so the slice stays Partially implemented by design.",
     "acceptance": "Display a live view of agent browser activity.",
-    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."],
-    "commits": []
+    "tests": ["2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.", "2026-12-03: 11 new fake-driver-only tests in tests/test_sg0654_browser_live_view.py (live registry, seeded-PNG list/serve with owner 200 / other-account 404 / unauthenticated 401 / traversal/symlink/non-PNG 404, no text/results/server paths in the payload, browser_running true with a mid-run screenshot during a slow fake driver run via a concurrent poll, runs/live inclusion while in flight and exclusion after, failed-driver flag clear, browser POST + downloads + run-detail regression guards) plus a mocked Runs-centre browser check in tests/e2e/verify_workspace_tabs.py (Live badge visible, screenshot src updates on the existing 5s poll, no full URL/typed text); full isolated suite 1,917 passed, 101 skipped, 0 failed."],
+    "commits": ["70f1740"]
   },
   {
     "feature_id": "SG-0655",
