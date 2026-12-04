@@ -1372,6 +1372,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .mermaid-diagram .diagrams-preview{max-inline-size:100%; overflow-x:auto;}
 .mermaid-diagram .diagrams-preview svg{display:block; max-inline-size:none;}
 .mermaid-diagram .diagrams-preview:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.mermaid-diagram details pre{max-inline-size:100%; overflow-x:auto;}
+.mermaid-diagram details pre:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
 .mermaid-diagram [role="status"]{margin:0;}
 .diagrams-preview svg text{fill:#222; font:14px sans-serif;}
 .diagrams-preview svg .node :is(rect,circle,polygon,ellipse,path){fill:#e7edf5; stroke:#556781;}

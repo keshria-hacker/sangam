@@ -1490,23 +1490,78 @@ def verify_rich_chat_replies(page, url):
     print('PASS: A Mermaid flowchart discloses nodes, decisions and labeled connections by keyboard, matching the flow diagram text view')
     assert page.evaluate('''async () => {
       const {mermaidDiagramText} = await import('/js/shared/markdown.js');
+      const check = (name, src, wants) => {
+        const out = mermaidDiagramText(src);
+        for (const want of wants) {
+          if (!out.includes(want)) return name + ': missing ' + JSON.stringify(want) + ' in ' + out;
+        }
+        if (!out.includes('Read diagram')) return name + ': no Read diagram shell';
+        return null;
+      };
       const flow = mermaidDiagramText('flowchart TD\\n  A[Start] --> B{Decide?}\\n  B -->|yes| C[Done]\\n  B -- no --> A\\n  subgraph Group\\n    D[Inside]\\n  end');
       if (!flow.includes('Start (A)') || !flow.includes('Decide? (B), decision')
         || !flow.includes('From Decide? (B) to Done (C), yes')
         || !flow.includes('From Decide? (B) to Start (A), no')
         || !flow.includes('Inside (D)')) return 'flowchart: ' + flow;
-      if (mermaidDiagramText('sequenceDiagram\\n  A->>B: hi') !== '') return 'sequence should have no text view';
-      if (mermaidDiagramText('classDiagram\\n  class Order') !== '') return 'class should have no text view';
-      if (mermaidDiagramText('not a diagram') !== '') return 'non-diagram should have no text view';
       if (mermaidDiagramText('flowchart LR\\n  A --> B') === '') return 'simple flowchart missing';
       const long = 'x'.repeat(100);
       const bounded = mermaidDiagramText(`flowchart LR\\n  A[${long}] --> B[Short]`);
       if (!bounded.includes(long + ' (A)')) return 'node list should keep the full label: ' + bounded;
       if (!bounded.includes('From A to Short (B)')) return 'connection should use the id for a long label: ' + bounded;
       if (bounded.includes('From ' + long)) return 'connection must not repeat the long label: ' + bounded;
+      const cases = [
+        ['sequence', 'sequenceDiagram\\n  actor User\\n  participant App as Application\\n  User->>App: Request\\n  App-->>User: Response\\n  Note over User,App: logged\\n  loop Retry\\n    User->>App: Again\\n  end',
+          ['Application (App)', 'From User to Application (App): Request', 'From Application (App) to User: Response, reply', 'Note (User, App): logged', 'Loop: Retry']],
+        ['class', 'classDiagram\\n  class Order {\\n    +String id\\n    +total()\\n  }\\n  Order --> Customer : places\\n  Customer <|-- VIP : inherits',
+          ['Order', '+String id', '+total()', 'From Order to Customer, association, places', 'From Customer to VIP, inheritance, inherits']],
+        ['state', 'stateDiagram-v2\\n  [*] --> Idle\\n  Idle --> Running : start\\n  Running --> [*] : done\\n  state "Long name" as S\\n  S --> Idle',
+          ['Long name (S)', 'From Start to Idle', 'From Idle to Running, start', 'From Running to End, done']],
+        ['er', 'erDiagram\\n  CUSTOMER ||--o{ ORDER : places\\n  ORDER ||--|{ LINE-ITEM : contains\\n  CUSTOMER {\\n    string name\\n    int id PK\\n  }',
+          ['CUSTOMER', 'From CUSTOMER to ORDER, places (exactly one to zero or more, identifying)', 'From ORDER to LINE-ITEM, contains (exactly one to one or more, identifying)', 'string name']],
+        ['gantt', 'gantt\\n  title Project plan\\n  dateFormat YYYY-MM-DD\\n  section Build\\n  Design : 2026-01-05, 5d\\n  Implement : 10d',
+          ['Project plan', 'Build', 'Design : 2026-01-05, 5d', 'Implement : 10d']],
+        ['pie', 'pie title Share\\n  "Alpha" : 45\\n  "Beta" : 35\\n  "Other" : 20',
+          ['Share', 'Slices (total 100)', 'Alpha: 45 (45.0%)', 'Beta: 35 (35.0%)']],
+        ['git', 'gitGraph\\n  commit\\n  branch feature\\n  checkout feature\\n  commit id: "abc" tag: "v1"\\n  checkout main\\n  merge feature',
+          ['Commit on main', 'Branch feature', 'Checkout feature', 'Commit on feature (id abc, tag v1)', 'Merge feature into main']],
+        ['journey', 'journey\\n  title Buying a ticket\\n  section Discover\\n  Search : 4: User\\n  Compare : 3: User, Admin',
+          ['Buying a ticket', 'Discover', 'Search: 4, User', 'Compare: 3, User, Admin']],
+        ['mindmap', 'mindmap\\n  root((Topic))\\n    Idea one\\n    Idea two\\n      Nested',
+          ['Topic', 'Idea one', '<li>Idea two<ul>', 'Nested']],
+        ['timeline', 'timeline\\n  title Product history\\n  2024 : Launch\\n  2025 : Version two : Patch',
+          ['Product history', '2024: Launch', '2025: Version two', '2025: Patch']],
+        ['quadrant', 'quadrantChart\\n  title Impact vs effort\\n  x-axis Low effort --> High effort\\n  y-axis Low impact --> High impact\\n  quadrant-1 Do first\\n  "Quick win": [0.2, 0.8]',
+          ['Impact vs effort', 'X axis: Low effort --&gt; High effort', 'Quadrant 1: Do first', 'Quick win (0.2, 0.8)']],
+        ['sankey', 'sankey-beta\\n\\n  Source A, Stage One, 10\\n  Stage One, Done, 8',
+          ['From Source A to Stage One: 10', 'From Stage One to Done: 8']],
+        ['requirement', 'requirementDiagram\\n  requirement test_req {\\n    id: 1;\\n    text: the system shall test;\\n    risk: high;\\n    verifymethod: test;\\n  }\\n  element test_entity {\\n    type: simulation;\\n  }\\n  test_entity - satisfies -> test_req',
+          ['test_req (requirement)', 'id: 1', 'text: the system shall test', 'test_entity', 'From test_entity to test_req, satisfies']],
+        ['c4', 'C4Context\\n  Person(user, "User", "A user")\\n  System(sys, "System", "Does things")\\n  Rel(user, sys, "Uses", "HTTPS")',
+          ['Person: User (user)', 'System: System (sys)', 'From User (user) to System (sys), Uses (HTTPS)']],
+        ['xychart', 'xychart-beta\\n  title Sales\\n  x-axis "Jan" "Feb"\\n  y-axis "Amount" 0 --> 100\\n  bar [10, 20]\\n  line [5, 6]',
+          ['Sales', '<li>Jan</li>', '<li>Feb</li>', 'Bar: 10, 20', 'Line: 5, 6']],
+      ];
+      for (const [name, src, wants] of cases) {
+        const bad = check(name, src, wants);
+        if (bad) return bad;
+      }
+      const xy = mermaidDiagramText('xychart-beta\\n  x-axis "Jan" "Feb"\\n  bar [10, 20]');
+      if (xy.includes('Jan: 10') || xy.includes('Jan, 10')) return 'xychart must not pair categories with values: ' + xy;
+      if (mermaidDiagramText('info\\n  showInfo') !== '') return 'info should have no text view';
+      if (mermaidDiagramText('block-beta\\n  columns 3\\n  A["x"]') !== '') return 'block-beta should have no text view';
+      if (mermaidDiagramText('kanban\\n  Todo\\n    Task') !== '') return 'kanban should have no text view';
+      if (mermaidDiagramText('not a diagram') !== '') return 'non-diagram should have no text view';
+      const manySlices = 'pie\\n' + Array.from({length: 501}, (_, i) => '  "S' + i + '" : 1').join('\\n');
+      if (mermaidDiagramText(manySlices) !== '') return '501 pie slices should be silent';
+      const manyParts = 'sequenceDiagram\\n' + Array.from({length: 501}, (_, i) => '  participant P' + i).join('\\n');
+      if (mermaidDiagramText(manyParts) !== '') return '501 participants should be silent';
+      const badClass = mermaidDiagramText('classDiagram\\n  class A\\n  class B\\n  A ??? B\\n  A --> B : ok');
+      if (!badClass.includes('From A to B, association, ok') || badClass.includes('???')) return 'class skip: ' + badClass;
+      const wordEr = mermaidDiagramText('erDiagram\\n  CUSTOMER only one optionally to zero or more ORDER : places');
+      if (!wordEr.includes('From CUSTOMER to ORDER, places (exactly one to zero or more, non-identifying)')) return 'er word form: ' + wordEr;
       return true;
     }''') is True
-    print('PASS: Mermaid text views cover flowcharts only — decisions, pipe and dash labels, subgraphs — and stay silent for other diagram types')
+    print('PASS: Mermaid text views cover flowcharts and the 15 parsed non-flowchart types — decisions, pipe and dash labels, subgraphs, cardinality words, shares, history — and stay silent for info, unrenderable and unknown types')
     assert page.evaluate('''async () => {
       const {updateStreamMarkdown, renderMermaidSvg} = await import('/js/shared/markdown.js');
       const container = document.createElement('article');
@@ -1521,6 +1576,66 @@ def verify_rich_chat_replies(page, url):
       }
     }''')
     print('PASS: saved rich replies render math, code, CSV, citations, footnotes, diagrams, outlines and stable stream blocks')
+
+
+def verify_mermaid_non_flowchart_text_views(page, url):
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Mermaid text-view fixture needs the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    markdown = (
+        '```mermaid\nsequenceDiagram\n  actor User\n  participant App as Application\n  User->>App: Request\n  App-->>User: Response\n```\n\n'
+        '```mermaid\npie title Share\n  "Alpha" : 45\n  "Beta" : 35\n  "Other" : 20\n```\n\n'
+        '```mermaid\ngitGraph\n  commit\n  branch feature\n  checkout feature\n  commit\n  checkout main\n  merge feature\n```\n\n'
+        '```mermaid\ninfo\n%% ' + 'x' * 200 + '\n```\n')
+    page.evaluate('''async (content) => {
+      const { createMessageRenderer } = await import('/js/features/chat/message_view.js');
+      const render = createMessageRenderer({ getSelectedModel: () => null });
+      document.getElementById('testReply').append(render({ role: 'assistant', content }));
+    }''', markdown)
+    diagrams = page.locator('.mermaid-diagram')
+    expect(diagrams).to_have_count(4)
+    # Sequence: the SVG renders (the fixture is valid Mermaid 10.6.1) and
+    # the Read diagram disclosure lists participants and messages.
+    seq = diagrams.nth(0)
+    seq.get_by_role('button', name='Preview diagram', exact=True).click()
+    expect(seq.locator('svg')).to_be_visible()
+    expect(seq.locator('svg')).to_contain_text('Request')
+    seq.get_by_text('Read diagram', exact=True).click()
+    expect(seq.get_by_text('Application (App)', exact=True)).to_be_visible()
+    expect(seq.get_by_text('From User to Application (App): Request', exact=True)).to_be_visible()
+    expect(seq.get_by_text('From Application (App) to User: Response, reply', exact=True)).to_be_visible()
+    print('PASS: A Mermaid sequence diagram discloses participants and messages by keyboard, with its SVG preview')
+    # Pie + gitGraph: text views built from the same source as the preview.
+    pie = diagrams.nth(1)
+    pie.get_by_text('Read diagram', exact=True).click()
+    expect(pie.get_by_text('Alpha: 45 (45.0%)', exact=True)).to_be_visible()
+    expect(pie.get_by_text('Beta: 35 (35.0%)', exact=True)).to_be_visible()
+    git = diagrams.nth(2)
+    git.get_by_text('Read diagram', exact=True).click()
+    expect(git.get_by_text('Branch feature', exact=True)).to_be_visible()
+    expect(git.get_by_text('Merge feature into main', exact=True)).to_be_visible()
+    print('PASS: Mermaid pie and git-graph diagrams disclose slices and history from the same source as their previews')
+    # info: no parsed view — but the source is a focusable named scroll
+    # region that scrolls by keyboard at 320 pixels.
+    info = diagrams.nth(3)
+    expect(info.locator('.mermaid-diagram-text')).to_have_count(0)
+    info.get_by_text('Diagram source', exact=True).click()
+    source_region = info.get_by_role('region', name='Scrollable diagram source')
+    expect(source_region).to_have_attribute('tabindex', '0')
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 700})
+    assert source_region.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    source_region.press('ArrowRight')
+    page.wait_for_function('document.querySelectorAll(".mermaid-diagram details pre")[3].scrollLeft > 0')
+    page.set_viewport_size(viewport)
+    print('PASS: A Mermaid diagram with no parsed view keeps a focusable named source region that scrolls by keyboard at 320 pixels')
 
 
 def verify_artifacts_workspace(page, url):
@@ -3130,6 +3245,14 @@ def verify_diagram_drafts(page, url):
         expect(text_view.get_by_text('From Newer to Approve? (Draft)', exact=True)).to_be_hidden()
         expect(read_diagram).to_be_focused()
         print('PASS: The Diagrams workspace lists Mermaid flowchart nodes, decisions and labeled connections, and the text view follows the edited source')
+        # Non-flowchart types use the same helper: a sequence source lists
+        # its participants and messages, with dotted arrows marked replies.
+        source.fill('sequenceDiagram\n  actor User\n  participant App as Application\n  User->>App: Request\n  App-->>User: Response')
+        expect(text_view).to_contain_text('Application (App)')
+        expect(text_view).to_contain_text('From User to Application (App): Request')
+        expect(text_view).to_contain_text('From Application (App) to User: Response, reply')
+        expect(text_view).not_to_contain_text('Approve?')
+        print('PASS: The Diagrams workspace lists sequence participants and messages, and the text view follows the edited source')
         body.get_by_text('Advanced: brand style').click()
         brand = body.get_by_role('textbox', name='Brand name')
         brand.fill('First brand')
@@ -9410,6 +9533,7 @@ def main():
             verify_chat_message_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_long_conversation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_chat_replies(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_mermaid_non_flowchart_text_views(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_artifacts_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_artifact_write_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_files_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
