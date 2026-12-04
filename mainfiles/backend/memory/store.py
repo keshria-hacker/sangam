@@ -198,6 +198,31 @@ async def list_memories(
         return []
 
 
+async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
+    """Claim a legacy (``user_id == ""``) memory for ``user_id``.
+
+    Exports-owner-fields batch (SG-0094/SG-0147): the missing memory
+    claim endpoint, following the file-claim precedent. Returns the
+    updated record, or None when the memory does not exist, is already
+    owned by someone else (callers map that to 403), or the update
+    fails. Only the ``user_id`` metadata changes; content, kind,
+    room/drawer, chat link and access stats are untouched. A memory
+    already owned by ``user_id`` is returned unchanged (no-op).
+    """
+    try:
+        record = await get_memory(memory_id)
+        if record is None or (record.user_id not in ("", user_id)):
+            return None
+        if record.user_id == user_id:
+            return record
+        record.user_id = user_id
+        _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        return record
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("claim_memory failed: %s", exc)
+        return None
+
+
 async def touch_memory(record: MemoryRecord) -> None:
     """Bump access stats after a successful recall (best-effort)."""
     try:

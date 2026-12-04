@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 from .. import llm
 from ..auth import get_current_user
 from ..database import get_db
+from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
     ChatTurnFailure, Message, Project,
@@ -314,6 +315,10 @@ class _TranscriptConversation(BaseModel):
     title: str = Field(max_length=255)
     model: str = Field(default="", max_length=200)
     created_at: datetime | None = None
+    # Exports-owner-fields batch (SG-0094/SG-0147): optional ownership
+    # provenance carried by new exports. Old exports have none and
+    # import exactly as before (importer-owned).
+    provenance: ExportProvenance | None = None
 
 
 class _TranscriptMessage(BaseModel):
@@ -356,11 +361,28 @@ async def import_chat_transcript(
     now = datetime.now(UTC).replace(tzinfo=None)
     created_at = _transcript_date(source.created_at) if source.created_at else now
     previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
-    chat = Chat(title=source.title.strip() or "Imported conversation", owner_id=current_user.id,
+    # Exports-owner-fields batch (SG-0094/SG-0147): a chat whose export
+    # provenance says legacy is imported OWNERLESS (owner_id None) so it
+    # stays visible/claimable via POST /api/chats/{id}/claim instead of
+    # being silently stolen by the importer. An owned-provenance chat is
+    # imported importer-owned (the opaque owner id is installation-local
+    # and is never treated as cross-install identity). An old export
+    # with no provenance imports importer-owned, exactly as before.
+    legacy = provenance_is_legacy(source.provenance)
+    chat = Chat(title=source.title.strip() or "Imported conversation",
+                owner_id=None if legacy else current_user.id,
                 model=source.model, created_at=created_at, updated_at=now,
                 use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id))
     db.add(chat)
     await db.flush()
+    if source.provenance is not None:
+        from ..security_guardrails import audit_row
+
+        db.add(audit_row(
+            run_id=chat.id, user_id=current_user.id, action="chat.import",
+            summary=(f"Chat {chat.id} imported by {current_user.id}; source "
+                     f"legacy={legacy}, owner_kind={source.provenance.owner_kind}."),
+        ))
     for offset in range(0, len(transcript.messages), 500):
         batch = []
         for message in transcript.messages[offset:offset + 500]:
@@ -375,7 +397,8 @@ async def import_chat_transcript(
     return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
 
 
-async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str]) -> StreamingResponse:
+async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str],
+                            provenance: dict | None = None) -> StreamingResponse:
     metadata = {
         "format": "sangam.chat",
         "version": 1,
@@ -385,6 +408,11 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
             "model": chat.model,
             "created_at": chat.created_at.isoformat() if chat.created_at else None,
             "updated_at": chat.updated_at.isoformat() if chat.updated_at else None,
+            # Exports-owner-fields batch (SG-0094/SG-0147): opaque
+            # ownership provenance (legacy flag + owner id only, never
+            # email/name). Format stays version 1 — this is an additive
+            # optional field, and imports accept both old and new files.
+            **({"provenance": provenance} if provenance is not None else {}),
         },
     }
     rows = await db.stream(select(
@@ -445,6 +473,30 @@ async def export_chat(
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
 
+    # Exports-owner-fields batch (SG-0094/SG-0147): the export carries
+    # the chat's effective-owner provenance, and an export by someone
+    # other than the effective owner is recorded in the audit log
+    # (``chat.export``) — exporting a legacy or another account's chat
+    # is still allowed (visibility gate, unchanged), never silent. The
+    # audit write uses its own session and commits before the payload
+    # streams, so it cannot disturb the request session's stream.
+    from ..chat_ownership import effective_chat_owner
+
+    effective_owner = await effective_chat_owner(db, chat)
+    provenance = chat_provenance(
+        chat.owner_id, effective_owner if chat.owner_id is None else None)
+    if effective_owner is not None and effective_owner != current_user.id:
+        from ..database import AsyncSessionLocal
+        from ..security_guardrails import audit_row
+
+        async with AsyncSessionLocal() as audit_db:
+            audit_db.add(audit_row(
+                run_id=chat.id, user_id=current_user.id, action="chat.export",
+                summary=(f"Chat {chat.id} exported by {current_user.id}; "
+                         f"effective owner is {effective_owner}."),
+            ))
+            await audit_db.commit()
+
     extension = "json" if format == "json" else "md"
     safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
     ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
@@ -452,7 +504,7 @@ async def export_chat(
     disposition = f'attachment; filename="{ascii_title}.{extension}"; filename*=UTF-8\'\'{filename}'
     headers = {"Content-Disposition": disposition, "Cache-Control": "no-store"}
     if format == "json":
-        return await _json_chat_export(chat, db, headers)
+        return await _json_chat_export(chat, db, headers, provenance=provenance)
 
     lines = [f"# {chat.title or 'Chat'}", ""]
     created = chat.created_at.isoformat() if chat.created_at else ""

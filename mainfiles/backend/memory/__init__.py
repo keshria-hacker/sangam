@@ -27,6 +27,7 @@ from .retrieval import entity_boosts, find_near_duplicate, graph_entity_names, r
 from .scoring import rank_score
 from .store import (
     COLLECTION_NAME,
+    claim_memory,
     delete_memory,
     get_memory,
     list_memories,

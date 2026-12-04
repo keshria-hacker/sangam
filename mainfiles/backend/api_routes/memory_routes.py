@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -21,8 +21,10 @@ from ..database import get_db
 from ..memory import (
     MemoryKind,
     MemoryRecord,
+    claim_memory,
     consolidate,
     delete_memory,
+    get_memory,
     list_memories,
     memory_stats,
     recall,
@@ -115,6 +117,10 @@ def _memory_export_row(record: MemoryRecord) -> dict:
         "chat_id": record.chat_id,
         "access_count": record.access_count,
         "created_at": record.created_at.isoformat(),
+        # Exports-owner-fields batch (SG-0094/SG-0147): the opaque
+        # owner id ("" for a legacy row). No owner identity
+        # (email/name) is ever exported.
+        "user_id": record.user_id,
     }
 
 
@@ -135,8 +141,18 @@ async def export_memories(
     all_records: bool = Query(default=False, alias="all"),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
-    """Return a bounded export by default and stream the visible inventory on request."""
-    scope = await visible_memory_filters(db, user.id)
+    """Return a bounded export by default and stream the visible inventory on request.
+
+    Exports-owner-fields batch (SG-0094/SG-0147): exports are scoped to
+    the caller's own memories only (``include_installation=False``) —
+    legacy (``user_id=""``) memories are no longer exported to any
+    account. List/read paths are untouched: legacy memories stay
+    readable in-app, and the Knowledge Bundle's memory section calls
+    this endpoint, so it closes with it. Legacy memories regain an
+    honest path via POST /memory/import (restores them as legacy)
+    and POST /memory/{id}/claim.
+    """
+    scope = await visible_memory_filters(db, user.id, include_installation=False)
     memory_kind = MemoryKind(kind) if kind else None
     headers = {
         "Content-Disposition": "attachment; filename=sangam-memories.json",
@@ -151,6 +167,121 @@ async def export_memories(
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Saved memories are temporarily unavailable.") from exc
     return JSONResponse(content=[_memory_export_row(record) for record in records], headers=headers)
+
+
+class MemoryImportRow(BaseModel):
+    """One row of a memory export, as accepted by POST /memory/import.
+
+    Extra export fields (``id``, ``chat_id``, ``access_count``,
+    ``created_at``, ``linked_memory_ids``) are ignored: imports get
+    fresh ids, and a ``chat_id`` / linked id from another installation
+    must never re-link a memory to a chat that is not its own.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    content: str = Field(min_length=1, max_length=2000)
+    kind: Literal["episodic", "semantic", "procedural"] = "semantic"
+    importance: float | None = Field(default=None, ge=0.0, le=1.0)
+    room: str = Field(default="default", max_length=64)
+    drawer: str = Field(default="general", max_length=64)
+    # Opaque owner id from the export row; "" or absent = legacy.
+    user_id: str = Field(default="", max_length=32)
+
+
+@router.post("/memory/import", status_code=201)
+async def import_memories(payload: list[MemoryImportRow],
+                          db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Restore exported memories. Legacy rows restore as legacy; the importer's own rows restore as theirs.
+
+    Exports-owner-fields batch (SG-0094/SG-0147): the honest re-entry
+    path for memory exports (previously only POST /memory, which
+    silently laundered everything into the caller's fresh rows, or
+    POST /memory/ops/apply ADD). A row whose ``user_id`` is another
+    account's on this installation is refused with 422 and nothing
+    is imported. A row with no ``user_id`` (an old export, which
+    carries no provenance) restores as legacy. Imports get fresh
+    ids; the import is recorded in the audit log (``memory.import``).
+    """
+    from uuid import uuid4
+
+    from ..security_guardrails import audit_row
+
+    if len(payload) > 1000:
+        raise HTTPException(status_code=413, detail="Memory import supports up to 1000 rows.")
+    foreign = [row for row in payload if row.user_id not in ("", user.id)]
+    if foreign:
+        raise HTTPException(
+            status_code=422,
+            detail="Imported memories owned by another account cannot be restored here.",
+        )
+    imported: list[str] = []
+    legacy_count = 0
+    for row in payload:
+        record = await save_memory(
+            row.content,
+            user_id=row.user_id,
+            kind=MemoryKind(row.kind),
+            importance=row.importance if row.importance is not None else 0.9,
+            room=row.room,
+            drawer=row.drawer,
+        )
+        if record is None:
+            raise HTTPException(status_code=500, detail="Could not import memories")
+        imported.append(record.id)
+        if not row.user_id:
+            legacy_count += 1
+    db.add(audit_row(
+        run_id=f"memory-import-{uuid4().hex[:12]}", user_id=user.id, action="memory.import",
+        summary=(f"{len(imported)} memories imported by {user.id} "
+                 f"({legacy_count} legacy, {len(imported) - legacy_count} owned)."),
+    ))
+    await db.commit()
+    return {"imported": len(imported), "legacy": legacy_count,
+            "owned": len(imported) - legacy_count, "ids": imported}
+
+
+@router.post("/memory/{memory_id}/claim")
+async def claim_memory_endpoint(memory_id: str,
+                                db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Claim a legacy (ownerless) memory for the signed-in account.
+
+    Exports-owner-fields batch (SG-0094/SG-0147): the missing memory
+    claim endpoint, following the file-claim precedent — a legacy
+    memory had no honest path at all before this. A memory owned by
+    another account returns 403 and is unchanged, with no audit row;
+    a re-claim by the current owner is a 200 no-op that writes no
+    second audit row. Only the ``user_id`` metadata changes. (Chroma
+    and the SQL audit log are separate stores, so the audit write is
+    best-effort after the claim itself succeeds.)
+    """
+    import logging
+
+    from ..security_guardrails import audit_row
+
+    record = await get_memory(memory_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    if record.user_id not in ("", user.id):
+        raise HTTPException(status_code=403, detail="Memory belongs to another account")
+    if record.user_id == user.id:
+        return {"memory_id": memory_id, "owner_id": user.id, "legacy": False}
+    claimed = await claim_memory(memory_id, user.id)
+    if claimed is None:
+        raise HTTPException(status_code=500, detail="Could not claim memory")
+    try:
+        db.add(audit_row(
+            run_id=memory_id, user_id=user.id, action="memory.claim",
+            summary=f"Memory {memory_id} claimed by {user.id}; was legacy (user_id empty).",
+        ))
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 — the claim itself already succeeded
+        logging.getLogger(__name__).warning("memory claim audit failed for %s: %s", memory_id, exc)
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001 — best effort after a failed audit write
+            pass
+    return {"memory_id": memory_id, "owner_id": user.id, "legacy": True}
 
 
 class MemoryForgetIn(BaseModel):
