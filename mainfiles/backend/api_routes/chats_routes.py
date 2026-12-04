@@ -14,7 +14,7 @@ from anyio import CancelScope
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
-from sqlalchemy import String, and_, cast, func, literal, or_, select, text, update
+from sqlalchemy import String, and_, cast, delete, func, literal, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -1103,6 +1103,7 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # gives the UI a meaningful message. Refusals write nothing.
     from ..chat_ownership import effective_chat_owner
     from ..security_guardrails import audit_row
+    from .notebooks_routes import NotebookSource
 
     record = await db.get(Chat, chat_id)
     if record is None:
@@ -1135,6 +1136,27 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
         .where(Message.chat_id == chat_id).distinct())).all()
     await db.delete(chat)
     await db.flush()
+    # NotebookSource kind="chat" detach (SG-0094/SG-0147): a chat
+    # source's whole retrievable content is the deleted chat's
+    # messages, so DELETE the row rather than clearing/marking it
+    # (symmetric with the kind="file"/"url" detach in
+    # delete_owned_upload). Scoped to the deleter's own sources
+    # (user_id == current_user.id, every notebook of theirs) —
+    # deliberate, not an oversight: a kind="chat" source's user_id
+    # is its adder, and another account's source row is that
+    # account's notebook data (their summary_text / context_mode /
+    # notebook organisation); silently deleting another account's
+    # rows when someone else deletes a chat would be cross-account
+    # deletion without a gate. Those rows stay dangling and degrade
+    # gracefully ("Chat not found; its messages are unavailable.").
+    # Runs in the same commit as the chat delete, after the
+    # effective-owner gate above, so a refused delete (403) leaves
+    # every source in place.
+    await db.execute(delete(NotebookSource).where(
+        NotebookSource.user_id == current_user.id,
+        NotebookSource.kind == "chat",
+        NotebookSource.ref == chat_id,
+    ))
     await prune_generated_media(db, media_ids)
     db.add(audit_row(
         run_id=chat_id,
