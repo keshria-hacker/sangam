@@ -16,6 +16,14 @@ decides who may read, preview, download, or write a design project:
 * The first authenticated Code Agent write to a legacy project, or an
   explicit ``POST /designs/{project_id}/claim``, records the writer as
   owner. Claiming never overwrites an existing owner.
+* Claiming is recorded twice, never silent: the row itself (its
+  ``owner_id``) and a durable audit row in ``security_audit``
+  (action ``design.claim``, ``run_id`` carrying the project id — the
+  audit table's only key). Only an actual transition writes an audit
+  row; a no-op re-claim by the current owner writes nothing. This
+  follows the file/chat claim precedent (``file_ownership.py`` /
+  ``chat_ownership.py``); the Code Agent write path claims through the
+  same function, so an implicit claim is audited the same way.
 
 CSS ``@import``, JavaScript module imports, and dynamic asset requests
 are out of scope here: the preview inliner leaves them untouched (see
@@ -102,11 +110,15 @@ async def claim_design_project(db: Any, project_id: str, owner_id: str | None) -
     to someone else. An existing owner is never overwritten. The claim
     is committed so a later request on another session can see it; a
     commit failure rolls back and returns None instead of raising.
+    A real transition (legacy project, or no row yet) also writes a
+    ``design.claim`` row to ``security_audit`` in the same commit; a
+    no-op re-claim by the current owner writes nothing.
     """
     if db is None or not owner_id or not is_valid_design_project_id(project_id):
         return None
     try:
         from .models import DesignProject
+        from .security_guardrails import audit_row
 
         row = await db.get(DesignProject, project_id)
         if row is not None and row.owner_id is not None and row.owner_id != owner_id:
@@ -117,6 +129,18 @@ async def claim_design_project(db: Any, project_id: str, owner_id: str | None) -
             db.add(row)
         elif row.owner_id is None:
             row.owner_id = owner_id
+        if legacy:
+            # Durable audit record for the transition (see module
+            # docstring): run_id carries the project id — the audit
+            # table's only key — with the claim action. A no-op
+            # re-claim by the current owner writes nothing.
+            db.add(audit_row(
+                run_id=project_id,
+                user_id=owner_id,
+                action="design.claim",
+                summary=(f"Design project {project_id} claimed by "
+                         f"{owner_id}; was legacy (owner NULL)."),
+            ))
         await db.flush()
         await db.commit()
         return {"project_id": project_id, "owner_id": owner_id, "legacy": legacy}

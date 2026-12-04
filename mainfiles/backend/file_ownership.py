@@ -17,9 +17,9 @@ module is the single place that decides who may claim an
 * Claiming is recorded twice, never silent: the row itself (its
   ``owner_id``) and a durable audit row in the codebase's audit
   table (``security_audit``, action ``file.claim`` — the Design
-  claim records only the row; the migration plan requires row +
-  audit log for claim endpoints, and this is the only durable audit
-  table). Only an actual transition writes an audit row; a no-op
+  claim likewise records ``design.claim``; the migration plan
+  requires row + audit log for claim endpoints, and this is the
+  only durable audit table). Only an actual transition writes an audit row; a no-op
   re-claim by the current owner writes nothing.
 * Claiming changes only what the existing gates already key off
   ``owner_id`` — nothing in the read/write paths is touched here.
