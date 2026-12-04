@@ -166,6 +166,36 @@ function renderDifferenceEvidence(chatId, message, signal, openEvidence) {
       };
     }, signal));
   }
+  // SG-0086 Gap 9: a citation's excerpt is evidence too — Chat renders the
+  // same citation behind a "Preview source" disclosure, but Compare's
+  // metadata line names sources only and this evidence block covered
+  // attachments and artifacts alone. The difference message's citations
+  // get the same disclosure here, built with DOM APIs like the rest of
+  // this module (no fetch needed — the excerpt is already in the message);
+  // the field order and 2400-character slice match citationMarkup in
+  // message_view.js, and a citation with no excerpt text gets none
+  // (nothing to expose). Other messages keep the summary line, as
+  // attachments and artifacts do.
+  for (const citation of message.citations || []) {
+    if (!citation || typeof citation !== 'object') continue;
+    const excerpt = [citation.content, citation.snippet, citation.text, citation.reason]
+      .find((value) => typeof value === 'string' && value.trim());
+    if (!excerpt) continue;
+    const title = citation.title || citation.label || citation.filename
+      || (typeof citation.text === 'string' && citation.text ? citation.text.slice(0, 80) : 'Source');
+    const details = document.createElement('details');
+    details.className = 'citation-preview';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Preview source';
+    const name = document.createElement('span');
+    name.className = 'sr-only';
+    name.textContent = ` ${title}`;
+    summary.append(name);
+    const body = document.createElement('p');
+    body.textContent = excerpt.slice(0, 2400);
+    details.append(summary, body);
+    evidence.append(details);
+  }
   return evidence.childElementCount ? evidence : null;
 }
 

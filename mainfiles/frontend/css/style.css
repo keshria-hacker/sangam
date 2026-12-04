@@ -1380,6 +1380,13 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .citation-item .citation-preview{flex-basis:100%;}
 .citation-item .citation-preview summary{cursor:pointer;}
 .citation-item .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
+/* SG-0086 Gap 9: the same citation-preview disclosure in the Inspector and
+   the Compare dialog wraps its excerpt text instead of clipping it on long
+   unbroken tokens (the Inspector item already wraps; the Compare evidence
+   block does not, so it gets the wrapping rule too). */
+.insp-ev-item .citation-preview summary{cursor:pointer;}
+.insp-ev-item .citation-preview p{white-space:pre-wrap;}
+.chat-compare-evidence .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
 .citation-item:focus{outline:2px solid var(--accent);}
 .response-outline{margin:8px 0; color:var(--text-secondary);}
 .response-outline summary{cursor:pointer;}

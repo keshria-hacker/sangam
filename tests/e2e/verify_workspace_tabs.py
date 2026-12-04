@@ -2504,6 +2504,55 @@ def verify_research_report_keyboard_scroll(page, url):
         page.unroute('**/api/research/search-provider', route_setup)
 
 
+def verify_inspector_citation_excerpts(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {initInspector, inspectMessage} = await import('/js/features/inspector/inspector.js');
+            initInspector();
+            const origin = document.createElement('button');
+            origin.textContent = 'Inspect message';
+            document.body.append(origin);
+            inspectMessage({
+              role: 'assistant', content: 'Reply with sources.', model: 'mock::first',
+              citations: [
+                {title: 'Excerpted source', url: 'https://example.com/excerpted',
+                 snippet: '<b>Inert excerpt text</b> for the first source.'},
+                {title: 'Bare source', url: 'https://example.com/bare'},
+                {title: 'Text source', text: 'The full text excerpt for the third source.'},
+                {title: 'Attached file', source_type: 'document', source_id: 'doc:old',
+                 reason: 'Selected project source'},
+              ],
+            }, {origin, subscribeMessages: () => () => {}, chatId: null});
+        }''')
+        panel = page.get_by_role('complementary', name='Inspector')
+        expect(panel).to_be_visible()
+        expect(panel.get_by_text('Citations (3)', exact=True)).to_be_visible()
+        expect(panel.get_by_text('Context supplied to the model (1)', exact=True)).to_be_visible()
+        # Exactly three previews: the two excerpted citations plus the
+        # context source (whose reason is the excerpt fallback, as in Chat);
+        # the bare citation gets none — there is no excerpt text to expose.
+        expect(panel.locator('.citation-preview')).to_have_count(3)
+        first = panel.locator('.insp-ev-item', has_text='Excerpted source').locator('.citation-preview')
+        link = panel.get_by_role('link', name='Open source Excerpted source')
+        link.press('Tab')
+        expect(first.locator('summary')).to_be_focused()
+        first.locator('summary').press('Enter')
+        expect(first.locator('p')).to_have_text('<b>Inert excerpt text</b> for the first source.')
+        expect(first.locator('p b')).to_have_count(0)
+        third = panel.locator('.insp-ev-item', has_text='Text source').locator('.citation-preview')
+        third.locator('summary').press('Enter')
+        expect(third.locator('p')).to_have_text('The full text excerpt for the third source.')
+        context = panel.locator('.insp-ev-item', has_text='Attached file').locator('.citation-preview')
+        context.locator('summary').press('Enter')
+        expect(context.locator('p')).to_have_text('Selected project source')
+        print('PASS: Inspector exposes citation excerpts behind named Preview source disclosures')
+    finally:
+        page.unroute('**/api/runs/live')
+
+
 def verify_workflow_drafts(page, url):
     page.goto(url)
     page.set_content('<main id="workflowTest"></main>')
@@ -5756,6 +5805,62 @@ def verify_chat_comparison_metadata(page, url):
     expect(page.get_by_role('tab', name='File attachment', exact=True)).to_be_focused()
     expect(page.get_by_role('region', name='Extracted text preview')).to_have_text('The replacement file text.')
     print('PASS: comparison previews exact message evidence, retries and opens a file in a focused tab')
+
+
+def verify_chat_comparison_citation_excerpts(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
+        <div id="chatView"><button id="compare">Compare</button></div>
+        <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>''')
+    page.evaluate('''async () => {
+        const {openChatComparison} = await import('/js/features/chat/comparison.js');
+        const {initTabs} = await import('/js/features/tabs/tabs.js');
+        initTabs();
+        const leftId = '100000000011';
+        const prompt = {id: '100000000010', role: 'user', content: 'Same text'};
+        const prefix = [{role: 'user', content: 'Shared turn 1'}, {role: 'assistant', content: 'Shared answer'}];
+        const chats = {
+            [leftId]: {id: leftId, title: 'Current', messages: [...prefix, prompt,
+                {role: 'assistant', content: 'Same answer', citations: [
+                    {title: 'Left source', url: 'https://example.com/left', snippet: 'Left excerpt text.'},
+                ]}]},
+            right: {id: 'right', title: 'Changed evidence', messages: [...prefix, prompt,
+                {role: 'assistant', content: 'Same answer', citations: [
+                    {title: 'Right source', url: 'https://example.com/right', content: 'Right excerpt text.'},
+                    {title: 'Bare source', url: 'https://example.com/bare'},
+                ]}]},
+        };
+        window.fetch = async (requestUrl) => {
+            const path = new URL(requestUrl).pathname;
+            const id = path.split('/').at(-1);
+            return new Response(JSON.stringify(id === 'chats'
+                ? Object.entries(chats).map(([id, {title}]) => ({id, title})) : chats[id]));
+        };
+        const trigger = document.getElementById('compare');
+        trigger.addEventListener('click', () => openChatComparison(leftId, trigger));
+        trigger.click();
+    }''')
+    dialog = page.get_by_role('dialog', name='Compare conversations')
+    status = dialog.locator(':scope > [role="status"]')
+    expect(status).to_have_text('Saved evidence differs at message 4.')
+    current = dialog.get_by_role('region', name='Current conversation')
+    other = dialog.get_by_role('region', name='Comparison conversation')
+    # The summary line still names the sources; the excerpt lives in the
+    # difference message's evidence detail, one preview per pane, and the
+    # bare citation (no excerpt text) gets no disclosure.
+    expect(current).to_contain_text('Source: Left source')
+    expect(other).to_contain_text('Source: Right source')
+    expect(dialog.locator('.citation-preview')).to_have_count(2)
+    left_preview = current.locator('.citation-preview')
+    left_preview.locator('summary').press('Enter')
+    expect(left_preview.locator('p')).to_have_text('Left excerpt text.')
+    right_preview = other.locator('.citation-preview')
+    right_preview.locator('summary').press('Enter')
+    expect(right_preview.locator('p')).to_have_text('Right excerpt text.')
+    print('PASS: Compare exposes the differing citations excerpts in the difference evidence')
 
 
 def verify_stream_frame_measurements(page, url):
@@ -9112,6 +9217,7 @@ def main():
             verify_project_deletion_review(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_report_keyboard_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_inspector_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_web_search_settings_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_design_draft_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -9143,6 +9249,7 @@ def main():
             verify_composer_menu_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_comparison_metadata(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_comparison_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
