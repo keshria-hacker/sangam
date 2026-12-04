@@ -617,6 +617,47 @@ change, since the row is now removable by this action.
 Tests: `tests/test_legacy_file_delete_link_cleanup.py` (5 passed,
 3 fail on the unmodified baseline).
 
+Stale file pointers split (2026-12-04, SG-0094/SG-0147) — the
+remaining stale file pointers residual above is now decided per
+pointer type: `CrawlPage.file_id` is cleared on both file-delete
+paths, in the same transaction/commit as the file delete —
+`delete_owned_upload` runs
+`UPDATE crawl_pages SET file_id = '' WHERE file_id = ?` after
+cleanup succeeds, and `remove_row()` does the same via the
+stdlib-only `_clear_file_id_from_crawl_pages` (reported as
+`crawl_pages_cleared`), both guarded by a table-existence check
+(HTTP: a `sqlite_master` SELECT; quarantine: `_has_table`) so a
+database without the table deletes files exactly as before. Clear,
+not delete the page row: the row is crawl history and `""` is the
+table's existing sentinel for "no indexed document". Match on
+`file_id` only, no user predicate — a `file_id` is written only at
+crawl creation to a freshly-created file owned by the crawler, so
+rows matching a deleted file's id can only belong to the creating
+job. The audit also found the crawl tables are never created on a
+fresh database (`crawl_job` was imported only inside the two crawl
+endpoint functions, so `init_db`'s `create_all` never saw the
+models — verified by probe: `False` before, `True` after moving
+the import to the top of `knowledge_routes.py`); that one-line
+registration fix is part of this split. Workflow-JSON `file_ids`
+is deliberately left: the retrieve node consumes it only through
+`rag_visible_file_ids`, which filters unknown ids by SQL
+existence, so a dangling id silently yields fewer/no chunks —
+rewriting every workflow's `definition_json` on file delete would
+mutate user-authored JSON for no user-visible gain. `NotebookNote`
+`source_chat_id` / `source_message_id`, `NotebookInsight`
+`source_id` and `NotebookTransform` `source_ids` are deliberately
+left: provenance, never dereferenced, and the note/insight/
+transform content is a copy that survives the referenced row (the
+transform's stored list is never re-read for execution —
+`_context_entries` uses the request's `source_ids`). The decisions
+are recorded in code comments at the four sites. Pre-existing
+dangling pointers are NOT migrated for any of these kinds. Tests:
+`tests/test_legacy_stale_pointers.py` (7 passed — HTTP clear,
+note provenance surviving chat delete, insight/transform
+provenance surviving source delete, workflow run with a deleted
+id, quarantine clear, quarantine zero-report, pre-existing
+dangling crawl page degrading gracefully).
+
 Quarantine designs-removal split (2026-12-04, SG-0094/SG-0147) —
 the design rows/dirs residual above is now closed for ownerless
 rows: an eligible ownerless `design_projects` row is removable by
@@ -813,11 +854,13 @@ here; each entry is marked DECIDED with its reasoning.
   delete (their rows are owned by their adder — deleting them
   would be cross-account deletion without a gate), orphan design
   dirs and plain `uploads/` files with no DB row (the former
-  listed but clock-less, the latter not listed at all), Chroma
-  orphan chunks
-  (inert), and the other out-of-scope dangling references
-  (`CrawlPage.file_id`, workflow-JSON `file_ids`,
-  `NotebookNote`/`Insight`/`Transform` stale pointers).
+  listed but clock-less, the latter not listed at all), and Chroma
+  orphan chunks (inert). The other out-of-scope dangling references
+  are now decided by the 2026-12-04 stale-pointers split below:
+  `CrawlPage.file_id` is cleared on both file-delete paths;
+  workflow-JSON `file_ids` and the `NotebookNote` / `Insight` /
+  `Transform` stale pointers are deliberately left (display-only
+  provenance, or already filtered by `rag_visible_file_ids`).
 - **RAG variant: DECIDED 2026-12-04 — keep owner-or-linked, do NOT
   adopt owner-only.** The RAG leg keeps the rule in
   `backend/rag_visibility.py`: a file's chunks are retrievable by
