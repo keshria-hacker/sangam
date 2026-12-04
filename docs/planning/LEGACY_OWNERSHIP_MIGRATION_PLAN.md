@@ -560,9 +560,11 @@ degenerate DB without the table fails cleanly with
 `notebook_sources_removed` in the result dict, following the
 `messages_removed` precedent. No HTTP endpoint, no retention-clock
 or eligibility change, no rollback mechanism (recovery is the
-pre-run backup). Residuals that stay open: Chroma orphan chunks are inert
-(retrieval selects via SQL first) and the tool is stdlib-SQLite-only
-against a DB copy; `NotebookNote` `source_chat_id` /
+pre-run backup). Residuals that stay open: the tool is
+stdlib-SQLite-only against a DB copy (so it cannot delete Chroma
+chunks itself — the 2026-12-04 Chroma-orphan-chunks split below
+covers that with the `prune_orphan_chunks.py` sweep the removal
+result names); `NotebookNote` `source_chat_id` /
 `source_message_id` pointers dangle but the copied content
 survives; `NotebookInsight` / `NotebookTransform` stale pointers
 are the already-accepted residual. Tests:
@@ -812,6 +814,67 @@ files. Tests: `tests/test_legacy_phase4_quarantine.py` (8 new, 40
 passed total) and `tests/test_legacy_ownership_inventory.py`
 (2 new, 6 passed total) — see CODEX_PROGRESS.md.
 
+Chroma orphan chunks split (2026-12-04, SG-0094/SG-0147) — the
+"orphan chunks after quarantine remove (inert)" residual above is
+now closed, with evidence instead of the repeated assertion. Audit:
+repo-wide grep for `document_chunks` finds only `rag.py`,
+`files_routes.py`, and tests — no stats/counts/admin/debug
+endpoint, no migration script touches the collection; the six touch
+sites are `_get_collection`, `index_document` (delete-then-add per
+`file_id`; writers: upload before the row commit, URL and crawl
+ingest after it), `retrieve_relevant_chunks` (`query` with
+`where={"file_id": {"$in": file_ids}}`; call sites: `GET
+/knowledge/retrieve`, chat stream, notebook `_full_source_text`),
+`retrieve_hybrid_chunks` (`query` plus the keyword-pool `get`;
+call site: workflow retrieve node), `delete_document_chunks`
+(callers: owner delete, upload-failure `finally`), and
+`reset_vector_index` (test-only). Every retrieval call passes
+`file_ids` selected by SQL first through `rag_visibility.py`,
+which requires a live `uploaded_files` row and excludes
+`deletion_pending` — so an orphan chunk's `file_id` can never enter
+any `query`/`get`, verified for all four call sites plus the hybrid
+keyword pool; the chat-stream and notebook `extracted_text`
+fallbacks operate on the same already-selected SQL file objects.
+Id reuse is impossible in practice: every `UploadedFile` id is
+`uuid.uuid4().hex[:12]` (48 random bits, `models.new_id` default),
+no code reuses one, the PK would reject a duplicate insert, and
+`index_document` deletes-then-adds per `file_id` anyway. Only two
+production paths delete an `UploadedFile` row (owner delete,
+quarantine remove); chat delete and project delete delete no file
+rows, so they create no orphans. Decision, option (A) split by
+path: the HTTP owner delete already deletes chunks inline and its
+fail-closed 503 (`file_cleanup_pending`, file stays
+`deletion_pending`, retryable) is KEPT — best-effort was rejected
+because it would silently create orphans on the path that today
+creates none, while the 503 costs only a retry. The operator CLI
+is stdlib-only (no app/`chromadb` import, DB copy, no
+`CHROMA_DB_PATH`), so it cannot delete chunks itself, and shelling
+out to the app venv would couple the operator tool to the
+deployment layout and could fail a removal — so `remove_row` for
+`uploaded_files` (and `uploads_disk`) reports `chunks_removed:
+False` plus a `chunks_note` naming the sweep, and never blocks the
+removal on Chroma. The sweep is the new app-side script
+`scripts/prune_orphan_chunks.py`: it reads live `uploaded_files`
+ids read-only, lists chunk `file_id`s (new `rag.
+list_chunk_file_ids()`, paginated metadata-only `get`, `None` when
+the store is unreachable), and deletes only chunks whose `file_id`
+matches no row — re-checking each candidate against the DB
+immediately before deleting it — requiring `--confirm` to delete
+(dry run otherwise), and refusing a DB without the table. It also
+handles pre-existing orphans (historic quarantine removals):
+deleting them is safe because retrieval can never return a chunk
+whose `file_id` has no row, and `deletion_pending` rows still exist
+so their chunks are never swept. The one residual race is
+documented, not hidden: upload indexes chunks before the row
+commit, so a sweep running mid-upload could delete a just-indexed
+file's chunks — the per-id re-check shrinks the window to
+microseconds, the documented practice is to run the sweep when no
+upload is in flight, and the consequence is bounded (the row keeps
+its `extracted_text`; retrieval falls back to full-text stuffing).
+No retrieval-visibility change, no embedding-model or index-format
+change. Tests: `tests/test_legacy_chroma_orphan_chunks.py` (9 new)
+— see CODEX_PROGRESS.md.
+
 ## 4. Safety checks and rollback
 
 Before any Phase 2–5 run, on the production installation:
@@ -882,8 +945,9 @@ here; each entry is marked DECIDED with its reasoning.
   and the orphan design dirs split, 2026-12-04, extends it to
   orphan design dirs under category `design_projects`, with a
   row-less `rmtree` branch in `remove_row`);
-  (4) Chroma orphan chunks after quarantine remove — inert,
-  retrieval selects via SQL first.
+  (4) Chroma orphan chunks after quarantine remove — closed
+  2026-12-04 (HTTP delete removes chunks inline, fail-closed 503;
+  operator path via the prune sweep; see the split below).
   Notebook/Artifact/NotebookSource/NotebookNote rows need no claim
   path: their `user_id` columns are non-nullable and always set to
   the creator at creation, so no legacy row of those kinds can
@@ -897,8 +961,7 @@ here; each entry is marked DECIDED with its reasoning.
   dirs split below) and plain `uploads/` files with no
   DB row (now listed as `uploads_disk`, clocked by the operator-set
   review date, and removable through the normal remove path — see
-  the plain-uploads listing gap split above), and Chroma
-  orphan chunks (inert). The other out-of-scope dangling references
+  the plain-uploads listing gap split above). The other out-of-scope dangling references
   are now decided by the 2026-12-04 stale-pointers split below:
   `CrawlPage.file_id` is cleared on both file-delete paths;
   workflow-JSON `file_ids` and the `NotebookNote` / `Insight` /
