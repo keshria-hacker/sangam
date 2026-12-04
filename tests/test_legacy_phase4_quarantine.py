@@ -16,8 +16,8 @@ uploads/designs directories), that the operator CLI in
   (``created_at`` + the operator-set retention period) and
   eligibility, and never lists a row as removable that this action
   cannot remove (messages go with their chat, blobs are prune-only,
-  orphan disk dirs can never age out, rows with no timestamp can
-  never age out);
+  orphan disk dirs can age out only once the operator sets a review
+  date, rows with no timestamp can never age out);
 * removal is a separate explicit per-row action (refused without
   ``--confirm``, without a matching review report, before the
   retention period has elapsed, for a non-removable row, and when
@@ -42,6 +42,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import sys
 from datetime import UTC, datetime
@@ -434,7 +435,8 @@ def test_review_lists_exactly_the_unknown_rows(seeded):
     assert design["eligible"] is True and design["removable"] is True
     assert design["reason"] is None
     # Orphan disk dirs have no timestamp and no row: listed forever,
-    # never eligible, never removable — no clock is invented for them.
+    # never eligible, never removable without an operator-set review
+    # date — no clock is invented for them.
     orphan_dir = items[("design_projects", "orphan-design-dir")]
     assert orphan_dir["eligible"] is False
     assert orphan_dir["removable"] is False
@@ -772,7 +774,8 @@ def test_remove_design_refusals(seeded, tmp_path):
     assert new_item["removable"] is True
     assert new_item["reason"] == "retention period has not elapsed"
     before = file_sha256(db)
-    # Orphan disk dir: never eligible, never removable.
+    # Orphan disk dir: never eligible, never removable without an
+    # operator-set review date (none is set here).
     with pytest.raises(QuarantineError):
         remove_row(db, report, category="design_projects",
                    row_id="orphan-design-dir", retention_days=RETENTION_DAYS,
@@ -1240,11 +1243,13 @@ def test_set_review_date_refusals(seeded, tmp_path):
     _refuse(category="media_disk", row_id="media/ab12cd34ef56.json",
             effective_created_at=OLD_DATE)
     # Non-media_disk categories are out of scope: a blob (DB row,
-    # prune-only), an orphan design dir (directory, no row-less
-    # remove branch), a file row (already has a clock anyway).
+    # prune-only) and a file row (already has a clock anyway). An
+    # orphan design dir IS in scope since the 2026-12-04 orphan-dir
+    # batch (see the section at the end of this file); a design
+    # row already has a clock and is refused on that ground.
     _refuse(category="chat_generated_media", row_id="gmoldunref01",
             effective_created_at=OLD_DATE)
-    _refuse(category="design_projects", row_id="orphan-design-dir",
+    _refuse(category="design_projects", row_id="design-old-unknown",
             effective_created_at=OLD_DATE)
     _refuse(category="uploaded_files", row_id="ufoldplace01",
             effective_created_at=OLD_DATE)
@@ -1815,4 +1820,505 @@ def test_cli_uploads_disk_roundtrip(seeded, tmp_path, capsys):
                  "--review-dates", str(dates_path),
                  "--category", "uploads_disk",
                  "--row-id", "orphan123.bin"]) == 0
+    assert load_review_dates(dates_path) == {}
+
+# ---------------------------------------------------------------------------
+# Orphan design dirs: operator-set review date + row-less removal
+# (2026-12-04, SG-0094/SG-0147 — the explicit reviewed extension the
+# review-date batch named). The seeded fixture's "orphan-design-dir"
+# is the orphan leg; extra dirs are added in-test only, so the
+# exact-18 fixture is untouched. The category stays
+# "design_projects" (no new category, dates-file format version 1):
+# the row and orphan legs are mutually exclusive per id, and the
+# set command's listed-timestamp-less guard is what keeps a date to
+# the orphan leg — a row item already has a record clock.
+# ---------------------------------------------------------------------------
+
+ORPHAN_DIR = "orphan-design-dir"
+
+
+def _seed_orphan_tree(designs):
+    """A nested tree inside the fixture's orphan design dir."""
+    (designs / ORPHAN_DIR / "index.html").write_text(
+        "<html>orphan</html>", encoding="utf-8")
+    (designs / ORPHAN_DIR / "assets").mkdir()
+    (designs / ORPHAN_DIR / "assets" / "a.css").write_text(
+        "/* orphan */", encoding="utf-8")
+
+
+def test_set_review_date_for_orphan_design_dir_then_remove(seeded, tmp_path):
+    db, uploads, designs = seeded
+    _seed_orphan_tree(designs)
+    dates_path = tmp_path / "dates.json"
+    result = set_review_date(
+        db, dates_path, category="design_projects",
+        row_id=ORPHAN_DIR,
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+        note="operator reviewed 2026-12-04",
+    )
+    assert result["audit_action"] == "legacy.quarantine.set_review_date"
+    assert result["set"]["effective_created_at"] == OLD_DATE
+    assert result["set"]["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert result["set"]["created_at_source"] == "operator"
+    assert load_review_dates(dates_path) == {
+        ("design_projects", ORPHAN_DIR):
+            datetime(2026, 1, 1, tzinfo=UTC),
+    }
+    audits = _db_rows(
+        db, "SELECT run_id, user_id, action, summary FROM security_audit"
+    )
+    assert len(audits) == 1
+    assert audits[0][0] == ORPHAN_DIR
+    assert audits[0][1] == "operator"
+    assert audits[0][2] == "legacy.quarantine.set_review_date"
+    assert OLD_DATE[:10] in audits[0][3]
+    # The review now honours the date with the normal clock.
+    report = _dates_review(seeded, dates_path)
+    assert report["review_dates_applied"] == 1
+    item = _items(report)[("design_projects", ORPHAN_DIR)]
+    assert item["created_at"] == OLD_DATE
+    assert item["created_at_source"] == "operator"
+    assert item["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert item["eligible"] is True and item["removable"] is True
+    assert item["reason"] is None
+    assert report["summary"]["design_projects"] == {
+        "listed": 2, "eligible": 2, "removable": 2}
+    assert report["summary"]["total_eligible"] == 10
+    assert report["summary"]["total_removable"] == 8
+    assert report["summary"]["total_listed"] == 18
+    # Without the dates file the same dir is still timestamp-less.
+    plain = _items(_review(seeded))
+    assert plain[("design_projects", ORPHAN_DIR)]["created_at"] is None
+    assert plain[("design_projects", ORPHAN_DIR)]["eligible"] is False
+    assert plain[("design_projects", ORPHAN_DIR)]["removable"] is False
+    # Removal follows the normal path: exactly one audit row for
+    # the removal, the whole tree gone, no DB-row cleanup (an
+    # orphan dir has no row to delete and no id to strip from
+    # messages, sources or crawls).
+    result = remove_row(
+        db, report, category="design_projects",
+        row_id=ORPHAN_DIR, retention_days=RETENTION_DAYS,
+        confirm=True, designs_dir=designs,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(designs / ORPHAN_DIR)]
+    assert result["removed"]["created_at"] == OLD_DATE
+    assert result["removed"]["created_at_source"] == "operator"
+    assert result["messages_updated"] == 0
+    assert result["notebook_sources_removed"] == 0
+    assert result["crawl_pages_cleared"] == 0
+    assert not (designs / ORPHAN_DIR).exists()
+    # The ownerless row and its dir, and the owned row, survive.
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects "
+                     "WHERE project_id='design-old-unknown'") == [(1,)]
+    assert (designs / "design-old-unknown").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects "
+                     "WHERE project_id='design-owned-alice'") == [(1,)]
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+    assert ("design_projects", ORPHAN_DIR) not in _items(
+        _dates_review(seeded, dates_path))
+
+
+def test_set_review_date_for_orphan_design_dir_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    before = file_sha256(db)
+
+    def _refuse(**kwargs):
+        with pytest.raises(QuarantineError):
+            set_review_date(
+                db, dates_path, retention_days=RETENTION_DAYS,
+                uploads_dir=uploads, designs_dir=designs, **kwargs)
+
+    # An orphan dir that does not exist, and a design row that
+    # already has a clock (the row leg can never take a date).
+    _refuse(category="design_projects", row_id="no-such-design-dir",
+            effective_created_at=OLD_DATE)
+    _refuse(category="design_projects", row_id="design-old-unknown",
+            effective_created_at=OLD_DATE)
+    # No --designs-dir anywhere: the review was computed without
+    # one, so the orphan dir is not listed at all.
+    with pytest.raises(QuarantineError):
+        set_review_date(
+            db, dates_path, category="design_projects", row_id=ORPHAN_DIR,
+            effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+            uploads_dir=uploads, designs_dir=None)
+    # A future date, and an unparseable one.
+    _refuse(category="design_projects", row_id=ORPHAN_DIR,
+            effective_created_at="2999-01-01T00:00:00+00:00")
+    _refuse(category="design_projects", row_id=ORPHAN_DIR,
+            effective_created_at="not-a-date")
+    # Every refusal left the database, the audit log and the disk
+    # untouched, and no dates file was created.
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert not dates_path.exists()
+    assert (designs / ORPHAN_DIR).exists()
+
+
+def test_set_review_date_for_orphan_design_dir_change_and_clear(
+        seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id=ORPHAN_DIR,
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    # Re-setting overwrites (each set writes a new audit row, so
+    # history is in the audit log).
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id=ORPHAN_DIR,
+        effective_created_at="2025-12-01T00:00:00+00:00",
+        retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    assert load_review_dates(dates_path) == {
+        ("design_projects", ORPHAN_DIR):
+            datetime(2025, 12, 1, tzinfo=UTC),
+    }
+    item = _items(_dates_review(seeded, dates_path))[
+        ("design_projects", ORPHAN_DIR)]
+    assert item["created_at"] == "2025-12-01T00:00:00+00:00"
+    assert item["created_at_source"] == "operator"
+    result = clear_review_date(db, dates_path, category="design_projects",
+                               row_id=ORPHAN_DIR)
+    assert result["audit_action"] == "legacy.quarantine.clear_review_date"
+    assert load_review_dates(dates_path) == {}
+    item = _items(_dates_review(seeded, dates_path))[
+        ("design_projects", ORPHAN_DIR)]
+    assert item["created_at"] is None
+    assert item["eligible"] is False and item["removable"] is False
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.clear_review_date",),
+    ]
+    # Clearing a row with no entry is refused.
+    with pytest.raises(QuarantineError):
+        clear_review_date(db, dates_path, category="design_projects",
+                          row_id=ORPHAN_DIR)
+
+
+def test_remove_orphan_design_dir_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id=ORPHAN_DIR,
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    dates = load_review_dates(dates_path)
+    before = file_sha256(db)
+
+    def _refuse_remove(**kwargs):
+        with pytest.raises(QuarantineError):
+            remove_row(db, report, category="design_projects",
+                       row_id=ORPHAN_DIR,
+                       retention_days=RETENTION_DAYS, **kwargs)
+
+    # Without --confirm.
+    _refuse_remove(confirm=False, designs_dir=designs, review_dates=dates)
+    # Mismatched retention days.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id=ORPHAN_DIR, retention_days=31,
+                   confirm=True, designs_dir=designs, review_dates=dates)
+    # Mismatched --designs-dir.
+    other_designs = tmp_path / "other-designs"
+    other_designs.mkdir()
+    _refuse_remove(confirm=True, designs_dir=other_designs,
+                   review_dates=dates)
+    # The report applied dates but no dates file was given.
+    _refuse_remove(confirm=True, designs_dir=designs)
+    # The dates file was edited between review and remove: the
+    # reviewed operator date no longer matches the fresh one.
+    edited = json.loads(dates_path.read_text(encoding="utf-8"))
+    edited["dates"][0]["effective_created_at"] = "2026-01-02T00:00:00+00:00"
+    dates_path.write_text(json.dumps(edited), encoding="utf-8")
+    _refuse_remove(confirm=True, designs_dir=designs,
+                   review_dates=load_review_dates(dates_path))
+    # Restore the reviewed date, then delete the dir before
+    # removal: the fresh recompute no longer lists it.
+    edited["dates"][0]["effective_created_at"] = OLD_DATE
+    dates_path.write_text(json.dumps(edited), encoding="utf-8")
+    shutil.rmtree(designs / ORPHAN_DIR)
+    _refuse_remove(confirm=True, designs_dir=designs,
+                   review_dates=load_review_dates(dates_path))
+    # Every refusal left the database and the audit log untouched:
+    # only the set-review-date audit row exists.
+    assert file_sha256(db) == before
+    assert _audit_actions(db) == [("legacy.quarantine.set_review_date",)]
+
+
+def test_remove_orphan_design_dir_pre_retention_refuses(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id=ORPHAN_DIR,
+        effective_created_at=now, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    item = _items(report)[("design_projects", ORPHAN_DIR)]
+    assert item["eligible"] is False and item["removable"] is True
+    assert item["reason"] == "retention period has not elapsed"
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id=ORPHAN_DIR, retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs,
+                   review_dates=load_review_dates(dates_path))
+    assert file_sha256(db) == before
+    assert _audit_actions(db) == [("legacy.quarantine.set_review_date",)]
+    assert (designs / ORPHAN_DIR).exists()
+
+
+def test_remove_orphan_design_dir_claim_race(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id=ORPHAN_DIR,
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    dates = load_review_dates(dates_path)
+    now = datetime.now(UTC).replace(tzinfo=None).strftime(
+        "%Y-%m-%d %H:%M:%S.%f")
+
+    def _refuse_remove():
+        with pytest.raises(QuarantineError):
+            remove_row(db, report, category="design_projects",
+                       row_id=ORPHAN_DIR, retention_days=RETENTION_DAYS,
+                       confirm=True, designs_dir=designs,
+                       review_dates=load_review_dates(dates_path))
+
+    # (a) A claim between set-date and removal: the claim creates an
+    # owned row, so the fresh recompute no longer lists the id.
+    conn = sqlite3.connect(str(db))
+    conn.execute(
+        "INSERT INTO design_projects (project_id, owner_id, created_at) "
+        "VALUES (?, ?, ?)", (ORPHAN_DIR, ALICE, now))
+    conn.commit()
+    conn.close()
+    _refuse_remove()
+    assert (designs / ORPHAN_DIR).exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects "
+                     "WHERE project_id=? AND owner_id=?",
+                    (ORPHAN_DIR, ALICE)) == [(1,)]
+    # (b) An ownerless row appearing instead: the fresh recompute
+    # re-lists the id as the row leg with its record clock, so the
+    # operator-date-changed guard refuses within the stale report.
+    conn = sqlite3.connect(str(db))
+    conn.execute("DELETE FROM design_projects WHERE project_id=?",
+                 (ORPHAN_DIR,))
+    conn.execute(
+        "INSERT INTO design_projects (project_id, owner_id, created_at) "
+        "VALUES (?, NULL, ?)", (ORPHAN_DIR, "2025-12-01 00:00:00.000000"))
+    conn.commit()
+    conn.close()
+    _refuse_remove()
+    assert (designs / ORPHAN_DIR).exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects "
+                     "WHERE project_id=?", (ORPHAN_DIR,)) == [(1,)]
+    # (c) On re-review the row leg governs (record clock, not the
+    # operator date): the same removal now deletes the row and the
+    # dir together.
+    fresh = _dates_review(seeded, dates_path)
+    item = _items(fresh)[("design_projects", ORPHAN_DIR)]
+    assert item["created_at"] == "2025-12-01T00:00:00+00:00"
+    assert item["created_at_source"] == "record"
+    assert item["eligible"] is True and item["removable"] is True
+    result = remove_row(
+        db, fresh, category="design_projects",
+        row_id=ORPHAN_DIR, retention_days=RETENTION_DAYS,
+        confirm=True, designs_dir=designs,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(designs / ORPHAN_DIR)]
+    assert result["removed"]["created_at_source"] == "record"
+    assert not (designs / ORPHAN_DIR).exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects "
+                     "WHERE project_id=?", (ORPHAN_DIR,)) == [(0,)]
+    # Only the set and the (eventual) remove audit rows exist: both
+    # refused attempts wrote nothing.
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+
+
+def test_remove_orphan_design_dir_target_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+
+    # (a) A dir name failing the design id pattern: it is listed
+    # and can take a date, but removal refuses it.
+    bad = designs / "bad id!"
+    bad.mkdir()
+    (bad / "index.html").write_text("<html>bad</html>", encoding="utf-8")
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id="bad id!",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    assert _items(report)[("design_projects", "bad id!")]["eligible"] is True
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="bad id!", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs,
+                   review_dates=load_review_dates(dates_path))
+    assert (bad / "index.html").exists()
+
+    # (b) A symlink to a sibling dir: listed (is_dir follows the
+    # link) and flagged in its detail, but removal refuses it —
+    # the sibling's tree must never be deleted through the link.
+    target = designs / "orphan-target"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep", encoding="utf-8")
+    (designs / "orphan-symlink").symlink_to(target, target_is_directory=True)
+    plain = _items(_review(seeded))
+    assert "symlink to" in plain[("design_projects", "orphan-symlink")]["detail"]
+    assert plain[("design_projects", "orphan-symlink")]["removable"] is False
+    set_review_date(
+        db, dates_path, category="design_projects",
+        row_id="orphan-symlink",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="orphan-symlink", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs,
+                   review_dates=load_review_dates(dates_path))
+    assert (target / "keep.txt").exists()
+    assert (designs / "orphan-symlink").is_symlink()
+
+    # (c) The shared target helper: a valid id resolves inside the
+    # designs dir; a root id is refused by the pattern guard, which
+    # precedes the designs-root check — the root check itself is
+    # defense-in-depth, unreachable through remove_row, since any
+    # id reaching it already resolved inside the designs dir.
+    from backend.legacy_quarantine import _resolve_design_target
+    assert _resolve_design_target(designs, ORPHAN_DIR) == designs / ORPHAN_DIR
+    with pytest.raises(QuarantineError):
+        _resolve_design_target(designs, ".")
+    # Only the two set audit rows exist: every refusal wrote nothing.
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.set_review_date",),
+    ]
+
+
+def test_remove_design_row_symlink_dir_refused(seeded, tmp_path):
+    # Regression for the row-leg symlink hole found by probe
+    # (/tmp/probe_design_symlink.py, 2026-12-04): the old check ran
+    # on the resolved target, so a symlinked row dir deleted its
+    # target's tree. The unresolved-path check refuses it now.
+    db, uploads, designs = seeded
+    victim = designs / "victim-dir"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("keep", encoding="utf-8")
+    shutil.rmtree(designs / "design-old-unknown")
+    (designs / "design-old-unknown").symlink_to(victim,
+                                                target_is_directory=True)
+    report = _review(seeded)
+    assert _items(report)[("design_projects", "design-old-unknown")][
+        "eligible"] is True
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert (victim / "keep.txt").exists()
+    assert (designs / "design-old-unknown").is_symlink()
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects "
+                     "WHERE project_id='design-old-unknown'") == [(1,)]
+
+
+def test_cli_orphan_design_dir_roundtrip(seeded, tmp_path, capsys):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    review_path = tmp_path / "review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--output", str(review_path)]) == 0
+    capsys.readouterr()
+    # A future date is refused on the CLI too.
+    assert main(["set-review-date", str(db), "--review-dates", str(dates_path),
+                 "--category", "design_projects",
+                 "--row-id", ORPHAN_DIR,
+                 "--effective-created-at", "2999-01-01T00:00:00+00:00",
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert not dates_path.exists()
+    assert main(["set-review-date", str(db), "--review-dates", str(dates_path),
+                 "--category", "design_projects",
+                 "--row-id", ORPHAN_DIR,
+                 "--effective-created-at", OLD_DATE,
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs),
+                 "--note", "operator reviewed 2026-12-04"]) == 0
+    capsys.readouterr()
+    dated_path = tmp_path / "dated-review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--review-dates", str(dates_path),
+                 "--output", str(dated_path)]) == 0
+    capsys.readouterr()
+    # No --confirm: refused.
+    assert main(["remove", str(db), "--report", str(dated_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "design_projects",
+                 "--row-id", ORPHAN_DIR,
+                 "--designs-dir", str(designs),
+                 "--review-dates", str(dates_path)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    assert (designs / ORPHAN_DIR).exists()
+    remove_path = tmp_path / "removed.json"
+    assert main(["remove", str(db), "--report", str(dated_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "design_projects",
+                 "--row-id", ORPHAN_DIR,
+                 "--confirm", "--designs-dir", str(designs),
+                 "--review-dates", str(dates_path),
+                 "--output", str(remove_path)]) == 0
+    capsys.readouterr()
+    result = json.loads(remove_path.read_text())
+    assert result["audit_action"] == "legacy.quarantine.remove"
+    assert result["removed"]["row_id"] == ORPHAN_DIR
+    assert result["removed"]["created_at_source"] == "operator"
+    assert result["disk_removed"] is True
+    assert not (designs / ORPHAN_DIR).exists()
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+    # Clearing the (now pointless) entry still works on the CLI.
+    assert main(["clear-review-date", str(db),
+                 "--review-dates", str(dates_path),
+                 "--category", "design_projects",
+                 "--row-id", ORPHAN_DIR]) == 0
     assert load_review_dates(dates_path) == {}

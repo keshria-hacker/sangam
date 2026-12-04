@@ -71,7 +71,10 @@ Audit-first definitions — what the retention review lists, and what
   same exception covers a listed ``uploads_disk`` item — a
   top-level uploads file with no row, which has no timestamp by
   construction (extended 2026-12-04, SG-0094/SG-0147, plain
-  uploads listing gap). No clock is ever invented from file
+  uploads listing gap) — and a listed orphan ``design_projects``
+  directory — a disk dir with no row, which has no timestamp by
+  construction (extended 2026-12-04, SG-0094/SG-0147, orphan
+  design dirs). No clock is ever invented from file
   mtime, and a record timestamp always wins over an operator date.
 * The review is modelled on ``GET /privacy/archive-review``: one
   item per row with its id, label, creation time and review time,
@@ -138,7 +141,13 @@ review, and there is no auto-delete:
      succeeds — ``disk_removed`` is True with the path reported,
      the missing-bytes precedent, not the placeholder one: the
      disk target was identified, there was simply nothing left to
-     remove. No ``NotebookSource`` / ``Message`` / ``ProjectFile``
+     remove. A disk directory with no row is removed the same
+     way once an operator-set review date makes it eligible
+     (extended 2026-12-04, SG-0094/SG-0147, orphan design dirs):
+     the whole dir tree goes with ``shutil.rmtree`` after the
+     commit, with no DB delete — the audit row is the record, as
+     for ``media_disk`` / ``uploads_disk``. No ``NotebookSource``
+     / ``Message`` / ``ProjectFile``
      cleanup applies: no reference to a design project exists
      anywhere (no FK, no loose id column, no ``NotebookSource``
      kind, no RAG/Chroma/export pointer — verified by grep).
@@ -149,22 +158,28 @@ review, and there is no auto-delete:
    path (plan Phase 4) and have no timestamp anyway; disk
    directories with no ``design_projects`` row have no timestamp
    and no row to delete, so they are listed but never eligible
-   and never removable — no clock is invented for them (no
-   mtime-as-``created_at``).
+   and never removable unless the operator set a review date for
+   them (see the operator-set review dates section below), in
+   which case the directory is removed with ``shutil.rmtree``
+   after the audit-first commit and no DB delete — no clock is
+   invented for them (no mtime-as-``created_at``).
 
 Operator-set review dates (``set-review-date`` /
 ``clear-review-date``, decided 2026-12-04, SG-0094/SG-0147):
 
-* Scope is ``media_disk`` and ``uploads_disk``: bytes with no
-  sidecar, malformed sidecars, and sidecars with no ``created_at``
+* Scope is ``media_disk``, ``uploads_disk``, and orphan
+  ``design_projects`` directories: bytes with no sidecar,
+  malformed sidecars, and sidecars with no ``created_at``
   field — the ``media_disk`` disk files with no record — plus
   top-level uploads files with no row at all (extended
   2026-12-04, SG-0094/SG-0147, plain uploads listing gap: an
   ``uploads_disk`` file has no timestamp by construction, so the
-  operator date is its only clock). Blobs (DB rows, prune-only)
-  and orphan design dirs (directories, no row — removal would
-  need a new row-less ``rmtree`` branch) are refused by the set
-  command.
+  operator date is its only clock), plus disk directories with
+  no ``design_projects`` row (extended 2026-12-04, SG-0094/SG-0147,
+  orphan design dirs: the orphan leg has no timestamp by
+  construction, so the operator date is its only clock; removal
+  is the row-less ``rmtree`` branch in ``remove_row``). Blobs
+  (DB rows, prune-only) are refused by the set command.
 * The date is recorded in an operator-side JSON file
   (``{"version": 1, "dates": [{category, row_id,
   effective_created_at, set_at, note}]}``) passed explicitly as
@@ -181,7 +196,7 @@ Operator-set review dates (``set-review-date`` /
   it is retention-independent.
 * Setting a date requires the row listed timestamp-less in a
   fresh review, refuses a row that already has a clock, a future
-  or unparseable date, and any non-``media_disk`` category, and
+  or unparseable date, and any category outside the covered set, and
   needs no ``--confirm`` (non-destructive: it only makes a row
   eligible for a later ``--confirm``ed removal). Re-setting
   overwrites (each set writes a new audit row, so history is in
@@ -246,10 +261,14 @@ REVIEW_DATES_VERSION = 1
 # the disk files with no record. Extended the same day
 # (plain uploads listing gap) to ``uploads_disk``: a top-level
 # uploads file with no row has no timestamp by construction, so
-# the operator date is its only clock. Blobs are DB rows with a
-# prune path and orphan design dirs are directories needing a
-# row-less remove branch; neither is covered here.
-REVIEW_DATE_CATEGORIES = ("media_disk", "uploads_disk")
+# the operator date is its only clock. Extended the same day
+# again (orphan design dirs) to ``design_projects``: an orphan
+# disk directory has no timestamp by construction, so the
+# operator date is its only clock — the set command's
+# listed-timestamp-less guard is what keeps this to the orphan
+# leg (a row item already has a record clock and is refused).
+# Blobs are DB rows with a prune path and are not covered here.
+REVIEW_DATE_CATEGORIES = ("media_disk", "uploads_disk", "design_projects")
 
 # Categories that appear as review items (content rows).
 ITEM_CATEGORIES = (
@@ -728,7 +747,20 @@ def _review_media_disk(uploads_dir: Path | None, retention_days: int,
 
 
 def _review_designs(conn: sqlite3.Connection, designs_dir: Path | None,
-                    retention_days: int) -> list[dict]:
+                    retention_days: int,
+                    review_dates: dict | None = None) -> list[dict]:
+    """Review ownerless ``design_projects`` rows and orphan disk dirs.
+
+    ``review_dates`` maps ``(category, row_id)`` to an operator-set
+    effective ``created_at`` (see ``load_review_dates``). An
+    operator date fills a MISSING clock only: an orphan directory
+    with one becomes eligible under the normal retention clock and
+    removable by this action (extended 2026-12-04, SG-0094/SG-0147,
+    orphan design dirs — the row-less ``rmtree`` branch in
+    ``remove_row``); a record timestamp always wins over an
+    operator date, and the row leg never consults one, so an entry
+    for an id that later gains a row is ignored.
+    """
     items: list[dict] = []
     if _has_table(conn, "design_projects"):
         for project_id, created in conn.execute(
@@ -752,17 +784,36 @@ def _review_designs(conn: sqlite3.Connection, designs_dir: Path | None,
                     "SELECT project_id FROM design_projects"
                 ).fetchall()
             }
+
+        def _operator_date(row_id: str) -> datetime | None:
+            if not review_dates:
+                return None
+            return review_dates.get(("design_projects", row_id))
+
         for disk_dir in sorted(p for p in designs_dir.iterdir() if p.is_dir()):
             if disk_dir.name in row_ids:
                 continue
-            # Orphan disk dir: no DB row, so no created_at clock.
-            # Listed but never eligible and never removable — no
-            # clock is invented for it (no mtime-as-created_at).
+            # Orphan disk dir: no DB row, so no record clock. An
+            # operator-set review date fills the MISSING clock (see
+            # the docstring); with one the dir becomes eligible
+            # under the normal retention clock and removable by
+            # this action. No clock is ever invented from mtime.
+            operator_date = _operator_date(disk_dir.name)
+            detail = "disk directory with no design_projects row"
+            if disk_dir.is_symlink():
+                try:
+                    target = os.readlink(disk_dir)
+                except OSError:
+                    target = "?"
+                detail += f" (symlink to {target}; remove by hand)"
             items.append(_item(
                 "design_projects", disk_dir.name, disk_dir.name,
-                "disk directory with no design_projects row",
-                None, retention_days, False,
-                "no creation timestamp; no DB row",
+                detail,
+                operator_date, retention_days,
+                operator_date is not None,
+                None if operator_date is not None
+                else "no creation timestamp; no DB row",
+                "operator" if operator_date is not None else "record",
             ))
     return items
 
@@ -798,7 +849,7 @@ def compute_review(db_path: str | Path, *, retention_days: int,
     ``review_dates`` maps ``(category, row_id)`` to an operator-set
     effective ``created_at`` (see ``load_review_dates``); it fills
     a missing clock on a listed ``media_disk`` or ``uploads_disk``
-    item only. The
+    item, or on a listed orphan ``design_projects`` directory, only. The
     report records how many operator dates were applied as
     ``review_dates_applied`` — 0 when no dates file was given.
     """
@@ -817,7 +868,7 @@ def compute_review(db_path: str | Path, *, retention_days: int,
         items.extend(_review_messages(conn, retention_days))
         items.extend(_review_generated_media(conn, retention_days))
         items.extend(_review_media_disk(uploads, retention_days, review_dates))
-        items.extend(_review_designs(conn, designs, retention_days))
+        items.extend(_review_designs(conn, designs, retention_days, review_dates))
         items.sort(key=lambda r: (r["category"], r["row_id"]))
         summary = {
             category: {
@@ -868,8 +919,9 @@ def compute_review(db_path: str | Path, *, retention_days: int,
                 "eligible: media bytes with no sidecar, top-level "
                 "uploads files with no row, disk directories "
                 "with no row, and malformed sidecars — unless the "
-                "operator set a review date for a listed media_disk "
-                "or uploads_disk item (set-review-date, --review-dates), "
+                "operator set a review date for a listed media_disk, "
+                "uploads_disk, or orphan design_projects item "
+                "(set-review-date, --review-dates), "
                 "in which case "
                 "that date is the item's effective created_at "
                 "(created_at_source \"operator\") for the normal "
@@ -1075,7 +1127,7 @@ def _validate_review_date_entry(entry) -> tuple[str, str, datetime]:
             "invalid review-dates entry: category must be one of "
             f"{list(REVIEW_DATE_CATEGORIES)} (got {category!r}); "
             "operator review dates cover media_disk and uploads_disk "
-            "disk files only"
+            "disk files and orphan design_projects directories only"
         )
     if not isinstance(row_id, str) or not row_id:
         raise QuarantineError(
@@ -1173,9 +1225,9 @@ def set_review_date(db_path: str | Path, dates_path: str | Path, *,
                     uploads_dir: str | Path | None = None,
                     designs_dir: str | Path | None = None,
                     note: str | None = None) -> dict:
-    """Set an operator review date for a listed timestamp-less file.
+    """Set an operator review date for a listed timestamp-less disk item.
 
-    The date becomes the file's effective ``created_at`` for the
+    The date becomes the item's effective ``created_at`` for the
     normal retention clock. Audit-first: the ``security_audit``
     row (action ``legacy.quarantine.set_review_date``) is
     committed before the dates file is written, so a dates-file
@@ -1184,10 +1236,12 @@ def set_review_date(db_path: str | Path, dates_path: str | Path, *,
     (each set writes a new audit row, so history is in the audit
     log). No ``--confirm``: setting a date is non-destructive —
     it only makes a row eligible for a later ``--confirm``ed
-    removal. Refuses (changing nothing) for a non-``media_disk``
-    category, a row not listed in a fresh review, a row that
-    already has a creation timestamp, or a future/unparseable
-    date.
+    removal. Refuses (changing nothing) for a category outside
+    the covered set, a row not listed in a fresh review, a row
+    that already has a creation timestamp, or a future/unparseable
+    date. A ``design_projects`` row item already has a record
+    clock and is refused; only the orphan-dir leg (no row, no
+    clock) can take a date.
     """
     db_path = Path(db_path)
     dates_path = Path(dates_path)
@@ -1196,8 +1250,7 @@ def set_review_date(db_path: str | Path, dates_path: str | Path, *,
         raise QuarantineError(
             "operator review dates are supported only for "
             f"{list(REVIEW_DATE_CATEGORIES)} (got {category!r}); "
-            "blobs have a prune path and orphan design dirs need a "
-            "row-less removal branch first"
+            "blobs have a prune path"
         )
     effective = _parse_ts(effective_created_at)
     if effective is None:
@@ -1342,6 +1395,58 @@ def _resolve_inside(base: Path, stored_path: str) -> Path | None:
     return resolved
 
 
+def _resolve_design_target(designs: Path | None, row_id: str) -> Path:
+    """Resolve and validate a design directory target, both legs.
+
+    Shared by the row leg and the orphan-dir leg of ``remove_row``:
+    the id must match the design id pattern, a designs directory is
+    required, and the target must be a real directory — never a
+    symlink, a file, or the designs root itself. The symlink/file
+    checks run on the UNRESOLVED ``designs/row_id`` path: checking
+    the resolved target instead can never see a symlink (resolution
+    removes it), so a symlink to a sibling directory used to pass
+    the check and delete the sibling's tree (probe
+    ``/tmp/probe_design_symlink.py``, 2026-12-04, SG-0094/SG-0147).
+    A missing target is returned, not refused: a row whose directory
+    is already missing still succeeds (the missing-bytes precedent)
+    — the caller records the path and reports ``disk_removed`` True.
+    The orphan leg refuses a missing target itself (there is no row
+    delete to justify succeeding); see ``remove_row``.
+    """
+    if not _DESIGN_PROJECT_ID_RE.fullmatch(row_id):
+        raise QuarantineError(
+            f"refusing to remove: design project id {row_id!r} fails "
+            "the design id pattern; remove it by hand instead"
+        )
+    if designs is None:
+        # Without a designs directory the operator cannot prove
+        # the row has no disk directory: a directory could exist
+        # and be left orphaned by a row-only delete. Re-review
+        # with --designs-dir so the disk state can be checked.
+        raise QuarantineError(
+            "refusing to remove a design directory without --designs-dir "
+            "(must match the reviewed report)"
+        )
+    raw = designs / row_id
+    if raw.is_symlink():
+        raise QuarantineError(
+            "refusing to remove: design path is a symlink; "
+            "remove it by hand instead"
+        )
+    if raw.exists() and not raw.is_dir():
+        raise QuarantineError(
+            "refusing to remove: design path exists but is not a "
+            "directory; remove it by hand instead"
+        )
+    target = _resolve_inside(designs, row_id)
+    if target is None or target == designs.resolve():
+        raise QuarantineError(
+            "refusing to remove: design directory resolves outside "
+            "--designs-dir; remove it by hand instead"
+        )
+    return target
+
+
 def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                retention_days: int, confirm: bool = False,
                uploads_dir: str | Path | None = None,
@@ -1374,7 +1479,13 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     review's ``--designs-dir``, is a real directory, and the id
     matches the design id pattern; a row whose directory is already
     missing still succeeds, with ``disk_removed`` True and the path
-    reported (the missing-bytes precedent). No ``NotebookSource`` /
+    reported (the missing-bytes precedent). Removing an orphan
+    ``design_projects`` directory (no row; eligible only through an
+    operator-set review date) removes the whole dir tree the same
+    way, with no DB delete — the audit row is the record, as for
+    ``media_disk`` / ``uploads_disk`` — and refuses a target that
+    vanished after the fresh recompute, since there is no row delete
+    to justify succeeding. No ``NotebookSource`` /
     ``Message`` / ``ProjectFile`` cleanup applies to designs: no
     reference to a design project exists anywhere.
     ``review_dates`` (from ``--review-dates``) supplies operator-set
@@ -1484,6 +1595,10 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     disk_targets: list[Path] = []
     disk_dir_targets: list[Path] = []
     disk_required = False
+    # Set by the design_projects branch below: True when a row was
+    # re-read for the id (row leg — DELETE it), False for an orphan
+    # dir (no DB delete; the audit row is the record).
+    design_has_row = False
     if category == "uploaded_files":
         # Re-read the stored path from the live database (the review's
         # detail is descriptive, not authoritative).
@@ -1562,9 +1677,17 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         disk_targets = list(dict.fromkeys(disk_targets))
     elif category == "design_projects":
         # Re-read the row from the live database (the review's detail
-        # is descriptive, not authoritative) and refuse a row claimed
-        # since the review — the DELETE below also guards this with
-        # owner_id IS NULL and a rowcount of 1.
+        # is descriptive, not authoritative). A row present here means
+        # the row leg governs: the fresh recompute above already
+        # re-listed the id as the row leg (with its record clock) if a
+        # row appeared since the review — an owned row unlists the id
+        # entirely (a claim), and an ownerless row flips the item to
+        # the row leg, whose operator-date guard above refused this
+        # stale report, so reaching here with a row means the report
+        # was computed against the row leg. A row absent here means
+        # the orphan-dir leg: the directory itself is the content,
+        # there is no DB delete, and the audit row below is the
+        # record (the media_disk / uploads_disk precedent).
         conn = sqlite3.connect(str(db_path))
         try:
             row = conn.execute(
@@ -1573,41 +1696,25 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             ).fetchone()
         finally:
             conn.close()
-        if row is None:
-            raise QuarantineError(
-                f"design row {row_id} no longer exists; "
-                "re-run the review and review the new report before removing"
-            )
-        if row[0] is not None:
+        if row is not None and row[0] is not None:
             raise QuarantineError(
                 f"design row {row_id} was claimed since the review; "
                 "re-run the review and review the new report before removing"
             )
-        if not _DESIGN_PROJECT_ID_RE.fullmatch(row_id):
-            raise QuarantineError(
-                f"refusing to remove: design project id {row_id!r} fails "
-                "the design id pattern; remove it by hand instead"
-            )
-        if designs is None:
-            # Without a designs directory the operator cannot prove
-            # the row has no disk directory: a directory could exist
-            # and be left orphaned by a row-only delete. Re-review
-            # with --designs-dir so the disk state can be checked.
-            raise QuarantineError(
-                "refusing to remove a design row without --designs-dir "
-                "(must match the reviewed report)"
-            )
-        target = _resolve_inside(designs, row_id)
-        if target is None or target == designs.resolve():
-            raise QuarantineError(
-                "refusing to remove: design directory resolves outside "
-                "--designs-dir; remove it by hand instead"
-            )
-        if target.exists() and (target.is_symlink() or not target.is_dir()):
-            raise QuarantineError(
-                "refusing to remove: design path exists but is not a "
-                "directory; remove it by hand instead"
-            )
+        design_has_row = row is not None
+        target = _resolve_design_target(designs, row_id)
+        if not design_has_row:
+            # Orphan dir: the directory is the whole content, so a
+            # target that vanished after the fresh recompute is
+            # refused here — unlike the row leg, there is no row
+            # delete to justify succeeding (the missing-bytes
+            # precedent does not apply with nothing to delete).
+            if not target.exists():
+                raise QuarantineError(
+                    f"design directory {row_id} no longer exists under "
+                    "--designs-dir; re-run the review and review the new "
+                    "report before removing"
+                )
         # The target is recorded even when it does not exist: a row
         # whose directory is already missing still succeeds, with
         # disk_removed True and the path reported (the missing-bytes
@@ -1667,21 +1774,25 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                     conn, row_id
                 )
             elif category == "design_projects":
-                cur = conn.execute(
-                    "DELETE FROM design_projects WHERE project_id = ? "
-                    "AND owner_id IS NULL",
-                    (row_id,),
-                )
-                if cur.rowcount != 1:
-                    raise QuarantineError(
-                        f"row changed during removal: {category} {row_id}"
+                if design_has_row:
+                    cur = conn.execute(
+                        "DELETE FROM design_projects WHERE project_id = ? "
+                        "AND owner_id IS NULL",
+                        (row_id,),
                     )
-                # No NotebookSource / Message / ProjectFile cleanup:
-                # no reference to a design project exists anywhere
-                # (no FK, no loose id column, no NotebookSource kind
-                # for designs, no RAG/Chroma/export pointer).
-            # media_disk and uploads_disk have no DB row: the audit row
-            # is the record.
+                    if cur.rowcount != 1:
+                        raise QuarantineError(
+                            f"row changed during removal: {category} {row_id}"
+                        )
+                # else: orphan dir — no DB row to delete; the audit
+                # row is the record (the media_disk / uploads_disk
+                # precedent). No NotebookSource / Message / ProjectFile
+                # cleanup: no reference to a design project exists
+                # anywhere (no FK, no loose id column, no
+                # NotebookSource kind for designs, no RAG/Chroma/
+                # export pointer).
+            # media_disk, uploads_disk, and orphan design_projects
+            # dirs have no DB row: the audit row is the record.
             conn.commit()
         except Exception:
             conn.rollback()
@@ -1752,8 +1863,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="designs directory (for disk dirs with no row)")
     review.add_argument("--review-dates", default=None,
                         help="operator review-dates JSON file (operator-set "
-                             "effective created_at for timestamp-less media_disk "
-                             "and uploads_disk items)")
+                             "effective created_at for timestamp-less media_disk, "
+                             "uploads_disk, and orphan design_projects items)")
     review.add_argument("--output", default=None, help="write JSON report to this file")
 
     remove = sub.add_parser("remove", help="remove exactly one reviewed, eligible row")
@@ -1782,14 +1893,16 @@ def main(argv: list[str] | None = None) -> int:
     set_date = sub.add_parser(
         "set-review-date",
         help="set an operator review date (effective created_at) for a listed "
-             "timestamp-less media_disk or uploads_disk item")
+             "timestamp-less media_disk, uploads_disk, or orphan "
+             "design_projects item")
     set_date.add_argument("db", help="path to the SQLite database file")
     set_date.add_argument("--review-dates", required=True,
                           help="operator review-dates JSON file to record the date in")
     set_date.add_argument("--category", required=True,
-                          help="category of the row (media_disk or uploads_disk)")
+                          help="category of the row (media_disk, uploads_disk, "
+                               "or design_projects for an orphan dir)")
     set_date.add_argument("--row-id", required=True,
-                          help="row id of the listed disk file")
+                          help="row id of the listed disk item")
     set_date.add_argument("--effective-created-at", required=True,
                           help="effective creation date, ISO-8601, not in the future")
     set_date.add_argument("--retention-days", type=int, required=True,
@@ -1805,14 +1918,16 @@ def main(argv: list[str] | None = None) -> int:
 
     clear_date = sub.add_parser(
         "clear-review-date",
-        help="clear an operator review date for a media_disk or uploads_disk item")
+        help="clear an operator review date for a media_disk, uploads_disk, "
+             "or orphan design_projects item")
     clear_date.add_argument("db", help="path to the SQLite database file")
     clear_date.add_argument("--review-dates", required=True,
                             help="operator review-dates JSON file to clear the date from")
     clear_date.add_argument("--category", required=True,
-                            help="category of the row (media_disk or uploads_disk)")
+                            help="category of the row (media_disk, uploads_disk, "
+                                 "or design_projects for an orphan dir)")
     clear_date.add_argument("--row-id", required=True,
-                            help="row id of the disk file")
+                            help="row id of the disk item")
     clear_date.add_argument("--note", default=None,
                             help="operator note recorded in the audit row")
     clear_date.add_argument("--output", default=None, help="write result JSON to this file")
