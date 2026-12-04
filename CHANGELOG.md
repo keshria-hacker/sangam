@@ -76,6 +76,7 @@
 - New saved memories are scoped to the account. Rolling summaries use the latest 20 messages, preserve newer saved changes and honor the conversation’s saved-memory setting.
 - Closing a Chat tab during a submitted save asks whether to leave it running. A completed save keeps focus in the remaining workspace after close.
 - Large conversation responses stream in bounded JSON chunks.
+- Deleting a chat also removes your notebook sources that pointed at that chat, so they no longer show a stale "Chat not found" note in notebook retrieve; notebook sources another account added for the same chat are untouched.
 
 ### Workspace reliability
 

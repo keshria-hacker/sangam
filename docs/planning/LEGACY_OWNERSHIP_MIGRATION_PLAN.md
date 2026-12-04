@@ -391,9 +391,14 @@ never listed for removal in quarantine. Tests:
 unmodified baseline). Remaining: the single-owner-legacy decision
 (§5, incl. the owner-only RAG variant and the non-nullable
 `user_id` schema decision for Artifact/Notebook legacy sources)
-still open, pending Abhishek; plus `NotebookSource` `kind="chat"`
-dangling rows, the quarantine-`remove` ownerless-upload case, and
-dangling `ProjectFile`/`Message.file_ids` links.
+still open, pending Abhishek; plus the quarantine-`remove`
+ownerless-upload case, and dangling `ProjectFile`/`Message.file_ids`
+links. The `NotebookSource` `kind="chat"` leg is closed for the
+deleter's own sources by the 2026-12-04 split below; other
+accounts' `kind="chat"` sources pointing at a deleted chat stay in
+place by design (deleting them would be cross-account deletion
+without a gate) and degrade gracefully with the existing "Chat not
+found" note.
 
 RAG legacy-chunks split (2026-12-04, SG-0094/SG-0147) — the
 "RAG yes" leg above is now closed: all four RAG call sites
@@ -454,12 +459,37 @@ same transaction; refusals write nothing. The lock update scopes
 by chat id only — the gate is the sole authorization check — so
 the direct owner of a chat inside another account's project is
 not wrongly 404'd by the old visibility-based lock. No other
-chat route gate changes; the `NotebookSource` `kind="chat"`
-rows left behind by a chat delete are still untouched (read-time
-graceful degradation exists) and are a follow-up, as is the
-quarantine-`remove` case for ownerless uploads. Tests:
+chat route gate changes. The `NotebookSource` `kind="chat"` rows a
+chat delete left behind are now detached for the deleter's own
+sources by the 2026-12-04 split below (other accounts' sources
+stay in place by design, degrading gracefully); the
+quarantine-`remove` case for ownerless uploads is still open. Tests:
 `tests/test_legacy_chat_delete_split.py` (9 passed, 7 of them
 fail on the unmodified code).
+
+NotebookSource `kind="chat"` dangling-rows split (2026-12-04,
+SG-0094/SG-0147) — the `kind="chat"` leg above is now closed for
+the deleter's own sources: `delete_chat` now also deletes the
+deleter's own `kind="chat"` `NotebookSource` rows
+(`user_id == current_user.id`, `kind == "chat"`,
+`ref == chat_id`, every notebook of theirs) in the same commit as
+the chat delete, after the effective-owner gate and the chat
+delete + flush. Delete, not mark: the row's whole retrievable
+content is the deleted chat's messages, symmetric with the
+`kind="file"` / `kind="url"` detach in `delete_owned_upload`.
+Scoping to the deleter's own sources is deliberate: another
+account's source row is that account's notebook data, and
+deleting it would be cross-account deletion without a gate, so
+those rows stay dangling and degrade gracefully with the
+existing "Chat not found" note; a refused delete (403) leaves
+every source in place. A dangling chat source with stored
+`summary_text` still served stale summary text in summary mode —
+deleting the row removes that stale text too, which is intended.
+Deleting a source leaves stale `NotebookInsight.source_id` /
+`NotebookTransform.source_ids` pointers (display-only, no crash)
+— accepted residual, with no insight/transform deletion or
+nulling. Tests: `tests/test_legacy_chat_delete_notebook_chat_sources.py`
+(5 passed, 4 of them fail on the unmodified baseline).
 
 ## 4. Safety checks and rollback
 
