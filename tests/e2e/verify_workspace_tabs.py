@@ -1559,6 +1559,17 @@ def verify_rich_chat_replies(page, url):
       if (!badClass.includes('From A to B, association, ok') || badClass.includes('???')) return 'class skip: ' + badClass;
       const wordEr = mermaidDiagramText('erDiagram\\n  CUSTOMER only one optionally to zero or more ORDER : places');
       if (!wordEr.includes('From CUSTOMER to ORDER, places (exactly one to zero or more, non-identifying)')) return 'er word form: ' + wordEr;
+      const descrFlow = mermaidDiagramText('flowchart TD\\n  accDescr: Shows how a request moves from Start to Done\\n  A[Start] --> B[Done]');
+      if (!descrFlow.includes('Description: Shows how a request moves from Start to Done')) return 'flowchart accDescr: ' + descrFlow;
+      const descrSeq = mermaidDiagramText('sequenceDiagram\\n  accDescr: Two actors exchange one request\\n  actor User\\n  participant App as Application\\n  User->>App: Request');
+      if (!descrSeq.includes('Description: Two actors exchange one request')) return 'sequence accDescr: ' + descrSeq;
+      const descrBlock = mermaidDiagramText('flowchart TD\\n  accDescr {\\n    First line\\n    Second line\\n  }\\n  A --> B');
+      if (!descrBlock.includes('Description: First line') || !descrBlock.includes('Second line')) return 'block accDescr: ' + descrBlock;
+      const descrEmpty = mermaidDiagramText('flowchart TD\\n  accDescr:\\n  A --> B');
+      if (descrEmpty.includes('Description:')) return 'empty accDescr should render no description: ' + descrEmpty;
+      const descrEsc = mermaidDiagramText('flowchart TD\\n  accDescr: A <b>bold</b> & "quoted" flow\\n  A --> B');
+      if (!descrEsc.includes('A &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quoted&quot; flow')) return 'accDescr escaping: ' + descrEsc;
+      if (mermaidDiagramText('info\\n  accDescr: Still just the source\\n  showInfo') !== '') return 'info accDescr should have no text view';
       return true;
     }''') is True
     print('PASS: Mermaid text views cover flowcharts and the 15 parsed non-flowchart types — decisions, pipe and dash labels, subgraphs, cardinality words, shares, history — and stay silent for info, unrenderable and unknown types')
@@ -1590,7 +1601,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     markdown = (
-        '```mermaid\nsequenceDiagram\n  actor User\n  participant App as Application\n  User->>App: Request\n  App-->>User: Response\n```\n\n'
+        '```mermaid\nsequenceDiagram\n  accDescr: The user asks the app for data and the app replies\n  actor User\n  participant App as Application\n  User->>App: Request\n  App-->>User: Response\n```\n\n'
         '```mermaid\npie title Share\n  "Alpha" : 45\n  "Beta" : 35\n  "Other" : 20\n```\n\n'
         '```mermaid\ngitGraph\n  commit\n  branch feature\n  checkout feature\n  commit\n  checkout main\n  merge feature\n```\n\n'
         '```mermaid\ninfo\n%% ' + 'x' * 200 + '\n```\n')
@@ -1611,7 +1622,8 @@ def verify_mermaid_non_flowchart_text_views(page, url):
     expect(seq.get_by_text('Application (App)', exact=True)).to_be_visible()
     expect(seq.get_by_text('From User to Application (App): Request', exact=True)).to_be_visible()
     expect(seq.get_by_text('From Application (App) to User: Response, reply', exact=True)).to_be_visible()
-    print('PASS: A Mermaid sequence diagram discloses participants and messages by keyboard, with its SVG preview')
+    expect(seq.get_by_text('Description: The user asks the app for data and the app replies', exact=True)).to_be_visible()
+    print('PASS: A Mermaid sequence diagram discloses participants and messages by keyboard, with its SVG preview and the author\'s description')
     # Pie + gitGraph: text views built from the same source as the preview.
     pie = diagrams.nth(1)
     pie.get_by_text('Read diagram', exact=True).click()

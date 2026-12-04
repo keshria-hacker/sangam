@@ -1017,11 +1017,45 @@ function mermaidOverCap(items, links) {
   return items > MERMAID_TEXT_ITEM_CAP || links > MERMAID_TEXT_LINK_CAP;
 }
 
+// SG-0086: the author's own accessible description, surfaced verbatim in
+// the text view. Mermaid accepts `accDescr: <text>` and the multi-line
+// `accDescr { ... }` block; Mermaid itself renders it as the SVG <desc>,
+// but every text-view parser skips the line, so the keyboard view drops
+// it. First non-empty description wins; an empty one renders nothing.
+// Lines are the parsers' comment-stripped, trimmed lines, so a blank
+// line inside a block is dropped and indentation is not preserved.
+function mermaidAccDescr(source) {
+  const lines = mermaidSourceLines(source);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const single = /^accDescr\s*:\s*(.+)$/.exec(line);
+    if (single) return single[1].trim();
+    const open = /^accDescr\s*\{(.*)$/.exec(line);
+    if (!open) continue;
+    const parts = [];
+    let rest = open[1];
+    for (;;) {
+      const close = /^(.*?)\}\s*$/.exec(rest);
+      if (close) {
+        if (close[1].trim()) parts.push(close[1].trim());
+        break;
+      }
+      if (rest.trim()) parts.push(rest.trim());
+      i++;
+      if (i >= lines.length) break;
+      rest = lines[i];
+    }
+    const text = parts.join('\n');
+    if (text) return text;
+  }
+  return '';
+}
+
 // Same outer shell as the flowchart view: a native "Read diagram"
 // disclosure; sections are <p> headings over <ul> (or <ol> when the
 // order is the content, as in a git history). Sections with no items
 // are omitted, so no empty list ever renders.
-function mermaidTextView(title, sections) {
+function mermaidTextView(title, sections, description) {
   const body = sections
     .filter(({ items }) => items && items.length)
     .map(({ heading, items, ordered }) => {
@@ -1031,7 +1065,7 @@ function mermaidTextView(title, sections) {
     .join('');
   if (!body) return '';
   return `<details class="create-diagram-text mermaid-diagram-text"><summary>Read diagram</summary>\n`
-    + `${title ? `<p>${escapeHtml(title)}</p>` : ''}${body}</details>`;
+    + `${description ? `<p class="mermaid-diagram-descr">Description: ${escapeHtml(description)}</p>` : ''}${title ? `<p>${escapeHtml(title)}</p>` : ''}${body}</details>`;
 }
 
 // `Label (id)` in lists, the id alone in links when the label is long —
@@ -1883,6 +1917,12 @@ function parseMermaidXychart(source) {
 // "Diagram source" disclosure only — the fallback in enhanceDiagrams.
 export function mermaidDiagramText(source) {
   const first = mermaidSourceLines(source)[0] || '';
+  // SG-0086: the author's accessible description, surfaced verbatim in
+  // the text view when one exists. It does not count toward the caps
+  // (author metadata, not a parsed item or link), and sources with no
+  // parsed view keep the fallback — their source disclosure already
+  // shows the raw accDescr line.
+  const description = mermaidAccDescr(source);
   if (/^(graph|flowchart)\b/.test(first)) {
     const parsed = parseMermaidFlowchart(source);
     if (!parsed) return '';
@@ -1899,7 +1939,7 @@ export function mermaidDiagramText(source) {
     return mermaidTextView('', [
       { heading: 'Nodes', items: nodesList },
       { heading: 'Connections', items: connections },
-    ]);
+    ], description);
   }
   const keyword = first.split(/\s+/)[0];
   const parserFor = {
@@ -1928,7 +1968,7 @@ export function mermaidDiagramText(source) {
   if (!parser) return '';
   const parsed = parser(source);
   if (!parsed) return '';
-  return mermaidTextView(parsed.title || '', parsed.sections);
+  return mermaidTextView(parsed.title || '', parsed.sections, description);
 }
 
 export async function renderMermaidSvg(source) {
