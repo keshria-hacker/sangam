@@ -778,6 +778,39 @@ unchanged for rows without an operator-set date. Tests:
 `tests/test_legacy_phase4_quarantine.py` (now 32 passed, 8 new —
 see the split note's test list in CODEX_PROGRESS.md).
 
+Plain uploads listing gap (2026-12-04, SG-0094/SG-0147) — the
+extension the split note above left open: top-level `uploads/`
+files with no DB row are now listed as a new `uploads_disk`
+category in both the inventory (unknown provenance,
+known/inferable always 0, extra `files_without_row`) and the
+retention review (row id the file's uploads-relative filename;
+identity the `(category, row_id)` pair). A file is listed exactly
+when its resolved path matches no `uploaded_files.stored_path`
+(absolute as-is, relative resolved against the review's uploads
+dir); a file matching any row — owned, legacy, or inferable — is
+that row's bytes and is never listed. Only top-level regular
+files are enumerated (subdirectories never are: `media/` belongs
+to `media_disk`, `design-systems/` files are design-system
+contracts under their own CRUD); symlinks follow the `media_disk`
+pattern (listed, flagged in the detail; removal unlinks the link
+itself, never the target, and refuses a link escaping the uploads
+dir). The clock is the operator-set review date (`REVIEW_DATE_
+CATEGORIES` gains `uploads_disk`; no dates-file format change, so
+the version stays 1) — no clock is invented from mtime, and a
+record timestamp always wins (vacuous here: no record exists).
+Removal deletes the disk file only, through the existing remove
+discipline (same refusal order, `--confirm`, uploads-dir matching,
+operator-date refusals, audit-first one transaction, unlink after
+commit); there is no DB row to delete and no `NotebookSource` /
+`Message` / `CrawlPage` cleanup applies (the file has no id, and
+those columns hold ids, not paths). No special-casing for
+`devqa.db` (the QA database at the uploads root would be listed
+if present — no exclusion list; the operator judges by filename).
+The exact-18 review set is unchanged for fixtures without such
+files. Tests: `tests/test_legacy_phase4_quarantine.py` (8 new, 40
+passed total) and `tests/test_legacy_ownership_inventory.py`
+(2 new, 6 passed total) — see CODEX_PROGRESS.md.
+
 ## 4. Safety checks and rollback
 
 Before any Phase 2–5 run, on the production installation:
@@ -840,9 +873,11 @@ here; each entry is marked DECIDED with its reasoning.
   with no DB row) — no row to own; orphan design dirs are listed,
   never eligible, never removable (no clock invented — the
   operator-set review-date split, 2026-12-04, covers listed
-  `media_disk` disk files with no record only, giving them an
-  effective `created_at` from an operator-side dates file; plain
-  `uploads/` files with no DB row are not listed at all);
+  `media_disk` disk files with no record, giving them an
+  effective `created_at` from an operator-side dates file, and
+  the plain-uploads listing gap split, 2026-12-04, extends the
+  same mechanism to top-level `uploads/` files with no row,
+  listed as `uploads_disk` with the same clock);
   (4) Chroma orphan chunks after quarantine remove — inert,
   retrieval selects via SQL first.
   Notebook/Artifact/NotebookSource/NotebookNote rows need no claim
@@ -853,8 +888,10 @@ here; each entry is marked DECIDED with its reasoning.
   other accounts' `kind="chat"` sources surviving an HTTP chat
   delete (their rows are owned by their adder — deleting them
   would be cross-account deletion without a gate), orphan design
-  dirs and plain `uploads/` files with no DB row (the former
-  listed but clock-less, the latter not listed at all), and Chroma
+  dirs (listed but clock-less) and plain `uploads/` files with no
+  DB row (now listed as `uploads_disk`, clocked by the operator-set
+  review date, and removable through the normal remove path — see
+  the plain-uploads listing gap split above), and Chroma
   orphan chunks (inert). The other out-of-scope dangling references
   are now decided by the 2026-12-04 stale-pointers split below:
   `CrawlPage.file_id` is cleared on both file-delete paths;
