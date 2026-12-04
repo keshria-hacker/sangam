@@ -66,6 +66,14 @@ rest:
    writer.
 4. Owned content is then strict: preview/download/assets return 403
    for another account.
+5. A real claim is recorded twice, never silent: the row itself and
+   a durable `security_audit` row (action `design.claim`,
+   `run_id` carrying the project id) in the same commit — closed
+   2026-12-04 by the design.claim audit-row split (SG-0094/SG-0147),
+   following the file/chat claim precedent; a no-op re-claim by the
+   current owner and a refused claim by another account write no
+   audit row. The Code Agent write path claims through the same
+   function, so an implicit claim is audited the same way.
 
 Every category below should follow this shape — a nullable owner
 record, a legacy-allowance, an explicit claim, and strict enforcement
@@ -656,8 +664,11 @@ mtime-as-`created_at`), recorded explicitly; owned rows/dirs are
 never removable by this path (cross-account deletion with no
 consent signal). No HTTP endpoint (operator CLI only, per Phase
 4); no change to retention clocks, eligibility, or `--confirm`
-for existing categories; no design.claim audit row (known gap,
-flagged as a follow-up, not expanded here). The exact-18 review
+for existing categories. (The design.claim audit row, flagged as a
+follow-up here, is now closed by the 2026-12-04 design.claim
+audit-row split: `claim_design_project` writes a `security_audit`
+row, action `design.claim`, on a real transition in the same commit
+— see §2.) The exact-18 review
 set is unchanged; the summary assertions move intentionally
 (`design_projects.removable` 0→1, `total_removable` 6→7). Tests:
 `tests/test_legacy_phase4_quarantine.py` (24 passed, 7 new, 8
