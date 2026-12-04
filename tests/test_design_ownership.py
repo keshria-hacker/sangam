@@ -222,7 +222,7 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
         return {"id": "1", "function": {"name": name, "arguments": json.dumps(args)}}
 
     def _llm_for(path, content):
-        async def fake_llm(model_id, messages, tools, db):
+        async def fake_llm(model_id, messages, tools, db, user_id=None):
             tool_msgs = [m for m in messages if m.get("role") == "tool"]
             if not tool_msgs:
                 return _Resp(_Msg({"content": "", "tool_calls": [_tool_call("write_file", {"path": path, "content": content})]}))
@@ -279,7 +279,7 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
 
     monkeypatch.setattr(ca, "_llm_with_tools", _llm_for("designs/proj-agent-owned/index.html", ""))
     # A read by the other account is denied the same way.
-    async def _read_llm(model_id, messages, tools, db):
+    async def _read_llm(model_id, messages, tools, db, user_id=None):
         tool_msgs = [m for m in messages if m.get("role") == "tool"]
         if not tool_msgs:
             return _Resp(_Msg({"content": "", "tool_calls": [_tool_call("read_file", {"path": project_path})]}))

@@ -88,7 +88,7 @@ def _make_notebook(client, h, name="Research"):
 
 
 def _mock_complete(monkeypatch, output):
-    async def fake(db, messages, max_tokens=2000):
+    async def fake(db, messages, max_tokens=2000, user_id=None):
         return output
 
     monkeypatch.setattr(

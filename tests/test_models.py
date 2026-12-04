@@ -158,13 +158,14 @@ class ModelSelectionTests(unittest.TestCase):
             def __init__(self, provider_id, api_key):
                 self.provider_id = provider_id
                 self.api_key = api_key
+                self.user_id = "aaaaaaaaaaaa"
 
         class FakeDB:
             async def execute(self, *a, **k):
                 return FakeResult([FakeKey("openai", "sk-test")])
 
         with patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()):
-            models = asyncio.run(llm.list_models(FakeDB()))
+            models = asyncio.run(llm.list_models(FakeDB(), user_id="aaaaaaaaaaaa"))
 
         openai = [m for m in models if m.provider == "openai"]
         self.assertEqual([m.litellm_id for m in openai], ["openai/gpt-4o"])

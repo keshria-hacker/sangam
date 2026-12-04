@@ -37,8 +37,11 @@ Categories inventoried (all from the Dec 3 audits):
 - ``chats`` / ``messages`` — ownerless chats and the messages in them.
 - ``project_links`` — ``project_files`` / ``project_documents`` /
   ``project_saved_replies`` link rows.
-- ``provider_keys`` — global keys with no owner column at all; counted
-  only, out of migration scope (not user content).
+- ``provider_keys`` — per-account since the 2026-12-04 scoping batch
+  (``user_id`` nullable, PK ``(provider_id, user_id)``); owned rows
+  are ``known``, ``user_id`` NULL rows are legacy ``unknown`` and are
+  never resolved. Legacy keys are NOT listed for removal in
+  quarantine (unchanged policy).
 
 Saved memories live in ChromaDB (``conversation_memories`` collection),
 not in this SQLite database, so they are out of scope here and are
@@ -389,9 +392,17 @@ def _inventory_provider_keys(conn: sqlite3.Connection) -> dict:
     if not _has_table(conn, "provider_keys"):
         return _category(0, 0, 0, 0, notes=["table provider_keys absent"])
     total = _count(conn, "SELECT COUNT(*) FROM provider_keys")
+    if "user_id" not in _columns(conn, "provider_keys"):
+        # Pre-scoping database: every row is unattributed.
+        return _category(
+            total, 0, 0, total,
+            notes=["provider_keys has no owner column; global keys, out of migration scope"],
+        )
+    known = _count(conn, "SELECT COUNT(*) FROM provider_keys WHERE user_id IS NOT NULL")
     return _category(
-        total, 0, 0, total,
-        notes=["provider_keys has no owner column at all; global keys, out of migration scope"],
+        total, known, 0, total - known,
+        notes=["provider_keys are per-account since the 2026-12-04 scoping batch; "
+               "user_id NULL rows are legacy (unattributed, never resolved)"],
     )
 
 

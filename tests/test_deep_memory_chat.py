@@ -143,7 +143,7 @@ async def test_chat_extraction_omits_project_memories(chroma_tmp, monkeypatch):
     await save_memory("Release decision: general process.", chat_id="general-chat", importance=0.8)
     prompts = []
 
-    async def inspect_prompt(_db, messages):
+    async def inspect_prompt(_db, messages, user_id=None):
         prompts.append(messages[-1]["content"])
         return '{"memory":[]}'
 
@@ -167,7 +167,7 @@ async def test_chat_llm_extraction_saves_assistant_fact_with_link(chroma_tmp, mo
          "attributed_to": "assistant", "linked_memory_ids": ["0"]},
     ]})
 
-    async def fake_complete(db, messages, max_tokens=2000):
+    async def fake_complete(db, messages, max_tokens=2000, user_id=None):
         return payload
 
     monkeypatch.setattr(extract_llm_mod, "complete_text", fake_complete)
@@ -189,7 +189,7 @@ async def test_chat_llm_extraction_saves_assistant_fact_with_link(chroma_tmp, mo
 async def test_chat_llm_extraction_unparseable_and_no_model_save_nothing(chroma_tmp, monkeypatch):
     import backend.memory.extract_llm as extract_llm_mod
 
-    async def fake_garbage(db, messages, max_tokens=2000):
+    async def fake_garbage(db, messages, max_tokens=2000, user_id=None):
         return "not json, not a fact, do not store this"
 
     monkeypatch.setattr(extract_llm_mod, "complete_text", fake_garbage)
@@ -200,7 +200,7 @@ async def test_chat_llm_extraction_unparseable_and_no_model_save_nothing(chroma_
     assert result["saved"] == [] and result["facts"] == []
     assert await list_memories(limit=50) == []
 
-    async def fake_none(db, messages, max_tokens=2000):
+    async def fake_none(db, messages, max_tokens=2000, user_id=None):
         return None
 
     monkeypatch.setattr(extract_llm_mod, "complete_text", fake_none)
@@ -222,7 +222,7 @@ async def test_chat_llm_extraction_md5_dedup(chroma_tmp, monkeypatch):
         {"text": "User likes morning runs.", "attributed_to": "user", "linked_memory_ids": []},
     ]})
 
-    async def fake_complete(db, messages, max_tokens=2000):
+    async def fake_complete(db, messages, max_tokens=2000, user_id=None):
         return payload
 
     monkeypatch.setattr(extract_llm_mod, "complete_text", fake_complete)
@@ -244,7 +244,7 @@ async def test_llm_background_wrapper_returns_before_model_finishes(chroma_tmp, 
         {"text": "User prefers concise answers.", "attributed_to": "user", "linked_memory_ids": []},
     ]})
 
-    async def slow_complete(db, messages, max_tokens=2000):
+    async def slow_complete(db, messages, max_tokens=2000, user_id=None):
         await asyncio.sleep(0.3)
         return payload
 

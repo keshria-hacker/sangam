@@ -391,13 +391,14 @@ async def _run_node(
 
         prompt = render_template(config.get("prompt", ""), run_input, node_outputs)
         system = render_template(config.get("system", ""), run_input, node_outputs)
-        model = config.get("model") or await default_model_id(db)
+        model = config.get("model") or await default_model_id(db, user_id=user_id)
         if not model:
             raise WorkflowError("llm node: no model configured")
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         parts: list[str] = []
         async for chunk in stream_completion(model, messages, db,
-                                             temperature=float(config.get("temperature", 0.7))):
+                                             temperature=float(config.get("temperature", 0.7)),
+                                             user_id=user_id):
             parts.append(chunk if isinstance(chunk, str) else (getattr(chunk, "text", None) or ""))
         return "".join(parts)
     if ntype == "agent":
@@ -407,8 +408,8 @@ async def _run_node(
         from .teams.runner import run_team
 
         task = render_template(config.get("task", ""), run_input, node_outputs)
-        model = config.get("model") or await default_model_id(db)
-        result = await run_team(config["team"], task, model, db)
+        model = config.get("model") or await default_model_id(db, user_id=user_id)
+        result = await run_team(config["team"], task, model, db, user_id=user_id)
         return {"team": config["team"], "output": result.output if hasattr(result, "output") else str(result)}
     if ntype == "tool":
         from .tools.builtin import code_map_handler, web_search_handler

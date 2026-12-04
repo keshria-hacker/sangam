@@ -2462,7 +2462,7 @@ async def test_parallel_comparison_uses_distinct_sessions_and_isolates_failures(
     entered = asyncio.Event()
     calls = {}
 
-    async def provider(model_id, messages, db, *, max_tokens):
+    async def provider(model_id, messages, db, *, max_tokens, user_id=None):
         assert messages == [{"role": "user", "content": "Compare the same prompt."}]
         assert max_tokens == 500
         calls[model_id] = db

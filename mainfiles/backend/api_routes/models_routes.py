@@ -8,6 +8,7 @@ from fastapi import Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
+from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
 from ..providers.anthropic import anthropic_chat_capabilities, anthropic_chat_context_window
@@ -57,10 +58,14 @@ def _to_model_info(model) -> ModelInfo:
 
 
 @router.get("/models", response_model=list[ModelInfo])
-async def get_models(response: Response, db: AsyncSession = Depends(get_db)):
+async def get_models(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Get all selectable models from every linked provider."""
     incomplete: set[str] = set()
-    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete)]
+    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user.id)]
     if incomplete:
         response.headers["X-Sangam-Incomplete-Providers"] = ",".join(sorted(incomplete))
     ollama_models = []
@@ -120,9 +125,13 @@ async def get_models(response: Response, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/models/{provider}", response_model=list[ProviderModelEntry])
-async def get_provider_models(provider: str, db: AsyncSession = Depends(get_db)):
+async def get_provider_models(
+    provider: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Get the selectable models that belong to one provider."""
-    entries = [_to_model_info(m) for m in await llm.list_models(db)]
+    entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
     return [
         ProviderModelEntry(id=m.id, name=m.name, provider=m.provider)
         for m in entries

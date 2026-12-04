@@ -86,7 +86,8 @@ def _read_workspace(path: str) -> str | None:
 
 async def run_task_agent(task_id: str, brief: str, model_id: str, db: Any,
                          files: list[str] | None = None,
-                         fresh_context: bool = False) -> TaskAgentResult:
+                         fresh_context: bool = False,
+                         user_id: str | None = None) -> TaskAgentResult:
     """Run a REAL code-agent run for one task. Returns its diff.
 
     fresh_context (fix rounds 4-5): the brief carries no prior-run
@@ -112,6 +113,7 @@ async def run_task_agent(task_id: str, brief: str, model_id: str, db: Any,
                       "any prior run's transcript; work from this brief alone.")
         async for step in run_agent(
             brief, model_id, db,
+            user_id=user_id,
             tool_names=CODE_AGENT_TOOLS,
             system_prompt=CODE_AGENT_SYSTEM,
             max_iterations=12,

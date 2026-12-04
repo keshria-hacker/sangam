@@ -136,7 +136,8 @@ def parse_extraction(raw: str | None) -> dict[str, list]:
 
 
 async def complete_text(
-    db: Any, messages: list[dict], max_tokens: int = 2000
+    db: Any, messages: list[dict], max_tokens: int = 2000,
+    user_id: str | None = None,
 ) -> str | None:
     """One non-streaming completion from the configured default model.
 
@@ -146,12 +147,13 @@ async def complete_text(
     """
     from ..llm import default_model_id, stream_completion
 
-    model_id = await default_model_id(db)
+    model_id = await default_model_id(db, user_id=user_id)
     if not model_id:
         return None
     parts: list[str] = []
     async for chunk in stream_completion(
-        model_id, messages, db, temperature=0.2, max_tokens=max_tokens
+        model_id, messages, db, temperature=0.2, max_tokens=max_tokens,
+        user_id=user_id,
     ):
         text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
         if text:
@@ -182,6 +184,7 @@ async def extract_facts_llm(
                 {"role": "system", "content": EXTRACTION_SYSTEM},
                 {"role": "user", "content": text},
             ],
+            user_id=user_id or None,
         )
     except Exception as exc:  # noqa: BLE001 — extraction must never crash a request
         logger.warning("LLM extraction failed: %s", exc)
@@ -401,6 +404,7 @@ async def extract_chat_memories_llm(
                     {"role": "system", "content": ADDITIVE_EXTRACTION_SYSTEM},
                     {"role": "user", "content": prompt},
                 ],
+                user_id=user_id or None,
             )
     except Exception as exc:  # noqa: BLE001 — extraction must never crash chat
         logger.warning("chat LLM extraction failed: %s", exc)

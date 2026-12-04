@@ -86,7 +86,7 @@ def get_catalog_model(model_id: str) -> ModelInfo | None:
     return None
 
 
-async def load_openrouter_catalog_model(model_id: str, db: Any) -> ModelInfo | None:
+async def load_openrouter_catalog_model(model_id: str, db: Any, user_id: str | None = None) -> ModelInfo | None:
     """Fetch catalog metadata once when a saved or API-selected model first sends a Chat."""
     if not openrouter_catalog_slug(model_id):
         return None
@@ -94,7 +94,7 @@ async def load_openrouter_catalog_model(model_id: str, db: Any) -> ModelInfo | N
         return model
     if model_id in _openrouter_catalog_cache:
         return None  # The last lookup failed recently.
-    if not (api_key := await resolve_api_key("openrouter", db)):
+    if not (api_key := await resolve_api_key("openrouter", db, user_id=user_id)):
         return None
     revision = _catalog_refresh_revision
     model = await fetch_openrouter_catalog_model(model_id, api_key)
@@ -321,7 +321,7 @@ def _ensure_initialized() -> None:
         _init_done = True
 
 
-async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[ModelInfo]:
+async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None) -> list[ModelInfo]:
     """Return all selectable models from all linked providers."""
     global _catalog_models, _catalog_refresh_revision
     _ensure_initialized()
@@ -329,7 +329,7 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[Mo
     revision = _catalog_refresh_revision
     incomplete = incomplete if incomplete is not None else set()
 
-    linked = await list_linked_providers(db)
+    linked = await list_linked_providers(db, user_id=user_id)
 
     async def _fetch_local() -> list[ModelInfo]:
         try:
@@ -346,7 +346,7 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[Mo
 
             return [mock_model_info()] if mock_enabled() else []
         try:
-            api_key = await resolve_api_key(pid, db)
+            api_key = await resolve_api_key(pid, db, user_id=user_id)
             config = registry.get_config(pid)
             if not api_key or not config:
                 return []
@@ -380,13 +380,13 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[Mo
     return models
 
 
-async def list_provider_status(db: Any) -> list[dict[str, Any]]:
+async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return only providers currently reachable with keys."""
     from .model_discovery import _ollama_reachable
 
     _ensure_initialized()
 
-    keys = await get_db_keys(db)
+    keys = await get_db_keys(db, user_id=user_id)
 
     async def probe(pid: str) -> dict[str, str] | None:
         api_key = keys.get(pid) or get_static_env_key(pid)
@@ -434,9 +434,9 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         return False
 
 
-async def default_model_id(db: Any) -> str | None:
+async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
     """Pick first available model (prefers Ollama)."""
-    models = await list_models(db)
+    models = await list_models(db, user_id=user_id)
     return models[0].id if models else None
 
 
@@ -494,6 +494,8 @@ async def stream_completion(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
+    *,
+    user_id: str | None = None,
 ) -> AsyncGenerator[str]:
     """Stream completion from the appropriate provider."""
     _ensure_initialized()
@@ -502,7 +504,7 @@ async def stream_completion(
     provider_id, litellm_id = _resolve_model(model_id)
 
     # Get API key
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
 
     # Get provider class
     provider_class = registry.get_provider_class(provider_id)
@@ -592,6 +594,7 @@ async def stream_response_events(
     message_id: str | None = None,
     request_id: str | None = None,
     *,
+    user_id: str | None = None,
     sampling: dict[str, float | int] | None = None,
     allow_tools: bool = True,
     tool_names: list[str] | None = None,
@@ -602,7 +605,7 @@ async def stream_response_events(
     """Stream canonical Sangam response events with tool execution support."""
     _ensure_initialized()
     provider_id, litellm_id = _resolve_model(model_id)
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
     provider_class = registry.get_provider_class(provider_id)
     if not provider_class:
         from .litellm_fallback import LiteLLMProvider
@@ -653,7 +656,7 @@ async def stream_response_events(
             pass
     if model_info is None and needs_tool_discovery:
         # Fallback: full cross-provider listing (slow, but complete).
-        models = await list_models(db)
+        models = await list_models(db, user_id=user_id)
         for m in models:
             if m.id == model_id:
                 model_info = m

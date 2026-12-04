@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import get_current_user
 from ..config import settings
 from ..feature_flags import is_enabled
 from ..database import get_db
@@ -65,10 +66,10 @@ class GradeIn(BaseModel):
     model: str | None = None
 
 
-async def _model_id(model: str | None, db: AsyncSession) -> str:
+async def _model_id(model: str | None, db: AsyncSession, user_id: str | None = None) -> str:
     from ..llm import default_model_id
 
-    model_id = model or await default_model_id(db)
+    model_id = model or await default_model_id(db, user_id=user_id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available.")
     return model_id
@@ -79,12 +80,13 @@ async def create_lesson(
     payload: LessonIn,
     request: Request,
     db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """Teacher agent produces a structured lesson on the topic."""
     _require_learn()
     try:
         lesson = await start_lesson(
-            payload.topic, await _model_id(payload.model, db), db,
+            payload.topic, await _model_id(payload.model, db, user_id=user.id), db,
             outline=[section.model_dump() for section in payload.outline],
         )
     except LearnError as exc:
@@ -96,13 +98,17 @@ async def create_lesson(
 
 
 @router.post("/learn/feedback")
-async def answer_feedback(payload: FeedbackIn, db: AsyncSession = Depends(get_db)):
+async def answer_feedback(
+    payload: FeedbackIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Tutor agent gives Socratic feedback on the learner's answer."""
     _require_learn()
     try:
         fb = await tutor_feedback(
             payload.topic, payload.lesson, payload.answer,
-            await _model_id(payload.model, db), db,
+            await _model_id(payload.model, db, user_id=user.id), db,
         )
     except LearnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -110,12 +116,16 @@ async def answer_feedback(payload: FeedbackIn, db: AsyncSession = Depends(get_db
 
 
 @router.post("/learn/outline")
-async def create_outline(payload: OutlineIn, db: AsyncSession = Depends(get_db)):
+async def create_outline(
+    payload: OutlineIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Generate an editable lesson outline from a topic."""
     _require_learn()
     from ..llm import stream_completion
 
-    model_id = await _model_id(payload.model, db)
+    model_id = await _model_id(payload.model, db, user_id=user.id)
     prompt = f"""Create a structured lesson outline for the topic: {payload.topic}
 
 Return a JSON array of sections, each with:
@@ -135,6 +145,7 @@ Return ONLY the JSON array, no other text."""
             db,
             max_tokens=2000,
             temperature=0.7,
+            user_id=user.id,
         ):
             text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
             if text:
@@ -154,12 +165,16 @@ Return ONLY the JSON array, no other text."""
 
 
 @router.post("/learn/quiz")
-async def create_quiz(payload: QuizIn, db: AsyncSession = Depends(get_db)):
+async def create_quiz(
+    payload: QuizIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Generate a quiz from a lesson."""
     _require_learn()
     from ..llm import stream_completion
 
-    model_id = await _model_id(payload.model, db)
+    model_id = await _model_id(payload.model, db, user_id=user.id)
     prompt = f"""Based on this lesson about "{payload.topic}", create {payload.num_questions} quiz questions.
 
 Lesson:
@@ -180,6 +195,7 @@ Return ONLY the JSON array, no other text."""
             db,
             max_tokens=2000,
             temperature=0.7,
+            user_id=user.id,
         ):
             text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
             if text:

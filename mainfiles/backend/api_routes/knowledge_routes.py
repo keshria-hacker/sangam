@@ -61,6 +61,7 @@ def rewrite_query(query: str) -> str:
 
 async def llm_grade_evidence(
     db: AsyncSession, query: str, results: list[dict],
+    user_id: str | None = None,
 ) -> float | None:
     """LLM grade behind a flag: asks the model for one number in
     [0, 1] rating the evidence for the query. Returns None when no
@@ -80,6 +81,7 @@ async def llm_grade_evidence(
               "content": (f"Rate how well these excerpts answer the query "
                           f"'{query}' with a single number from 0 to 1 "
                           f"and nothing else.\n\n{excerpts}")}],
+            user_id=user_id,
             max_tokens=50,
         )
     except Exception:  # noqa: BLE001 — grade failure keeps deterministic grade
@@ -207,7 +209,7 @@ async def retrieve_knowledge(
     results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
     grade, top_score = grade_results(results, threshold=grade_threshold)
     if llm_grade and results:
-        llm_score = await llm_grade_evidence(db, q, results)
+        llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
         if llm_score is not None:
             top_score = llm_score
             grade = "strong" if llm_score >= grade_threshold else "weak"

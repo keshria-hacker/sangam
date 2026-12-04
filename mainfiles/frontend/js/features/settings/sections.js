@@ -59,7 +59,11 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     const pid = k.provider_id;
     const color = PROVIDER_COLORS[pid] || '#9AA1AC';
     const linked = Boolean(k.linked);
-    const state = linked ? (k.masked_key || 'Linked') : 'Not linked';
+    // A legacy row is a pre-scoping key nobody owns: it is never
+    // resolved and never masked — the viewer re-enters a key to use
+    // the provider. Refresh is hidden: there is no key to refresh with.
+    const legacy = Boolean(k.legacy);
+    const state = legacy ? 'Legacy key — re-enter to use' : (linked ? (k.masked_key || 'Linked') : 'Not linked');
     return `
       <div class="provider-status-row" data-provider="${escapeHtml(pid)}">
         <span class="provider-dot" style="--dot-color:${color}"></span>
@@ -71,7 +75,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
           <i class="fa-solid ${linked ? 'fa-pen' : 'fa-check'}"></i>
         </button>
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash"></i></button>` : ''}
-        ${linked ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
       </div>`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {

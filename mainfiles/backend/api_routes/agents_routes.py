@@ -166,7 +166,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
     if not task:
         raise HTTPException(status_code=422, detail="Task is required")
 
-    model_id = agent.model_id or await llm.default_model_id(db)
+    model_id = agent.model_id or await llm.default_model_id(db, user_id=current_user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available")
     try:
@@ -190,6 +190,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
         latest_usage: dict = {}
         kwargs["on_usage_detail"] = lambda snap: latest_usage.update(snap)
         async for step in run_agent(task, model_id, db,
+                                    user_id=current_user.id,
                                     tool_names=tool_names,
                                     max_iterations=max_steps,
                                     **kwargs):

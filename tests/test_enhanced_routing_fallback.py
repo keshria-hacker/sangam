@@ -114,7 +114,7 @@ def _patch_common(monkeypatch, *, enabled=True, api_keys=None,
                         lambda model_id: ("orig-provider", "orig::test-model"))
     keys = {"orig-provider": "fake-key", **(api_keys or {})}
 
-    async def fake_resolve_api_key(provider_id, db):
+    async def fake_resolve_api_key(provider_id, db, user_id=None):
         return keys.get(provider_id)
 
     monkeypatch.setattr(integration, "resolve_api_key", fake_resolve_api_key)
@@ -124,7 +124,7 @@ def _patch_common(monkeypatch, *, enabled=True, api_keys=None,
 
     monkeypatch.setattr(integration, "analyze_request", fake_analyze_request)
 
-    async def fake_available(model_id, db):
+    async def fake_available(model_id, db, user_id=None):
         return [("orig-provider", DUMMY_CONFIG, False)]
 
     monkeypatch.setattr(integration, "_get_available_providers_for_model",

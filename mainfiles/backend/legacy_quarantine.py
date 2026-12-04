@@ -592,8 +592,10 @@ def compute_review(db_path: str | Path, *, retention_days: int,
                 "project_files / project_documents / project_saved_replies "
                 "link rows are counted, not listed: they have no timestamp "
                 "and no independent removal (they go with their file, "
-                "chat, or project). provider_keys are global keys, out of "
-                "migration scope.",
+                "chat, or project). provider_keys are per-account since "
+                "the 2026-12-04 scoping batch (owned rows are known, "
+                "legacy rows unknown) and are never listed for removal "
+                "here.",
                 "A blob with a chat_generated_media_ownership row is never "
                 "listed: it has a recorded owner and is no longer "
                 "legacy-readable, even if its referencing chats are "

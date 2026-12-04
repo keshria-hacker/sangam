@@ -88,7 +88,7 @@ async def test_run_agent_tool_loop(monkeypatch):
 
     calls = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         n = len(calls)
         calls.append(1)
         if n == 0:
@@ -120,7 +120,7 @@ async def test_run_agent_tool_loop(monkeypatch):
 async def test_run_agent_llm_error(monkeypatch):
     import backend.code_agent as ca
 
-    async def boom(model_id, messages, tools, db):
+    async def boom(model_id, messages, tools, db, user_id=None):
         raise RuntimeError("no key")
     monkeypatch.setattr(ca, "_llm_with_tools", boom)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
@@ -134,7 +134,7 @@ async def test_run_agent_llm_error(monkeypatch):
 async def test_run_agent_max_iterations(monkeypatch):
     import backend.code_agent as ca
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         return _FakeResp(_FakeMsg({
             "content": "",
             "tool_calls": [{"id": "1", "function": {"name": "web_search", "arguments": "{}"}}],

@@ -21,12 +21,25 @@ from .common import logger, router
 
 
 @router.get("/settings/providers", response_model=list[ProviderKeyOut])
-async def list_provider_keys(db: AsyncSession = Depends(get_db)):
+async def list_provider_keys(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Return ALL known providers with their key status and human-readable
     label. Unlike /api/providers (which only shows linked providers), this
     endpoint is used by the Settings UI to let users manage keys for any
-    provider — linked or not."""
-    db_keys = await llm.get_db_keys(db)
+    provider — linked or not.
+
+    Per-account (SG-0094 / SG-0147): a caller sees only their own keys
+    (masked) plus legacy presence — a legacy row is reported as
+    ``legacy=True`` with NO masked fragment, since the viewer does not
+    own that key and it is never resolved for them.
+    """
+    from ..provider_keys import list_provider_key_rows
+
+    db_keys = await llm.get_db_keys(db, user_id=user.id)
+    rows = await list_provider_key_rows(db, user.id)
+    legacy_ids = {row.provider_id for row in rows if row.user_id is None}
     out = []
     for pid, meta in llm.list_providers_static().items():
         if meta["local"]:
@@ -35,6 +48,8 @@ async def list_provider_keys(db: AsyncSession = Depends(get_db)):
         if db_key:
             masked = f"{db_key[:6]}···{db_key[-4:]}" if len(db_key) > 10 else "···"
             out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key=masked))
+        elif pid in legacy_ids:
+            out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key=None, legacy=True))
         elif meta["env_key_set"]:
             out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key="(from .env)"))
         else:
@@ -43,8 +58,20 @@ async def list_provider_keys(db: AsyncSession = Depends(get_db)):
 
 
 @router.put("/settings/providers/{provider_id}/key", response_model=ProviderKeyOut)
-async def set_provider_key(provider_id: str, payload: ProviderKeyIn, db: AsyncSession = Depends(get_db)):
-    """Link a provider API key from the Settings UI (stored encrypted)."""
+async def set_provider_key(
+    provider_id: str, payload: ProviderKeyIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Link a provider API key from the Settings UI (stored encrypted).
+
+    Per-account: the key is stored as the caller's own row. Another
+    account's row is never overwritten, and a legacy row is left in
+    place — re-entry creates an owned row, it does not silently
+    re-assign the legacy one. Writes a ``provider_key.set`` audit row.
+    """
+    from ..provider_keys import audit_provider_key, get_owned_provider_key_row, mask_key
+
     static = llm.list_providers_static()
     if provider_id not in static:
         raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
@@ -55,32 +82,60 @@ async def set_provider_key(provider_id: str, payload: ProviderKeyIn, db: AsyncSe
     if not api_key:
         raise HTTPException(status_code=422, detail="API key cannot be blank")
 
-    existing = await db.get(ProviderKey, provider_id)
+    existing = await get_owned_provider_key_row(db, provider_id, user.id)
     if existing:
         existing.api_key = api_key
     else:
-        db.add(ProviderKey(provider_id=provider_id, api_key=api_key))
+        db.add(ProviderKey(provider_id=provider_id, user_id=user.id, api_key=api_key))
+    audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
     await db.commit()
 
-    key = api_key
-    masked = f"{key[:6]}···{key[-4:]}" if len(key) > 10 else "···"
-    return ProviderKeyOut(provider_id=provider_id, label=static[provider_id]["label"], linked=True, masked_key=masked)
+    return ProviderKeyOut(provider_id=provider_id, label=static[provider_id]["label"], linked=True, masked_key=mask_key(api_key))
 
 
 @router.delete("/settings/providers/{provider_id}/key", status_code=204)
-async def delete_provider_key(provider_id: str, db: AsyncSession = Depends(get_db)):
-    """Unlink a stored provider API key."""
+async def delete_provider_key(
+    provider_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Unlink a stored provider API key.
+
+    Per-account: deletes the caller's own row; when the caller owns no
+    row, deletes the legacy (ownerless) row, which any authenticated
+    account may remove. Another account's row is never touched.
+    Writes a ``provider_key.delete`` audit row only when a row was
+    actually deleted.
+    """
+    from ..provider_keys import (
+        audit_provider_key,
+        delete_provider_key_row,
+        get_legacy_provider_key_row,
+        get_owned_provider_key_row,
+    )
+
     static = llm.list_providers_static()
     if provider_id not in static:
         raise HTTPException(status_code=404, detail="Provider not found")
-    existing = await db.get(ProviderKey, provider_id)
+    existing = await get_owned_provider_key_row(db, provider_id, user.id)
+    if existing is None:
+        existing = await get_legacy_provider_key_row(db, provider_id)
     if existing:
-        await db.delete(existing)
+        # Core DELETE via the helper (ORM delete cannot delete a
+        # legacy row whose PK column is NULL); expunge the loaded
+        # instance so the session cannot resurrect it.
+        db.expunge(existing)
+        await delete_provider_key_row(db, provider_id, existing.user_id)
+        audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=provider_id)
         await db.commit()
 
 
 @router.get("/settings/providers/{provider_id}/models/refresh", response_model=RefreshModelsOut)
-async def refresh_provider_models(provider_id: str, db: AsyncSession = Depends(get_db)):
+async def refresh_provider_models(
+    provider_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Live-fetch the full model catalogue for a linked provider.
 
     Queries the provider's model listing endpoint (e.g. ``/v1/models``) and
@@ -94,7 +149,7 @@ async def refresh_provider_models(provider_id: str, db: AsyncSession = Depends(g
     if config.local:
         raise HTTPException(status_code=400, detail="Local runtimes don't support model listing")
 
-    api_key = await llm.resolve_api_key(provider_id, db)
+    api_key = await llm.resolve_api_key(provider_id, db, user_id=user.id)
     if api_key is None:
         raise HTTPException(status_code=400, detail="No API key linked")
 
@@ -181,9 +236,12 @@ async def app_version():
 
 
 @router.get("/providers", response_model=list[ProviderStatus])
-async def get_providers(db: AsyncSession = Depends(get_db)):
+async def get_providers(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Return providers that are currently reachable (key linked + endpoint up)."""
-    return await llm.list_provider_status(db)
+    return await llm.list_provider_status(db, user_id=user.id)
 
 
 # --- Phase 6.4d: fallback chain status ---

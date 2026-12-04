@@ -51,7 +51,7 @@ def test_knowledge_endpoints_registered():
 async def test_approval_approve(monkeypatch):
     import backend.code_agent as ca
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         # First call: request write_file. Second: done.
         if len([m for m in messages if m.get("role") == "tool"]) == 0:
             class M(dict):
@@ -97,7 +97,7 @@ async def test_approval_approve(monkeypatch):
 async def test_approval_deny(monkeypatch):
     import backend.code_agent as ca
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         if len([m for m in messages if m.get("role") == "tool"]) == 0:
             class M(dict):
                 def get(self, k, d=None): return super().get(k, d)

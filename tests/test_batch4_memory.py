@@ -77,7 +77,7 @@ def _auth_headers(client):
 
 
 def _mock_complete(monkeypatch, output):
-    async def fake(db, messages, max_tokens=2000):
+    async def fake(db, messages, max_tokens=2000, user_id=None):
         return output
     monkeypatch.setattr("backend.memory.extract_llm.complete_text", fake)
 

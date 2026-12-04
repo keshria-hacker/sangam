@@ -55,7 +55,7 @@ async def execute_automation(auto: Any, db: Any) -> dict:
         task = config.get("task", "")
         model_id = config.get("model", "")
         steps = []
-        async for step in run_agent(task, model_id, db, max_iterations=5):
+        async for step in run_agent(task, model_id, db, user_id=getattr(auto, "user_id", None), max_iterations=5):
             steps.append({"kind": step.kind, "content": step.content[:500]})
         auto.last_run = datetime.now(UTC)
         auto.next_run = parse_schedule(auto.trigger)

@@ -71,16 +71,16 @@ def _contained(path: str | Path) -> Path:
     return cand
 
 
-async def _completer(db: Any, model: str | None):
+async def _completer(db: Any, model: str | None, user_id: str | None = None):
     from ..llm import default_model_id, stream_completion
 
-    model_id = model or await default_model_id(db)
+    model_id = model or await default_model_id(db, user_id=user_id)
     if not model_id:
         raise HTTPException(422, "No model configured.")
 
     async def complete(messages: list[dict[str, str]]) -> str:
         parts: list[str] = []
-        async for chunk in stream_completion(model_id, messages, db, temperature=0.7):
+        async for chunk in stream_completion(model_id, messages, db, temperature=0.7, user_id=user_id):
             parts.append(chunk if isinstance(chunk, str) else (getattr(chunk, "text", None) or ""))
         return "".join(parts)
 
@@ -160,7 +160,7 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
         # Domain seat locked BEFORE any analysis (council STEP 0); an
         # explicit domain_seat wins, otherwise lock from the question.
         domain_seat = payload.domain_seat or lock_domain_seat(payload.question, lenses)
-        result = await deliberate(payload.question, lenses, await _completer(db, payload.model),
+        result = await deliberate(payload.question, lenses, await _completer(db, payload.model, user_id=user.id),
                                   domain_seat=domain_seat, chairman=payload.chairman,
                                   profile=panel_name)
     except ValueError as exc:
@@ -213,7 +213,8 @@ class DebateRunIn(BaseModel):
     cost_per_call_usd: float = 0.0
 
 
-async def _run_debate_job(job_id: str, payload: DebateRunIn, stop: threading.Event) -> None:
+async def _run_debate_job(job_id: str, payload: DebateRunIn, stop: threading.Event,
+                          user_id: str | None = None) -> None:
     from ..database import AsyncSessionLocal
     from ..persona_registry import load_personas
     from ..teams.debate import run_debate
@@ -235,7 +236,7 @@ async def _run_debate_job(job_id: str, payload: DebateRunIn, stop: threading.Eve
             selected.append(SimpleNamespace(slug=p.id, name=p.name,
                                             system_prompt=p.body or p.description))
         async with AsyncSessionLocal() as db:
-            completer = await _completer(db, payload.model)
+            completer = await _completer(db, payload.model, user_id=user_id)
             result = await run_debate(payload.topic, selected, payload.rounds, completer,
                                       coordinator_prompt=(
                                           "You are the debate coordinator. Synthesize the "
@@ -267,7 +268,7 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
     job_id = f"deb-{uuid.uuid4().hex[:12]}"
     stop = threading.Event()
     _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop}
-    asyncio.create_task(_run_debate_job(job_id, payload, stop))
+    asyncio.create_task(_run_debate_job(job_id, payload, stop, user_id=user.id))
     return {"job_id": job_id, "status": "running",
             "estimate": estimate_debate_cost(len(payload.persona_ids), payload.rounds,
                                              payload.cost_per_call_usd).to_dict()}

@@ -207,7 +207,7 @@ async def chat_stream(  # noqa: PLR0912
     # is much better than failing mid-stream after the chat has been created.
     model_info = get_catalog_model(payload.model)
     if model_info is None and payload.model.startswith("openrouter::"):
-        model_info = await load_openrouter_catalog_model(payload.model, db)
+        model_info = await load_openrouter_catalog_model(payload.model, db, user_id=current_user.id)
     model_info = model_info or llm._resolve_model(payload.model)
     if model_info is None:
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
@@ -1042,6 +1042,7 @@ async def chat_stream(  # noqa: PLR0912
                     model_id=payload.model,
                     messages=provider_messages,
                     db=stream_db,
+                    user_id=current_user.id,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     reasoning_effort=reasoning_effort,

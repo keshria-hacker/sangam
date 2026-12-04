@@ -433,6 +433,7 @@ async def _run_default_transforms(
                 [{"role": "user",
                   "content": f"{transform.prompt}\n\n--- SOURCE ---\n{full_text[:12000]}"}],
                 max_tokens=2000,
+                user_id=notebook.user_id,
             )
         except Exception:  # noqa: BLE001 — one bad transform skips
             continue
@@ -1071,6 +1072,7 @@ async def run_notebook_transform(
             [{"role": "user",
               "content": f"{payload.prompt}\n\n--- SOURCES ---\n{context}"}],
             max_tokens=4000,
+            user_id=user.id,
         )
     except Exception as exc:  # noqa: BLE001 — provider failure is a 503
         raise HTTPException(

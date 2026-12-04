@@ -231,7 +231,7 @@ async def test_knowledge_search_and_preview_read_visible_stored_memories(auth_cl
     rooms = (await auth_client.get("/api/memory/rooms")).json()["rooms"]
     assert rooms[0]["total"] == len(visible)
 
-    async def reflect(_db, messages, *, max_tokens):
+    async def reflect(_db, messages, *, max_tokens, user_id=None):
         context = messages[-1]["content"]
         assert records[1].content in context
         assert all(record.content not in context for record in records if record.id != "memory-owner")

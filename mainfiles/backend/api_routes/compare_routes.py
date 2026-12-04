@@ -57,6 +57,7 @@ async def compare_models(
                 async for chunk in stream_completion(
                     model_id, [{"role": "user", "content": payload.prompt}], db,
                     max_tokens=payload.max_tokens,
+                    user_id=user.id,
                 ):
                     text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                     if text:
@@ -103,6 +104,7 @@ async def compare_models_stream(
                     async for chunk in stream_completion(
                         model_id, [{"role": "user", "content": payload.prompt}], db,
                         max_tokens=payload.max_tokens,
+                        user_id=user.id,
                     ):
                         text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                         if text:

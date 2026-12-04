@@ -140,14 +140,20 @@ def create_app() -> FastAPI:
         try:
             from .database import AsyncSessionLocal
             from .models import ProviderKey
+            from .provider_keys import delete_provider_key_row, get_legacy_provider_key_row
             async with AsyncSessionLocal() as _s:
-                row = await _s.get(ProviderKey, "omniroute")
+                row = await get_legacy_provider_key_row(_s, "omniroute")
                 if row is not None:
                     _enc = row.api_key_encrypted
-                    await _s.delete(row)
+                    _s.expunge(row)
+                    # Core DELETE: ORM delete cannot delete a legacy row
+                    # whose PK column (user_id) is NULL.
+                    await delete_provider_key_row(_s, "omniroute", None)
                     await _s.flush()
-                    if await _s.get(ProviderKey, "gateway") is None:
-                        _s.add(ProviderKey(provider_id="gateway", api_key_encrypted=_enc))
+                    # Preserve the legacy (ownerless) state: the moved
+                    # key stays unattributed, never guessed-owned.
+                    if await get_legacy_provider_key_row(_s, "gateway") is None:
+                        _s.add(ProviderKey(provider_id="gateway", user_id=None, api_key_encrypted=_enc))
                     await _s.commit()
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"Gateway key migration skipped: {exc}")

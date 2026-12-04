@@ -202,7 +202,7 @@ async def test_debate_stop_control_ends_a_running_debate(tmp_path, monkeypatch):
             if csrf:
                 client.headers["X-CSRF-Token"] = csrf
 
-            async def slow_completer(db, model):
+            async def slow_completer(db, model, user_id=None):
                 async def complete(messages):
                     await asyncio.sleep(0.5)
                     return "reply"

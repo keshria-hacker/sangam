@@ -294,10 +294,23 @@ class UploadedFile(Base):
 
 
 class ProviderKey(Base):
-    """API keys added from the Settings UI at runtime. Encrypted at rest."""
+    """API keys added from the Settings UI at runtime. Encrypted at rest.
+
+    Per-account since the provider_keys scoping batch (SG-0094 /
+    SG-0147): ``user_id`` is the owning account, NULL for legacy
+    (pre-scoping) rows, which are unattributed and never resolved —
+    see ``backend/provider_keys.py``. The primary key is
+    ``(provider_id, user_id)`` so each account holds at most one key
+    per provider. SQLite treats NULLs in a composite key as distinct,
+    so the single legacy row per provider is a code-level invariant
+    (``provider_keys.py`` / the PUT route), not a DB constraint.
+    """
     __tablename__ = "provider_keys"
 
     provider_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, nullable=True
+    )
     api_key_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)

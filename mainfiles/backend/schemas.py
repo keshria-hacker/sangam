@@ -281,6 +281,10 @@ class ProviderKeyOut(BaseModel):
     label: str = ""
     linked: bool
     masked_key: str | None = None   # e.g. "sk-ant-...9f2a"
+    # True when a legacy (ownerless, pre-scoping) row exists for this
+    # provider and the caller owns no key for it. The legacy key is
+    # never resolved and never masked — the UI shows "re-enter to use".
+    legacy: bool = False
 
 
 class ModelInfo(BaseModel):

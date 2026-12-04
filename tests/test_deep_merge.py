@@ -129,7 +129,7 @@ def test_reflect_read_only_with_mocked_model(client, monkeypatch):
                           "kind": "semantic", "importance": 0.9}, headers=h)
     assert r.status_code == 201, r.text
 
-    async def fake(db, messages, max_tokens=2000):
+    async def fake(db, messages, max_tokens=2000, user_id=None):
         return json.dumps({
             "observations": [{"text": "User prefers concise answers.",
                               "evidence": ["whatever-id"]}],
