@@ -160,6 +160,48 @@ def verify_code_document_action(page):
     print('PASS: fenced Chat code reopens the same document after reload and keeps the draft through save failure and retry', flush=True)
 
 
+def verify_chat_escalation_suggestions(page):
+    """SG-0469/SG-0481/SG-0470/SG-0485: the server's capability decision
+    surfaces in Chat as a one-tap chip — code requests offer "Open in
+    Code Agent" (prefilled task, run starts), document requests offer
+    "Open as artifact" (saved document opens in Documents), plain Q&A
+    offers no chip."""
+    composer = page.locator('#messageInput')
+    reply = page.locator('#messages .msg.assistant')
+    composer.fill('Write a Python function to sort a list')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    code_chip = reply.get_by_role('button', name='Open this request in the Code Agent')
+    expect(code_chip).to_be_visible()
+    code_chip.click()
+    expect(page.locator('#caTask')).to_have_value('Write a Python function to sort a list')
+    page.locator('#caRun').click()
+    expect(page.locator('#caLog')).not_to_contain_text('Nothing runs until you press Run', timeout=10000)
+    # No Stop click: with the mock provider the run finishes before a
+    # click can land, and the cleared log already proves the run started.
+    print('PASS: coding request offers Open in Code Agent, prefills the task, and starts a run', flush=True)
+    page.locator('#mainTab').click()
+    page.locator('#newChatBtn').click()
+    composer.fill('Write a project status report')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    artifact_chip = reply.get_by_role('button', name='Save this reply as a document artifact')
+    expect(artifact_chip).to_be_visible()
+    with page.expect_response(lambda response: response.url.endswith('/document')
+                              and response.request.method == 'POST') as saved:
+        artifact_chip.click()
+    assert saved.value.status == 200
+    expect(page.locator('[role="tabpanel"]:visible')).to_contain_text('Smoke test reply')
+    print('PASS: document request offers Open as artifact and opens the saved reply in Documents', flush=True)
+    page.locator('#mainTab').click()
+    page.locator('#newChatBtn').click()
+    composer.fill('What is the capital of France?')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(reply.locator('.chat-suggestion')).to_have_count(0)
+    print('PASS: plain Q&A offers no escalation chip', flush=True)
+
+
 def verify_hosted_media_replies(page):
     composer_image = page.locator('#messageInput')
     generated_reply = page.locator('#messages .msg.assistant')
@@ -816,6 +858,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if code_only:
                 verify_code_document_action(page)
+                verify_chat_escalation_suggestions(page)
                 assert not page_errors, page_errors
                 return
             if media_only:
@@ -4710,6 +4753,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert page.evaluate("Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
             page.locator('#tabAdd').click()
             verify_code_document_action(page)
+            verify_chat_escalation_suggestions(page)
             composer.fill('')
             page.locator('#newChatBtn').click()
             composer.fill('')

@@ -879,6 +879,357 @@ class TestProviderInit(unittest.TestCase):
         self.assertTrue(True)
 
 
+class ProviderAdapterLocalPathTests(unittest.IsolatedAsyncioTestCase):
+    """December 5 P1 batch (SG-0431/0435/0436/0440/0439/0442): the
+    registry-only adapters gain chat-boundary coverage. Every test uses
+    fake keys/models and mocked transports only — live account acceptance
+    stays BLOCKED in each row's decision text."""
+
+    async def test_openai_non_profile_model_uses_litellm_fallthrough(self):
+        """SG-0431: gpt-4o-mini has no openai_chat_profile, so the native
+        SDK branch is skipped and litellm.acompletion carries the call."""
+        from types import SimpleNamespace
+
+        from backend.providers.openai_compatible import OpenAIProvider
+
+        tools = [{"type": "function", "function": {"name": "calculator", "parameters": {}}}]
+
+        async def fake_stream(*args, **kwargs):
+            yield SimpleNamespace(choices=[SimpleNamespace(
+                delta=SimpleNamespace(content="Reply", reasoning_content=None, tool_calls=None),
+                finish_reason=None,
+            )], usage=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(
+                delta=SimpleNamespace(content=None, reasoning_content=None, tool_calls=[
+                    SimpleNamespace(index=0, id="call-1", type="function", function=SimpleNamespace(
+                        name="calculator", arguments='{"expression": "6*7"}',
+                    )),
+                ]),
+                finish_reason="tool_calls",
+            )], usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15})
+
+        provider = OpenAIProvider(_make_registry_openai_config(), "fixture")
+        with patch("litellm.acompletion", return_value=fake_stream()) as completion:
+            chunks = [chunk async for chunk in provider.stream_completion(
+                "openai/gpt-4o-mini", [{"role": "user", "content": "What is 6 times 7?"}],
+                temperature=0, max_tokens=512, reasoning_effort="high",
+                api_key="fixture", tools=tools, include_metadata=True,
+            )]
+        sent = completion.call_args.kwargs
+        self.assertEqual(sent["model"], "openai/gpt-4o-mini")
+        self.assertEqual(sent["temperature"], 0)
+        self.assertEqual(sent["max_tokens"], 512)
+        self.assertEqual(sent["tools"], tools)
+        self.assertEqual(sent["reasoning_effort"], "high")
+        self.assertEqual(sent["api_base"], "https://api.openai.com/v1")
+        self.assertEqual(sent["api_key"], "fixture")
+        self.assertTrue(sent["stream"])
+        self.assertEqual(chunks[0].text, "Reply")
+        self.assertEqual(chunks[1].tool_calls[0]["function"]["name"], "calculator")
+        self.assertTrue(chunks[1].terminal)
+        self.assertEqual(chunks[1].usage.input_tokens, 10)
+        self.assertEqual(chunks[1].usage.output_tokens, 5)
+
+    async def test_openai_litellm_fallthrough_omits_none_temperature_and_propagates_errors(self):
+        """SG-0431: temperature None is omitted (never sent as null) and a
+        LiteLLM failure surfaces instead of an empty reply."""
+        from backend.providers.openai_compatible import OpenAIProvider
+
+        async def empty_stream(*args, **kwargs):
+            if False:
+                yield None
+
+        provider = OpenAIProvider(_make_registry_openai_config(), "fixture")
+        with patch("litellm.acompletion", return_value=empty_stream()) as completion:
+            chunks = [chunk async for chunk in provider.stream_completion(
+                "openai/gpt-4o-mini", [{"role": "user", "content": "Hi"}], temperature=None, api_key="fixture",
+            )]
+        self.assertEqual(chunks, [])
+        self.assertNotIn("temperature", completion.call_args.kwargs)
+        with patch("litellm.acompletion", side_effect=RuntimeError("fixture provider failure")):
+            with self.assertRaises(RuntimeError):
+                async for _ in provider.stream_completion(
+                    "openai/gpt-4o-mini", [{"role": "user", "content": "Hi"}], api_key="fixture",
+                ):
+                    pass
+
+    async def test_groq_gpt_oss_native_path(self):
+        """SG-0435: GPT-OSS models use the native AsyncOpenAI path with the
+        published controls; reasoning is suppressed and x_groq usage kept."""
+        from openai import AsyncOpenAI
+
+        from backend.providers.groq_models import GROQ_GPT_OSS_OUTPUT_LIMIT
+        from backend.providers.openai_compatible import GroqProvider
+
+        requests = []
+
+        def respond(request):
+            self.assertEqual(str(request.url), "https://api.groq.com/openai/v1/chat/completions")
+            self.assertEqual(request.headers["Authorization"], "Bearer fixture")
+            body = json.loads(request.content)
+            requests.append(body)
+            chunks = [
+                {"id": "fixture", "object": "chat.completion.chunk", "created": 0, "model": body["model"],
+                 "choices": [{"index": 0, "delta": {"reasoning_content": "Hidden", "content": "Reply"},
+                              "finish_reason": None}]},
+                {"id": "fixture", "object": "chat.completion.chunk", "created": 0, "model": body["model"],
+                 "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                 "x_groq": {"usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}}},
+            ]
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  text="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+                                  + "data: [DONE]\n\n")
+
+        config = _make_registry_groq_config()
+        provider = GroqProvider(config, "fixture")
+        transport = httpx.MockTransport(respond)
+        with patch("backend.providers.openai_compatible.AsyncOpenAI", side_effect=lambda **kwargs: AsyncOpenAI(
+            http_client=httpx.AsyncClient(transport=transport), **kwargs,
+        )):
+            chunks = [chunk async for chunk in provider.stream_completion(
+                "groq/openai/gpt-oss-20b", [{"role": "user", "content": "Hello"}],
+                temperature=0.5, max_tokens=1024, reasoning_effort="medium",
+                api_key="fixture", sampling={"top_p": 0.8},
+            )]
+        body = requests[0]
+        self.assertEqual(body["model"], "openai/gpt-oss-20b")
+        # The SDK flattens extra_body into the top-level request body.
+        self.assertIs(body["include_reasoning"], False)
+        self.assertEqual(body["reasoning_effort"], "medium")
+        self.assertEqual(body["temperature"], 0.5)
+        self.assertEqual(body["max_completion_tokens"], 1024)
+        self.assertEqual(body["top_p"], 0.8)
+        self.assertEqual(body["tool_choice"], "none")
+        self.assertEqual([chunk.text for chunk in chunks if chunk.text], ["Reply"])
+        self.assertTrue(all(chunk.reasoning is None for chunk in chunks))
+        terminal = [chunk for chunk in chunks if chunk.terminal]
+        self.assertEqual(len(terminal), 1)
+        self.assertEqual(terminal[0].usage.input_tokens, 7)
+        self.assertEqual(terminal[0].usage.output_tokens, 3)
+        with self.assertRaises(ValueError):
+            async for _ in provider.stream_completion(
+                "groq/openai/gpt-oss-120b", [{"role": "user", "content": "Hello"}],
+                max_tokens=GROQ_GPT_OSS_OUTPUT_LIMIT + 1, api_key="fixture",
+            ):
+                pass
+
+    async def test_groq_non_gpt_oss_model_uses_litellm_fallthrough(self):
+        """SG-0435: a Groq model outside the GPT-OSS set routes to LiteLLM."""
+        from backend.providers.openai_compatible import GroqProvider
+
+        async def fake_stream(*args, **kwargs):
+            if False:
+                yield None
+
+        provider = GroqProvider(_make_registry_groq_config(), "fixture")
+        with patch("litellm.acompletion", return_value=fake_stream()) as completion:
+            chunks = [chunk async for chunk in provider.stream_completion(
+                "groq/llama-3.3-70b-versatile", [{"role": "user", "content": "Hi"}],
+                temperature=0, api_key="fixture",
+            )]
+        self.assertEqual(chunks, [])
+        sent = completion.call_args.kwargs
+        self.assertEqual(sent["model"], "groq/llama-3.3-70b-versatile")
+        self.assertEqual(sent["temperature"], 0)
+        self.assertEqual(sent["api_base"], "https://api.groq.com/openai/v1")
+        self.assertEqual(sent["api_key"], "fixture")
+
+    async def test_mistral_profile_model_uses_native_path(self):
+        """SG-0436: a profiled Mistral model uses the native httpx path with
+        the published controls and normalized content/thinking chunks."""
+        from backend.providers.openai_compatible import MistralProvider
+
+        requests = []
+
+        def respond(request):
+            self.assertEqual(str(request.url), "https://api.mistral.ai/v1/chat/completions")
+            self.assertEqual(request.headers["Authorization"], "Bearer fixture")
+            body = json.loads(request.content)
+            requests.append(body)
+            frames = [
+                {"choices": [{"delta": {"content": [
+                    {"type": "thinking", "thinking": [{"type": "text", "text": "Plan"}]},
+                    {"type": "text", "text": "Reply"},
+                ]}, "finish_reason": None}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}],
+                 "usage": {"prompt_tokens": 9, "completion_tokens": 4, "total_tokens": 13}},
+            ]
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  text="".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
+                                  + "data: [DONE]\n\n")
+
+        provider = MistralProvider(_make_registry_mistral_config(), "fixture")
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(respond)
+        with patch("backend.providers.openai_compatible.httpx.AsyncClient",
+                   side_effect=lambda **kwargs: client(transport=transport, **kwargs)):
+            chunks = [chunk async for chunk in provider.stream_completion(
+                "mistral/mistral-large", [{"role": "user", "content": "Hello"}],
+                temperature=0.5, max_tokens=512, reasoning_effort="medium",
+                api_key="fixture", sampling={"top_p": 0.9, "top_k": 40},
+            )]
+        body = requests[0]
+        self.assertEqual(body["model"], "mistral-large")
+        self.assertEqual(body["temperature"], 0.5)
+        self.assertEqual(body["max_tokens"], 512)
+        self.assertEqual(body["reasoning_effort"], "medium")
+        self.assertEqual(body["top_p"], 0.9)
+        self.assertEqual(body["top_k"], 40)
+        self.assertEqual([chunk.reasoning for chunk in chunks if chunk.reasoning], ["Plan"])
+        self.assertEqual([chunk.text for chunk in chunks if chunk.text], ["Reply"])
+        terminal = [chunk for chunk in chunks if chunk.terminal]
+        self.assertEqual(len(terminal), 1)
+        self.assertEqual(terminal[0].usage.input_tokens, 9)
+
+    async def test_mistral_temperature_zero_requires_full_top_p(self):
+        """SG-0436: Mistral rejects a non-1 top-p at temperature 0 before
+        any request is sent."""
+        from backend.providers.openai_compatible import MistralProvider
+
+        provider = MistralProvider(_make_registry_mistral_config(), "fixture")
+        with patch("backend.providers.openai_compatible.httpx.AsyncClient") as client:
+            with self.assertRaises(ValueError):
+                async for _ in provider.stream_completion(
+                    "mistral/mistral-large", [{"role": "user", "content": "Hi"}],
+                    temperature=0, api_key="fixture", sampling={"top_p": 0.8},
+                ):
+                    pass
+        client.assert_not_called()
+
+    async def test_mistral_non_profile_and_tools_use_litellm_fallthrough(self):
+        """SG-0436: a non-profile Mistral model, and a profile model with
+        tools, both route to LiteLLM instead of the native path."""
+        from backend.providers.openai_compatible import MistralProvider
+
+        async def empty_stream(*args, **kwargs):
+            if False:
+                yield None
+
+        provider = MistralProvider(_make_registry_mistral_config(), "fixture")
+        tools = [{"type": "function", "function": {"name": "calculator", "parameters": {}}}]
+        cases = [
+            ("mistral/mistral-foo", {}),
+            ("mistral/mistral-large", {"tools": tools}),
+        ]
+        for model_id, extra in cases:
+            with self.subTest(model=model_id, tools=bool(extra)):
+                with patch("litellm.acompletion", return_value=empty_stream()) as completion:
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        model_id, [{"role": "user", "content": "Hi"}], temperature=0, api_key="fixture", **extra,
+                    )]
+                self.assertEqual(chunks, [])
+                sent = completion.call_args.kwargs
+                self.assertEqual(sent["model"], model_id)
+                self.assertEqual(sent["api_base"], "https://api.mistral.ai/v1")
+                if extra:
+                    self.assertEqual(sent["tools"], tools)
+
+    async def test_together_model_uses_litellm_fallthrough(self):
+        """SG-0440: Together AI has no native path — the registry mapping
+        routes the chat call through LiteLLM with the provider's base URL."""
+        from backend.providers.openai_compatible import TogetherProvider
+
+        tools = [{"type": "function", "function": {"name": "calculator", "parameters": {}}}]
+
+        async def empty_stream(*args, **kwargs):
+            if False:
+                yield None
+
+        provider = TogetherProvider(_make_registry_together_config(), "fixture")
+        with patch("litellm.acompletion", return_value=empty_stream()) as completion:
+            chunks = [chunk async for chunk in provider.stream_completion(
+                # Probe model grounded in tests/test_models.py:487.
+                "together/together_ai/qwq-32b", [{"role": "user", "content": "Hi"}],
+                temperature=0, api_key="fixture", tools=tools,
+            )]
+        self.assertEqual(chunks, [])
+        sent = completion.call_args.kwargs
+        self.assertEqual(sent["model"], "together/together_ai/qwq-32b")
+        self.assertEqual(sent["temperature"], 0)
+        self.assertEqual(sent["tools"], tools)
+        self.assertEqual(sent["api_base"], "https://api.together.xyz/v1")
+        self.assertEqual(sent["api_key"], "fixture")
+
+    async def test_gateway_targets_openai_compatible_servers(self):
+        """SG-0439/SG-0442: the Smart Gateway provider discovers models and
+        chats against an OpenAI-style server at a configurable base URL —
+        the LM Studio default (1234) and the vLLM default (8000)."""
+        from backend.providers.openai_compatible import SmartGatewayProvider
+
+        async def empty_stream(*args, **kwargs):
+            if False:
+                yield None
+
+        for base_url in ("http://localhost:1234/v1", "http://localhost:8000/v1"):
+            with self.subTest(base_url=base_url):
+                config = _make_registry_gateway_config(base_url)
+                provider = SmartGatewayProvider(config)
+
+                def respond(request):
+                    self.assertEqual(str(request.url), f"{base_url}/models")
+                    return httpx.Response(200, json={"data": [
+                        {"id": "local-model"}, {"id": "embeddings-only", "type": "embeddings"},
+                    ]})
+
+                client = httpx.AsyncClient
+                transport = httpx.MockTransport(respond)
+                with patch("backend.providers.openai_compatible.httpx.AsyncClient",
+                           side_effect=lambda **kwargs: client(transport=transport, **kwargs)):
+                    models = await provider.list_models(api_key="local-fixture")
+                self.assertEqual([m.id for m in models], ["gateway::openai/local-model"])
+                self.assertTrue(all(m.provider_id == "gateway" for m in models))
+                with patch("litellm.acompletion", return_value=empty_stream()) as completion:
+                    chunks = [chunk async for chunk in provider.stream_completion(
+                        "gateway/openai/local-model", [{"role": "user", "content": "Hi"}],
+                        temperature=0, api_key="local-fixture",
+                    )]
+                self.assertEqual(chunks, [])
+                sent = completion.call_args.kwargs
+                self.assertEqual(sent["model"], "gateway/openai/local-model")
+                self.assertEqual(sent["api_base"], base_url)
+                self.assertEqual(sent["api_key"], "local-fixture")
+
+
+def _make_registry_openai_config() -> ProviderConfig:
+    return ProviderConfig(
+        provider_id="openai", label="OpenAI", local=False, env_key_name="OPENAI_API_KEY",
+        api_base="https://api.openai.com/v1", model_endpoint="https://api.openai.com/v1/models",
+        auth_type="bearer", json_path="data", id_field="id", litellm_prefix="openai/",
+    )
+
+
+def _make_registry_groq_config() -> ProviderConfig:
+    return ProviderConfig(
+        provider_id="groq", label="Groq", local=False, env_key_name="GROQ_API_KEY",
+        api_base="https://api.groq.com/openai/v1", model_endpoint="https://api.groq.com/openai/v1/models",
+        auth_type="bearer", json_path="data", id_field="id", litellm_prefix="groq/",
+    )
+
+
+def _make_registry_mistral_config() -> ProviderConfig:
+    return ProviderConfig(
+        provider_id="mistral", label="Mistral", local=False, env_key_name="MISTRAL_API_KEY",
+        api_base="https://api.mistral.ai/v1", model_endpoint="https://api.mistral.ai/v1/models",
+        auth_type="bearer", json_path="data", id_field="id", litellm_prefix="mistral/",
+    )
+
+
+def _make_registry_together_config() -> ProviderConfig:
+    return ProviderConfig(
+        provider_id="together", label="Together AI", local=False, env_key_name="TOGETHER_API_KEY",
+        api_base="https://api.together.xyz/v1", model_endpoint="https://api.together.xyz/v1/models",
+        auth_type="bearer", json_path="data", id_field="id", litellm_prefix="together_ai/",
+    )
+
+
+def _make_registry_gateway_config(base_url: str) -> ProviderConfig:
+    return ProviderConfig(
+        provider_id="gateway", label="smart gateway", local=True, env_key_name="GATEWAY_API_KEY",
+        api_base=base_url, model_endpoint=f"{base_url}/models",
+        auth_type="bearer", json_path="data", id_field="id", litellm_prefix="openai/",
+    )
+
+
 if __name__ == "__main__":
     unittest.main()
 

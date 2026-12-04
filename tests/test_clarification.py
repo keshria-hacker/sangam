@@ -1780,6 +1780,153 @@ async def test_claude_chart_continuation_stays_private(auth_client, monkeypatch,
             assert "Survey complete." not in response.text
 
 
+@pytest.mark.asyncio
+async def test_claude_native_path_resumes_after_signed_chart_turn(auth_client, monkeypatch):
+    """SG-0432: cross-turn signed continuation. After a signed chart turn,
+    the next user turn resumes on the native Messages path: the signed
+    thinking blocks are turn-scoped by design (decision D-P1E-1 — they never
+    leave the server, so the next turn carries plain-text history), the
+    thinking effort stays intact, and the LiteLLM fallback is never used."""
+    import httpx
+
+    from backend import providers
+    from backend.tools.charts import CHART_TOOL_NAME
+
+    model = "anthropic::anthropic/claude-opus-5-5"
+    signature = "provider-only-signature-fixture"
+    chart = {"title": "Orchard survey", "rows": [{"label": "Oak", "value": 4}]}
+    requests = []
+    monkeypatch.setattr(providers, "resolve_api_key", AsyncMock(return_value="fixture-key"))
+    monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda _: None)
+    monkeypatch.setattr("litellm.acompletion", AsyncMock(
+        side_effect=AssertionError("LiteLLM fallback must not run for a native Claude turn"),
+    ))
+
+    def block_event(index, event, **kwargs):
+        return {"type": f"content_block_{event}", "index": index, **kwargs}
+
+    def closed_round(blocks, reason):
+        return [
+            {"type": "message_start", "message": {"usage": {"input_tokens": 70}}},
+            *blocks,
+            {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": {"output_tokens": 15}},
+            {"type": "message_stop"},
+        ]
+
+    def reply(text):
+        return closed_round([
+            block_event(0, "start", content_block={"type": "text", "text": ""}),
+            block_event(0, "delta", delta={"type": "text_delta", "text": text}),
+            block_event(0, "stop"),
+        ], "end_turn")
+
+    def respond(request):
+        assert request.method == "POST"
+        payload = json.loads(request.content)
+        requests.append(payload)
+        if len(requests) == 1:
+            assert [tool["name"] for tool in payload["tools"]] == [CHART_TOOL_NAME]
+            raw_input = json.dumps(chart)
+            frames = closed_round([
+                block_event(0, "start", content_block={"type": "thinking", "thinking": "", "signature": ""}),
+                block_event(0, "delta", delta={"type": "thinking_delta", "thinking": "Public summary."}),
+                block_event(0, "delta", delta={"type": "signature_delta", "signature": signature}),
+                block_event(0, "stop"),
+                block_event(1, "start", content_block={
+                    "type": "tool_use", "id": "fixture-1", "name": CHART_TOOL_NAME, "input": {},
+                }),
+                block_event(1, "delta", delta={"type": "input_json_delta", "partial_json": raw_input[:15]}),
+                block_event(1, "delta", delta={"type": "input_json_delta", "partial_json": raw_input[15:]}),
+                block_event(1, "stop"),
+            ], "tool_use")
+        elif len(requests) == 2:
+            assert payload["messages"][-2] == {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "Public summary.", "signature": signature},
+                {"type": "tool_use", "id": "fixture-1", "name": CHART_TOOL_NAME, "input": chart},
+            ]}
+            frames = reply("Survey complete.")
+        else:
+            # Turn 2: plain-text history only — the signed blocks never leave
+            # the server — and the native path resumes with thinking intact.
+            assert payload["thinking"] == {"type": "adaptive", "display": "summarized"}
+            assert "tools" not in payload
+            assert payload["messages"] == [
+                {"role": "user", "content": "Create a bar chart for the orchard survey."},
+                {"role": "assistant", "content": "Survey complete."},
+                {"role": "user", "content": "What was the biggest category?"},
+            ]
+            frames = reply("Oak was the biggest category.")
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text="".join(
+            f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in frames
+        ))
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr("backend.providers.anthropic.httpx.AsyncClient", lambda **options: client_type(
+        transport=httpx.MockTransport(respond), **options,
+    ))
+    first = await auth_client.post("/api/chat/stream", json={
+        "model": model,
+        "messages": [{"role": "user", "content": "Create a bar chart for the orchard survey."}],
+    })
+    assert first.status_code == 200
+    assert "Survey complete." in first.text
+    assert signature not in first.text
+    chat_id = next(data for event, data in _sse_frames(first.text) if event == "chat_id")
+    second = await auth_client.post("/api/chat/stream", json={
+        "model": model, "chat_id": chat_id,
+        "messages": [
+            {"role": "user", "content": "Create a bar chart for the orchard survey."},
+            {"role": "assistant", "content": "Survey complete."},
+            {"role": "user", "content": "What was the biggest category?"},
+        ],
+    })
+    assert second.status_code == 200
+    assert "Oak was the biggest category." in second.text
+    assert signature not in second.text
+    assert len(requests) == 3
+    history = (await auth_client.get(f"/api/chats/{chat_id}")).json()
+    assert signature not in json.dumps(history)
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_suggestion_event_for_code_and_artifact(auth_client, monkeypatch):
+    """SG-0469/SG-0470: the chat route emits a route-level `suggestion` SSE
+    event when the capability decision selects the Code path or the
+    artifact workspace — and none for a plain Q&A. The reply itself is
+    the fixture stream in all three cases."""
+    from backend import llm
+    from backend.response_events import ResponseEventBuilder
+
+    async def stream_fixture(**request):
+        builder = ResponseEventBuilder("ollama", request["model_id"], request["message_id"])
+        yield builder.message_start()
+        for event in builder.text_delta("Saved fixture reply"):
+            yield event
+        yield builder.text_end()
+        yield builder.message_end()
+
+    monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
+    cases = [
+        ("Write a Python function to sort a list", "code"),
+        ("Write a project status report", "artifact"),
+        ("What is the capital of France?", None),
+    ]
+    for message, expected_kind in cases:
+        response = await auth_client.post("/api/chat/stream", json={
+            "model": "ollama::test-model",
+            "messages": [{"role": "user", "content": message}],
+        })
+        assert response.status_code == 200, response.text
+        suggestions = [
+            json.loads(data) for event, data in _sse_frames(response.text) if event == "suggestion"
+        ]
+        if expected_kind is None:
+            assert suggestions == [], f"unexpected suggestion for {message!r}: {suggestions}"
+        else:
+            assert suggestions == [{"kind": expected_kind}], f"suggestion for {message!r}"
+        assert "Saved fixture reply" in response.text
+
+
 async def test_design_preview_sandbox_survives_security_middleware(auth_client, monkeypatch, tmp_path):
     project = tmp_path / "designs" / "fixture-project"
     project.mkdir(parents=True)

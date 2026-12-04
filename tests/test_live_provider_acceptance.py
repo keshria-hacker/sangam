@@ -13,12 +13,19 @@ How to run it (nothing runs by default):
     SANGAM_LIVE_PROVIDERS=openai,anthropic \
         pytest tests/test_live_provider_acceptance.py -k Live -v
 
+    SANGAM_LIVE_PROVIDERS=lmstudio,vllm \
+        pytest tests/test_live_provider_acceptance.py -k LiveLocalServer -v
+
 A provider is live-enabled only when BOTH conditions hold:
 
 1. its id is named in ``SANGAM_LIVE_PROVIDERS`` (comma-separated), and
 2. its API key is present in the environment (Ollama needs no key; Smart
    Gateway needs GATEWAY_API_KEY, which the app resolves for its local
-   endpoint).
+   endpoint). Local OpenAI-compatible servers (LM Studio on
+   http://localhost:1234/v1, vLLM on http://localhost:8000/v1) need no
+   key — see ``LOCAL_SERVERS`` and ``TestLiveLocalServer`` (SG-0439/0442);
+   either base URL can be overridden with
+   ``SANGAM_LIVE_BASE_URL_LMSTUDIO`` / ``SANGAM_LIVE_BASE_URL_VLLM``.
 
 Without ``SANGAM_LIVE_PROVIDERS`` every live test skips. No key is ever
 logged, recorded, or printed: the harness reads each key once, passes it
@@ -647,6 +654,112 @@ class TestLiveAgentToolCall(LiveProviderAcceptanceBase):
             await _probe_tool_call(provider_id, provider, model)
 
 
+# --- Local OpenAI-compatible servers (SG-0439 LM Studio, SG-0442 vLLM) -------
+# These are NOT registry providers and NOT in LIVE_MATRIX: the generic Smart
+# Gateway provider is the product path for OpenAI-style servers (decision
+# D-P1E-4), and test_matrix_covers_registry requires matrix == registry
+# exactly. Defaults are the servers' documented OpenAI-compatible endpoints
+# (LM Studio: lmstudio.ai/docs/developer/openai-compat — GET /v1/models,
+# POST /v1/chat/completions, no key by default; vLLM: its OpenAI server
+# defaults to port 8000). Either base URL can be overridden for a
+# non-default local server.
+LOCAL_SERVERS = {
+    "lmstudio": {
+        "label": "LM Studio",
+        "default_base_url": "http://localhost:1234/v1",
+        "base_url_env": "SANGAM_LIVE_BASE_URL_LMSTUDIO",
+        "requirements": ["SG-0439"],
+    },
+    "vllm": {
+        "label": "vLLM",
+        "default_base_url": "http://localhost:8000/v1",
+        "base_url_env": "SANGAM_LIVE_BASE_URL_VLLM",
+        "requirements": ["SG-0442"],
+    },
+}
+
+# Placeholder key for local servers: both ignore API keys by default, but
+# the provider layer requires a non-empty key string to send a request.
+_LOCAL_SERVER_API_KEY = "not-needed"
+
+
+def live_local_servers() -> list[str]:
+    """Local server ids enabled for live checks: named in
+    ``SANGAM_LIVE_PROVIDERS``. Unknown ids are ignored; no key is needed."""
+    wanted = {p.strip().lower() for p in os.environ.get("SANGAM_LIVE_PROVIDERS", "").split(",") if p.strip()}
+    return [server_id for server_id in LOCAL_SERVERS if server_id in wanted]
+
+
+def local_server_base_url(server_id: str) -> str:
+    """Configured base URL for a local server: env override, else default."""
+    entry = LOCAL_SERVERS[server_id]
+    return os.environ.get(entry["base_url_env"], "").strip() or entry["default_base_url"]
+
+
+def _build_local_server_provider(server_id: str):
+    """SmartGatewayProvider pointed at a local server's base URL."""
+    from dataclasses import replace
+
+    from backend.providers.openai_compatible import SmartGatewayProvider
+
+    _ensure_initialized()
+    base_url = local_server_base_url(server_id)
+    config = replace(
+        registry.get_config("gateway"),
+        api_base=base_url,
+        model_endpoint=f"{base_url}/models",
+    )
+    return SmartGatewayProvider(config)
+
+
+class TestLiveLocalServer(LiveProviderAcceptanceBase):
+    """SG-0439/SG-0442: a running local LM Studio / vLLM server answers
+    model discovery and a chat completion. Skips when no server answers —
+    both are local servers, so no key is ever needed or read."""
+
+    def enabled_or_skip_servers(self) -> list[str]:
+        servers = live_local_servers()
+        if not servers:
+            self.skipTest(
+                "local server checks disabled: set SANGAM_LIVE_PROVIDERS to "
+                "lmstudio and/or vllm (see tests/test_live_provider_acceptance.py header)"
+            )
+        return servers
+
+    async def test_live_local_server_catalog_and_chat(self):
+        for server_id in self.enabled_or_skip_servers():
+            provider = _build_local_server_provider(server_id)
+            try:
+                models = await asyncio.wait_for(
+                    provider.list_models(api_key=_LOCAL_SERVER_API_KEY),
+                    timeout=_LIVE_TIMEOUT_S,
+                )
+            except (ConnectionError, OSError) as exc:
+                record_live_result(server_id, "catalog", None, "unreachable", str(exc))
+                self.skipTest(f"{server_id} local server unreachable: {exc}")
+            ids = [m.id for m in models]
+            record_live_result(
+                server_id, "catalog", None,
+                "accepted" if ids else "empty",
+                f"{len(ids)} models listed",
+            )
+            self.assertTrue(ids, f"{server_id} catalog listing returned no models")
+            try:
+                text = await asyncio.wait_for(
+                    _collect_text(provider, ids[0], temperature=None, max_tokens=32,
+                                  api_key=_LOCAL_SERVER_API_KEY),
+                    timeout=_LIVE_TIMEOUT_S,
+                )
+            except BaseException as exc:  # noqa: BLE001 — classified below
+                outcome = _classify_live_error(exc)
+                if outcome == "auth":
+                    self.fail(f"{server_id} rejected the request ({exc})")
+                record_live_result(server_id, "chat", ids[0], "rejected", str(exc))
+                continue
+            record_live_result(server_id, "chat", ids[0], "accepted", f"reply={text.strip()[:40]!r}")
+            self.assertTrue(text.strip(), f"{server_id} accepted the chat call but returned no text")
+
+
 # --- Always-run self-tests: gating, matrix coverage, probe grounding --------
 class TestLiveHarnessSelfTests(unittest.TestCase):
     """No network, no keys: the harness must be safe and complete by default."""
@@ -963,6 +1076,44 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         for req in PARTIAL_REQUIREMENTS:
             self.assertIn(req, doc, req)
         self.assertIn("BLOCKED", doc)
+
+    def test_local_servers_disabled_by_default(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SANGAM_LIVE_PROVIDERS", None)
+            self.assertEqual(live_local_servers(), [])
+
+    def test_unknown_local_server_ids_ignored(self):
+        with mock.patch.dict(
+            os.environ, {"SANGAM_LIVE_PROVIDERS": "lmstudio,not-a-server"}, clear=False
+        ):
+            self.assertEqual(live_local_servers(), ["lmstudio"])
+
+    def test_local_server_defaults_are_documented_endpoints(self):
+        self.assertEqual(local_server_base_url("lmstudio"), "http://localhost:1234/v1")
+        self.assertEqual(local_server_base_url("vllm"), "http://localhost:8000/v1")
+        with mock.patch.dict(
+            os.environ, {"SANGAM_LIVE_BASE_URL_LMSTUDIO": "http://127.0.0.1:1235/v1"}, clear=False
+        ):
+            self.assertEqual(local_server_base_url("lmstudio"), "http://127.0.0.1:1235/v1")
+
+    def test_local_server_provider_uses_gateway_with_server_base_url(self):
+        from backend.providers.openai_compatible import SmartGatewayProvider
+
+        for server_id, base_url in (
+            ("lmstudio", "http://localhost:1234/v1"),
+            ("vllm", "http://localhost:8000/v1"),
+        ):
+            provider = _build_local_server_provider(server_id)
+            self.assertIsInstance(provider, SmartGatewayProvider)
+            self.assertEqual(provider.config.api_base, base_url)
+            self.assertEqual(provider.config.model_endpoint, f"{base_url}/models")
+            self.assertEqual(provider.config.provider_id, "gateway")
+
+    def test_local_server_map_covers_batch_requirements(self):
+        covered = set()
+        for entry in LOCAL_SERVERS.values():
+            covered.update(entry["requirements"])
+        self.assertEqual(covered, {"SG-0439", "SG-0442"})
 
 
 if __name__ == "__main__":

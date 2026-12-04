@@ -855,6 +855,10 @@ a.sidebar-footer-btn{text-decoration:none; cursor:pointer;}
 .chat-compare-evidence pre{max-block-size:18rem; overflow:auto; margin-block:8px;}
 .chat-compare-evidence [role="status"]{margin-block:8px;}
 .chat-file-actions{display:flex; flex-wrap:wrap; gap:6px; margin-block-start:6px;}
+/* P1 escalation chip (SG-0469/SG-0470): one-tap offer under a reply the
+server auto-selected for the Code path or the artifact workspace. */
+.chat-suggestion{display:flex; flex-wrap:wrap; gap:6px; margin-block-start:6px;}
+.chat-suggestion-btn{border-color:var(--accent); color:var(--accent);}
 .chat-attachment-view{display:grid; gap:12px; padding:16px; align-content:start; min-inline-size:0;}
 .chat-attachment-view h2{font-size:1rem; margin:0; overflow-wrap:anywhere;}
 .chat-attachment-view [role="status"]{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}

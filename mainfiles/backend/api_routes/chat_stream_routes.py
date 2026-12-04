@@ -996,6 +996,26 @@ async def chat_stream(  # noqa: PLR0912
                 yield sse_event(json.dumps(chat.use_saved_memory), event="chat_saved_memory")
                 if context_notice is not None:
                     yield sse_event(json.dumps(context_notice), event="context_budget")
+                # P1 escalation suggestion (SG-0469/SG-0470): the Phase 6/7
+                # capability decision for this turn, surfaced in Chat as a
+                # one-tap chip ("Open in Code Agent" / "Open as artifact").
+                # Only code/artifact decisions are surfaced; the reply
+                # itself is unaffected, and a suggestion must never break
+                # the stream, so every failure degrades to no chip.
+                if guidance is not None and payload.task_mode == "chat" and not payload.reply_media:
+                    try:
+                        from backend.capability_orchestration import capability_decide
+                        from backend.tools.registry import registry as tool_registry
+
+                        decision = capability_decide(
+                            payload.messages[-1].content, tool_registry.get_enabled(), guidance,
+                        )
+                        if decision.capability_required in {"code", "artifact"}:
+                            yield sse_event(
+                                json.dumps({"kind": decision.capability_required}), event="suggestion",
+                            )
+                    except Exception:  # noqa: BLE001 — never break chat for a suggestion
+                        logger.debug("Capability suggestion skipped", exc_info=True)
                 if resume_context and messages[-len(resume_context):] != resume_context:
                     raise ValueError("The original prompt and partial reply do not fit this model's context.")
                 if image_parts:

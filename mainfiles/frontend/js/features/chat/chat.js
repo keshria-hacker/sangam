@@ -2040,6 +2040,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     let citations = [];
     let artifacts = [];
     let savedMedia = [];
+    // P1 escalation suggestion (SG-0469/SG-0470): the route-level
+    // `suggestion` SSE event for this turn ("code" | "artifact"), rendered
+    // as a one-tap chip on the finalized reply. Null when the turn needs
+    // no escalation.
+    let pendingSuggestion = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2237,6 +2242,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const revision = JSON.parse(data);
           knownHistoryRevision = { chatId: newChatId || genChatId, revision };
           if (typeof revision === 'string' && revision) replySaved = true;
+          continue;
+        }
+        if (event === 'suggestion') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && (parsed.kind === 'code' || parsed.kind === 'artifact')) pendingSuggestion = parsed.kind;
+          } catch { /* Ignore a malformed optional suggestion. */ }
           continue;
         }
         if (event === 'context_budget') {
@@ -2440,6 +2452,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             finalBlock.scrollTop = liveBlock.top;
             if (liveBlock.focused) finalBlock.focus({ preventScroll: true });
           }
+          if (pendingSuggestion && !interrupted) {
+            appendSuggestionChip(finalNode, pendingSuggestion, userMessage?.content || '');
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2501,6 +2516,47 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return usd > 0 && usd < 0.000001 ? '<$0.000001' : usd.toLocaleString('en-US', {
       style: 'currency', currency: 'USD', maximumFractionDigits: 6,
     });
+  }
+
+  /**
+   * P1 escalation chip (SG-0469/SG-0470): one-tap affordance for a
+   * capability the server auto-selected for this turn. The chip is an
+   * offer, not an auto-action — nothing opens or saves until clicked.
+   * The code chip opens the Code tab prefilled with the user's request;
+   * the artifact chip reuses the message's own Save-as-document action.
+   */
+  function appendSuggestionChip(node, kind, userText) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-suggestion')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-suggestion';
+    row.setAttribute('role', 'group');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'msg-action-btn chat-suggestion-btn';
+    if (kind === 'code') {
+      button.innerHTML = '<i class="fa-solid fa-code" aria-hidden="true"></i> Open in Code Agent';
+      button.setAttribute('aria-label', 'Open this request in the Code Agent');
+      button.addEventListener('click', async () => {
+        try {
+          const { openCodeAgentWithTask } = await import('../code-agent/code-agent.js');
+          await openCodeAgentWithTask(userText);
+        } catch (error) {
+          showToast({ type: 'error', title: 'Could not open the Code Agent', message: error?.message || String(error) });
+        }
+      });
+    } else {
+      button.innerHTML = '<i class="fa-solid fa-file-lines" aria-hidden="true"></i> Open as artifact';
+      button.setAttribute('aria-label', 'Save this reply as a document artifact');
+      button.addEventListener('click', () => {
+        const saveBtn = node.querySelector('.save-artifact-btn');
+        if (saveBtn) saveBtn.click();
+        else showToast({ type: 'error', title: 'Could not open the reply as a document' });
+      });
+    }
+    row.append(button);
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
   }
 
   function draftDeliveryNotes(model, files, source, specialMode) {
