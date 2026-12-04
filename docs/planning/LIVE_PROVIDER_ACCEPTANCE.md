@@ -261,11 +261,20 @@ next update. Do not record them as proven from fixtures.
 - Did not: change any provider, catalog, or Chat code; claim any live
   behaviour; store, use, request, or fabricate any credential.
 
+## 2026-12-05 addendum (P1 provider adapters + capability routing): SG-0439/SG-0442 local-server probes
+
+LM Studio and vLLM have no registry providers and no `LIVE_MATRIX` entries by design (decision D-P1E-4 in RESUME.md): the generic Smart Gateway provider is the product path for OpenAI-style servers, and `test_matrix_covers_registry` requires the matrix to equal the registry exactly. The harness gains a separate `LOCAL_SERVERS` map + `TestLiveLocalServer` probes instead:
+
+- **Servers.** `lmstudio` — LM Studio, default base URL `http://localhost:1234/v1` (confirmed against lmstudio.ai docs: `GET /v1/models`, `POST /v1/chat/completions`, no key by default); `vllm` — vLLM OpenAI server, default `http://localhost:8000/v1`. Both overridable via `SANGAM_LIVE_BASE_URL_LMSTUDIO` / `SANGAM_LIVE_BASE_URL_VLLM`. Both servers ignore API keys by default, but the provider layer needs a non-empty key string, so the harness passes the placeholder `"not-needed"` — no real credential is involved.
+- **Probes.** Per server: catalog (`list_models` against the server's `/v1/models`, records `accepted` when at least one chat model is listed, `empty` when the server answers but lists none) and chat + streaming (a one-turn chat through `SmartGatewayProvider`, LiteLLM fallthrough, records `accepted` / `empty` / `rejected` / `unreachable` to the same JSONL as the hosted probes). Run with `SANGAM_LIVE_PROVIDERS=lmstudio,vllm ... -k LiveLocalServer`; the probes skip when no server answers, exactly like the hosted probes skip with no keys.
+- **Self-tests.** 5 always-run self-tests pin the map: disabled by default, unknown ids ignored, defaults are the documented endpoints, the per-server provider is a Smart Gateway provider with the server's base URL, and the map covers the batch requirements (SG-0439/SG-0442).
+- Did not: add registry providers or matrix entries for either server; claim any live behaviour (no LM Studio or vLLM server answers in this environment, so the probes skip); store, use, request, or fabricate any credential.
+
 ## Next
 
 When a live account becomes available, run the harness for that provider
 and the manual checks above, then update the per-requirement rows with
 the recorded outcomes. Until then the remaining SG-0040–SG-0054 work
 stays BLOCKED, and the next implementation batch is the highest-value
-locally verifiable work: P0 cluster D docs/licensing
-(SG-0113–0119/SG-0122/SG-0129/SG-0130/SG-0132/SG-0134/SG-0137).
+locally verifiable work: P1 resilience (SG-0402/0403/0425/0426/0429),
+then the security theme.

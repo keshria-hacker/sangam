@@ -512,6 +512,7 @@ data: [DONE]
 - `error`: Fatal error — streaming terminated (also emitted alongside the canonical error event)
 - `[DONE]` data: Signal that streaming completed successfully
 - Heartbeat comments (`: heartbeat <ts>`) keep the connection alive during long provider stalls
+- `suggestion` (sent at most once, before the reply streams): the route-level capability-escalation offer for this turn — `{"kind": "code"}` when `capability_decide` selected the Code path, `{"kind": "artifact"}` when it selected the artifact workspace. Chat renders it as a one-tap chip on the finalized reply ("Open in Code Agent" opens the Code tab prefilled with the user's request; "Open as artifact" reuses the message's Save-as-document action). It is an offer, never an auto-action: the reply streams normally either way, and a suggestion failure degrades to no chip without breaking the stream. Only `chat` task mode, never `reply_media` turns or clarified turns (the clarification gate returns before the stream generator runs).
 
 **2. Canonical `response_event` frames** (the primary protocol, built by `ResponseEventBuilder` in `response_events.py`):
 
