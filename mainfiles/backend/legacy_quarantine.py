@@ -54,10 +54,19 @@ Audit-first definitions — what the retention review lists, and what
   not an engineering default, so ``--retention-days`` is required
   and must be positive — there is no default. A row with no
   timestamp (``chat_generated_media`` has no timestamp column,
-  media bytes with no sidecar have no record at all, a disk
-  directory with no row has none, a malformed sidecar has none
-  readable) can never age out: it is listed as not eligible, with
-  its reason, forever. That is the safe shape, not a bug.
+  a disk directory with no row has none) can never age out: it is
+  listed as not eligible, with its reason, forever. That is the
+  safe shape, not a bug. The one exception, decided 2026-12-04
+  (SG-0094/SG-0147, operator-set review-date split): a listed
+  ``media_disk`` item with no readable timestamp — bytes with no
+  sidecar, a malformed sidecar, a sidecar with no ``created_at``
+  field — can be given an effective ``created_at`` by the
+  operator (``set-review-date`` subcommand, recorded in an
+  operator-side JSON dates file passed as ``--review-dates``);
+  the review then applies the normal retention clock to that
+  date and marks the item ``created_at_source: "operator"``. No
+  clock is ever invented from file mtime, and a record timestamp
+  always wins over an operator date.
 * The review is modelled on ``GET /privacy/archive-review``: one
   item per row with its id, label, creation time and review time,
   and only rows whose review date has arrived are ``eligible``.
@@ -99,7 +108,11 @@ review, and there is no auto-delete:
    * ``media_disk`` — an ownerless sidecar with a timestamp: the
      sidecar JSON and the byte files sharing its stem are deleted
      from ``--uploads-dir/media``. Bytes with no sidecar and
-     malformed sidecars have no timestamp and are never removable.
+     malformed sidecars have no timestamp and are never removable
+     — unless the operator set a review date for them (see the
+     operator-set review dates section below), in which case the
+     same branch deletes the byte file itself (for bytes with no
+     sidecar) or the sidecar plus its same-stem bytes.
    * ``design_projects`` — an ownerless row with a ``created_at``
      clock: the row is deleted and the ``designs/<project_id>/``
      directory under the review's ``--designs-dir`` is removed
@@ -124,6 +137,47 @@ review, and there is no auto-delete:
    and no row to delete, so they are listed but never eligible
    and never removable — no clock is invented for them (no
    mtime-as-``created_at``).
+
+Operator-set review dates (``set-review-date`` /
+``clear-review-date``, decided 2026-12-04, SG-0094/SG-0147):
+
+* Scope is ``media_disk`` only: bytes with no sidecar, malformed
+  sidecars, and sidecars with no ``created_at`` field — the disk
+  files with no record. Blobs (DB rows, prune-only) and orphan
+  design dirs (directories, no row — removal would need a new
+  row-less ``rmtree`` branch) are refused by the set command.
+* The date is recorded in an operator-side JSON file
+  (``{"version": 1, "dates": [{category, row_id,
+  effective_created_at, set_at, note}]}``) passed explicitly as
+  ``--review-dates`` to ``review``, ``remove``,
+  ``set-review-date`` and ``clear-review-date``. It is NOT in
+  the review report (hand-editable input — the fresh recompute
+  in ``remove`` must not trust it), NOT in the database (the
+  review opens it read-only; no schema change), NOT in the
+  sidecar (mutates evidence; impossible for bytes with no
+  sidecar and malformed sidecars), and NOT from file mtime.
+* The date becomes the file's effective ``created_at`` for the
+  normal retention clock. A record timestamp always wins over an
+  operator date. The dates file stores ``created_at`` only, so
+  it is retention-independent.
+* Setting a date requires the row listed timestamp-less in a
+  fresh review, refuses a row that already has a clock, a future
+  or unparseable date, and any non-``media_disk`` category, and
+  needs no ``--confirm`` (non-destructive: it only makes a row
+  eligible for a later ``--confirm``ed removal). Re-setting
+  overwrites (each set writes a new audit row, so history is in
+  the audit log). Clearing a row with no entry is refused.
+* Audit-first, as for removal: setting writes one
+  ``security_audit`` row (action
+  ``legacy.quarantine.set_review_date``, ``run_id`` the row id,
+  ``user_id`` ``operator``) before the dates file is written;
+  clearing writes ``legacy.quarantine.clear_review_date``.
+  Removal of an operator-dated row refuses when the report
+  applied dates but ``remove`` was given no ``--review-dates``,
+  and when the reviewed operator date differs from the fresh
+  recompute's (dates file edited between review and remove). If
+  the file disappears before removal, the fresh recompute no
+  longer lists it and removal is refused with nothing written.
 4. Removal is one transaction, audit-first: a ``security_audit``
    row (action ``legacy.quarantine.remove``, ``run_id`` carrying
    the row id, ``user_id`` ``operator`` — the CLI has no signed-in
@@ -149,6 +203,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -157,7 +212,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REMOVE_ACTION = "legacy.quarantine.remove"
+SET_REVIEW_DATE_ACTION = "legacy.quarantine.set_review_date"
+CLEAR_REVIEW_DATE_ACTION = "legacy.quarantine.clear_review_date"
 OPERATOR_USER_ID = "operator"
+
+# Version of the operator-side review-dates file (see
+# ``load_review_dates``). A later batch extending the mechanism to
+# another category bumps this only if the format changes.
+REVIEW_DATES_VERSION = 1
+# Categories an operator-set review date may cover. Decided
+# 2026-12-04 (SG-0094/SG-0147): ``media_disk`` only — the disk
+# files with no record. Blobs are DB rows with a prune path and
+# orphan design dirs are directories needing a row-less remove
+# branch; neither is covered here.
+REVIEW_DATE_CATEGORIES = ("media_disk",)
 
 # Categories that appear as review items (content rows).
 ITEM_CATEGORIES = (
@@ -255,7 +323,8 @@ def _parse_ts(value) -> datetime | None:
 
 def _item(category: str, row_id: str, label: str, detail: str,
           created_at: datetime | None, retention_days: int,
-          removable: bool, reason: str | None) -> dict:
+          removable: bool, reason: str | None,
+          created_at_source: str = "record") -> dict:
     review_at = (
         created_at + timedelta(days=retention_days) if created_at is not None else None
     )
@@ -270,6 +339,11 @@ def _item(category: str, row_id: str, label: str, detail: str,
         "label": label,
         "detail": detail,
         "created_at": created_at.isoformat() if created_at else None,
+        # "record" when the timestamp came from the row/sidecar
+        # itself, "operator" when it is an operator-set review
+        # date (see ``set_review_date``) — the operator must be
+        # able to tell the two apart in the report.
+        "created_at_source": created_at_source,
         "review_at": review_at.isoformat() if review_at else None,
         "eligible": eligible,
         "removable": removable,
@@ -437,7 +511,18 @@ def _review_generated_media(conn: sqlite3.Connection, retention_days: int) -> li
     return items
 
 
-def _review_media_disk(uploads_dir: Path | None, retention_days: int) -> list[dict]:
+def _review_media_disk(uploads_dir: Path | None, retention_days: int,
+                       review_dates: dict | None = None) -> list[dict]:
+    """Review ``uploads/media/`` sidecars and orphan bytes.
+
+    ``review_dates`` maps ``(category, row_id)`` to an operator-set
+    effective ``created_at`` (see ``load_review_dates``). An
+    operator date fills a MISSING clock only: a timestamp-less
+    item with one becomes eligible under the normal retention
+    clock and removable by this action; a record timestamp always
+    wins over an operator date, and an entry for a row that is
+    not listed here is ignored.
+    """
     items: list[dict] = []
     if uploads_dir is None:
         return items
@@ -446,50 +531,74 @@ def _review_media_disk(uploads_dir: Path | None, retention_days: int) -> list[di
         return items
     sidecars = sorted(media_dir.glob("*.json"))
     sidecar_ids = {p.stem for p in sidecars}
+
+    def _operator_date(row_id: str) -> datetime | None:
+        if not review_dates:
+            return None
+        return review_dates.get(("media_disk", row_id))
+
     for sidecar in sidecars:
+        row_id = f"media/{sidecar.name}"
+        operator_date = _operator_date(row_id)
         try:
             data = json.loads(sidecar.read_text(encoding="utf-8"))
         except (ValueError, OSError):
             items.append(_item(
-                "media_disk", f"media/{sidecar.name}", sidecar.stem,
+                "media_disk", row_id, sidecar.stem,
                 "malformed sidecar JSON",
-                None, retention_days, False,
-                "no readable creation timestamp; cannot age out",
+                operator_date, retention_days,
+                operator_date is not None,
+                None if operator_date is not None
+                else "no readable creation timestamp; cannot age out",
+                "operator" if operator_date is not None else "record",
             ))
             continue
         if not isinstance(data, dict):
             items.append(_item(
-                "media_disk", f"media/{sidecar.name}", sidecar.stem,
+                "media_disk", row_id, sidecar.stem,
                 "sidecar is not a JSON object",
-                None, retention_days, False,
-                "no readable creation timestamp; cannot age out",
+                operator_date, retention_days,
+                operator_date is not None,
+                None if operator_date is not None
+                else "no readable creation timestamp; cannot age out",
+                "operator" if operator_date is not None else "record",
             ))
             continue
         if data.get("owner_id"):
             continue  # known: owned sidecar; not listed.
         created_at = _parse_ts(data.get("created_at"))
+        source = "record"
+        if created_at is None and operator_date is not None:
+            created_at = operator_date
+            source = "operator"
         has_bytes = any(
             p.stem == sidecar.stem and p.suffix != ".json"
             for p in media_dir.iterdir()
         )
         items.append(_item(
-            "media_disk", f"media/{sidecar.name}",
+            "media_disk", row_id,
             data.get("filename") or sidecar.stem,
             "sidecar without bytes" if not has_bytes else "sidecar + bytes",
             created_at, retention_days, True,
             None if created_at is not None
             else "no creation timestamp in sidecar; cannot age out",
+            source,
         ))
     for byte_file in sorted(media_dir.iterdir()):
         if not byte_file.is_file() or byte_file.suffix == ".json":
             continue
         if byte_file.stem in sidecar_ids:
             continue
+        row_id = f"media/{byte_file.name}"
+        operator_date = _operator_date(row_id)
         items.append(_item(
-            "media_disk", f"media/{byte_file.name}", byte_file.name,
+            "media_disk", row_id, byte_file.name,
             "media bytes with no sidecar (no owner record)",
-            None, retention_days, False,
-            "no creation timestamp; cannot age out",
+            operator_date, retention_days,
+            operator_date is not None,
+            None if operator_date is not None
+            else "no creation timestamp; cannot age out",
+            "operator" if operator_date is not None else "record",
         ))
     return items
 
@@ -558,8 +667,16 @@ def _count_provider_keys(conn: sqlite3.Connection) -> int:
 
 def compute_review(db_path: str | Path, *, retention_days: int,
                    uploads_dir: str | Path | None = None,
-                   designs_dir: str | Path | None = None) -> dict:
-    """Compute the retention review. Read-only; changes nothing."""
+                   designs_dir: str | Path | None = None,
+                   review_dates: dict | None = None) -> dict:
+    """Compute the retention review. Read-only; changes nothing.
+
+    ``review_dates`` maps ``(category, row_id)`` to an operator-set
+    effective ``created_at`` (see ``load_review_dates``); it fills
+    a missing clock on a listed ``media_disk`` item only. The
+    report records how many operator dates were applied as
+    ``review_dates_applied`` — 0 when no dates file was given.
+    """
     retention_days = _require_retention_days(retention_days)
     db_path = Path(db_path)
     _refuse_live_db(db_path)
@@ -572,7 +689,7 @@ def compute_review(db_path: str | Path, *, retention_days: int,
         items.extend(_review_chats(conn, retention_days))
         items.extend(_review_messages(conn, retention_days))
         items.extend(_review_generated_media(conn, retention_days))
-        items.extend(_review_media_disk(uploads, retention_days))
+        items.extend(_review_media_disk(uploads, retention_days, review_dates))
         items.extend(_review_designs(conn, designs, retention_days))
         items.sort(key=lambda r: (r["category"], r["row_id"]))
         summary = {
@@ -604,6 +721,9 @@ def compute_review(db_path: str | Path, *, retention_days: int,
             "generated_at": _now().isoformat(),
             "uploads_dir": str(uploads) if uploads else None,
             "designs_dir": str(designs) if designs else None,
+            "review_dates_applied": sum(
+                1 for r in items if r.get("created_at_source") == "operator"
+            ),
             "items": items,
             "summary": summary,
             "notes": [
@@ -619,7 +739,13 @@ def compute_review(db_path: str | Path, *, retention_days: int,
                 "they can never age out here.",
                 "Rows with no creation timestamp can never become "
                 "eligible: media bytes with no sidecar, disk directories "
-                "with no row, and malformed sidecars.",
+                "with no row, and malformed sidecars — unless the "
+                "operator set a review date for a listed media_disk "
+                "item (set-review-date, --review-dates), in which case "
+                "that date is the item's effective created_at "
+                "(created_at_source \"operator\") for the normal "
+                "retention clock. No clock is ever invented from file "
+                "mtime.",
                 "project_files / project_documents / project_saved_replies "
                 "link rows are counted, not listed: they have no timestamp "
                 "and no independent removal (they go with their file, "
@@ -762,14 +888,281 @@ def _ensure_audit_table(conn: sqlite3.Connection) -> None:
     )
 
 
-def _insert_audit(conn: sqlite3.Connection, *, run_id: str, summary: str) -> None:
+def _insert_audit(conn: sqlite3.Connection, *, run_id: str, summary: str,
+                  action: str = REMOVE_ACTION) -> None:
     conn.execute(
         "INSERT INTO security_audit "
         "(id, run_id, user_id, action, summary, poc_reference, created_at) "
         "VALUES (?, ?, ?, ?, ?, '', ?)",
-        (_audit_id(), run_id, OPERATOR_USER_ID, REMOVE_ACTION,
+        (_audit_id(), run_id, OPERATOR_USER_ID, action,
          summary[:2000], _now_sql()),
     )
+
+
+def _validate_review_date_entry(entry) -> tuple[str, str, datetime]:
+    """Validate one dates-file entry; returns (category, row_id, date)."""
+    if not isinstance(entry, dict):
+        raise QuarantineError(
+            "invalid review-dates entry: each entry must be a JSON object"
+        )
+    category = entry.get("category")
+    row_id = entry.get("row_id")
+    if category not in REVIEW_DATE_CATEGORIES:
+        raise QuarantineError(
+            "invalid review-dates entry: category must be one of "
+            f"{list(REVIEW_DATE_CATEGORIES)} (got {category!r}); "
+            "operator review dates cover media_disk disk files only"
+        )
+    if not isinstance(row_id, str) or not row_id:
+        raise QuarantineError(
+            "invalid review-dates entry: row_id must be a non-empty string"
+        )
+    effective = _parse_ts(entry.get("effective_created_at"))
+    if effective is None:
+        raise QuarantineError(
+            "invalid review-dates entry: effective_created_at must be an "
+            f"ISO-8601 timestamp (got {entry.get('effective_created_at')!r})"
+        )
+    return category, row_id, effective
+
+
+def _read_review_dates_doc(path: Path) -> dict:
+    """Read (or initialise) the raw operator review-dates document."""
+    if not path.exists():
+        return {"version": REVIEW_DATES_VERSION, "dates": []}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        raise QuarantineError(
+            f"cannot read review-dates file {path}: {exc}"
+        ) from exc
+    if not isinstance(doc, dict) or doc.get("version") != REVIEW_DATES_VERSION \
+            or not isinstance(doc.get("dates"), list):
+        raise QuarantineError(
+            f"invalid review-dates file {path}: expected a JSON object "
+            f"with version {REVIEW_DATES_VERSION} and a dates list"
+        )
+    for entry in doc["dates"]:
+        _validate_review_date_entry(entry)
+    return doc
+
+
+def _write_review_dates_doc(path: Path, doc: dict) -> None:
+    """Write the dates document atomically (temp file + rename)."""
+    text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
+    tmp = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise QuarantineError(
+            f"cannot write review-dates file {path}: {exc}"
+        ) from exc
+
+
+def load_review_dates(path: str | Path | None) -> dict:
+    """Load an operator review-dates file.
+
+    Returns a mapping ``(category, row_id) -> effective created_at``
+    (aware UTC). ``None`` loads nothing. A missing file, malformed
+    JSON, a wrong version, or any invalid entry is refused — the
+    operator must fix the file, never silently run with half a
+    record. A later entry for the same row wins (the file is
+    append-ordered; ``set_review_date`` keeps one entry per row).
+    """
+    if path is None:
+        return {}
+    doc = _read_review_dates_doc(Path(path))
+    dates: dict[tuple[str, str], datetime] = {}
+    for entry in doc["dates"]:
+        category, row_id, effective = _validate_review_date_entry(entry)
+        dates[(category, row_id)] = effective
+    return dates
+
+
+def _write_audit_row(db_path: Path, *, run_id: str, action: str,
+                     summary: str) -> None:
+    """Write one operator audit row in its own transaction."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            _ensure_audit_table(conn)
+            _insert_audit(conn, run_id=run_id, summary=summary, action=action)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
+def set_review_date(db_path: str | Path, dates_path: str | Path, *,
+                    category: str, row_id: str,
+                    effective_created_at: str | datetime,
+                    retention_days: int,
+                    uploads_dir: str | Path | None = None,
+                    designs_dir: str | Path | None = None,
+                    note: str | None = None) -> dict:
+    """Set an operator review date for a listed timestamp-less file.
+
+    The date becomes the file's effective ``created_at`` for the
+    normal retention clock. Audit-first: the ``security_audit``
+    row (action ``legacy.quarantine.set_review_date``) is
+    committed before the dates file is written, so a dates-file
+    write failure is reported with the audit row present and no
+    date takes effect. Re-setting overwrites the previous entry
+    (each set writes a new audit row, so history is in the audit
+    log). No ``--confirm``: setting a date is non-destructive —
+    it only makes a row eligible for a later ``--confirm``ed
+    removal. Refuses (changing nothing) for a non-``media_disk``
+    category, a row not listed in a fresh review, a row that
+    already has a creation timestamp, or a future/unparseable
+    date.
+    """
+    db_path = Path(db_path)
+    dates_path = Path(dates_path)
+    _refuse_live_db(db_path)
+    if category not in REVIEW_DATE_CATEGORIES:
+        raise QuarantineError(
+            "operator review dates are supported only for "
+            f"{list(REVIEW_DATE_CATEGORIES)} (got {category!r}); "
+            "blobs have a prune path and orphan design dirs need a "
+            "row-less removal branch first"
+        )
+    effective = _parse_ts(effective_created_at)
+    if effective is None:
+        raise QuarantineError(
+            "effective_created_at must be an ISO-8601 timestamp "
+            f"(got {effective_created_at!r})"
+        )
+    if effective > _now():
+        raise QuarantineError(
+            "effective_created_at must not be in the future; a future "
+            "effective creation date can only be a typo and would only "
+            "push the review date further out"
+        )
+    retention_days = _require_retention_days(retention_days)
+    # Read the dates file first: a malformed file is refused before
+    # any audit row is written.
+    doc = _read_review_dates_doc(dates_path)
+    # The row must be listed timestamp-less in a fresh review of
+    # the live database (no operator dates applied — the record
+    # state is what is checked).
+    report = compute_review(
+        db_path, retention_days=retention_days,
+        uploads_dir=uploads_dir, designs_dir=designs_dir,
+    )
+    item = _find_item(report, category, row_id)
+    if item is None:
+        raise QuarantineError(
+            f"row {category} {row_id} is not in the retention review; "
+            "re-run the review and review the report before setting "
+            "a review date"
+        )
+    if item.get("created_at") is not None:
+        raise QuarantineError(
+            f"row {category} {row_id} already has a creation timestamp "
+            f"({item['created_at']}); operator review dates only fill "
+            "a missing clock"
+        )
+    summary = (
+        f"Legacy quarantine set review date: {category} {row_id} "
+        f"({item['label']}); effective_created_at "
+        f"{effective.isoformat()}, retention_days {retention_days}, "
+        f"review_at "
+        f"{(effective + timedelta(days=retention_days)).isoformat()}; "
+        f"operator-set effective creation date for a disk file with "
+        f"no record — the normal retention clock now applies."
+    )
+    if note:
+        summary += f" Operator note: {note}"
+    _write_audit_row(db_path, run_id=row_id,
+                     action=SET_REVIEW_DATE_ACTION, summary=summary)
+    doc["dates"] = [
+        e for e in doc["dates"]
+        if not (e.get("category") == category and e.get("row_id") == row_id)
+    ]
+    doc["dates"].append({
+        "category": category,
+        "row_id": row_id,
+        "effective_created_at": effective.isoformat(),
+        "set_at": _now().isoformat(),
+        "note": note,
+    })
+    _write_review_dates_doc(dates_path, doc)
+    return {
+        "db_path": str(db_path),
+        "review_dates_file": str(dates_path),
+        "set": {
+            "category": category,
+            "row_id": row_id,
+            "label": item["label"],
+            "effective_created_at": effective.isoformat(),
+            "created_at_source": "operator",
+            "review_at": (
+                effective + timedelta(days=retention_days)
+            ).isoformat(),
+            "retention_days": retention_days,
+        },
+        "set_at": _now().isoformat(),
+        "audit_action": SET_REVIEW_DATE_ACTION,
+        "note": note,
+    }
+
+
+def clear_review_date(db_path: str | Path, dates_path: str | Path, *,
+                      category: str, row_id: str,
+                      note: str | None = None) -> dict:
+    """Clear an operator review date. Audit-first, as for setting.
+
+    No review is computed: the file may already be gone, and
+    clearing its date must still be possible. Refuses when no
+    entry exists for the row. After clearing, the row is
+    timestamp-less again (listed, never eligible).
+    """
+    db_path = Path(db_path)
+    dates_path = Path(dates_path)
+    _refuse_live_db(db_path)
+    if category not in REVIEW_DATE_CATEGORIES:
+        raise QuarantineError(
+            "operator review dates are supported only for "
+            f"{list(REVIEW_DATE_CATEGORIES)} (got {category!r})"
+        )
+    doc = _read_review_dates_doc(dates_path)
+    kept = [
+        e for e in doc["dates"]
+        if not (e.get("category") == category and e.get("row_id") == row_id)
+    ]
+    if len(kept) == len(doc["dates"]):
+        raise QuarantineError(
+            f"no operator review date is set for {category} {row_id}; "
+            "nothing to clear"
+        )
+    summary = (
+        f"Legacy quarantine clear review date: {category} {row_id}; "
+        f"the operator-set effective creation date was removed — "
+        f"the row is timestamp-less again (listed, never eligible)."
+    )
+    if note:
+        summary += f" Operator note: {note}"
+    _write_audit_row(db_path, run_id=row_id,
+                     action=CLEAR_REVIEW_DATE_ACTION, summary=summary)
+    doc["dates"] = kept
+    _write_review_dates_doc(dates_path, doc)
+    return {
+        "db_path": str(db_path),
+        "review_dates_file": str(dates_path),
+        "cleared": {"category": category, "row_id": row_id},
+        "cleared_at": _now().isoformat(),
+        "audit_action": CLEAR_REVIEW_DATE_ACTION,
+        "note": note,
+    }
 
 
 def _resolve_inside(base: Path, stored_path: str) -> Path | None:
@@ -789,7 +1182,8 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                retention_days: int, confirm: bool = False,
                uploads_dir: str | Path | None = None,
                designs_dir: str | Path | None = None,
-               note: str | None = None) -> dict:
+               note: str | None = None,
+               review_dates: dict | None = None) -> dict:
     """Remove exactly one reviewed, eligible row.
 
     Refuses (changing nothing) without ``confirm``, without a review
@@ -816,6 +1210,11 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     reported (the missing-bytes precedent). No ``NotebookSource`` /
     ``Message`` / ``ProjectFile`` cleanup applies to designs: no
     reference to a design project exists anywhere.
+    ``review_dates`` (from ``--review-dates``) supplies operator-set
+    effective ``created_at`` values to the fresh recompute; removal
+    refuses when the reviewed report applied dates but none were
+    given, and when the reviewed operator date differs from the
+    fresh one.
     """
     db_path = Path(db_path)
     _refuse_live_db(db_path)
@@ -846,6 +1245,16 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         raise QuarantineError(
             f"row {category} {row_id} was not eligible for removal in the "
             "reviewed report"
+        )
+    # A report computed with operator-set review dates can only be
+    # removed with the same dates file: without it the fresh
+    # recompute below would (correctly) find the row ineligible,
+    # but the refusal should name the missing file, not just the
+    # eligibility.
+    if report.get("review_dates_applied") and not review_dates:
+        raise QuarantineError(
+            "the reviewed report applied operator-set review dates; "
+            "re-run remove with the same --review-dates file"
         )
     # The report's disk state must match: a removal that touches disk
     # requires the same uploads directory the review was computed with.
@@ -878,6 +1287,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         db_path, retention_days=retention_days,
         uploads_dir=uploads,
         designs_dir=designs,
+        review_dates=review_dates,
     )
     current = _find_item(fresh, category, row_id)
     if current is None or not current.get("eligible") \
@@ -885,6 +1295,20 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         raise QuarantineError(
             f"row {category} {row_id} is no longer listed as eligible; "
             "re-run the review and review the new report before removing"
+        )
+    # An operator-set date is mutable outside the database: if the
+    # dates file was edited (or the date cleared) between the
+    # review and this removal, the fresh clock differs from the
+    # reviewed one, and the reviewed report no longer describes
+    # what is being removed — refuse and re-review. (For record
+    # timestamps the clock cannot change without the row changing,
+    # which the recompute above already refuses.)
+    if reviewed.get("created_at_source") == "operator" \
+            and current.get("created_at") != reviewed.get("created_at"):
+        raise QuarantineError(
+            f"operator-set review date for {category} {row_id} changed "
+            "since the review; re-run the review and review the new "
+            "report before removing"
         )
 
     # Pre-transaction disk check: a row with stored bytes that cannot be
@@ -927,13 +1351,19 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         sidecar = uploads / row_id
         if _resolve_inside(uploads, row_id) is None or not sidecar.is_file():
             raise QuarantineError(
-                f"media sidecar {row_id} no longer exists under --uploads-dir"
+                f"media item {row_id} no longer exists under --uploads-dir"
             )
         disk_targets = [sidecar]
         disk_targets.extend(
             p for p in (uploads / "media").iterdir()
             if p.is_file() and p.stem == sidecar.stem and p.suffix != ".json"
         )
+        # Deduplicate, preserving order: for bytes with no sidecar
+        # the byte file itself is both the "sidecar" above and a
+        # same-stem byte, so it would otherwise be reported (and
+        # unlinked) twice. The unlink loop is guarded by exists()
+        # either way; the report must list each path once.
+        disk_targets = list(dict.fromkeys(disk_targets))
     elif category == "design_projects":
         # Re-read the row from the live database (the review's detail
         # is descriptive, not authoritative) and refuse a row claimed
@@ -1089,6 +1519,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             "row_id": row_id,
             "label": current["label"],
             "created_at": current["created_at"],
+            "created_at_source": current.get("created_at_source", "record"),
             "review_at": current["review_at"],
             "retention_days": retention_days,
         },
@@ -1118,6 +1549,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="uploads directory (for media_disk and disk state)")
     review.add_argument("--designs-dir", default=None,
                         help="designs directory (for disk dirs with no row)")
+    review.add_argument("--review-dates", default=None,
+                        help="operator review-dates JSON file (operator-set "
+                             "effective created_at for timestamp-less media_disk items)")
     review.add_argument("--output", default=None, help="write JSON report to this file")
 
     remove = sub.add_parser("remove", help="remove exactly one reviewed, eligible row")
@@ -1138,7 +1572,48 @@ def main(argv: list[str] | None = None) -> int:
                         help="designs directory (must match the reviewed report when a design directory is touched)")
     remove.add_argument("--note", default=None,
                         help="operator note recorded in the audit row")
+    remove.add_argument("--review-dates", default=None,
+                        help="operator review-dates JSON file (must be the "
+                             "same file the reviewed report was computed with)")
     remove.add_argument("--output", default=None, help="write removal result JSON to this file")
+
+    set_date = sub.add_parser(
+        "set-review-date",
+        help="set an operator review date (effective created_at) for a listed "
+             "timestamp-less media_disk item")
+    set_date.add_argument("db", help="path to the SQLite database file")
+    set_date.add_argument("--review-dates", required=True,
+                          help="operator review-dates JSON file to record the date in")
+    set_date.add_argument("--category", required=True,
+                          help="category of the row (media_disk only)")
+    set_date.add_argument("--row-id", required=True,
+                          help="row id of the listed disk file")
+    set_date.add_argument("--effective-created-at", required=True,
+                          help="effective creation date, ISO-8601, not in the future")
+    set_date.add_argument("--retention-days", type=int, required=True,
+                          help="retention period in days, to compute the review "
+                               "that proves the row is listed (required, no default)")
+    set_date.add_argument("--uploads-dir", default=None,
+                          help="uploads directory (must match the review)")
+    set_date.add_argument("--designs-dir", default=None,
+                          help="designs directory (must match the review)")
+    set_date.add_argument("--note", default=None,
+                          help="operator note recorded in the audit row and the dates file")
+    set_date.add_argument("--output", default=None, help="write result JSON to this file")
+
+    clear_date = sub.add_parser(
+        "clear-review-date",
+        help="clear an operator review date for a media_disk item")
+    clear_date.add_argument("db", help="path to the SQLite database file")
+    clear_date.add_argument("--review-dates", required=True,
+                            help="operator review-dates JSON file to clear the date from")
+    clear_date.add_argument("--category", required=True,
+                            help="category of the row (media_disk only)")
+    clear_date.add_argument("--row-id", required=True,
+                            help="row id of the disk file")
+    clear_date.add_argument("--note", default=None,
+                            help="operator note recorded in the audit row")
+    clear_date.add_argument("--output", default=None, help="write result JSON to this file")
 
     args = parser.parse_args(argv)
     try:
@@ -1146,8 +1621,31 @@ def main(argv: list[str] | None = None) -> int:
             report = compute_review(
                 args.db, retention_days=args.retention_days,
                 uploads_dir=args.uploads_dir, designs_dir=args.designs_dir,
+                review_dates=load_review_dates(args.review_dates),
             )
             text = json.dumps(report, indent=2, sort_keys=True)
+            if args.output:
+                Path(args.output).write_text(text + "\n", encoding="utf-8")
+            print(text)
+        elif args.command == "set-review-date":
+            result = set_review_date(
+                args.db, args.review_dates, category=args.category,
+                row_id=args.row_id,
+                effective_created_at=args.effective_created_at,
+                retention_days=args.retention_days,
+                uploads_dir=args.uploads_dir, designs_dir=args.designs_dir,
+                note=args.note,
+            )
+            text = json.dumps(result, indent=2, sort_keys=True)
+            if args.output:
+                Path(args.output).write_text(text + "\n", encoding="utf-8")
+            print(text)
+        elif args.command == "clear-review-date":
+            result = clear_review_date(
+                args.db, args.review_dates, category=args.category,
+                row_id=args.row_id, note=args.note,
+            )
+            text = json.dumps(result, indent=2, sort_keys=True)
             if args.output:
                 Path(args.output).write_text(text + "\n", encoding="utf-8")
             print(text)
@@ -1158,6 +1656,7 @@ def main(argv: list[str] | None = None) -> int:
                 retention_days=args.retention_days, confirm=args.confirm,
                 uploads_dir=args.uploads_dir, designs_dir=args.designs_dir,
                 note=args.note,
+                review_dates=load_review_dates(args.review_dates),
             )
             text = json.dumps(result, indent=2, sort_keys=True)
             if args.output:

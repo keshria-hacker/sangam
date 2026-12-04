@@ -57,10 +57,13 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from backend.legacy_quarantine import (  # noqa: E402
     QuarantineError,
+    clear_review_date,
     compute_review,
     file_sha256,
+    load_review_dates,
     main,
     remove_row,
+    set_review_date,
 )
 
 PROD_DB_MARKER = "history/sangam.db"
@@ -1038,3 +1041,390 @@ def test_cli_review_and_remove_roundtrip(seeded, tmp_path, capsys):
     audit = _db_rows(db, "SELECT summary FROM security_audit")
     assert len(audit) == 1
     assert "operator reviewed 2026-12-04" in audit[0][0]
+
+
+# --- Operator-set review dates (2026-12-04, SG-0094/SG-0147) -----------
+# A listed timestamp-less media_disk item (bytes with no sidecar, a
+# malformed sidecar, a sidecar with no created_at field) can be given
+# an effective created_at by the operator. The date is recorded in an
+# operator-side JSON dates file (--review-dates), never in the review
+# report, the database, or the sidecar, and never from file mtime.
+# The review then applies the normal retention clock to that date,
+# and removal follows the existing remove discipline exactly.
+
+OLD_DATE = "2026-01-01T00:00:00+00:00"
+
+
+def _audit_actions(db):
+    return _db_rows(db, "SELECT action FROM security_audit ORDER BY created_at, id")
+
+
+def _dates_review(seeded, dates_path):
+    db, uploads, designs = seeded
+    return compute_review(
+        db, retention_days=RETENTION_DAYS, uploads_dir=uploads,
+        designs_dir=designs,
+        review_dates=load_review_dates(dates_path),
+    )
+
+
+def test_review_without_dates_is_unchanged(seeded):
+    # The exact-18 set is unchanged for rows without an operator-set
+    # date: no date applied, every item's timestamp is from its record.
+    report = _review(seeded)
+    assert report["review_dates_applied"] == 0
+    assert all(r["created_at_source"] == "record" for r in report["items"])
+    assert report["summary"]["total_listed"] == 18
+
+
+def test_set_review_date_for_orphan_bytes_then_remove(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    result = set_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/9876543210fe.png",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+        note="operator reviewed 2026-12-04",
+    )
+    assert result["audit_action"] == "legacy.quarantine.set_review_date"
+    assert result["set"]["effective_created_at"] == OLD_DATE
+    assert result["set"]["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert result["set"]["created_at_source"] == "operator"
+    # The dates file records the date; the set is audited first.
+    assert load_review_dates(dates_path) == {
+        ("media_disk", "media/9876543210fe.png"):
+            datetime(2026, 1, 1, tzinfo=UTC),
+    }
+    audits = _db_rows(
+        db, "SELECT run_id, user_id, action, summary FROM security_audit"
+    )
+    assert len(audits) == 1
+    assert audits[0][0] == "media/9876543210fe.png"
+    assert audits[0][1] == "operator"
+    assert audits[0][2] == "legacy.quarantine.set_review_date"
+    assert OLD_DATE[:10] in audits[0][3]
+    assert "operator reviewed 2026-12-04" in audits[0][3]
+    # The review now honours the date with the normal clock.
+    report = _dates_review(seeded, dates_path)
+    assert report["review_dates_applied"] == 1
+    item = _items(report)[("media_disk", "media/9876543210fe.png")]
+    assert item["created_at"] == OLD_DATE
+    assert item["created_at_source"] == "operator"
+    assert item["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert item["eligible"] is True and item["removable"] is True
+    assert item["reason"] is None
+    assert report["summary"]["media_disk"] == {
+        "listed": 5, "eligible": 3, "removable": 3}
+    assert report["summary"]["total_eligible"] == 10
+    assert report["summary"]["total_removable"] == 8
+    assert report["summary"]["total_listed"] == 18
+    # Without the dates file the same row is still timestamp-less —
+    # the date lives in the file, not in the database or the disk.
+    plain = _items(_review(seeded))
+    assert plain[("media_disk", "media/9876543210fe.png")]["created_at"] is None
+    assert plain[("media_disk", "media/9876543210fe.png")]["eligible"] is False
+    # Removal follows the normal path: exactly one audit row for
+    # the removal, the bytes gone, the path reported once.
+    result = remove_row(
+        db, report, category="media_disk",
+        row_id="media/9876543210fe.png", retention_days=RETENTION_DAYS,
+        confirm=True, uploads_dir=uploads,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(uploads / "media" / "9876543210fe.png")]
+    assert result["removed"]["created_at"] == OLD_DATE
+    assert result["removed"]["created_at_source"] == "operator"
+    assert not (uploads / "media" / "9876543210fe.png").exists()
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+    assert ("media_disk", "media/9876543210fe.png") not in _items(
+        _dates_review(seeded, dates_path))
+
+
+def test_set_review_date_for_malformed_sidecar_then_remove(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/malformed.json",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    item = _items(report)[("media_disk", "media/malformed.json")]
+    assert item["created_at"] == OLD_DATE
+    assert item["created_at_source"] == "operator"
+    assert item["eligible"] is True and item["removable"] is True
+    result = remove_row(
+        db, report, category="media_disk", row_id="media/malformed.json",
+        retention_days=RETENTION_DAYS, confirm=True, uploads_dir=uploads,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(uploads / "media" / "malformed.json")]
+    assert not (uploads / "media" / "malformed.json").exists()
+    # The orphan bytes and the other sidecars survive.
+    assert (uploads / "media" / "9876543210fe.png").exists()
+    assert (uploads / "media" / "ab12cd34ef56.json").exists()
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+
+
+def test_set_review_date_for_sidecar_without_created_at(seeded, tmp_path):
+    db, uploads, designs = seeded
+    # Seeded in this test only (the exact-18 fixture is untouched):
+    # a sidecar with no created_at field, plus its bytes.
+    (uploads / "media" / "aa11bb22cc33.json").write_text(json.dumps({
+        "id": "aa11bb22cc33", "filename": "no-clock.png",
+        "mime_type": "image/png", "size_bytes": 5,
+    }), encoding="utf-8")
+    (uploads / "media" / "aa11bb22cc33.png").write_bytes(b"png-noclock")
+    plain = _items(_review(seeded))
+    item = plain[("media_disk", "media/aa11bb22cc33.json")]
+    assert item["created_at"] is None and item["eligible"] is False
+    assert item["removable"] is True
+    # _item forces "retention period has not elapsed" for any
+    # removable-but-not-yet-eligible row, so the sidecar's more
+    # specific "no creation timestamp in sidecar" reason passed by
+    # _review_media_disk never surfaces (pre-existing behaviour,
+    # unchanged by this batch).
+    assert item["reason"] == "retention period has not elapsed"
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/aa11bb22cc33.json",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    item = _items(report)[("media_disk", "media/aa11bb22cc33.json")]
+    assert item["created_at"] == OLD_DATE
+    assert item["eligible"] is True and item["removable"] is True
+    result = remove_row(
+        db, report, category="media_disk", row_id="media/aa11bb22cc33.json",
+        retention_days=RETENTION_DAYS, confirm=True, uploads_dir=uploads,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert sorted(result["disk_paths"]) == sorted([
+        str(uploads / "media" / "aa11bb22cc33.json"),
+        str(uploads / "media" / "aa11bb22cc33.png"),
+    ])
+    assert not (uploads / "media" / "aa11bb22cc33.json").exists()
+    assert not (uploads / "media" / "aa11bb22cc33.png").exists()
+
+
+def test_set_review_date_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    before = file_sha256(db)
+
+    def _refuse(**kwargs):
+        with pytest.raises(QuarantineError):
+            set_review_date(
+                db, dates_path, retention_days=RETENTION_DAYS,
+                uploads_dir=uploads, designs_dir=designs, **kwargs)
+
+    # A row not in the report (never listed, or owned so unlisted).
+    _refuse(category="media_disk", row_id="media/no-such.png",
+            effective_created_at=OLD_DATE)
+    _refuse(category="media_disk", row_id="media/cd34ef56ab78.json",
+            effective_created_at=OLD_DATE)
+    # A row that already has a clock.
+    _refuse(category="media_disk", row_id="media/ab12cd34ef56.json",
+            effective_created_at=OLD_DATE)
+    # Non-media_disk categories are out of scope: a blob (DB row,
+    # prune-only), an orphan design dir (directory, no row-less
+    # remove branch), a file row (already has a clock anyway).
+    _refuse(category="chat_generated_media", row_id="gmoldunref01",
+            effective_created_at=OLD_DATE)
+    _refuse(category="design_projects", row_id="orphan-design-dir",
+            effective_created_at=OLD_DATE)
+    _refuse(category="uploaded_files", row_id="ufoldplace01",
+            effective_created_at=OLD_DATE)
+    # A future date, and an unparseable one.
+    _refuse(category="media_disk", row_id="media/9876543210fe.png",
+            effective_created_at="2999-01-01T00:00:00+00:00")
+    _refuse(category="media_disk", row_id="media/9876543210fe.png",
+            effective_created_at="not-a-date")
+    # Every refusal left the database, the audit log and the disk
+    # untouched, and no dates file was created.
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert not dates_path.exists()
+    assert (uploads / "media" / "9876543210fe.png").exists()
+
+
+def test_set_review_date_change_and_clear(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/9876543210fe.png",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    # Re-setting overwrites: the latest date wins, each set audited.
+    set_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/9876543210fe.png",
+        effective_created_at="2025-12-01T00:00:00+00:00",
+        retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    assert load_review_dates(dates_path) == {
+        ("media_disk", "media/9876543210fe.png"):
+            datetime(2025, 12, 1, tzinfo=UTC),
+    }
+    item = _items(_dates_review(seeded, dates_path))[
+        ("media_disk", "media/9876543210fe.png")]
+    assert item["created_at"] == "2025-12-01T00:00:00+00:00"
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.set_review_date",),
+    ]
+    # Clearing removes the entry and writes a clear audit row; the
+    # row is timestamp-less again, listed but never eligible.
+    result = clear_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/9876543210fe.png")
+    assert result["audit_action"] == "legacy.quarantine.clear_review_date"
+    assert load_review_dates(dates_path) == {}
+    item = _items(_review(seeded))[("media_disk", "media/9876543210fe.png")]
+    assert item["created_at"] is None and item["eligible"] is False
+    assert item["removable"] is False
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.clear_review_date",),
+    ]
+    # Clearing a row with no entry is refused, with nothing written.
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        clear_review_date(db, dates_path, category="media_disk",
+                          row_id="media/9876543210fe.png")
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(3,)]
+
+
+def test_remove_with_operator_date_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="media_disk",
+        row_id="media/9876543210fe.png",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    dates = load_review_dates(dates_path)
+    before = file_sha256(db)
+
+    def _refuse_remove(**kwargs):
+        with pytest.raises(QuarantineError):
+            remove_row(db, report, category="media_disk",
+                       row_id="media/9876543210fe.png",
+                       retention_days=RETENTION_DAYS, **kwargs)
+
+    # Without --confirm.
+    _refuse_remove(confirm=False, uploads_dir=uploads, review_dates=dates)
+    # Mismatched retention days.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="media_disk",
+                   row_id="media/9876543210fe.png", retention_days=31,
+                   confirm=True, uploads_dir=uploads, review_dates=dates)
+    # The report applied dates but no dates file was given.
+    _refuse_remove(confirm=True, uploads_dir=uploads)
+    # The dates file was edited between review and remove: the
+    # reviewed operator date no longer matches the fresh one.
+    edited = json.loads(dates_path.read_text(encoding="utf-8"))
+    edited["dates"][0]["effective_created_at"] = "2026-01-02T00:00:00+00:00"
+    dates_path.write_text(json.dumps(edited), encoding="utf-8")
+    _refuse_remove(confirm=True, uploads_dir=uploads,
+                   review_dates=load_review_dates(dates_path))
+    # Restore the reviewed date, then delete the bytes before
+    # removal: the fresh recompute no longer lists the row.
+    edited["dates"][0]["effective_created_at"] = OLD_DATE
+    dates_path.write_text(json.dumps(edited), encoding="utf-8")
+    (uploads / "media" / "9876543210fe.png").unlink()
+    _refuse_remove(confirm=True, uploads_dir=uploads,
+                   review_dates=load_review_dates(dates_path))
+    # Every refusal left the database and the audit log untouched:
+    # only the set-review-date audit row exists.
+    assert file_sha256(db) == before
+    assert _audit_actions(db) == [("legacy.quarantine.set_review_date",)]
+
+
+def test_cli_set_review_date_roundtrip(seeded, tmp_path, capsys):
+    db, uploads, designs = seeded
+    dates_path = tmp_path / "dates.json"
+    review_path = tmp_path / "review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--output", str(review_path)]) == 0
+    capsys.readouterr()
+    # A future date is refused on the CLI too.
+    assert main(["set-review-date", str(db), "--review-dates", str(dates_path),
+                 "--category", "media_disk",
+                 "--row-id", "media/9876543210fe.png",
+                 "--effective-created-at", "2999-01-01T00:00:00+00:00",
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert not dates_path.exists()
+    assert main(["set-review-date", str(db), "--review-dates", str(dates_path),
+                 "--category", "media_disk",
+                 "--row-id", "media/9876543210fe.png",
+                 "--effective-created-at", OLD_DATE,
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs),
+                 "--note", "operator reviewed 2026-12-04"]) == 0
+    capsys.readouterr()
+    dated_path = tmp_path / "dated-review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--review-dates", str(dates_path),
+                 "--output", str(dated_path)]) == 0
+    capsys.readouterr()
+    # No --confirm: refused.
+    assert main(["remove", str(db), "--report", str(dated_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "media_disk",
+                 "--row-id", "media/9876543210fe.png",
+                 "--uploads-dir", str(uploads),
+                 "--review-dates", str(dates_path)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    assert (uploads / "media" / "9876543210fe.png").exists()
+    remove_path = tmp_path / "removed.json"
+    assert main(["remove", str(db), "--report", str(dated_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "media_disk",
+                 "--row-id", "media/9876543210fe.png",
+                 "--confirm", "--uploads-dir", str(uploads),
+                 "--review-dates", str(dates_path),
+                 "--output", str(remove_path)]) == 0
+    capsys.readouterr()
+    result = json.loads(remove_path.read_text())
+    assert result["audit_action"] == "legacy.quarantine.remove"
+    assert result["removed"]["row_id"] == "media/9876543210fe.png"
+    assert result["removed"]["created_at_source"] == "operator"
+    assert result["disk_removed"] is True
+    assert not (uploads / "media" / "9876543210fe.png").exists()
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+    # Clearing the (now pointless) entry still works on the CLI.
+    assert main(["clear-review-date", str(db),
+                 "--review-dates", str(dates_path),
+                 "--category", "media_disk",
+                 "--row-id", "media/9876543210fe.png"]) == 0
+    assert load_review_dates(dates_path) == {}
