@@ -104,8 +104,9 @@ review, and there is no auto-delete:
    reason: ``messages`` go with their parent chat; ``chat_generated_media``
    blobs are prunable only via the existing ``prune_generated_media``
    path (plan Phase 4) and have no timestamp anyway; ``design_projects``
-   rows and disk directories are removed only via the design delete
-   path, never by this action.
+   rows and disk directories have no removal path in this action
+   (no design delete route exists in production code — only claim
+   and read routes) and are never removed by it.
 4. Removal is one transaction, audit-first: a ``security_audit``
    row (action ``legacy.quarantine.remove``, ``run_id`` carrying
    the row id, ``user_id`` ``operator`` — the CLI has no signed-in
@@ -668,6 +669,49 @@ def _delete_notebook_sources_for_chat(conn: sqlite3.Connection,
     return cur.rowcount
 
 
+def _strip_file_id_from_messages(conn: sqlite3.Connection,
+                                file_id: str) -> int:
+    """Strip a removed file's id from every message's ``file_ids``.
+
+    ``Message.file_ids`` is a comma-separated string with no FK, so
+    deleting a file leaves the id dangling in surviving messages.
+    Strip it from EVERY message, all accounts, in the same
+    transaction as the file delete (the HTTP ``delete_owned_upload``
+    path does the same strip — see ``files_routes.py`` — and the two
+    implementations are deliberately duplicated, not shared: this
+    module must stay stdlib-only, so it cannot import the app's
+    async SQLAlchemy stack). The id is a pointer to the removed
+    file, not the other account's content — the message text is
+    untouched, only a dead pointer is removed; leaving it gives the
+    other account a broken attachment button that 404s. That is
+    consistent with ``ProjectFile``, whose FK cascade already deletes
+    other accounts' links on file delete. Format: split on ",",
+    drop exact matches of the 12-hex id (and drop empty fragments so
+    a legacy "" or "a,,b" cannot leave "" ids behind), write back
+    ",".join(kept) or NULL — preserving the NULL-empty invariant.
+    Rows are matched with the delimiter-based
+    ``instr(',' || file_ids || ',', ',' || :fid || ',') > 0``
+    predicate (the ``rag_visibility.py`` precedent), never bare
+    LIKE. Returns the count of ``Message`` rows whose ``file_ids``
+    changed. ``ProjectFile`` needs no explicit delete: its FKs are
+    both ``ON DELETE CASCADE`` and this connection runs with
+    ``foreign_keys=ON``.
+    """
+    rows = conn.execute(
+        "SELECT id, file_ids FROM messages WHERE file_ids IS NOT NULL "
+        "AND instr(',' || file_ids || ',', ',' || ? || ',') > 0",
+        (file_id,),
+    ).fetchall()
+    for message_id, file_ids in rows:
+        kept = [part for part in (file_ids or "").split(",")
+                if part and part != file_id]
+        conn.execute(
+            "UPDATE messages SET file_ids = ? WHERE id = ?",
+            (",".join(kept) or None, message_id),
+        )
+    return len(rows)
+
+
 def _find_item(report: dict, category: str, row_id: str) -> dict | None:
     for item in report.get("items", []):
         if item.get("category") == category and item.get("row_id") == row_id:
@@ -726,10 +770,12 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     after the commit, reported in the result. Removing an
     ``uploaded_files`` row also deletes the ``NotebookSource`` rows
     backed by it (``kind="file"`` via ``ref``, ``kind="url"`` via
-    ``file_id``); removing a ``chats`` row also deletes its
-    ``kind="chat"`` sources — all accounts, in the same transaction
-    (see ``_delete_notebook_sources_for_file``); the count is reported
-    as ``notebook_sources_removed``.
+    ``file_id``) and strips the file's id from every message's
+    ``file_ids`` (all accounts, reported as ``messages_updated`` —
+    see ``_strip_file_id_from_messages``); removing a ``chats`` row
+    also deletes its ``kind="chat"`` sources — all accounts, in the
+    same transaction (see ``_delete_notebook_sources_for_file``); the
+    count is reported as ``notebook_sources_removed``.
     """
     db_path = Path(db_path)
     _refuse_live_db(db_path)
@@ -852,6 +898,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                 summary += f" Operator note: {note}"
             _insert_audit(conn, run_id=row_id, summary=summary)
             messages_removed = 0
+            messages_updated = 0
             notebook_sources_removed = 0
             if category == "uploaded_files":
                 cur = conn.execute(
@@ -865,6 +912,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                 notebook_sources_removed = _delete_notebook_sources_for_file(
                     conn, row_id
                 )
+                messages_updated = _strip_file_id_from_messages(conn, row_id)
             elif category == "chats":
                 messages_removed = conn.execute(
                     "SELECT COUNT(*) FROM messages WHERE chat_id = ?", (row_id,)
@@ -910,6 +958,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             "retention_days": retention_days,
         },
         "messages_removed": messages_removed,
+        "messages_updated": messages_updated,
         "notebook_sources_removed": notebook_sources_removed,
         "disk_removed": disk_removed,
         "disk_paths": [str(p) for p in disk_targets],

@@ -11,7 +11,7 @@ from pathlib import Path
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import String, case, cast, delete, func, select, update
+from sqlalchemy import String, case, cast, delete, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -19,7 +19,7 @@ from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
 from ..document import extract_text, truncate_preview
-from ..models import Project, ProjectFile, UploadedFile
+from ..models import Message, Project, ProjectFile, UploadedFile
 from ..rag import delete_document_chunks, index_document
 from ..schemas import FileUploadOut
 from .common import _get_magic, router
@@ -221,6 +221,43 @@ async def delete_owned_upload(
         await db.execute(delete(NotebookSource).where(
             NotebookSource.user_id == user.id, NotebookSource.kind == "url", NotebookSource.file_id == file_id,
         ))
+        # Dangling-links batch (SG-0094/SG-0147): strip this file's id
+        # from every message's comma-separated file_ids, all accounts,
+        # in the same commit as the file-row delete. The id is a pointer
+        # to the deleter's file, not the other account's content — the
+        # message text is untouched, only a dead pointer is removed;
+        # leaving it gives the other account a broken attachment button
+        # that 404s (the recorded degradation, not a feature); and it is
+        # consistent with ProjectFile, whose FK cascade already deletes
+        # other accounts' links on file delete. The HTTP deleter-only
+        # precedent for NotebookSource cleanup does NOT apply here
+        # because that precedent protects the other account's own
+        # content (NotebookSource summary_text/context_mode), while a
+        # file_ids entry contains no content of its own. Format: split
+        # on ",", drop exact matches of the 12-hex id (and drop empty
+        # fragments so a legacy "" or "a,,b" cannot leave "" ids
+        # behind), write back ",".join(kept) or None — preserving the
+        # NULL-empty invariant. Rows are matched with the
+        # delimiter-based instr(',' || file_ids || ',', ',' || :fid ||
+        # ',') > 0 predicate (the rag_visibility.py precedent), never
+        # bare LIKE. This runs only after chunk/unlink cleanup
+        # succeeded, so a 503 retry leaves links in place.
+        # ProjectFile needs no explicit delete here: its (project_id,
+        # file_id) FKs are both ON DELETE CASCADE (models.py), so the
+        # file-row delete below removes every account's link rows for
+        # this file (the app engine sets PRAGMA foreign_keys=ON per
+        # connection, database.py). The quarantine CLI relies on the
+        # same cascade (legacy_quarantine.py).
+        rows = (await db.execute(select(Message.id, Message.file_ids).where(
+            Message.file_ids.is_not(None),
+            func.instr(literal(",") + Message.file_ids + literal(","),
+                       literal(",") + file_id + literal(",")) > 0,
+        ))).all()
+        for message_id, file_ids in rows:
+            kept = [part for part in (file_ids or "").split(",")
+                    if part and part != file_id]
+            await db.execute(update(Message).where(Message.id == message_id).values(
+                file_ids=",".join(kept) or None))
         await db.execute(delete(UploadedFile).where(*ownership, UploadedFile.deletion_pending.is_(True)))
         await db.commit()
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
