@@ -38,7 +38,7 @@ owned project or chat; **unknown** = no owner and no inferable link
 | `chat_generated_media` | **None** | **None** | Only via `chat_media_references` → `Message` → `Chat` | Unattributable and undatable from the row alone; binary blob in SQLite; referenced by multiple chats after branching it is ambiguous |
 | `media_jobs` | `user_id` non-nullable (`models.py:555`) | `created_at`/`updated_at` | Direct | No legacy rows possible by schema; no DELETE route |
 | `design_projects` | `owner_id` nullable (`models.py:144`) | `created_at` | Direct; disk dirs with no row are ownerless with no record | Solved pattern — see §2 |
-| `chats` / `messages` | `Chat.owner_id` nullable (`models.py:89`); `Message` has none | `created_at` | Chat owner, or project owner | Legacy chats deletable by any authenticated account (`chats_routes.py:948-965`) |
+| `chats` / `messages` | `Chat.owner_id` nullable (`models.py:89`); `Message` has none | `created_at` | Chat owner, or project owner | Legacy chats are deletable only by their effective owner — `DELETE /api/chats/{id}` is gated on effective owner since the 2026-12-04 delete split (`chats_routes.py:1036-1093`; see Phase 5 follow-up below) |
 | `project_files` / `project_documents` / `project_saved_replies` | None | None | Via `project_id` → `Project.user_id` | Link rows only; no timestamp for retention-by-age |
 | `provider_keys` | **None at all** (`models.py:268`) | `updated_at` only | None — one global key per provider | Out of migration scope (not user content) |
 | Saved memories | `user_id` in Chroma metadata (`memory/models.py:44-58`); SQL graph tables use plain `String(64)` with no FK | `created_at` / `first_seen` | Direct in metadata | Chroma store is a separate database, not inventoried here |
@@ -322,14 +322,45 @@ owner). The first full isolated run caught the last of these
 green.
 
 Residual splits, deliberately out of this slice (the
-requirements stay Partially implemented): a legacy chat is still
-deletable by any authenticated account (`delete_chat` keys off
-`visible_to`); RAG retrieval still returns legacy file chunks
-to any account (the "RAG yes" leg of the `Message.file_ids`
-split); chat/project/memory exports still drop owner fields, so
-a re-imported legacy item becomes owned by the importer;
-`provider_keys` are still global; the single-owner-legacy
-decision (§5) is still open, pending Abhishek.
+requirements stay Partially implemented): RAG retrieval still
+returns legacy file chunks to any account (the "RAG yes" leg of
+the `Message.file_ids` split); chat/project/memory exports still
+drop owner fields, so a re-imported legacy item becomes owned by
+the importer; `provider_keys` are still global; the
+single-owner-legacy decision (§5) is still open, pending
+Abhishek.
+
+Legacy-chat delete split (2026-12-04, SG-0094/SG-0147) — the
+first residual above is now closed: `DELETE /api/chats/{id}`
+(`delete_chat`, `chats_routes.py:1036-1093`) no longer keys off
+mere visibility (`visible_to`), under which any account that
+could see a legacy chat could delete it. The gate is the chat's
+effective owner (`backend/chat_ownership.py:
+effective_chat_owner`, shared with the claim rule):
+`Chat.owner_id` when set, else the owning user of its project
+(`Project.user_id`), else None. Missing → 404; effectively
+owned by the caller (directly, or via the caller's project with
+`owner_id` NULL) → 204; effectively owned by another account —
+including a chat directly owned by another account inside the
+caller's own project, where the direct owner wins over the
+project — → 403; ownerless with no effective owner (no project)
+→ 403, the intended path being claim-then-delete, which also
+leaves a durable audit trail. 403, not 404, for refusals: the
+claim route already returns 403 for exactly these rows, so 404
+buys no secrecy and 403 gives the UI a meaningful message (the
+sidebar delete handler surfaces the body's `detail` in its
+toast). A successful delete writes a `security_audit` row
+(action `chat.delete`, `run_id` carrying the chat id) in the
+same transaction; refusals write nothing. The lock update scopes
+by chat id only — the gate is the sole authorization check — so
+the direct owner of a chat inside another account's project is
+not wrongly 404'd by the old visibility-based lock. No other
+chat route gate changes; the `NotebookSource` `kind="chat"`
+rows left behind by a chat delete are still untouched (read-time
+graceful degradation exists) and are a follow-up, as is the
+quarantine-`remove` case for ownerless uploads. Tests:
+`tests/test_legacy_chat_delete_split.py` (9 passed, 7 of them
+fail on the unmodified code).
 
 ## 4. Safety checks and rollback
 

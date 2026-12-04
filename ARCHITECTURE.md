@@ -1124,7 +1124,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/chats/{id}` | Yes | Get chat with messages |
 | PATCH | `/api/chats/{id}` | Yes | Rename or group a conversation |
 | PUT | `/api/chats/{id}/archive` | Yes | Archive or restore a conversation |
-| DELETE | `/api/chats/{id}` | Yes | Delete chat |
+| DELETE | `/api/chats/{id}` | Yes | Delete a chat only its effective owner may delete: the caller directly owns it (`Chat.owner_id`) or owns it via its project (`Project.user_id`); a chat effectively owned by another account — including one directly owned by another account inside the caller's own project — returns 403, and an ownerless chat with no project returns 403 (claim it first). A successful delete is recorded in the audit log (`chat.delete`). |
 | POST | `/api/chats/{id}/claim` | Yes | Claim a legacy (ownerless) chat for the signed-in account. Returns the owner and whether the chat was legacy. A chat effectively owned by another account — directly (`Chat.owner_id`) or via its project (`Project.user_id`) — returns 403 and its owner is never changed; the claim is recorded in the audit log (`chat.claim`) as well as on the row. After the claim a chat with no project is listed, read and deleted only by the claimer; its messages and attachments inherit the chat owner for access, and a chat-generated-media blob referenced only by the newly claimed chat becomes claimable afterwards. |
 | GET | `/api/chats/{id}/summary` | Yes | Rolling summary + topics |
 | GET | `/api/chats/{id}/export` | Yes | Download Markdown or stream a version 1 Sangam JSON transcript with attachment references |
