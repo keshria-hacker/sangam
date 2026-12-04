@@ -230,8 +230,19 @@ live file (the tool refuses a path resolving to
   the review's `--uploads-dir`), `chats` (row plus its own
   messages; referenced blobs survive as rows), and ownerless
   media sidecars with a timestamp (sidecar plus same-stem
-  bytes). Never removable by this action: `messages` (with their
-  parent chat), `chat_generated_media` blobs, `design_projects`
+  bytes). Removing an `uploaded_files` row also deletes the
+  `NotebookSource` rows backed by it (`kind="file"` via `ref`,
+  `kind="url"` via `file_id`), and removing a `chats` row also
+  deletes its `kind="chat"` sources (`ref == chat_id`) — all
+  accounts, in the same transaction, reported as
+  `notebook_sources_removed` (quarantine-`remove` ownerless-upload
+  split, 2026-12-04, SG-0094/SG-0147; see the split note below).
+  The all-accounts scoping is deliberate: the operator CLI has no
+  signed-in user to scope to, and the operator already deletes rows
+  other accounts can read — asymmetric with `DELETE /api/chats/{id}`,
+  which keeps other accounts' `kind="chat"` sources. Never
+  removable by this action: `messages` (with their parent chat),
+  `chat_generated_media` blobs, `design_projects`
   rows and disk directories (design delete path), and anything
   with no timestamp. No auto-delete; there is no rollback for
   removal (recovery is the pre-run backup, §4).
@@ -391,9 +402,10 @@ never listed for removal in quarantine. Tests:
 unmodified baseline). Remaining: the single-owner-legacy decision
 (§5, incl. the owner-only RAG variant and the non-nullable
 `user_id` schema decision for Artifact/Notebook legacy sources)
-still open, pending Abhishek; plus the quarantine-`remove`
-ownerless-upload case, and dangling `ProjectFile`/`Message.file_ids`
-links. The `NotebookSource` `kind="chat"` leg is closed for the
+still open, pending Abhishek; plus dangling
+`ProjectFile`/`Message.file_ids` links. (The quarantine-`remove`
+ownerless-upload case is now closed by the 2026-12-04 split below.)
+The `NotebookSource` `kind="chat"` leg is closed for the
 deleter's own sources by the 2026-12-04 split below; other
 accounts' `kind="chat"` sources pointing at a deleted chat stay in
 place by design (deleting them would be cross-account deletion
@@ -463,7 +475,8 @@ chat route gate changes. The `NotebookSource` `kind="chat"` rows a
 chat delete left behind are now detached for the deleter's own
 sources by the 2026-12-04 split below (other accounts' sources
 stay in place by design, degrading gracefully); the
-quarantine-`remove` case for ownerless uploads is still open. Tests:
+quarantine-`remove` case for ownerless uploads is now closed by
+the 2026-12-04 split below. Tests:
 `tests/test_legacy_chat_delete_split.py` (9 passed, 7 of them
 fail on the unmodified code).
 
@@ -490,6 +503,43 @@ Deleting a source leaves stale `NotebookInsight.source_id` /
 — accepted residual, with no insight/transform deletion or
 nulling. Tests: `tests/test_legacy_chat_delete_notebook_chat_sources.py`
 (5 passed, 4 of them fail on the unmodified baseline).
+
+Quarantine-`remove` ownerless-upload split (2026-12-04,
+SG-0094/SG-0147) — the quarantine-`remove` ownerless-upload case
+above is now closed: `remove_row()` in
+`mainfiles/backend/legacy_quarantine.py` also deletes the
+`NotebookSource` rows backed by the removed row, in the same
+transaction, after the audit insert and the row-delete rowcount
+guard. File leg: `kind="file"` sources (`ref == file_id`) and
+`kind="url"` sources (`file_id == file_id`); chat leg:
+`kind="chat"` sources (`ref == chat_id`). Delete, not
+detach/clear: the row's whole retrievable content was the removed
+file/chat (the Phase 1 follow-up precedent), and clearing is not
+even expressible for `kind="file"` (`ref` IS the identifier);
+deleting also removes the summary-mode stale-text leak. Scoping is
+ALL accounts, unscoped by `user_id` — the operator CLI has no
+signed-in user ("operator" matches no source row), and the
+operator already deletes rows other accounts can read — asymmetric
+with `delete_chat`, which deliberately keeps other accounts'
+`kind="chat"` sources; recorded explicitly so a later reader does
+not "fix" it back. `ProjectWebpage` links on a deleted source
+cascade away (`foreign_keys=ON` in the removal transaction).
+`_has_table(conn, "notebook_sources")` guards both DELETEs, so a
+degenerate DB without the table fails cleanly with
+`QuarantineError`. The count is reported as
+`notebook_sources_removed` in the result dict, following the
+`messages_removed` precedent. No HTTP endpoint, no retention-clock
+or eligibility change, no rollback mechanism (recovery is the
+pre-run backup). Residuals that stay open: `Message.file_ids`
+strings dangle on both paths but reads degrade to a 404 preview
+and RAG selects via SQL first; Chroma orphan chunks are inert
+(retrieval selects via SQL first) and the tool is stdlib-SQLite-only
+against a DB copy; `NotebookNote` `source_chat_id` /
+`source_message_id` pointers dangle but the copied content
+survives; `NotebookInsight` / `NotebookTransform` stale pointers
+are the already-accepted residual. Tests:
+`tests/test_legacy_phase4_quarantine.py` (17 passed, 4 new, all 4
+fail on the unmodified baseline).
 
 ## 4. Safety checks and rollback
 
