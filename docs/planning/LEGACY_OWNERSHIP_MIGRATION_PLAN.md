@@ -682,6 +682,61 @@ set is unchanged; the summary assertions move intentionally
 fail on the unmodified baseline — the 7 new plus the updated
 exact-18 test).
 
+Quarantine operator-set review-date split (2026-12-04,
+SG-0094/SG-0147) — the "disk files with no record have no
+retention clock" residual is now closed for `media_disk`:
+an operator-set effective `created_at` for a listed
+timestamp-less disk file, recorded in an operator-side JSON
+dates file (`--review-dates`, `{"version": 1, "dates":
+[{category, row_id, effective_created_at, set_at, note}]}`),
+honoured by the review (`created_at` = the operator date,
+`created_at_source: "operator"`, normal `review_at =
+effective_created_at + retention_days` clock) and removable
+through the normal remove path. Audit first: the timestamp-less
+listed rows are exactly the three `media_disk` shapes — bytes
+with no sidecar, malformed sidecars, sidecars with no
+`created_at` field — plus, excluded from this batch,
+`chat_generated_media` blobs (DB rows, prune-only, never
+removable here by design — a date would make them eligible but
+still unremovable), orphan design dirs (directories, not files
+— removal would need a new row-less `rmtree` branch), and plain
+`uploads/` files with no DB row (not listed anywhere — a
+separate listing gap). New operator-CLI subcommands
+`set-review-date` / `clear-review-date` (CLI only, no HTTP
+endpoint): set requires the row listed timestamp-less in a fresh
+review, refuses a row that already has a clock, a future or
+unparseable date, and any non-`media_disk` category; no
+`--confirm` (non-destructive — it only makes a row eligible for
+a later `--confirm`ed removal); re-setting overwrites (each set
+writes a new audit row, so history is in the audit log);
+clearing a row with no entry is refused. Audit: set writes one
+`security_audit` row, action `legacy.quarantine.set_review_date`,
+`run_id` the row id, `user_id` `operator`, before the dates file
+is written; clear writes `legacy.quarantine.clear_review_date`;
+removal writes exactly one `legacy.quarantine.remove` row as
+before. The date is NOT recorded in the review report (hand-
+editable input — the fresh recompute must not trust it), NOT in
+the DB (review opens it read-only; no schema change), NOT in the
+sidecar (mutates evidence; impossible for bytes with no sidecar
+and malformed sidecars), and NOT from file mtime (no clock
+invented from mtime — the designs-removal decision). A record
+timestamp always wins over an operator date if both exist.
+Removal follows the existing discipline exactly, plus two
+date-specific refusals: the report applied dates but `remove`
+was given no `--review-dates`, and the reviewed operator date
+differs from the fresh recompute's (dates file edited between
+review and remove). If the file disappears before removal, the
+fresh recompute no longer lists it and removal is refused with
+nothing written. The `media_disk` remove branch needs no new
+branch for bytes with no sidecar (it deletes the byte file
+itself); its `disk_targets` are deduplicated so the path is
+reported once. The dates-file format is category-keyed, so a
+later batch can extend the same mechanism to orphan design dirs
+as an explicit reviewed extension. The exact-18 review set is
+unchanged for rows without an operator-set date. Tests:
+`tests/test_legacy_phase4_quarantine.py` (now 32 passed, 8 new —
+see the split note's test list in CODEX_PROGRESS.md).
+
 ## 4. Safety checks and rollback
 
 Before any Phase 2–5 run, on the production installation:
@@ -741,8 +796,12 @@ here; each entry is marked DECIDED with its reasoning.
   deletable by any account, and re-PUT creates an owned row
   (provider-keys scoping split, decided);
   (3) record-less disk artefacts (orphan design dirs, disk files
-  with no DB row) — no row to own and no retention clock; listed,
-  never eligible, never removable (no clock invented);
+  with no DB row) — no row to own; orphan design dirs are listed,
+  never eligible, never removable (no clock invented — the
+  operator-set review-date split, 2026-12-04, covers listed
+  `media_disk` disk files with no record only, giving them an
+  effective `created_at` from an operator-side dates file; plain
+  `uploads/` files with no DB row are not listed at all);
   (4) Chroma orphan chunks after quarantine remove — inert,
   retrieval selects via SQL first.
   Notebook/Artifact/NotebookSource/NotebookNote rows need no claim
@@ -752,8 +811,10 @@ here; each entry is marked DECIDED with its reasoning.
   below). The remaining deliberate residuals are unchanged:
   other accounts' `kind="chat"` sources surviving an HTTP chat
   delete (their rows are owned by their adder — deleting them
-  would be cross-account deletion without a gate), disk files
-  with no record having no retention clock, Chroma orphan chunks
+  would be cross-account deletion without a gate), orphan design
+  dirs and plain `uploads/` files with no DB row (the former
+  listed but clock-less, the latter not listed at all), Chroma
+  orphan chunks
   (inert), and the other out-of-scope dangling references
   (`CrawlPage.file_id`, workflow-JSON `file_ids`,
   `NotebookNote`/`Insight`/`Transform` stale pointers).
