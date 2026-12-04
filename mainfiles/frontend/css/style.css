@@ -1338,6 +1338,7 @@ a.sidebar-footer-btn{text-decoration:none; cursor:pointer;}
 }
 body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-motion] *::after{
   animation-duration:0.01ms!important;
+  animation-iteration-count:1!important;
   transition-duration:0.01ms!important;
   scroll-behavior:auto!important;
 }

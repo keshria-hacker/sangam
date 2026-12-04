@@ -5674,6 +5674,90 @@ def verify_zoom_beyond_chat_projects(page, url):
             print('PASS: Knowledge graph fits at 200% zoom width with the Read graph text view open')
         finally:
             page.unroute('**/js/features/learn/learn.js')
+
+        # Media: job creation form plus an empty job list.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mediaTest" class="tool-tab-body"></main>')
+        page.evaluate('''async () => {
+            const {renderMediaTab} = await import('/js/features/media/media.js');
+            await renderMediaTab(document.getElementById('mediaTest'));
+        }''')
+        expect(page.get_by_role('heading', name='Media jobs')).to_be_visible()
+        expect(page.get_by_text('No media jobs yet.')).to_be_visible()
+        media_create = page.get_by_role('button', name='Create job')
+        expect(media_create).to_be_visible()
+        assert_fits_right(media_create, 'Media Create job button')
+        media_create.focus()
+        expect(media_create).to_be_focused()
+        assert_no_page_overflow('Media at 640px')
+        print('PASS: Media fits at 200% zoom width with Create job reachable by keyboard')
+
+        # Files: search form, upload disclosure and an empty file list.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="filesTest" class="tool-tab-body"></main>')
+        page.route('**/api/projects**', lambda route: route.fulfill(json={'projects': []}))
+        page.route('**/api/files**', lambda route: route.fulfill(json={'files': [], 'has_more': False}))
+        try:
+            page.evaluate('''async () => {
+                const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
+                await renderFilesWorkspace(document.getElementById('filesTest'));
+            }''')
+            expect(page.get_by_role('heading', name='Files')).to_be_visible()
+            expect(page.locator('[data-file-status]')).to_have_text('No uploaded files.')
+            files_search = page.get_by_role('button', name='Search files')
+            expect(files_search).to_be_visible()
+            assert_fits_right(files_search, 'Files Search button')
+            files_search.focus()
+            expect(files_search).to_be_focused()
+            assert_no_page_overflow('Files at 640px')
+            print('PASS: Files fits at 200% zoom width with Search files reachable by keyboard')
+        finally:
+            page.unroute('**/api/projects**')
+            page.unroute('**/api/files**')
+
+        # Design Studio: brief row, Generate button and preview pane.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+        page.evaluate('''async () => {
+            const {renderDesignTab} = await import('/js/features/design/design-studio.js');
+            renderDesignTab(document.getElementById('designTest'));
+        }''')
+        design_generate = page.get_by_role('button', name='Generate')
+        expect(design_generate).to_be_visible()
+        assert_fits_right(design_generate, 'Design Generate button')
+        design_generate.focus()
+        expect(design_generate).to_be_focused()
+        design_brief = page.get_by_role('textbox', name='Design brief')
+        expect(design_brief).to_be_visible()
+        assert_fits_right(design_brief, 'Design brief field')
+        assert_no_page_overflow('Design Studio at 640px')
+        print('PASS: Design Studio fits at 200% zoom width with Generate reachable by keyboard')
+
+        # Compare: prompt, two model pickers with long names, Compare button.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="cmpTest" class="tool-tab-body"></main>')
+        page.route('**/api/models**', lambda route: route.fulfill(json={'models': [
+            {'id': 'prov::model-one-with-a-very-long-name', 'name': 'Model One with a very long name', 'provider': 'prov'},
+            {'id': 'prov::model-two', 'name': 'Model Two', 'provider': 'prov'}]}))
+        page.route('**/api/arena/leaderboard**', lambda route: route.fulfill(json={'leaderboard': [], 'total_votes': 0}))
+        try:
+            page.evaluate('''async () => {
+                const {renderCompareTab} = await import('/js/features/compare/compare.js');
+                await renderCompareTab(document.getElementById('cmpTest'));
+            }''')
+            cmp_run = page.get_by_role('button', name='Compare', exact=True)
+            expect(cmp_run).to_be_enabled()
+            assert_fits_right(cmp_run, 'Compare button')
+            cmp_prompt = page.get_by_role('textbox', name='Compare prompt')
+            expect(cmp_prompt).to_be_visible()
+            cmp_prompt.focus()
+            expect(cmp_prompt).to_be_focused()
+            assert_fits_right(cmp_prompt, 'Compare prompt field')
+            assert_no_page_overflow('Compare at 640px')
+            print('PASS: Compare fits at 200% zoom width with prompt and Compare reachable by keyboard')
+        finally:
+            page.unroute('**/api/models**')
+            page.unroute('**/api/arena/leaderboard**')
     finally:
         page.set_viewport_size(viewport)
 
@@ -7120,6 +7204,46 @@ def verify_smooth_scroll_respects_reduced_motion(page, url):
         print('PASS: Library smooth-scroll uses auto under reduced motion (OS preference or in-app setting) and smooth otherwise')
     finally:
         page.evaluate("restoreScrollSpy(); document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='no-preference')
+
+
+def verify_in_app_reduced_motion_freezes_animation(page, url):
+    # SG-0033: the in-app reduce-motion setting must freeze infinite CSS
+    # animations exactly as the OS preference does. The OS rule sets both
+    # animation-duration and animation-iteration-count, but the in-app
+    # body[data-reduce-motion] rule used to set only the durations — so
+    # under the in-app setting alone, infinite animations (stream cursor
+    # blink, skeleton shimmer) kept iterating at 0.01ms per cycle instead
+    # of running once and stopping.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <span class="stream-cursor" id="cursorProbe"></span>
+        <div class="skeleton-lines" id="shimmerProbe"><span></span></div>''')
+
+    def probe():
+        return page.evaluate('''() => {
+            const out = {};
+            for (const [key, el] of [['cursor', document.getElementById('cursorProbe')],
+                                     ['shimmer', document.querySelector('#shimmerProbe span')]]) {
+                const cs = getComputedStyle(el);
+                out[key] = {iteration: cs.animationIterationCount, duration: cs.animationDuration, name: cs.animationName};
+            }
+            return out;
+        }''')
+
+    try:
+        page.emulate_media(reduced_motion='no-preference')
+        baseline = probe()
+        assert baseline['cursor']['iteration'] == 'infinite', baseline
+        assert baseline['cursor']['name'] == 'blink', baseline
+        assert baseline['shimmer']['iteration'] == 'infinite', baseline
+        page.evaluate("document.body.setAttribute('data-reduce-motion', '')")
+        frozen = probe()
+        assert frozen['cursor']['iteration'] == '1', frozen
+        assert frozen['shimmer']['iteration'] == '1', frozen
+        print('PASS: in-app reduce-motion freezes infinite CSS animations (iteration count 1)')
+    finally:
+        page.evaluate("document.body.removeAttribute('data-reduce-motion')")
         page.emulate_media(reduced_motion='no-preference')
 
 
