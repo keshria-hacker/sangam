@@ -1428,3 +1428,391 @@ def test_cli_set_review_date_roundtrip(seeded, tmp_path, capsys):
                  "--category", "media_disk",
                  "--row-id", "media/9876543210fe.png"]) == 0
     assert load_review_dates(dates_path) == {}
+
+# ---------------------------------------------------------------------------
+# uploads_disk: top-level uploads files with no uploaded_files row
+# (2026-12-04, SG-0094/SG-0147, plain uploads listing gap — the last
+# unlisted legacy artefact class). Row-less files are seeded in-test
+# only; the exact-18 fixture is untouched.
+# ---------------------------------------------------------------------------
+
+
+def _seed_rowless_files(seeded, tmp_path):
+    """Add disk files to the seeded fixture; returns their paths."""
+    db, uploads, designs = seeded
+    orphan = uploads / "orphan123.bin"
+    orphan.write_bytes(b"orphan-bytes")
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside-bytes")
+    link_out = uploads / "link-to-outside.bin"
+    link_out.symlink_to(outside)
+    return orphan, outside, link_out
+
+
+def test_review_fixture_without_rowless_files_lists_no_uploads_disk(seeded):
+    # The exact-18 set is unchanged: the fixture's only top-level
+    # uploads file (old.bin) is a live row's bytes, so no
+    # uploads_disk item appears and the totals stay 18 / 9 / 7.
+    report = _review(seeded)
+    assert report["summary"]["uploads_disk"] == {
+        "listed": 0, "eligible": 0, "removable": 0}
+    assert report["summary"]["total_listed"] == 18
+    assert report["summary"]["total_eligible"] == 9
+    assert report["summary"]["total_removable"] == 7
+
+
+def test_review_lists_uploads_disk_file_with_no_row(seeded, tmp_path):
+    db, uploads, designs = seeded
+    orphan, outside, link_out = _seed_rowless_files(seeded, tmp_path)
+    # A file with a live row is NOT listed as disk-only: old.bin
+    # is ufoldbytes01's bytes (absolute stored_path), and linked.bin
+    # / owned.bin are rows' bytes via relative stored_path
+    # (uflinked0001 inferable, ufowned00001 owned).
+    (uploads / "linked.bin").write_bytes(b"linked-bytes")
+    (uploads / "owned.bin").write_bytes(b"owned-bytes")
+    # A media/ file belongs to media_disk, and a file inside a
+    # subdirectory is never enumerated as a plain upload.
+    (uploads / "media" / "extra.bin").write_bytes(b"extra-bytes")
+    subdir = uploads / "subdir"
+    subdir.mkdir()
+    (subdir / "inner.bin").write_bytes(b"inner-bytes")
+    # A symlink to a live row's bytes is that row's bytes, not a
+    # row-less file; a dangling symlink is never listed.
+    (uploads / "link-to-old.bin").symlink_to(uploads / "old.bin")
+    (uploads / "dangling.bin").symlink_to(tmp_path / "no-such.bin")
+    report = _review(seeded)
+    items = _items(report)
+    orphan_item = items[("uploads_disk", "orphan123.bin")]
+    assert orphan_item["label"] == "orphan123.bin"
+    assert "no uploaded_files row" in orphan_item["detail"]
+    assert orphan_item["created_at"] is None
+    assert orphan_item["review_at"] is None
+    assert orphan_item["created_at_source"] == "record"
+    assert orphan_item["eligible"] is False
+    assert orphan_item["removable"] is False
+    assert orphan_item["reason"] == "no creation timestamp; cannot age out"
+    # A symlink to a file outside the uploads dir is listed (the
+    # media_disk pattern: is_file() follows the link) and flagged.
+    link_item = items[("uploads_disk", "link-to-outside.bin")]
+    assert "symlink" in link_item["detail"]
+    assert link_item["eligible"] is False
+    assert link_item["removable"] is False
+    for absent in [
+        ("uploads_disk", "old.bin"),
+        ("uploads_disk", "linked.bin"),
+        ("uploads_disk", "owned.bin"),
+        ("uploads_disk", "extra.bin"),
+        ("uploads_disk", "inner.bin"),
+        ("uploads_disk", "subdir"),
+        ("uploads_disk", "link-to-old.bin"),
+        ("uploads_disk", "dangling.bin"),
+    ]:
+        assert absent not in items
+    # The media/ file is listed by its own leg, not this one.
+    assert ("media_disk", "media/extra.bin") in items
+    assert report["summary"]["uploads_disk"] == {
+        "listed": 2, "eligible": 0, "removable": 0}
+    assert report["summary"]["media_disk"] == {
+        "listed": 6, "eligible": 2, "removable": 2}
+    assert report["summary"]["total_listed"] == 21
+
+
+def test_set_review_date_for_uploads_disk_then_remove(seeded, tmp_path):
+    db, uploads, designs = seeded
+    orphan, _, _ = _seed_rowless_files(seeded, tmp_path)
+    dates_path = tmp_path / "dates.json"
+    result = set_review_date(
+        db, dates_path, category="uploads_disk",
+        row_id="orphan123.bin",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+        note="operator reviewed 2026-12-04",
+    )
+    assert result["audit_action"] == "legacy.quarantine.set_review_date"
+    assert result["set"]["effective_created_at"] == OLD_DATE
+    assert result["set"]["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert result["set"]["created_at_source"] == "operator"
+    assert load_review_dates(dates_path) == {
+        ("uploads_disk", "orphan123.bin"):
+            datetime(2026, 1, 1, tzinfo=UTC),
+    }
+    audits = _db_rows(
+        db, "SELECT run_id, user_id, action, summary FROM security_audit"
+    )
+    assert len(audits) == 1
+    assert audits[0][0] == "orphan123.bin"
+    assert audits[0][1] == "operator"
+    assert audits[0][2] == "legacy.quarantine.set_review_date"
+    assert OLD_DATE[:10] in audits[0][3]
+    # The review now honours the date with the normal clock.
+    report = _dates_review(seeded, dates_path)
+    assert report["review_dates_applied"] == 1
+    item = _items(report)[("uploads_disk", "orphan123.bin")]
+    assert item["created_at"] == OLD_DATE
+    assert item["created_at_source"] == "operator"
+    assert item["review_at"] == "2026-01-31T00:00:00+00:00"
+    assert item["eligible"] is True and item["removable"] is True
+    assert item["reason"] is None
+    assert report["summary"]["uploads_disk"] == {
+        "listed": 2, "eligible": 1, "removable": 1}
+    assert report["summary"]["total_eligible"] == 10
+    assert report["summary"]["total_removable"] == 8
+    assert report["summary"]["total_listed"] == 20
+    # Without the dates file the same file is still timestamp-less.
+    plain = _items(_review(seeded))
+    assert plain[("uploads_disk", "orphan123.bin")]["created_at"] is None
+    assert plain[("uploads_disk", "orphan123.bin")]["eligible"] is False
+    # Removal follows the normal path: exactly one audit row for
+    # the removal, the bytes gone, no DB-row cleanup (a row-less
+    # file has no id to strip from messages, sources or crawls).
+    result = remove_row(
+        db, report, category="uploads_disk",
+        row_id="orphan123.bin", retention_days=RETENTION_DAYS,
+        confirm=True, uploads_dir=uploads,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(uploads / "orphan123.bin")]
+    assert result["removed"]["created_at"] == OLD_DATE
+    assert result["removed"]["created_at_source"] == "operator"
+    assert result["messages_updated"] == 0
+    assert result["notebook_sources_removed"] == 0
+    assert result["crawl_pages_cleared"] == 0
+    assert not (uploads / "orphan123.bin").exists()
+    # The other row-less file, the live row's bytes and the media
+    # orphan bytes all survive.
+    assert (uploads / "link-to-outside.bin").is_symlink()
+    assert (uploads / "old.bin").exists()
+    assert (uploads / "media" / "9876543210fe.png").exists()
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+    assert ("uploads_disk", "orphan123.bin") not in _items(
+        _dates_review(seeded, dates_path))
+
+
+def test_set_review_date_for_uploads_disk_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    _seed_rowless_files(seeded, tmp_path)
+    dates_path = tmp_path / "dates.json"
+    before = file_sha256(db)
+
+    def _refuse(**kwargs):
+        with pytest.raises(QuarantineError):
+            set_review_date(
+                db, dates_path, retention_days=RETENTION_DAYS,
+                uploads_dir=uploads, designs_dir=designs, **kwargs)
+
+    # A row-less file that does not exist, and a file on disk that
+    # is a live row's bytes (old.bin) — neither is listed.
+    _refuse(category="uploads_disk", row_id="no-such.bin",
+            effective_created_at=OLD_DATE)
+    _refuse(category="uploads_disk", row_id="old.bin",
+            effective_created_at=OLD_DATE)
+    # A future date, and an unparseable one.
+    _refuse(category="uploads_disk", row_id="orphan123.bin",
+            effective_created_at="2999-01-01T00:00:00+00:00")
+    _refuse(category="uploads_disk", row_id="orphan123.bin",
+            effective_created_at="not-a-date")
+    # Every refusal left the database, the audit log and the disk
+    # untouched, and no dates file was created.
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert not dates_path.exists()
+    assert (uploads / "orphan123.bin").exists()
+
+
+def test_remove_uploads_disk_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    orphan, _, _ = _seed_rowless_files(seeded, tmp_path)
+    dates_path = tmp_path / "dates.json"
+    set_review_date(
+        db, dates_path, category="uploads_disk",
+        row_id="orphan123.bin",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    dates = load_review_dates(dates_path)
+    before = file_sha256(db)
+
+    def _refuse_remove(**kwargs):
+        with pytest.raises(QuarantineError):
+            remove_row(db, report, category="uploads_disk",
+                       row_id="orphan123.bin",
+                       retention_days=RETENTION_DAYS, **kwargs)
+
+    # Without --confirm.
+    _refuse_remove(confirm=False, uploads_dir=uploads, review_dates=dates)
+    # Mismatched retention days.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploads_disk",
+                   row_id="orphan123.bin", retention_days=31,
+                   confirm=True, uploads_dir=uploads, review_dates=dates)
+    # Mismatched uploads dir.
+    _refuse_remove(confirm=True, uploads_dir=tmp_path,
+                   review_dates=dates)
+    # The report applied dates but no dates file was given.
+    _refuse_remove(confirm=True, uploads_dir=uploads)
+    # The dates file was edited between review and remove.
+    edited = json.loads(dates_path.read_text(encoding="utf-8"))
+    edited["dates"][0]["effective_created_at"] = "2026-01-02T00:00:00+00:00"
+    dates_path.write_text(json.dumps(edited), encoding="utf-8")
+    _refuse_remove(confirm=True, uploads_dir=uploads,
+                   review_dates=load_review_dates(dates_path))
+    # Restore the reviewed date, then delete the file before
+    # removal: the fresh recompute no longer lists it.
+    edited["dates"][0]["effective_created_at"] = OLD_DATE
+    dates_path.write_text(json.dumps(edited), encoding="utf-8")
+    orphan.unlink()
+    _refuse_remove(confirm=True, uploads_dir=uploads,
+                   review_dates=load_review_dates(dates_path))
+    # Every refusal left the database and the audit log untouched:
+    # only the set-review-date audit row exists.
+    assert file_sha256(db) == before
+    assert _audit_actions(db) == [("legacy.quarantine.set_review_date",)]
+
+
+def test_remove_uploads_disk_pre_retention_refuses(seeded, tmp_path):
+    db, uploads, designs = seeded
+    orphan, _, _ = _seed_rowless_files(seeded, tmp_path)
+    dates_path = tmp_path / "dates.json"
+    # A recent operator date: the retention period has not elapsed.
+    set_review_date(
+        db, dates_path, category="uploads_disk",
+        row_id="orphan123.bin",
+        effective_created_at=datetime.now(UTC).isoformat(),
+        retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    item = _items(report)[("uploads_disk", "orphan123.bin")]
+    assert item["eligible"] is False
+    assert item["removable"] is True
+    assert item["reason"] == "retention period has not elapsed"
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploads_disk",
+                   row_id="orphan123.bin", retention_days=RETENTION_DAYS,
+                   confirm=True, uploads_dir=uploads,
+                   review_dates=load_review_dates(dates_path))
+    assert orphan.exists()
+    assert _audit_actions(db) == [("legacy.quarantine.set_review_date",)]
+
+
+def test_remove_uploads_disk_symlink_rules(seeded, tmp_path):
+    db, uploads, designs = seeded
+    orphan, outside, link_out = _seed_rowless_files(seeded, tmp_path)
+    dates_path = tmp_path / "dates.json"
+    # A symlink escaping the uploads dir is listed and can take an
+    # operator date, but removal refuses it: the bytes live outside.
+    set_review_date(
+        db, dates_path, category="uploads_disk",
+        row_id="link-to-outside.bin",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    item = _items(report)[("uploads_disk", "link-to-outside.bin")]
+    assert item["eligible"] is True and item["removable"] is True
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="uploads_disk",
+                   row_id="link-to-outside.bin",
+                   retention_days=RETENTION_DAYS,
+                   confirm=True, uploads_dir=uploads,
+                   review_dates=load_review_dates(dates_path))
+    assert link_out.is_symlink()
+    assert outside.exists()
+    assert outside.read_bytes() == b"outside-bytes"
+    # A symlink to a row-less file inside the uploads dir removes
+    # the link itself, never the target bytes.
+    link_in = uploads / "link-to-orphan.bin"
+    link_in.symlink_to(orphan)
+    set_review_date(
+        db, dates_path, category="uploads_disk",
+        row_id="link-to-orphan.bin",
+        effective_created_at=OLD_DATE, retention_days=RETENTION_DAYS,
+        uploads_dir=uploads, designs_dir=designs,
+    )
+    report = _dates_review(seeded, dates_path)
+    result = remove_row(
+        db, report, category="uploads_disk",
+        row_id="link-to-orphan.bin", retention_days=RETENTION_DAYS,
+        confirm=True, uploads_dir=uploads,
+        review_dates=load_review_dates(dates_path),
+    )
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(link_in)]
+    assert not link_in.exists() and not link_in.is_symlink()
+    assert orphan.exists()
+    assert orphan.read_bytes() == b"orphan-bytes"
+
+
+def test_cli_uploads_disk_roundtrip(seeded, tmp_path, capsys):
+    db, uploads, designs = seeded
+    orphan, _, _ = _seed_rowless_files(seeded, tmp_path)
+    dates_path = tmp_path / "dates.json"
+    review_path = tmp_path / "review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--output", str(review_path)]) == 0
+    capsys.readouterr()
+    # A future date is refused on the CLI too.
+    assert main(["set-review-date", str(db), "--review-dates", str(dates_path),
+                 "--category", "uploads_disk",
+                 "--row-id", "orphan123.bin",
+                 "--effective-created-at", "2999-01-01T00:00:00+00:00",
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert not dates_path.exists()
+    assert main(["set-review-date", str(db), "--review-dates", str(dates_path),
+                 "--category", "uploads_disk",
+                 "--row-id", "orphan123.bin",
+                 "--effective-created-at", OLD_DATE,
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads),
+                 "--designs-dir", str(designs),
+                 "--note", "operator reviewed 2026-12-04"]) == 0
+    capsys.readouterr()
+    dated_path = tmp_path / "dated-review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--review-dates", str(dates_path),
+                 "--output", str(dated_path)]) == 0
+    capsys.readouterr()
+    # No --confirm: refused.
+    assert main(["remove", str(db), "--report", str(dated_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "uploads_disk",
+                 "--row-id", "orphan123.bin",
+                 "--uploads-dir", str(uploads),
+                 "--review-dates", str(dates_path)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    assert orphan.exists()
+    remove_path = tmp_path / "removed.json"
+    assert main(["remove", str(db), "--report", str(dated_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "uploads_disk",
+                 "--row-id", "orphan123.bin",
+                 "--confirm", "--uploads-dir", str(uploads),
+                 "--review-dates", str(dates_path),
+                 "--output", str(remove_path)]) == 0
+    capsys.readouterr()
+    result = json.loads(remove_path.read_text())
+    assert result["audit_action"] == "legacy.quarantine.remove"
+    assert result["removed"]["row_id"] == "orphan123.bin"
+    assert result["removed"]["created_at_source"] == "operator"
+    assert result["disk_removed"] is True
+    assert not orphan.exists()
+    assert _audit_actions(db) == [
+        ("legacy.quarantine.set_review_date",),
+        ("legacy.quarantine.remove",),
+    ]
+    # Clearing the (now pointless) entry still works on the CLI.
+    assert main(["clear-review-date", str(db),
+                 "--review-dates", str(dates_path),
+                 "--category", "uploads_disk",
+                 "--row-id", "orphan123.bin"]) == 0
+    assert load_review_dates(dates_path) == {}

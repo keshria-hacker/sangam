@@ -208,6 +208,56 @@ def test_inventory_exact_counts(seeded):
     assert cats["project_links"]["per_table"]["project_files"] == 1
     assert cats["provider_keys"]["total"] == 1
     assert cats["provider_keys"]["unknown"] == 1
+    # No row-less top-level uploads file exists in this fixture, so
+    # the new uploads_disk category is empty (explicit pin: the
+    # category exists and the fixture's uploads files are all some
+    # row's bytes).
+    assert cats["uploads_disk"] == {
+        "total": 0, "known": 0, "inferable": 0, "unknown": 0,
+        "legacy_total": 0, "files_without_row": 0,
+    }
+
+
+def test_inventory_uploads_disk_counts(seeded, tmp_path):
+    db, uploads, designs = seeded
+    # A file with no row at all: counted as unknown provenance.
+    (uploads / "orphan.bin").write_bytes(b"orphan")
+    # Creating the bytes of a row whose disk file was missing makes
+    # it a live row's bytes again — never counted here (and the
+    # uploaded_files missing-disk count drops to 0).
+    (uploads / "missing.bin").write_bytes(b"found")
+    # A file inside a subdirectory is never enumerated, and a
+    # media/ file belongs to media_disk, not uploads_disk.
+    (uploads / "subdir").mkdir()
+    (uploads / "subdir" / "inner.bin").write_bytes(b"inner")
+    (uploads / "media" / "extra.wav").write_bytes(b"wav")
+    # A symlink to a file outside the uploads dir is listed (the
+    # review's is_file() pattern); a symlink to a live row's bytes
+    # is that row's bytes and is never counted.
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+    (uploads / "link-outside.bin").symlink_to(outside)
+    (uploads / "link-alice.bin").symlink_to(uploads / "real-alice.bin")
+    before = file_sha256(db)
+    report = inventory_database(db, uploads_dir=uploads, designs_dir=designs)
+    cats = report["categories"]
+    assert cats["uploads_disk"] == {
+        "total": 2, "known": 0, "inferable": 0, "unknown": 2,
+        "legacy_total": 2, "files_without_row": 2,
+    }
+    assert cats["media_disk"]["bytes_without_sidecar"] == 2
+    assert cats["uploaded_files"]["missing_disk_files"] == 0
+    assert file_sha256(db) == before
+
+
+def test_inventory_uploads_disk_without_uploads_dir(seeded):
+    db, uploads, designs = seeded
+    report = inventory_database(db)
+    assert report["categories"]["uploads_disk"] == {
+        "total": 0, "known": 0, "inferable": 0, "unknown": 0,
+        "legacy_total": 0, "files_without_row": 0,
+        "notes": ["no uploads directory supplied"],
+    }
 
 
 def test_inventory_never_mutates_the_database(seeded, capsys):

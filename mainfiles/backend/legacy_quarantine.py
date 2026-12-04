@@ -22,7 +22,10 @@ Audit-first definitions — what the retention review lists, and what
   their chat's owner); a ``chat_generated_media`` blob that is
   unreferenced or referenced only by ownerless chats; an
   ``uploads/media/`` sidecar with no ``owner_id``, or media bytes
-  with no sidecar; a ``design_projects`` row with ``owner_id`` NULL,
+  with no sidecar; a top-level ``uploads/`` file with no
+  ``uploaded_files`` row at all (``uploads_disk`` — the file's
+  resolved path matches no row's ``stored_path``); a
+  ``design_projects`` row with ``owner_id`` NULL,
   or an on-disk ``designs/`` directory with no row. Known and
   inferable rows never appear — a file linked to projects of two
   owners and a blob referenced by chats of different owners are
@@ -64,9 +67,12 @@ Audit-first definitions — what the retention review lists, and what
   operator (``set-review-date`` subcommand, recorded in an
   operator-side JSON dates file passed as ``--review-dates``);
   the review then applies the normal retention clock to that
-  date and marks the item ``created_at_source: "operator"``. No
-  clock is ever invented from file mtime, and a record timestamp
-  always wins over an operator date.
+  date and marks the item ``created_at_source: "operator"``. The
+  same exception covers a listed ``uploads_disk`` item — a
+  top-level uploads file with no row, which has no timestamp by
+  construction (extended 2026-12-04, SG-0094/SG-0147, plain
+  uploads listing gap). No clock is ever invented from file
+  mtime, and a record timestamp always wins over an operator date.
 * The review is modelled on ``GET /privacy/archive-review``: one
   item per row with its id, label, creation time and review time,
   and only rows whose review date has arrived are ``eligible``.
@@ -91,7 +97,7 @@ review, and there is no auto-delete:
    now — so a stale, hand-edited, or time-drifted report cannot
    remove a row the operator never reviewed as due, and a row
    claimed or adopted since the review is refused.
-2. Only four categories are removable by this action, each with
+2. Only five categories are removable by this action, each with
    its own rule:
    * ``uploaded_files`` — the row is deleted (its ``project_files``
      links cascade away, as the schema declares). Disk bytes are
@@ -100,6 +106,14 @@ review, and there is no auto-delete:
      bytes that cannot be resolved inside that directory is
      refused rather than left half-removed. A ``stored_path=""``
      placeholder needs no uploads directory.
+   * ``uploads_disk`` — a top-level uploads file with no row: the
+     disk file is unlinked only when it resolves inside the
+     review's ``--uploads-dir`` (a symlink is unlinked itself,
+     never its target). There is no DB row to delete — the audit
+     row is the record, as for ``media_disk`` — and no
+     ``NotebookSource`` / ``Message`` / ``CrawlPage`` cleanup
+     applies: the file has no id, and ``file_ids`` / ``ref`` /
+     ``file_id`` hold ids, not paths.
    * ``chats`` — the row is deleted. Its messages are part of the
      chat (``Message.chat_id`` is ``ON DELETE CASCADE``) and go
      with it; the result reports ``messages_removed``. Media
@@ -141,11 +155,16 @@ review, and there is no auto-delete:
 Operator-set review dates (``set-review-date`` /
 ``clear-review-date``, decided 2026-12-04, SG-0094/SG-0147):
 
-* Scope is ``media_disk`` only: bytes with no sidecar, malformed
-  sidecars, and sidecars with no ``created_at`` field — the disk
-  files with no record. Blobs (DB rows, prune-only) and orphan
-  design dirs (directories, no row — removal would need a new
-  row-less ``rmtree`` branch) are refused by the set command.
+* Scope is ``media_disk`` and ``uploads_disk``: bytes with no
+  sidecar, malformed sidecars, and sidecars with no ``created_at``
+  field — the ``media_disk`` disk files with no record — plus
+  top-level uploads files with no row at all (extended
+  2026-12-04, SG-0094/SG-0147, plain uploads listing gap: an
+  ``uploads_disk`` file has no timestamp by construction, so the
+  operator date is its only clock). Blobs (DB rows, prune-only)
+  and orphan design dirs (directories, no row — removal would
+  need a new row-less ``rmtree`` branch) are refused by the set
+  command.
 * The date is recorded in an operator-side JSON file
   (``{"version": 1, "dates": [{category, row_id,
   effective_created_at, set_at, note}]}``) passed explicitly as
@@ -218,18 +237,24 @@ OPERATOR_USER_ID = "operator"
 
 # Version of the operator-side review-dates file (see
 # ``load_review_dates``). A later batch extending the mechanism to
-# another category bumps this only if the format changes.
+# another category bumps this only if the format changes — adding
+# a category value (``uploads_disk``, 2026-12-04) is not a format
+# change, so the version stays 1.
 REVIEW_DATES_VERSION = 1
 # Categories an operator-set review date may cover. Decided
-# 2026-12-04 (SG-0094/SG-0147): ``media_disk`` only — the disk
-# files with no record. Blobs are DB rows with a prune path and
-# orphan design dirs are directories needing a row-less remove
-# branch; neither is covered here.
-REVIEW_DATE_CATEGORIES = ("media_disk",)
+# 2026-12-04 (SG-0094/SG-0147): ``media_disk`` only at first —
+# the disk files with no record. Extended the same day
+# (plain uploads listing gap) to ``uploads_disk``: a top-level
+# uploads file with no row has no timestamp by construction, so
+# the operator date is its only clock. Blobs are DB rows with a
+# prune path and orphan design dirs are directories needing a
+# row-less remove branch; neither is covered here.
+REVIEW_DATE_CATEGORIES = ("media_disk", "uploads_disk")
 
 # Categories that appear as review items (content rows).
 ITEM_CATEGORIES = (
     "uploaded_files",
+    "uploads_disk",
     "chats",
     "messages",
     "chat_generated_media",
@@ -238,7 +263,7 @@ ITEM_CATEGORIES = (
 )
 
 # Categories this action can remove, one row at a time.
-REMOVABLE_CATEGORIES = ("uploaded_files", "chats", "media_disk",
+REMOVABLE_CATEGORIES = ("uploaded_files", "uploads_disk", "chats", "media_disk",
                         "design_projects")
 
 # Design project ids, mirroring ``design_ownership._PROJECT_ID_RE``
@@ -384,6 +409,105 @@ def _review_uploaded_files(conn: sqlite3.Connection, uploads_dir: Path | None,
         items.append(_item(
             "uploaded_files", row_id, filename or row_id, detail,
             created_at, retention_days, True, None,
+        ))
+    return items
+
+
+def _stored_paths(conn: sqlite3.Connection,
+                  uploads_dir: Path | None) -> set[Path]:
+    """Resolved absolute paths of every ``uploaded_files`` row's bytes.
+
+    ``stored_path`` is absolute for current uploads and may be
+    relative for legacy rows; a relative path is resolved against
+    ``uploads_dir``. ``""``/NULL placeholders have no path and are
+    skipped. Both sides are resolved so ``..`` and symlinks
+    normalise before comparison (mirrored in
+    ``legacy_inventory._stored_paths`` — the two modules stay
+    independent, so the helper is deliberately duplicated).
+    """
+    paths: set[Path] = set()
+    if not _has_table(conn, "uploaded_files"):
+        return paths
+    for (stored_path,) in conn.execute(
+        "SELECT stored_path FROM uploaded_files "
+        "WHERE stored_path IS NOT NULL AND stored_path != ''"
+    ).fetchall():
+        candidate = Path(stored_path)
+        if not candidate.is_absolute() and uploads_dir is not None:
+            candidate = uploads_dir / candidate
+        try:
+            paths.add(candidate.resolve())
+        except OSError:
+            paths.add(candidate.absolute())
+    return paths
+
+
+def _review_uploads_disk(conn: sqlite3.Connection, uploads_dir: Path | None,
+                         retention_days: int,
+                         review_dates: dict | None = None) -> list[dict]:
+    """Review top-level ``uploads/`` files with no ``uploaded_files`` row.
+
+    New category, 2026-12-04 (SG-0094/SG-0147, plain uploads
+    listing gap): the last unlisted legacy artefact class. A file
+    is listed here exactly when its resolved path matches no
+    row's ``stored_path`` — a file matching ANY row (owned,
+    legacy, or inferable) is that row's bytes and is never
+    listed. Only top-level regular files are enumerated:
+    subdirectories (``media/``, owned by the ``media_disk`` leg;
+    ``design-systems/``, design-system contracts under their own
+    CRUD) are managed namespaces, not plain uploads. A symlink
+    to a file is listed like ``media_disk`` lists one (``is_file``
+    follows the link) and flagged in its detail; removal unlinks
+    the link itself, never the target (see ``remove_row``).
+    ``review_dates`` maps ``(category, row_id)`` to an operator-set
+    effective ``created_at`` (see ``load_review_dates``). An
+    operator date fills the MISSING clock: an ``uploads_disk``
+    file has no timestamp by construction, so the date is its
+    only clock; a listed file with one becomes eligible under
+    the normal retention clock and removable by this action.
+    """
+    items: list[dict] = []
+    if uploads_dir is None:
+        return items
+    if not uploads_dir.is_dir():
+        return items
+    stored = _stored_paths(conn, uploads_dir)
+
+    def _operator_date(row_id: str) -> datetime | None:
+        if not review_dates:
+            return None
+        return review_dates.get(("uploads_disk", row_id))
+
+    for entry in sorted(uploads_dir.iterdir()):
+        if not entry.is_file():
+            continue
+        try:
+            resolved = entry.resolve()
+        except OSError:
+            continue
+        if resolved in stored:
+            continue
+        row_id = entry.name
+        operator_date = _operator_date(row_id)
+        if entry.is_symlink():
+            try:
+                target = os.readlink(entry)
+            except OSError:
+                target = "?"
+            detail = (
+                f"symlink to {target}; upload bytes with no "
+                "uploaded_files row (no owner record)"
+            )
+        else:
+            detail = "upload bytes with no uploaded_files row (no owner record)"
+        items.append(_item(
+            "uploads_disk", row_id, entry.name,
+            detail,
+            operator_date, retention_days,
+            operator_date is not None,
+            None if operator_date is not None
+            else "no creation timestamp; cannot age out",
+            "operator" if operator_date is not None else "record",
         ))
     return items
 
@@ -673,7 +797,8 @@ def compute_review(db_path: str | Path, *, retention_days: int,
 
     ``review_dates`` maps ``(category, row_id)`` to an operator-set
     effective ``created_at`` (see ``load_review_dates``); it fills
-    a missing clock on a listed ``media_disk`` item only. The
+    a missing clock on a listed ``media_disk`` or ``uploads_disk``
+    item only. The
     report records how many operator dates were applied as
     ``review_dates_applied`` — 0 when no dates file was given.
     """
@@ -686,6 +811,8 @@ def compute_review(db_path: str | Path, *, retention_days: int,
     try:
         items: list[dict] = []
         items.extend(_review_uploaded_files(conn, uploads, retention_days))
+        items.extend(_review_uploads_disk(conn, uploads, retention_days,
+                                          review_dates))
         items.extend(_review_chats(conn, retention_days))
         items.extend(_review_messages(conn, retention_days))
         items.extend(_review_generated_media(conn, retention_days))
@@ -738,10 +865,12 @@ def compute_review(db_path: str | Path, *, retention_days: int,
                 "prune_generated_media, and blobs have no timestamp, so "
                 "they can never age out here.",
                 "Rows with no creation timestamp can never become "
-                "eligible: media bytes with no sidecar, disk directories "
+                "eligible: media bytes with no sidecar, top-level "
+                "uploads files with no row, disk directories "
                 "with no row, and malformed sidecars — unless the "
                 "operator set a review date for a listed media_disk "
-                "item (set-review-date, --review-dates), in which case "
+                "or uploads_disk item (set-review-date, --review-dates), "
+                "in which case "
                 "that date is the item's effective created_at "
                 "(created_at_source \"operator\") for the normal "
                 "retention clock. No clock is ever invented from file "
@@ -945,7 +1074,8 @@ def _validate_review_date_entry(entry) -> tuple[str, str, datetime]:
         raise QuarantineError(
             "invalid review-dates entry: category must be one of "
             f"{list(REVIEW_DATE_CATEGORIES)} (got {category!r}); "
-            "operator review dates cover media_disk disk files only"
+            "operator review dates cover media_disk and uploads_disk "
+            "disk files only"
         )
     if not isinstance(row_id, str) or not row_id:
         raise QuarantineError(
@@ -1379,6 +1509,35 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                     "--uploads-dir; unlink them by hand instead"
                 )
             disk_targets = [target]
+    elif category == "uploads_disk":
+        # A row-less file has no DB row: the audit row written
+        # below is the record (the media_disk precedent). No
+        # NotebookSource / Message / CrawlPage cleanup applies:
+        # the file has no id, and file_ids / ref / file_id hold
+        # ids, not paths. The row id is the file's uploads-relative
+        # path (a bare filename for a top-level file); a "/" in it
+        # can never come from enumeration, so refuse it rather
+        # than resolve a hand-crafted path. The target is the
+        # UNRESOLVED uploads/row_id path: for a symlink the
+        # unlink below removes the link itself, never its target
+        # (the _resolve_inside check refuses a link escaping the
+        # uploads dir first).
+        if uploads is None:
+            raise QuarantineError(
+                "refusing to remove an uploads_disk item without --uploads-dir "
+                "(must match the reviewed report)"
+            )
+        if "/" in row_id or row_id in ("", ".", ".."):
+            raise QuarantineError(
+                f"refusing to remove: uploads row id {row_id!r} is not "
+                "a top-level file name; remove it by hand instead"
+            )
+        target = uploads / row_id
+        if _resolve_inside(uploads, row_id) is None or not target.is_file():
+            raise QuarantineError(
+                f"uploads item {row_id} no longer exists under --uploads-dir"
+            )
+        disk_targets = [target]
     elif category == "media_disk":
         if uploads is None:
             raise QuarantineError(
@@ -1521,7 +1680,8 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                 # no reference to a design project exists anywhere
                 # (no FK, no loose id column, no NotebookSource kind
                 # for designs, no RAG/Chroma/export pointer).
-            # media_disk has no DB row: the audit row is the record.
+            # media_disk and uploads_disk have no DB row: the audit row
+            # is the record.
             conn.commit()
         except Exception:
             conn.rollback()
@@ -1592,7 +1752,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="designs directory (for disk dirs with no row)")
     review.add_argument("--review-dates", default=None,
                         help="operator review-dates JSON file (operator-set "
-                             "effective created_at for timestamp-less media_disk items)")
+                             "effective created_at for timestamp-less media_disk "
+                             "and uploads_disk items)")
     review.add_argument("--output", default=None, help="write JSON report to this file")
 
     remove = sub.add_parser("remove", help="remove exactly one reviewed, eligible row")
@@ -1621,12 +1782,12 @@ def main(argv: list[str] | None = None) -> int:
     set_date = sub.add_parser(
         "set-review-date",
         help="set an operator review date (effective created_at) for a listed "
-             "timestamp-less media_disk item")
+             "timestamp-less media_disk or uploads_disk item")
     set_date.add_argument("db", help="path to the SQLite database file")
     set_date.add_argument("--review-dates", required=True,
                           help="operator review-dates JSON file to record the date in")
     set_date.add_argument("--category", required=True,
-                          help="category of the row (media_disk only)")
+                          help="category of the row (media_disk or uploads_disk)")
     set_date.add_argument("--row-id", required=True,
                           help="row id of the listed disk file")
     set_date.add_argument("--effective-created-at", required=True,
@@ -1644,12 +1805,12 @@ def main(argv: list[str] | None = None) -> int:
 
     clear_date = sub.add_parser(
         "clear-review-date",
-        help="clear an operator review date for a media_disk item")
+        help="clear an operator review date for a media_disk or uploads_disk item")
     clear_date.add_argument("db", help="path to the SQLite database file")
     clear_date.add_argument("--review-dates", required=True,
                             help="operator review-dates JSON file to clear the date from")
     clear_date.add_argument("--category", required=True,
-                            help="category of the row (media_disk only)")
+                            help="category of the row (media_disk or uploads_disk)")
     clear_date.add_argument("--row-id", required=True,
                             help="row id of the disk file")
     clear_date.add_argument("--note", default=None,
