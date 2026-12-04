@@ -37,10 +37,15 @@ extracted-text fallbacks — which operate on the same already-selected
 file objects — are fixed by the same change, and ``rag.py``'s
 ``retrieve_*`` signatures are unchanged.
 
-The stricter owner-only variant (no legacy file in RAG at all) is
-NOT adopted here: it would cut RAG for legacy files a user
-legitimately uses via their own project or a chat they can see, and
-that is the still-open single-owner-legacy decision for Abhishek.
+The stricter owner-only variant (no legacy file in RAG at all) was
+considered and is NOT adopted — decided 2026-12-04 as part of the
+single-owner-legacy decision (migration plan §5): it would cut RAG
+for legacy files a user legitimately uses via their own project or
+a chat they can see, and under that decision unclaimed rows stay
+usable until claimed, so RAG must not require claiming first. The
+project/chat link is a positive, auditable relationship the user
+already has — the same inference chain adoption uses — not mere
+visibility. This owner-or-linked rule is the final RAG rule.
 """
 from __future__ import annotations
 

@@ -210,11 +210,22 @@ async def _restore_project_sources(db: AsyncSession, project: Project, snapshot:
     never silently re-owned. A legacy ``UploadedFile`` excerpt restores
     ownerless (``UploadedFile.owner_id`` is nullable), so it stays
     visible/claimable instead of becoming the importer's. A legacy
-    Artifact / NotebookNote / NotebookSource cannot restore ownerless
-    — their ``user_id`` columns are non-nullable, and re-owning them
-    would silently steal them — so they are DROPPED and counted in
-    the import response + audit row. Restoring them ownerless needs a
-    schema decision (recorded as needing Abhishek's decision). Owned
+    Artifact / NotebookNote / NotebookSource is DROPPED and counted in
+    the import response + audit row — and that drop is the DECIDED
+    final behaviour (single-owner-legacy decision, 2026-12-04,
+    migration plan §5), not a placeholder: Sangam's own exporter
+    never produces a legacy document/note/webpage (the v2 export
+    queries return only the exporter's own rows and set
+    ``legacy = False`` for those kinds), so a ``legacy: true``
+    document/note/webpage in an import can only come from a
+    hand-edited or foreign snapshot; and restoring one ownerless
+    would create a row no account can ever reach, because
+    notebooks/artifacts have no legacy-allowance anywhere — every
+    gate is strict ``user_id == caller``. Making them restorable
+    would need nullable ``user_id`` on six tables, legacy-allowance
+    gates across three route modules, and new claim endpoints for
+    notebooks/artifacts (none exist); restoring them
+    importer-owned instead would silently steal them. Owned
     sources restore importer-owned, exactly as before.
     """
     links = []
