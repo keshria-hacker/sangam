@@ -5863,6 +5863,207 @@ def verify_chat_comparison_citation_excerpts(page, url):
     print('PASS: Compare exposes the differing citations excerpts in the difference evidence')
 
 
+def _await_tracker_requests(page, tracker_requests, expected, timeout=5.0):
+    # A route handler records a request asynchronously after Playwright
+    # observes it, so an immediate assert on the recorded list races the
+    # handler; poll until the list matches (or time out and fail loudly).
+    # The poll must use page.wait_for_timeout, not time.sleep: the sync
+    # driver's message pump only runs while Playwright is waiting, and a
+    # time.sleep loop starves the route handler so it can never record.
+    import time
+    deadline = time.time() + timeout
+    while tracker_requests != expected and time.time() < deadline:
+        page.wait_for_timeout(50)
+    assert tracker_requests == expected, tracker_requests
+
+
+def verify_markdown_images(page, url):
+    # SG-0086 Markdown images: the shared renderer classifies every image by
+    # src — own-storage and small raster data: URIs load directly, everything
+    # else needs one explicit click on a button naming the image and its host,
+    # an image with no usable src becomes plain text, srcset is stripped, and
+    # every image carries its alt text as keyboard-reachable text.
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown image checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesTest"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    tracker_requests = []
+    png_1px = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+    import base64
+    png_bytes = base64.b64decode(png_1px)
+    svg_1px = ('PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9InJlZCIvPjwvc3ZnPg==')
+
+    def tracker(route):
+        tracker_requests.append(route.request.url)
+        route.fulfill(status=200, body=png_bytes, content_type='image/png')
+
+    def stored(route):
+        if 'abcdef123456' in route.request.url:
+            route.fulfill(status=200, body=png_bytes, content_type='image/png')
+        else:
+            route.fulfill(status=404, body=b'not found')
+
+    page.route('**/tracker.example/**', tracker)
+    page.route('**/api/media/**', stored)
+    page.route('**/api/chats/**', stored)
+    try:
+        page.evaluate('''async (fixture) => {
+            const {parseMarkdown, renderMarkdownStream} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdImagesTest');
+            host.innerHTML = parseMarkdown(fixture.markdown);
+            window.__mdImagesStreamSame = renderMarkdownStream(fixture.markdown) === parseMarkdown(fixture.markdown);
+            const linked = document.createElement('div');
+            linked.id = 'mdImagesLinked';
+            linked.innerHTML = parseMarkdown(fixture.linked);
+            host.after(linked);
+            const missing = document.createElement('div');
+            missing.id = 'mdImagesMissing';
+            missing.innerHTML = parseMarkdown(fixture.missing);
+            linked.after(missing);
+        }''', {'markdown': '\n\n'.join([
+            '![Stored pic](/api/media/abcdef123456)',
+            '![Attached pic](/api/chats/abcdef123456/messages/abcdef123456/attachments/abcdef123456)',
+            f'![Inline pic](data:image/png;base64,{png_1px})',
+            '![Remote pic](https://tracker.example/pixel.png)',
+            '![Protocol pic](//tracker.example/proto.png)',
+            '![Site pic](/api/files/abcdef123456/download)',
+            f'![Vector pic](data:image/svg+xml;base64,{svg_1px})',
+            '![](https://tracker.example/noalt.png)',
+            '![JS pic](javascript:alert(1))',
+            '<img src="https://tracker.example/raw.png" srcset="https://tracker.example/srcset.png 2x" alt="Raw pic">',
+        ]), 'linked': '[![Linked pic](https://tracker.example/link.png)](https://example.com/page)',
+            'missing': '![Missing pic](/api/media/000000000000)'})
+        page.wait_for_timeout(600)
+        # Nothing is fetched before the user acts: no tracker request at all,
+        # and the auto-loaded stored images come from the same origin.
+        assert tracker_requests == [], tracker_requests
+        host = page.locator('#mdImagesTest')
+        expect(host.locator('img')).to_have_count(3)
+        expect(host.locator('[srcset]')).to_have_count(0)
+        # Auto-load: stored, attached, inline data: URI — each with its img,
+        # no-referrer + lazy loading, and an Image description disclosure
+        # carrying the alt text (the figure stays intact on re-parse).
+        expect(host.locator('.md-image')).to_have_count(3)
+        stored_figure = host.locator('.md-image', has_text='Stored pic').first
+        expect(stored_figure.locator('img')).to_have_attribute('src', '/api/media/abcdef123456')
+        expect(stored_figure.locator('img')).to_have_attribute('referrerpolicy', 'no-referrer')
+        expect(stored_figure.locator('img')).to_have_attribute('loading', 'lazy')
+        stored_figure.locator('summary').press('Enter')
+        expect(stored_figure.locator('.md-image-alt p')).to_have_text('Stored pic')
+        expect(host.locator('.md-image-alt')).to_have_count(3)
+        # Click-to-load: remote, protocol-relative, other same-origin,
+        # SVG data: URI, no-alt and raw HTML — six buttons, each naming the
+        # image and its host; the stripped-src image is plain text instead.
+        expect(host.locator('.md-image-load')).to_have_count(6)
+        expect(page.get_by_role('button', name='Load image: Remote pic from tracker.example')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Protocol pic from tracker.example')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Site pic from this site')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Vector pic from embedded image')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: image with no description from tracker.example')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Raw pic from tracker.example')).to_have_count(1)
+        expect(host.locator('.md-image-blocked')).to_have_text('Image not loaded: JS pic')
+        print('PASS: Markdown images auto-load stored and inline images only, gate remote images behind named buttons, and mark stripped images as text')
+        # Keyboard click-to-load: Enter on the Remote button loads exactly
+        # that image (one tracker request) and gives it the same disclosure.
+        with page.expect_request('**/tracker.example/pixel.png'):
+            page.get_by_role('button', name='Load image: Remote pic from tracker.example').press('Enter')
+        expect(host.locator('.md-image', has_text='Remote pic').locator('img')).to_have_attribute(
+            'src', 'https://tracker.example/pixel.png')
+        expect(host.locator('.md-image', has_text='Remote pic').locator('img')).to_have_attribute(
+            'referrerpolicy', 'no-referrer')
+        remote_figure = host.locator('.md-image', has_text='Remote pic')
+        remote_figure.locator('summary').press('Enter')
+        expect(remote_figure.locator('.md-image-alt p')).to_have_text('Remote pic')
+        # expect_request returns when the request is issued; the route
+        # handler records it asynchronously afterwards, so poll the list
+        # instead of asserting it immediately (see _await_tracker_requests).
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png'])
+        with page.expect_request('**/tracker.example/raw.png'):
+            page.get_by_role('button', name='Load image: Raw pic from tracker.example').click()
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png',
+                                                  'https://tracker.example/raw.png'])
+        print('PASS: Markdown click-to-load fetches only the image the user chose, by keyboard or mouse')
+        # A gated button inside a link loads the image instead of navigating.
+        linked = page.locator('#mdImagesLinked')
+        expect(linked.locator('.md-image-load')).to_have_count(1)
+        page_url = page.url
+        with page.expect_request('**/tracker.example/link.png'):
+            linked.locator('.md-image-load').click()
+        expect(page).to_have_url(page_url)
+        expect(linked.locator('.md-image img')).to_have_attribute('src', 'https://tracker.example/link.png')
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png',
+                                                  'https://tracker.example/raw.png',
+                                                  'https://tracker.example/link.png'])
+        # A stored id that does not exist becomes plain error text.
+        expect(page.locator('#mdImagesMissing .md-image-error')).to_have_text(
+            'Image could not be loaded: Missing pic')
+        # The streaming renderer gates identically to the final renderer.
+        assert page.evaluate('window.__mdImagesStreamSame') is True
+        print('PASS: Markdown images keep the same gating in the streaming renderer, survive a linked image, and report a missing stored image as text')
+    finally:
+        page.unroute('**/tracker.example/**')
+        page.unroute('**/api/media/**')
+        page.unroute('**/api/chats/**')
+
+
+def verify_markdown_images_streaming(page, url):
+    # SG-0086 Markdown images, streaming path: updateStreamMarkdown gates
+    # images exactly like the final render, and a click-loaded image stays
+    # loaded when the next streamed token re-renders the reply (the approved
+    # set, not the placeholder, wins the diff).
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown image checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesStream"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    tracker_requests = []
+    png_1px = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+    import base64
+    png_bytes = base64.b64decode(png_1px)
+
+    def tracker(route):
+        tracker_requests.append(route.request.url)
+        route.fulfill(status=200, body=png_bytes, content_type='image/png')
+
+    page.route('**/tracker.example/**', tracker)
+    try:
+        page.evaluate('''async () => {
+            const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdImagesStream');
+            updateStreamMarkdown(host, '![Remote pic](https://tracker.example/pixel.png)', true);
+            updateStreamMarkdown(host, '![Remote pic](https://tracker.example/pixel.png)\\n\\nStill streaming', true);
+        }''')
+        host = page.locator('#mdImagesStream')
+        expect(host.locator('.md-image-load')).to_have_count(1)
+        assert tracker_requests == [], tracker_requests
+        with page.expect_request('**/tracker.example/pixel.png'):
+            host.locator('.md-image-load').click()
+        expect(host.locator('.md-image img')).to_have_attribute('src', 'https://tracker.example/pixel.png')
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png'])
+        page.evaluate('''async () => {
+            const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdImagesStream');
+            updateStreamMarkdown(host, '![Remote pic](https://tracker.example/pixel.png)\\n\\nStill streaming\\n\\nMore text', true);
+        }''')
+        # The approved image survives the re-render as an image, not a
+        # reverted placeholder; the streaming diff keeps the loaded node.
+        expect(host.locator('.md-image img')).to_have_count(1)
+        expect(host.locator('.md-image-load')).to_have_count(0)
+        expect(host).to_contain_text('More text')
+        print('PASS: Streaming Markdown gates remote images and keeps a click-loaded image loaded across re-renders')
+    finally:
+        page.unroute('**/tracker.example/**')
+
+
 def verify_stream_frame_measurements(page, url):
     page.goto(url)
     page.set_content('<main id="reply"><p>Visible reply</p></main>')
@@ -9250,6 +9451,8 @@ def main():
             verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_comparison_metadata(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_comparison_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_images(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_images_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')

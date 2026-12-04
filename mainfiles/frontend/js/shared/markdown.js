@@ -221,6 +221,11 @@ function preprocessMermaid(markdown) {
 /**
  * Render markdown to HTML with syntax highlighting.
  * Used for final render pass after streaming completes.
+ *
+ * SG-0086 Markdown images (decided 2026-12-04 by delegation; see
+ * RESUME.md / CODEX_PROGRESS.md): the sanitised HTML passes through
+ * gateMarkdownImages below before it is returned, so the same
+ * classification applies to the final and the streaming render.
  */
 export function parseMarkdown(markdown) {
   // Graceful degradation: the markdown libs come from a CDN. If it failed
@@ -236,11 +241,12 @@ export function parseMarkdown(markdown) {
   // Convert to HTML using marked
   const html = parseWithFootnotes(processed);
 
-  // Sanitize HTML to prevent XSS
-  return DOMPurify.sanitize(html, {
+  // Sanitize HTML to prevent XSS, then classify every rendered image
+  // (auto-load, click-to-load, or text marker — see gateMarkdownImages).
+  return gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
-  });
+  }));
 }
 
 /**
@@ -258,12 +264,242 @@ export function renderMarkdownStream(markdown) {
   // Convert to HTML using marked
   const html = marked.parse(processed);
 
-  // Sanitize HTML to prevent XSS (more permissive for streaming)
-  return DOMPurify.sanitize(html, {
+  // Sanitize HTML to prevent XSS (more permissive for streaming), then
+  // classify every rendered image exactly as parseMarkdown does.
+  return gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
     KEEP_CONTENT: true,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// SG-0086 Markdown images.
+//
+// Threat model (decided 2026-12-04 by delegation; full record in RESUME.md
+// and CODEX_PROGRESS.md): the Markdown author can be anyone but the viewer
+// — model output (a prompt-injection via tool outputs, retrieved documents
+// or a crawled web page can plant an image URL the model reproduces), a
+// shared chat from another account, or an imported artifact — and a rendered
+// <img src="https://tracker…"> is a GET the viewer's browser makes
+// automatically (IP, user-agent, timing, Referer, a per-message unique URL:
+// the classic tracking pixel). DOMPurify 3.2.4 with the default URI policy
+// keeps remote srcs, protocol-relative srcs, raw-HTML <img> srcs, srcset and
+// data: URIs, and the page CSP has no img-src directive, so the renderer
+// itself must classify every image by src — uniformly, with no per-caller
+// trust flag (the renderer cannot know the author).
+//
+//   auto   — same-origin URLs under the two known image-serving prefixes
+//            (GET /media/{id} is owner-required, private/no-store; the chat
+//            attachment route is chat-scoped) and small raster data: URIs.
+//            No third party learns anything; these load directly.
+//   gated  — everything else with a usable src: remote http(s), any other
+//            same-origin URL, non-raster data: URIs, oversized raster data:
+//            URIs. Rendered as a native button naming the image and its
+//            host; nothing is fetched until the user clicks it.
+//   blocked — no usable src after sanitisation (javascript:/file: stripped
+//            by DOMPurify). Rendered as plain text; there is nothing to load.
+//
+// srcset is stripped from every image: DOMPurify keeps it on raw-HTML <img>
+// and a srcset URL would otherwise bypass the classification.
+//
+// Alt text is non-negotiable: an auto-loaded image gets a native
+// "Image description" disclosure beside it (the citation-preview /
+// Read-diagram precedent); a gated button carries the alt text in its
+// accessible name and gains the same disclosure once loaded; the blocked
+// marker's text IS the alt text. A failed load becomes plain error text.
+//
+// No server-side image proxy (a new SSRF surface for a problem click-to-load
+// solves client-side) and no CSP img-src tightening (a meta CSP cannot
+// express per-image user consent, and blob: URLs from the existing stored
+// image path need img-src blob:). DOMPurify stays the XSS layer.
+
+const MD_IMAGE_DATA_RASTER = /^data:image\/(png|jpeg|gif|webp);base64,/i;
+const MD_IMAGE_DATA_CAP = 2_000_000;
+const MD_IMAGE_OWN_MEDIA = /^(?:\/api)?\/media\/[a-f0-9]{12}$/;
+const MD_IMAGE_OWN_ATTACHMENT =
+  /^(?:\/api)?\/chats\/[a-f0-9]{12}\/messages\/[a-f0-9]{12}\/attachments\/[a-f0-9]{12}$/;
+
+// Exact src strings the user has approved in this page session only.
+// Never persisted (no localStorage, no server state). Keyed by full src so
+// approving one per-message tracking pixel approves only that URL, and so a
+// click-loaded image survives the updateStreamMarkdown re-render that the
+// next streamed token triggers (without it the diff would revert the image
+// to its placeholder).
+const approvedMarkdownImageSrcs = new Set();
+
+function markdownImageAlt(img) {
+  const alt = img.getAttribute('alt');
+  return alt && alt.trim() ? alt.trim() : '';
+}
+
+function markdownImageAltOrFallback(alt) {
+  return alt || 'image with no description';
+}
+
+function markdownImageSourceLabel(src) {
+  if (src.startsWith('data:')) return 'embedded image';
+  try {
+    const url = new URL(src, location.href);
+    return url.origin === location.origin ? 'this site' : url.host;
+  } catch {
+    return 'this site';
+  }
+}
+
+function classifyMarkdownImageSrc(src) {
+  if (!src) return 'blocked';
+  if (approvedMarkdownImageSrcs.has(src)) return 'auto';
+  if (MD_IMAGE_DATA_RASTER.test(src)) {
+    return src.length > MD_IMAGE_DATA_CAP ? 'gated' : 'auto';
+  }
+  let url;
+  try {
+    url = new URL(src, location.href);
+  } catch {
+    return 'blocked';
+  }
+  if (url.origin !== location.origin) return 'gated';
+  if (MD_IMAGE_OWN_MEDIA.test(url.pathname) || MD_IMAGE_OWN_ATTACHMENT.test(url.pathname)) return 'auto';
+  return 'gated';
+}
+
+function makeAltDisclosure(alt) {
+  const details = document.createElement('details');
+  details.className = 'md-image-alt';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Image description';
+  const text = document.createElement('p');
+  text.textContent = markdownImageAltOrFallback(alt);
+  details.append(summary, text);
+  return details;
+}
+
+function makeLoadedMarkdownImage(src, alt) {
+  const img = document.createElement('img');
+  img.setAttribute('src', src);
+  img.setAttribute('alt', alt);
+  img.setAttribute('loading', 'lazy');
+  img.setAttribute('decoding', 'async');
+  img.setAttribute('referrerpolicy', 'no-referrer');
+  return img;
+}
+
+function makeMarkdownImageFigure(img) {
+  // A <div>, not a <span>: the figure holds a <details>, which is flow
+  // content — a <span> figure serialises as <p><span><details>, and the
+  // parser hoists the <details> out of the figure (and the paragraph) when
+  // the caller sets innerHTML. A <div> figure closes the paragraph cleanly
+  // instead and stays intact on re-parse.
+  const figure = document.createElement('div');
+  figure.className = 'md-image';
+  figure.append(img, makeAltDisclosure(img.getAttribute('alt') || ''));
+  return figure;
+}
+
+// Wrap an img already in the document: the figure must take the img's place
+// BEFORE the img moves into it — appending first would detach the img and
+// leave the figure with nowhere to go.
+function wrapMarkdownImage(img) {
+  const figure = document.createElement('div');
+  figure.className = 'md-image';
+  img.replaceWith(figure);
+  figure.append(img, makeAltDisclosure(img.getAttribute('alt') || ''));
+  return figure;
+}
+
+let markdownImageWiringInstalled = false;
+
+function ensureMarkdownImageWiring() {
+  if (markdownImageWiringInstalled || typeof document === 'undefined') return;
+  markdownImageWiringInstalled = true;
+  // Document-level delegation: it covers streaming content and every caller
+  // of parseMarkdown / renderMarkdownStream with no per-container wiring.
+  // The click handler calls preventDefault so a gated button inside a link
+  // (<a><img></a>, common in model output) loads the image instead of
+  // navigating away.
+  document.addEventListener('click', (event) => {
+    const button = event.target?.closest?.('.md-image-load');
+    if (!button || !button.isConnected) return;
+    const src = button.dataset.mdImageSrc;
+    if (!src) return;
+    event.preventDefault();
+    approvedMarkdownImageSrcs.add(src);
+    const alt = button.dataset.mdImageAlt || '';
+    const figure = makeMarkdownImageFigure(makeLoadedMarkdownImage(src, alt));
+    button.replaceWith(figure);
   });
+  // 'error' does not bubble, so this listens in the capture phase. Scoped
+  // to rendered Markdown images only — other images are untouched.
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!img?.matches?.('.md-image img') || !img.isConnected) return;
+    const figure = img.closest('.md-image');
+    if (!figure) return;
+    const error = document.createElement('p');
+    error.className = 'md-image-error';
+    error.setAttribute('role', 'status');
+    error.textContent = `Image could not be loaded: ${markdownImageAltOrFallback(img.getAttribute('alt') || '')}`;
+    figure.replaceWith(error);
+  }, true);
+}
+
+export function gateMarkdownImages(html) {
+  ensureMarkdownImageWiring();
+  if (typeof document === 'undefined') return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const img of template.content.querySelectorAll('img')) {
+    // A srcset URL must never bypass the classification (DOMPurify keeps
+    // srcset on raw-HTML <img>); rendered images load from src only.
+    img.removeAttribute('srcset');
+    const src = img.getAttribute('src');
+    const alt = markdownImageAlt(img);
+    const kind = classifyMarkdownImageSrc(src);
+    if (kind === 'blocked') {
+      // A <span>, not a <p>: the marker usually sits inside marked's
+      // paragraph, and a <p> inside a <p> is re-parsed into siblings.
+      const marker = document.createElement('span');
+      marker.className = 'md-image-blocked';
+      marker.textContent = `Image not loaded: ${markdownImageAltOrFallback(alt)}`;
+      img.replaceWith(marker);
+      continue;
+    }
+    if (kind === 'auto') {
+      img.setAttribute('alt', alt);
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+      img.setAttribute('referrerpolicy', 'no-referrer');
+      // A lone image in its own paragraph: the figure replaces the whole
+      // paragraph, so no empty <p> is left behind when the parser closes
+      // it around the <div> figure. An image inline with text keeps the
+      // paragraph (the parser closes it around the figure instead).
+      const parent = img.parentElement;
+      const soleInParagraph = parent?.tagName === 'P' && parent.childElementCount === 1
+        && !Array.from(parent.childNodes).some(
+          (node) => node.nodeType === Node.TEXT_NODE && node.data.trim(),
+        );
+      if (soleInParagraph) {
+        const figure = document.createElement('div');
+        figure.className = 'md-image';
+        parent.replaceWith(figure);
+        figure.append(img, makeAltDisclosure(alt));
+      } else {
+        wrapMarkdownImage(img);
+      }
+      continue;
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'md-image-load';
+    button.dataset.mdImageSrc = src;
+    button.dataset.mdImageAlt = alt;
+    const labelAlt = alt.length > 200 ? `${alt.slice(0, 200)}…` : alt;
+    button.textContent =
+      `Load image: ${markdownImageAltOrFallback(labelAlt)} from ${markdownImageSourceLabel(src)}`;
+    img.replaceWith(button);
+  }
+  return template.innerHTML;
 }
 
 export function updateStreamMarkdown(container, markdown, showCursor = false) {

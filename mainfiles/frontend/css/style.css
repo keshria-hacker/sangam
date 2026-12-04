@@ -1437,6 +1437,17 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   max-width: 100%; height: auto; border-radius: var(--radius-sm);
   margin: 8px 0; border: 1px solid var(--border-soft);
 }
+/* SG-0086 Markdown images: rendered Markdown images are classified in
+   shared/markdown.js — own-storage and small raster data: URIs load
+   directly, everything else needs one explicit click, and every image
+   carries its alt text as keyboard-reachable text. */
+.md-image{display:block; max-width:100%;}
+.md-image img{max-width:100%; height:auto; border-radius:var(--radius-sm); border:1px solid var(--border-soft);}
+.md-image-load{margin:8px 0; padding:6px 10px; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); color:var(--text-primary); cursor:pointer; max-width:100%; text-align:left; overflow-wrap:anywhere;}
+.md-image-alt{margin:4px 0 8px; color:var(--text-secondary);}
+.md-image-alt summary{cursor:pointer;}
+.md-image-alt p{white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0 0;}
+.md-image-error, .md-image-blocked{display:block; margin:8px 0; color:var(--text-secondary); overflow-wrap:anywhere;}
 :root:not([data-high-contrast])[data-accent="blue"]{
   --accent:#255C9E; --accent-rgb:37,92,158; --accent-soft:#1F4A81; --on-accent:#FFFFFF;
 }
