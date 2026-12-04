@@ -606,6 +606,68 @@ def compute_review(db_path: str | Path, *, retention_days: int,
         conn.close()
 
 
+def _delete_notebook_sources_for_file(conn: sqlite3.Connection,
+                                      file_id: str) -> int:
+    """Delete the NotebookSource rows backed by a removed file.
+
+    ``kind="file"`` sources reference the file via ``ref == file_id``
+    and ``kind="url"`` sources via ``file_id == file_id`` (the
+    URL-ingested document). Kind-scoping makes the shared 12-hex id
+    space a non-issue; ``kind="chat"`` / ``kind="note"`` rows are never
+    touched on this leg. Deleting, not clearing: the row's whole
+    retrievable content was the removed file (the Phase 1 follow-up
+    precedent), and clearing is not even expressible for
+    ``kind="file"`` (``ref`` IS the identifier); deleting also removes
+    the summary-mode stale-text leak (stored ``summary_text`` is
+    served without checking the file still exists).
+
+    Scoping is deliberately ALL accounts, NOT the deleter's own rows:
+    the operator CLI has no signed-in user ("operator" matches no
+    source row — copying the HTTP ``user_id`` predicate would
+    silently match nothing), and the operator already deletes rows
+    other accounts can read (the file itself, its ProjectFile links).
+    This is asymmetric with ``delete_chat``, which deliberately keeps
+    other accounts' ``kind="chat"`` sources — do not "fix" it back.
+    ``ProjectWebpage`` links on a deleted source cascade away
+    (``source_id`` FK ``ON DELETE CASCADE``) because this connection
+    runs with ``foreign_keys=ON``.
+    """
+    if not _has_table(conn, "notebook_sources"):
+        raise QuarantineError(
+            "cannot remove: database has no notebook_sources table; "
+            "run against a database with the current schema"
+        )
+    cur = conn.execute(
+        "DELETE FROM notebook_sources "
+        "WHERE (kind = 'file' AND ref = ?) OR (kind = 'url' AND file_id = ?)",
+        (file_id, file_id),
+    )
+    return cur.rowcount
+
+
+def _delete_notebook_sources_for_chat(conn: sqlite3.Connection,
+                                      chat_id: str) -> int:
+    """Delete the NotebookSource rows backed by a removed chat.
+
+    Same defect class, same function, same pattern as the file leg:
+    ``kind="chat"`` sources reference the chat via ``ref == chat_id``
+    and their whole retrievable content was the chat's messages.
+    All accounts, for the same operator-CLI reason as the file leg
+    (asymmetric with ``delete_chat``, which keeps other accounts'
+    ``kind="chat"`` sources by design — see the file leg's comment).
+    """
+    if not _has_table(conn, "notebook_sources"):
+        raise QuarantineError(
+            "cannot remove: database has no notebook_sources table; "
+            "run against a database with the current schema"
+        )
+    cur = conn.execute(
+        "DELETE FROM notebook_sources WHERE kind = 'chat' AND ref = ?",
+        (chat_id,),
+    )
+    return cur.rowcount
+
+
 def _find_item(report: dict, category: str, row_id: str) -> dict | None:
     for item in report.get("items", []):
         if item.get("category") == category and item.get("row_id") == row_id:
@@ -661,7 +723,13 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     recomputed review no longer lists it as eligible, or when the row
     is not removable by this action. Otherwise one transaction:
     audit row first, then the delete, then one commit; disk unlinking
-    after the commit, reported in the result.
+    after the commit, reported in the result. Removing an
+    ``uploaded_files`` row also deletes the ``NotebookSource`` rows
+    backed by it (``kind="file"`` via ``ref``, ``kind="url"`` via
+    ``file_id``); removing a ``chats`` row also deletes its
+    ``kind="chat"`` sources — all accounts, in the same transaction
+    (see ``_delete_notebook_sources_for_file``); the count is reported
+    as ``notebook_sources_removed``.
     """
     db_path = Path(db_path)
     _refuse_live_db(db_path)
@@ -784,6 +852,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                 summary += f" Operator note: {note}"
             _insert_audit(conn, run_id=row_id, summary=summary)
             messages_removed = 0
+            notebook_sources_removed = 0
             if category == "uploaded_files":
                 cur = conn.execute(
                     "DELETE FROM uploaded_files WHERE id = ? AND owner_id IS NULL",
@@ -793,6 +862,9 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                     raise QuarantineError(
                         f"row changed during removal: {category} {row_id}"
                     )
+                notebook_sources_removed = _delete_notebook_sources_for_file(
+                    conn, row_id
+                )
             elif category == "chats":
                 messages_removed = conn.execute(
                     "SELECT COUNT(*) FROM messages WHERE chat_id = ?", (row_id,)
@@ -805,6 +877,9 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                     raise QuarantineError(
                         f"row changed during removal: {category} {row_id}"
                     )
+                notebook_sources_removed = _delete_notebook_sources_for_chat(
+                    conn, row_id
+                )
             # media_disk has no DB row: the audit row is the record.
             conn.commit()
         except Exception:
@@ -835,6 +910,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             "retention_days": retention_days,
         },
         "messages_removed": messages_removed,
+        "notebook_sources_removed": notebook_sources_removed,
         "disk_removed": disk_removed,
         "disk_paths": [str(p) for p in disk_targets],
         "disk_error": disk_error,

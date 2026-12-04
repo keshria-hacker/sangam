@@ -26,6 +26,12 @@ uploads/designs directories), that the operator CLI in
   only by it survive as rows; disk bytes are unlinked only inside
   the review's uploads directory), and is audited first
   (``security_audit``, action ``legacy.quarantine.remove``).
+  Removing a file also deletes the ``NotebookSource`` rows backed by
+  it (``kind="file"`` via ``ref``, ``kind="url"`` via ``file_id``)
+  and removing a chat deletes its ``kind="chat"`` sources — all
+  accounts, in the same transaction, reported as
+  ``notebook_sources_removed``; sources on other rows, and the
+  notebooks themselves, survive.
 
 SAFETY: same pattern as test_legacy_phase3_adoption.py — per-test
 tmp_path SQLite file and fixture directories, hard guard against the
@@ -79,6 +85,11 @@ def _bind_test_db(tmp_path):
 def _seed(tmp_path, db):
     """Seed the deterministic fixture. Returns (uploads_dir, designs_dir)."""
     import backend.security_guardrails  # noqa: F401 — registers security_audit table
+    from backend.api_routes.notebooks_routes import (
+        Notebook,
+        NotebookSource,
+        ProjectWebpage,
+    )
     from backend.database import AsyncSessionLocal, Base, get_engine
     from backend.models import (
         Chat,
@@ -245,6 +256,48 @@ def _seed(tmp_path, db):
                 ChatMediaReference(message_id="msgprojbob001", media_id="gmambig00001"),
             ])
             await s.commit()
+            # Notebooks + NotebookSource rows, seeded against rows the
+            # review already lists (so the exact-18 review counts are
+            # unchanged — sources are not review items). The file/chat
+            # sources pin the quarantine-remove cleanup: two accounts'
+            # file sources on the same listed file (Bob's pins the
+            # all-accounts scoping), a url source via file_id, a file
+            # source on a DIFFERENT (linked, unlisted) file that must
+            # survive, both accounts' chat sources on the listed chat,
+            # and a note source that must survive a chat removal.
+            # A ProjectWebpage link on Bob's file source proves the
+            # ON DELETE CASCADE when that source goes.
+            s.add_all([
+                Notebook(id="nb0000000001", user_id=ALICE, name="Alice notebook"),
+                Notebook(id="nb0000000002", user_id=BOB, name="Bob notebook"),
+            ])
+            await s.commit()
+            s.add_all([
+                NotebookSource(id="srcfilebob001", notebook_id="nb0000000002",
+                               user_id=BOB, kind="file", ref="ufoldbytes01",
+                               summary_text="stale summary of old.bin"),
+                NotebookSource(id="srcfileal001", notebook_id="nb0000000001",
+                               user_id=ALICE, kind="file", ref="ufoldbytes01"),
+                NotebookSource(id="srcurlalice01", notebook_id="nb0000000001",
+                               user_id=ALICE, kind="url",
+                               ref="https://example.invalid/old-place",
+                               file_id="ufoldplace01"),
+                NotebookSource(id="srcfileoth001", notebook_id="nb0000000001",
+                               user_id=ALICE, kind="file", ref="uflinked0001"),
+                NotebookSource(id="srcchatal001", notebook_id="nb0000000001",
+                               user_id=ALICE, kind="chat", ref="chatoldunk01",
+                               summary_text="stale chat summary"),
+                NotebookSource(id="srcchatbob001", notebook_id="nb0000000002",
+                               user_id=BOB, kind="chat", ref="chatoldunk01"),
+                NotebookSource(id="srcnoteal001", notebook_id="nb0000000001",
+                               user_id=ALICE, kind="note", ref="note00000001"),
+            ])
+            await s.commit()
+            s.add_all([
+                ProjectWebpage(project_id="proj00000001",
+                               source_id="srcfilebob001"),
+            ])
+            await s.commit()
         await engine.dispose()
 
     asyncio.run(_run())
@@ -274,6 +327,18 @@ def _db_rows(db, sql, params=()):
         return conn.execute(sql, params).fetchall()
     finally:
         conn.close()
+
+
+def _source_ids(db):
+    """Ids of all NotebookSource rows, for the remove-cleanup tests."""
+    return {r[0] for r in _db_rows(
+        db, "SELECT id FROM notebook_sources")}
+
+
+ALL_SOURCE_IDS = {
+    "srcfilebob001", "srcfileal001", "srcurlalice01", "srcfileoth001",
+    "srcchatal001", "srcchatbob001", "srcnoteal001",
+}
 
 
 def _dir_snapshot(root: Path) -> dict:
@@ -429,6 +494,92 @@ def test_remove_placeholder_file_removes_only_that_row(seeded):
     assert (uploads / "media" / "ab12cd34ef56.json").exists()
     # The removed row no longer appears in a fresh review.
     assert ("uploaded_files", "ufoldplace01") not in _items(_review(seeded))
+
+
+def test_remove_file_removes_referencing_notebook_sources_all_accounts(seeded):
+    db, uploads, designs = seeded
+    assert _source_ids(db) == ALL_SOURCE_IDS
+    report = _review(seeded)
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldbytes01", retention_days=RETENTION_DAYS,
+                        confirm=True, uploads_dir=uploads)
+    assert result["notebook_sources_removed"] == 2
+    assert result["disk_removed"] is True
+    assert not (uploads / "old.bin").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldbytes01'") == [(0,)]
+    # Both accounts' kind="file" sources on the removed file go —
+    # Bob's pins the all-accounts scoping (the operator CLI has no
+    # signed-in user to scope to). The stale summary_text goes with
+    # the row, so summary mode can no longer serve it.
+    assert _source_ids(db) == ALL_SOURCE_IDS - {"srcfilebob001", "srcfileal001"}
+    # The ProjectWebpage link on Bob's deleted source cascades away.
+    assert _db_rows(db, "SELECT COUNT(*) FROM project_webpages WHERE source_id='srcfilebob001'") == [(0,)]
+    # Sources on other rows survive: the url source (different file),
+    # the file source on a different file, both chat sources, the note.
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE id='srcurlalice01'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE id='srcfileoth001'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE kind='chat'") == [(2,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE id='srcnoteal001'") == [(1,)]
+    # Notebooks survive; exactly one audit row, as before.
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebooks") == [(2,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+
+
+def test_remove_file_removes_url_notebook_source(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldplace01", retention_days=RETENTION_DAYS,
+                        confirm=True)
+    assert result["notebook_sources_removed"] == 1
+    assert result["disk_removed"] == "none"
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldplace01'") == [(0,)]
+    # The kind="url" source backed by the file (file_id match) goes.
+    assert _source_ids(db) == ALL_SOURCE_IDS - {"srcurlalice01"}
+    # File and chat sources on other rows survive.
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE kind='file'") == [(3,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE kind='chat'") == [(2,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+
+
+def test_remove_file_without_sources_reports_zero_sources(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="uploaded_files",
+                        row_id="ufoldmiss001", retention_days=RETENTION_DAYS,
+                        confirm=True, uploads_dir=uploads)
+    assert result["notebook_sources_removed"] == 0
+    assert result["disk_removed"] is True
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldmiss001'") == [(0,)]
+    # Removal without sources behaves exactly as before.
+    assert _source_ids(db) == ALL_SOURCE_IDS
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+
+
+def test_remove_chat_removes_chat_notebook_sources_all_accounts(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    result = remove_row(db, report, category="chats",
+                        row_id="chatoldunk01", retention_days=RETENTION_DAYS,
+                        confirm=True)
+    assert result["messages_removed"] == 2
+    assert result["notebook_sources_removed"] == 2
+    assert _db_rows(db, "SELECT COUNT(*) FROM chats WHERE id='chatoldunk01'") == [(0,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM messages WHERE chat_id='chatoldunk01'") == [(0,)]
+    # Both accounts' kind="chat" sources on the removed chat go —
+    # the same all-accounts operator scoping as the file leg, and
+    # asymmetric with delete_chat, which keeps other accounts'
+    # kind="chat" sources by design.
+    assert _source_ids(db) == ALL_SOURCE_IDS - {"srcchatal001", "srcchatbob001"}
+    # File, url and note sources in the same notebooks survive, and
+    # the notebooks themselves survive.
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE kind='file'") == [(3,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE kind='url'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources WHERE kind='note'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebooks") == [(2,)]
+    # Blobs referenced only by the removed chat survive as rows.
+    assert _db_rows(db, "SELECT COUNT(*) FROM chat_generated_media WHERE id='gmoldowner01'") == [(1,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
 
 
 def test_remove_file_with_bytes_unlinks_inside_uploads_dir(seeded):
