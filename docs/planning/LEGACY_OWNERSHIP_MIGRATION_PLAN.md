@@ -328,6 +328,39 @@ becomes owned by the importer; `provider_keys` are still global;
 the single-owner-legacy decision (§5) is still open, pending
 Abhishek.
 
+Exports-owner-fields split (2026-12-04, SG-0094/SG-0147) — the
+exports leg above is now closed: chat and project exports carry
+opaque ownership provenance (`backend/export_provenance.py` —
+legacy flag + owner id only, never email/name; the id is
+installation-local 12-hex, never cross-install identity), and
+imports never silently re-own. A legacy-provenance chat imports
+ownerless (claimable afterwards); an owned-provenance chat imports
+importer-owned with a `chat.import` audit row; old exports without
+provenance import importer-owned, as before (already-exported
+files cannot be fixed retroactively). A non-owner chat export
+writes a `chat.export` audit row. A project conversation whose
+provenance owner differs from the project owner imports ownerless;
+v2 sources carry legacy flags — a legacy `UploadedFile` excerpt
+restores ownerless (nullable `owner_id`), while a legacy
+Artifact / NotebookNote / NotebookSource is dropped with a warning
+count and a `project.import` audit row (their `user_id` columns
+are non-nullable, so ownerless restore needs a schema decision —
+recorded as needing Abhishek's decision). Memory export no
+longer includes legacy (`user_id=""`) rows for any account
+(list/read paths untouched), carries the opaque `user_id` per
+row, and gains an honest re-entry path: `POST /memory/import`
+(legacy rows restore as legacy, another account's rows refused
+422, importer's own rows restore as theirs, audited as
+`memory.import`) and the missing claim endpoint
+`POST /memory/{id}/claim` (file-claim precedent). No per-message
+owner fields (`Message` inherits the chat by design) and no
+re-linking of `file_ids`/media by id on chat import (severance
+stays severed — re-linking would re-introduce the RAG leg just
+closed). Remaining: `provider_keys` still global; the
+single-owner-legacy decision (§5, incl. the owner-only RAG
+variant and the non-nullable `user_id` schema decision for
+Artifact/Notebook legacy sources) still open, pending Abhishek.
+
 RAG legacy-chunks split (2026-12-04, SG-0094/SG-0147) — the
 "RAG yes" leg above is now closed: all four RAG call sites
 (`GET /knowledge/retrieve`, chat streaming, notebook retrieve,
@@ -437,8 +470,16 @@ Before any Phase 2–5 run, on the production installation:
   is a policy decision, not an engineering default.
 - **Exports**: chat/project/memory exports omit owner fields, so a
   re-imported legacy item becomes owned by the importer with its
-  history erased. Decide whether exports should preserve provenance
-  before Phase 2 ships.
+  history erased. **Decided in the exports-owner-fields batch
+  (2026-12-04, SG-0094/SG-0147): exports preserve provenance** —
+  chat/project exports carry the legacy flag + opaque owner id,
+  imports never silently re-own (legacy imports ownerless,
+  foreign-owned project conversations import ownerless, legacy
+  v2 UploadedFile excerpts restore ownerless, legacy
+  Artifact/Notebook/NotebookSource rows are dropped with a
+  warning count), memory export excludes legacy rows and gains
+  `POST /memory/import` + `POST /memory/{id}/claim`. Old exports
+  without provenance keep today's importer-owned behaviour.
 - **System backup**: `GET /system/backup` bypassed per-file
   ownership. **Decided in Phase 5 (2026-12-03): the HTTP endpoint
   is removed** — admin-only is unimplementable (no admin role)

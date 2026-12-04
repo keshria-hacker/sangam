@@ -1121,14 +1121,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
-| POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs |
+| POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
 | GET | `/api/chats/{id}` | Yes | Get chat with messages |
 | PATCH | `/api/chats/{id}` | Yes | Rename or group a conversation |
 | PUT | `/api/chats/{id}/archive` | Yes | Archive or restore a conversation |
 | DELETE | `/api/chats/{id}` | Yes | Delete a chat only its effective owner may delete: the caller directly owns it (`Chat.owner_id`) or owns it via its project (`Project.user_id`); a chat effectively owned by another account — including one directly owned by another account inside the caller's own project — returns 403, and an ownerless chat with no project returns 403 (claim it first). A successful delete is recorded in the audit log (`chat.delete`). |
 | POST | `/api/chats/{id}/claim` | Yes | Claim a legacy (ownerless) chat for the signed-in account. Returns the owner and whether the chat was legacy. A chat effectively owned by another account — directly (`Chat.owner_id`) or via its project (`Project.user_id`) — returns 403 and its owner is never changed; the claim is recorded in the audit log (`chat.claim`) as well as on the row. After the claim a chat with no project is listed, read and deleted only by the claimer; its messages and attachments inherit the chat owner for access, and a chat-generated-media blob referenced only by the newly claimed chat becomes claimable afterwards. |
 | GET | `/api/chats/{id}/summary` | Yes | Rolling summary + topics |
-| GET | `/api/chats/{id}/export` | Yes | Download Markdown or stream a version 1 Sangam JSON transcript with attachment references |
+| GET | `/api/chats/{id}/export` | Yes | Download Markdown or stream a version 1 Sangam JSON transcript with attachment references. The JSON export carries ownership provenance (`conversation.provenance`: legacy flag + opaque owner id, never email/name); Markdown is unchanged. An export by someone other than the chat's effective owner is audited (`chat.export`) |
 | GET | `/api/chats/{id}/share` | Yes | Read snapshot status or preview exact text, optionally for a saved message |
 | PUT | `/api/chats/{id}/share` | Yes | Publish a reviewed project conversation or message snapshot |
 | DELETE | `/api/chats/{id}/share` | Yes | Revoke the account's active conversation or message snapshot |
@@ -1155,10 +1155,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/files/{id}/claim` | Yes | Claim a legacy (ownerless) upload for the signed-in account. Returns the owner and whether the row was legacy. A row already owned by another account returns 403 and its owner is never changed; the claim is recorded in the audit log (`file.claim`) as well as on the row. After the claim the row is visible, previewable, downloadable (when original bytes exist) and deletable only by the claimer. |
 | GET | `/api/projects` | Yes | List active or archived projects for the signed-in account |
 | POST | `/api/projects` | Yes | Create a project with optional Chat instructions, memory, default model and model-tool setting |
-| POST | `/api/projects/import` | Yes | Restore a version 1 or 2 snapshot into a new project |
+| POST | `/api/projects/import` | Yes | Restore a version 1 or 2 snapshot into a new project. A conversation whose provenance says legacy, or names another account as owner, imports ownerless (visible to the project owner, never silently re-owned); a legacy v2 UploadedFile source restores ownerless, while a legacy Artifact/Notebook/NotebookSource is dropped with a warning count (`dropped_sources`) and an audit row (`project.import`); snapshots without provenance import importer-owned, as before |
 | GET | `/api/projects/{id}` | Yes | Read project settings and linked sources |
 | GET | `/api/projects/{id}/search` | Yes | Search project conversations, files, saved documents, notes and webpages |
-| GET | `/api/projects/{id}/export` | Yes | Download a project transcript and source manifest, optionally with saved source text, memory, source settings and the project plan |
+| GET | `/api/projects/{id}/export` | Yes | Download a project transcript and source manifest, optionally with saved source text, memory, source settings and the project plan. Each exported conversation carries ownership provenance (legacy flag + opaque owner id); v2 sources carry a legacy flag (files from the row owner, documents/notes/webpages are owner-filtered so never legacy) |
 | PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision |
 | PUT | `/api/projects/{id}/archive` | Yes | Archive or restore a project and keep its sources |
 | GET | `/api/projects/{id}/deletion-review` | Yes | Review project deletion counts and the current review revision |
@@ -1281,7 +1281,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/security/runs/{run_id}/findings` | Yes | List findings (Batch 2) |
 | POST | `/api/security/findings/{finding_id}/validate` | Yes | Set validation verdict (Batch 2) |
 | POST | `/api/security/runs/{run_id}/report` | Yes | Gated report (refuses unless findings PASS) (Batch 2) |
-| GET | `/api/memory/export` | Yes | Export up to 200 visible memories by default. Add `all=true` to stream the visible inventory, optionally filtered by kind. A store failure before streaming returns 503. |
+| GET | `/api/memory/export` | Yes | Export up to 200 of the caller's own memories by default (legacy `user_id=""` rows are never exported to any account; list/read paths still show them). Add `all=true` to stream the caller's inventory, optionally filtered by kind. Each row carries the opaque `user_id`. A store failure before streaming returns 503. |
+| POST | `/api/memory/import` | Yes | Restore up to 1000 exported memory rows with fresh IDs: legacy rows restore as legacy, the importer's own rows restore as theirs, and a row owned by another account is refused with 422 (nothing is imported). Audited (`memory.import`). Imported rows keep no `chat_id` or linked-memory links from the export. |
+| POST | `/api/memory/{id}/claim` | Yes | Claim a legacy (ownerless) memory for the signed-in account. A memory owned by another account returns 403 and is unchanged; a re-claim by the current owner is a 200 no-op with no second audit row (`memory.claim`). |
 | POST | `/api/memory/forget` | Yes | Bulk forget visible memories by filter, with confirmation required |
 | GET | `/api/agents` | Yes | List custom agents (Phase 3) |
 | POST | `/api/agents` | Yes | Create custom agent |
