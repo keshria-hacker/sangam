@@ -134,6 +134,77 @@ def verify_model_picker_recovery(page, url):
         page.unroute(provider_route, providers)
 
 
+def verify_selector_capability_labels(page, url):
+    # SG-0040: the Chat model selector shows the full truthful capability
+    # set the catalog already carries, not just Reasoning / Vision /
+    # Tool calling / Chart generation.
+    page.goto(url)
+    page.set_content('''
+        <main id="modelSelector">
+          <button id="modelSelectorBtn" aria-expanded="false">
+            <span class="model-name">Choose model</span><span class="model-provider"></span>
+            <span class="provider-dot"></span><span class="status-dot"></span>
+          </button>
+          <div id="modelDropdown">
+            <input id="modelSearch" aria-label="Search models or providers">
+            <button id="modelSearchClear">Clear search</button>
+            <div id="modelProviderFilters"></div><div id="modelList"></div>
+          </div>
+        </main>
+        <span id="connPulse"></span><div id="providerStatusList"></div>
+        <button id="sendBtn">Send</button>
+    ''')
+    models = [
+        {'id': 'fixture::plain', 'name': 'Plain model', 'provider': 'fixture',
+         'capabilities': {}},
+        {'id': 'fixture::capable', 'name': 'Capable model', 'provider': 'fixture',
+         'capabilities': {
+             'reasoning': True, 'vision': True, 'tools': True,
+             'chat_image_output': True, 'chat_audio_output': True,
+             'chat_audio_input': True, 'structured_output': True,
+             'documents': True, 'citations': True,
+         }},
+        {'id': 'fixture::charter', 'name': 'Chart model', 'provider': 'fixture',
+         'capabilities': {'chart_tools': True}},
+    ]
+
+    def catalog(route):
+        route.fulfill(json=models)
+
+    def providers(route):
+        route.fulfill(json=[{'id': 'fixture', 'label': 'Fixture provider', 'state': 'online'}])
+
+    model_route, provider_route = '**/api/models', '**/api/providers'
+    page.route(model_route, catalog)
+    page.route(provider_route, providers)
+    try:
+        page.evaluate('''async () => {
+            window.$ = selector => document.querySelector(selector);
+            const modelPicker = await import('/js/features/models/models.js');
+            modelPicker.initModelSelector();
+            await modelPicker.loadProvidersAndModels();
+        }''')
+        picker = page.locator('#modelSelectorBtn')
+        picker.press('Enter')
+        plain = page.locator('[data-model-id="fixture::plain"]')
+        capable = page.locator('[data-model-id="fixture::capable"]')
+        charter = page.locator('[data-model-id="fixture::charter"]')
+        for label in ('Reasoning', 'Vision', 'Tool calling', 'Image replies',
+                      'Audio replies', 'WAV input', 'Structured output',
+                      'Documents', 'Citations'):
+            expect(capable).to_contain_text(label)
+        expect(charter).to_contain_text('Chart generation')
+        expect(charter).not_to_contain_text('Tool calling')
+        for label in ('Reasoning', 'Vision', 'Tool calling', 'Image replies',
+                      'Audio replies', 'WAV input', 'Structured output',
+                      'Documents', 'Citations', 'Chart generation'):
+            expect(plain).not_to_contain_text(label)
+        print('PASS: Model selector shows the full capability set for a capable model and none for a plain model')
+    finally:
+        page.unroute(model_route, catalog)
+        page.unroute(provider_route, providers)
+
+
 def verify_team_catalog(page, url):
     page.goto(url)
     page.set_content('<div id="teams-a"></div><div id="teams-b"></div>')
@@ -5362,6 +5433,45 @@ def verify_compare_and_arena(page, url):
         page.set_viewport_size(original_viewport)
 
 
+def verify_compare_reply_cap_disclosed(page, url):
+    # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
+    # so instead of leaving the cap undisclosed.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderCompareTab} = await import('/js/features/compare/compare.js');
+        window.compareCalls = [];
+        window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+        });
+        window.finishCompare = (path, data, status=200, headers={}) => compareCalls
+            .filter(call => call.path.endsWith(path)).at(-1).resolve(new Response(JSON.stringify(data), {status, headers}));
+        window.finishComparisonStream = (frames) => compareCalls.filter(call => call.path.endsWith('/compare/stream')).at(-1)
+            .resolve(new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join('')));
+        renderCompareTab(document.querySelector('#compare-test'));
+    }''')
+    root = page.locator('#compare-test')
+    expect(root.locator('[data-cmp-reply-cap]')).to_have_text('Replies are capped at 500 tokens for a fair comparison.')
+    expect(root.locator('[data-cmp-reply-cap]')).to_be_visible()
+    page.evaluate('''() => {
+        window.compareFixtures = [
+            {id:'local::alpha', name:'Alpha', provider:'local', provider_label:'Local provider'},
+            {id:'cloud::beta', name:'Beta', provider:'cloud', provider_label:'Cloud provider'},
+        ];
+        finishCompare('/models', {models: compareFixtures});
+    }''')
+    root.get_by_role('textbox', name='Compare prompt').fill('Which model writes shorter?')
+    root.get_by_role('combobox', name='Comparison model 1').select_option('local::alpha')
+    root.get_by_role('combobox', name='Comparison model 2').select_option('cloud::beta')
+    root.get_by_role('button', name='Compare', exact=True).press('Enter')
+    assert page.evaluate('''() => {
+        const calls = compareCalls.filter(call => call.path.endsWith('/compare/stream'));
+        return calls.length === 1 && calls[0].body.max_tokens === 500;
+    }''')
+    print('PASS: Compare discloses its fixed 500-token reply cap and sends it')
+
+
 def verify_analytics_leaderboard(page, url):
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
@@ -10272,6 +10382,7 @@ def main():
                 page.screenshot(path=str(screenshots / f'tabs-{width}.png'), full_page=True)
             assert not errors, errors
             verify_model_picker_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_selector_capability_labels(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_team_catalog(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_agent_stream_outcomes(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_team_specialist_retries(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -10336,6 +10447,7 @@ def main():
             verify_markdown_images(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_markdown_images_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_compare_reply_cap_disclosed(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_zoom_beyond_chat_projects(page, f'http://127.0.0.1:{server.server_port}/package.json')

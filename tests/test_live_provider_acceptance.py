@@ -40,12 +40,25 @@ What each live check proves, and what it does NOT prove:
 - ``test_live_reasoning_effort_accepted_or_rejected`` (SG-0043): the same
   pattern for one locally-mapped reasoning effort per provider.
 
-SG-0042 (top-p/top-k/penalties), SG-0045 (Agent tool calling) and SG-0054
-(provider-default disclosure) have no harness probe yet: they need the
-full running app (Chat API / Agent run) or per-parameter wire checks, so
-their exact live steps are documented in
-``docs/planning/LIVE_PROVIDER_ACCEPTANCE.md`` as manual checks. Do not
-extend this file to them without a live account to validate against.
+- ``test_live_sampling_accepted_or_rejected`` (SG-0042): the same
+  pattern for the sampling fields the provider's adapter actually
+  forwards (top-p / top-k / penalties, per provider). Providers that
+  advertise no sampling fields record ``not-applicable`` instead of
+  probing a value the app never offers.
+- ``test_live_agent_tool_call`` (SG-0045): the same pattern at the
+  provider boundary — a tool-capable probe model is asked to call a
+  calculator tool. ``tool-call`` means a tool call was emitted,
+  ``no-tool-call`` means the provider answered in plain text without
+  calling (silent degradation — recorded evidence, not a failure),
+  ``rejected`` means the provider refused the tools parameter. Mistral
+  is excluded with a recorded reason: the app maps Mistral chat
+  ``tools=False``, so the Agent gate rejects it before any call.
+
+SG-0054 (provider-default disclosure) still has no harness probe: it
+needs a comparison of Tune's disclosed defaults with live behaviour,
+so its exact live steps stay documented in
+``docs/planning/LIVE_PROVIDER_ACCEPTANCE.md`` as a manual check. Do not
+extend this file to it without a live account to validate against.
 
 Probe models are grounded in the codebase, not invented: curated catalog
 ids (``providers/compat.py`` CURATED_MODELS), fixture ids
@@ -93,7 +106,14 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": "gpt-4o-mini",  # CURATED_MODELS
         "reasoning_model": "gpt-5-mini",  # openai_chat_profile efforts (minimal, low, medium, high)
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # gpt-4o-mini has no openai_chat_profile entry, so the adapter
+        # forwards no sampling for it; gpt-4.1-mini is profiled with
+        # sampling (top_p, frequency_penalty, presence_penalty).
+        "sampling_model": "gpt-4.1-mini",
+        "sampling_fields": ("top_p", "frequency_penalty", "presence_penalty"),
+        "sampling_effort": None,
+        "tool_model": "gpt-4o-mini",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0042", "SG-0045"],
     },
     "anthropic": {
         "label": "Anthropic",
@@ -102,7 +122,13 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": "claude-sonnet-4",  # CURATED_MODELS
         "reasoning_model": "claude-sonnet-5-5",  # adaptive family; anthropic_chat_efforts non-empty
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # No sampling fields advertised (anthropic_chat_capabilities leaves
+        # sampling_parameters empty), so Tune offers none.
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        "tool_model": "claude-sonnet-4",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0045"],
     },
     "nvidia": {
         "label": "NVIDIA NIM",
@@ -114,7 +140,13 @@ LIVE_MATRIX: dict[str, dict] = {
         # whether the provider accepts an effort at all.
         "reasoning_model": "nim-deepseek-r1",
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # Native NIM path forwards temperature/max_tokens/effort/tools but
+        # no sampling fields, and none are advertised.
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        "tool_model": "nim-llama-3-1-8b",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0045"],
     },
     "together": {
         "label": "Together AI",
@@ -125,7 +157,12 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": "together::together_ai/qwq-32b",
         "reasoning_model": "together::together_ai/qwq-32b",
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # Generic path drops sampling and none is advertised.
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        "tool_model": "together::together_ai/qwq-32b",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0045"],
     },
     "groq": {
         "label": "Groq",
@@ -134,7 +171,12 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": "groq::groq/openai/gpt-oss-20b",  # groq_gpt_oss_slug; efforts Low/Medium/High
         "reasoning_model": "groq::groq/openai/gpt-oss-20b",
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # GROQ_GPT_OSS_SAMPLING is top_p only.
+        "sampling_model": "groq::groq/openai/gpt-oss-20b",
+        "sampling_fields": ("top_p",),
+        "sampling_effort": None,
+        "tool_model": "groq::groq/openai/gpt-oss-20b",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0042", "SG-0045"],
     },
     "openrouter": {
         "label": "OpenRouter",
@@ -147,7 +189,13 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": None,
         "reasoning_model": None,
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040"],
+        # Adapter forwards top_p/frequency/presence + top_k via extra_body
+        # for an override model; no fixed model to probe by default.
+        "sampling_model": None,
+        "sampling_fields": ("top_p", "top_k", "frequency_penalty", "presence_penalty"),
+        "sampling_effort": None,
+        "tool_model": None,
+        "requirements": ["SG-0040", "SG-0042", "SG-0045"],
     },
     "deepseek": {
         "label": "DeepSeek",
@@ -157,7 +205,14 @@ LIVE_MATRIX: dict[str, dict] = {
         # deepseek_chat_slug accepts "deepseek-v4-pro"; wire effort high->high.
         "reasoning_model": "deepseek-v4-pro",
         "reasoning_effort": "high",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # deepseek-chat is not a slug model, so the generic path drops
+        # sampling for it; v4-pro forwards penalties + top_p, but only
+        # with reasoning off (wire effort "none").
+        "sampling_model": "deepseek-v4-pro",
+        "sampling_fields": ("top_p", "frequency_penalty", "presence_penalty"),
+        "sampling_effort": "off",
+        "tool_model": "deepseek-chat",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0042", "SG-0045"],
     },
     "mistral": {
         "label": "Mistral",
@@ -166,7 +221,15 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": "mistral-large",  # CURATED_MODELS; profile efforts (low, medium, high)
         "reasoning_model": "mistral-large",
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # Native Mistral path forwards all four profile sampling fields.
+        "sampling_model": "mistral-large",
+        "sampling_fields": ("top_p", "top_k", "frequency_penalty", "presence_penalty"),
+        "sampling_effort": None,
+        # The app maps Mistral chat tools=False (mistral_chat_capabilities)
+        # and the Agent gate rejects it, so there is no tool-capable probe
+        # model for Mistral.
+        "tool_model": None,
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0042"],
     },
     "gemini": {
         "label": "Gemini",
@@ -177,7 +240,12 @@ LIVE_MATRIX: dict[str, dict] = {
         # (low/medium/high/extra_high); gemini-2-5-pro has none.
         "reasoning_model": "gemini-4-hydrogen",
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040", "SG-0041", "SG-0043"],
+        # No sampling fields advertised for Gemini models.
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        "tool_model": "gemini-2-5-flash",
+        "requirements": ["SG-0040", "SG-0041", "SG-0043", "SG-0045"],
     },
     "ollama": {
         "label": "Ollama",
@@ -186,7 +254,13 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": None,  # first listed model, or SANGAM_LIVE_MODEL_OLLAMA
         "reasoning_model": None,
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040"],
+        # Native Ollama path forwards top_p/top_k/repeat_penalty for an
+        # override model; no fixed model to probe by default.
+        "sampling_model": None,
+        "sampling_fields": ("top_p", "top_k", "repeat_penalty"),
+        "sampling_effort": None,
+        "tool_model": None,
+        "requirements": ["SG-0040", "SG-0042", "SG-0045"],
     },
     "gateway": {
         "label": "Smart Gateway",
@@ -195,17 +269,50 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": None,  # first listed model, or SANGAM_LIVE_MODEL_GATEWAY
         "reasoning_model": None,
         "reasoning_effort": "medium",
-        "requirements": ["SG-0040"],
+        # Generic path drops sampling and none is advertised.
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        # Generic path forwards tools for an override model.
+        "tool_model": None,
+        "requirements": ["SG-0040", "SG-0045"],
     },
 }
 
 # SG-0040–SG-0054 rows that are Partially implemented (the audit's scope).
 PARTIAL_REQUIREMENTS = ["SG-0040", "SG-0041", "SG-0042", "SG-0043", "SG-0045", "SG-0054"]
-# Of those, the harness automates SG-0040/0041/0043; SG-0042/0045/0054 are
-# manual full-app checks documented in LIVE_PROVIDER_ACCEPTANCE.md.
-HARNESSED_REQUIREMENTS = ["SG-0040", "SG-0041", "SG-0043"]
+# Of those, the harness automates SG-0040/0041/0042/0043/0045; SG-0054 is a
+# manual full-app check documented in LIVE_PROVIDER_ACCEPTANCE.md.
+HARNESSED_REQUIREMENTS = ["SG-0040", "SG-0041", "SG-0042", "SG-0043", "SG-0045"]
 
 _PROBE_MESSAGES = [{"role": "user", "content": "Reply with exactly the word OK and nothing else."}]
+_PROBE_TOOL_MESSAGES = [
+    {"role": "user", "content": "What is 6 times 7? Use the calculator tool to compute it."}
+]
+_CALCULATOR_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "calculator",
+        "description": "Calculate the value of an arithmetic expression.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "expression": {
+                    "type": "string",
+                    "description": "Arithmetic expression, e.g. '6*7'",
+                }
+            },
+            "required": ["expression"],
+        },
+    },
+}
+_SAMPLING_VALUES = {
+    "top_p": 0.9,
+    "top_k": 40,
+    "frequency_penalty": 0.5,
+    "presence_penalty": 0.2,
+    "repeat_penalty": 1.0,
+}
 _LIVE_TIMEOUT_S = 90
 
 _AUTH_MARKERS = ("401", "403", "unauthorized", "unauthenticated", "invalid api key",
@@ -257,7 +364,10 @@ def record_live_result(provider_id: str, check: str, model: str | None,
         "provider": provider_id,
         "check": check,
         "model": model,
-        "outcome": outcome,  # accepted | rejected | empty | error | unreachable
+        # accepted | rejected | empty | error | unreachable |
+        # not-applicable (provider offers no such control) |
+        # tool-call | no-tool-call (SG-0045 probe outcomes)
+        "outcome": outcome,
         "detail": (detail or "")[:200],
     }
     with _results_path().open("a", encoding="utf-8") as fh:
@@ -300,6 +410,110 @@ async def _collect_text(provider, model_id: str, **kwargs) -> str:
             if text:
                 parts.append(text)
     return "".join(parts)
+
+
+def sampling_values(provider_id: str) -> dict:
+    """Sampling values for exactly the fields this provider's adapter forwards."""
+    return {field: _SAMPLING_VALUES[field] for field in LIVE_MATRIX[provider_id]["sampling_fields"]}
+
+
+async def _collect_tool_calls(provider, model_id: str, **kwargs) -> tuple[str, list[dict]]:
+    """Stream a tool-calling completion; return (text, tool calls).
+
+    Anthropic/Gemini only yield typed chunks carrying tool calls when
+    ``include_metadata`` is set, so callers must pass it.
+    """
+    parts: list[str] = []
+    calls: list[dict] = []
+    async for chunk in provider.stream_completion(
+        model_id, list(_PROBE_TOOL_MESSAGES), **kwargs
+    ):
+        if isinstance(chunk, str):
+            parts.append(chunk)
+            continue
+        if getattr(chunk, "text", None):
+            parts.append(chunk.text)
+        calls.extend(getattr(chunk, "tool_calls", None) or [])
+    return "".join(parts), calls
+
+
+async def _probe_sampling(provider_id: str, provider, model: str | None) -> str:
+    """Run one provider's sampling probe; return the recorded outcome.
+
+    Raises AssertionError for an auth failure (bad setup) or an accepted
+    call that returned no text, mirroring the temperature probe.
+    """
+    if model is None:
+        record_live_result(
+            provider_id, "sampling", None, "not-applicable",
+            "no sampling fields advertised for this provider",
+        )
+        return "not-applicable"
+    entry = LIVE_MATRIX[provider_id]
+    try:
+        text = await asyncio.wait_for(
+            _collect_text(
+                provider, model, temperature=None, max_tokens=32,
+                reasoning_effort=entry["sampling_effort"],
+                sampling=sampling_values(provider_id),
+                api_key=_api_key(provider_id),
+            ),
+            timeout=_LIVE_TIMEOUT_S,
+        )
+    except BaseException as exc:  # noqa: BLE001 — classified below
+        outcome = _classify_live_error(exc)
+        if outcome == "auth":
+            raise AssertionError(f"{provider_id} rejected the live key ({exc})") from exc
+        record_live_result(provider_id, "sampling", model, "rejected", str(exc))
+        return "rejected"
+    if not text.strip():
+        raise AssertionError(f"{provider_id} accepted sampling but returned no text")
+    record_live_result(
+        provider_id, "sampling", model, "accepted",
+        f"fields={','.join(entry['sampling_fields'])} reply={text.strip()[:40]!r}",
+    )
+    return "accepted"
+
+
+async def _probe_tool_call(provider_id: str, provider, model: str | None) -> str:
+    """Run one provider's Agent tool-call probe; return the recorded outcome.
+
+    ``tool-call`` means the provider emitted a tool call; ``no-tool-call``
+    means it answered in plain text without calling (silent degradation —
+    recorded evidence, not a failure); ``rejected`` means the provider
+    refused the tools parameter. Raises AssertionError for an auth
+    failure (bad setup), mirroring the temperature probe.
+    """
+    if model is None:
+        record_live_result(
+            provider_id, "agent-tool-call", None, "not-applicable",
+            "no tool-capable probe model for this provider",
+        )
+        return "not-applicable"
+    try:
+        text, calls = await asyncio.wait_for(
+            _collect_tool_calls(
+                provider, model, temperature=None, max_tokens=64,
+                tools=[_CALCULATOR_TOOL], include_metadata=True,
+                api_key=_api_key(provider_id),
+            ),
+            timeout=_LIVE_TIMEOUT_S,
+        )
+    except BaseException as exc:  # noqa: BLE001 — classified below
+        outcome = _classify_live_error(exc)
+        if outcome == "auth":
+            raise AssertionError(f"{provider_id} rejected the live key ({exc})") from exc
+        record_live_result(provider_id, "agent-tool-call", model, "rejected", str(exc))
+        return "rejected"
+    if calls:
+        names = ",".join(sorted({(call.get("function") or {}).get("name", "?") for call in calls}))
+        record_live_result(provider_id, "agent-tool-call", model, "tool-call", f"tools={names}")
+        return "tool-call"
+    record_live_result(
+        provider_id, "agent-tool-call", model, "no-tool-call",
+        f"reply={text.strip()[:40]!r}",
+    )
+    return "no-tool-call"
 
 
 class LiveProviderAcceptanceBase(unittest.IsolatedAsyncioTestCase):
@@ -403,6 +617,36 @@ class TestLiveReasoningEffort(LiveProviderAcceptanceBase):
                             f"{provider_id} accepted reasoning effort but returned no text")
 
 
+class TestLiveSampling(LiveProviderAcceptanceBase):
+    """SG-0042: the provider's forwarded sampling fields are accepted, or rejected cleanly.
+
+    Unlike the temperature probe, a provider that advertises no sampling
+    fields records ``not-applicable`` and the loop continues — a missing
+    probe model must not abort the other providers' probes.
+    """
+
+    async def test_live_sampling_accepted_or_rejected(self):
+        for provider_id in self.enabled_or_skip():
+            provider = _build_provider(provider_id)
+            model = probe_model(provider_id, "sampling_model")
+            await _probe_sampling(provider_id, provider, model)
+
+
+class TestLiveAgentToolCall(LiveProviderAcceptanceBase):
+    """SG-0045: a tool-capable probe model emits a tool call, or degrades plainly.
+
+    This probes the provider boundary only (the adapter's tools path). The
+    full-app Agent run (POST /api/agent/run against a hosted model) stays
+    a manual step in LIVE_PROVIDER_ACCEPTANCE.md.
+    """
+
+    async def test_live_agent_tool_call(self):
+        for provider_id in self.enabled_or_skip():
+            provider = _build_provider(provider_id)
+            model = probe_model(provider_id, "tool_model")
+            await _probe_tool_call(provider_id, provider, model)
+
+
 # --- Always-run self-tests: gating, matrix coverage, probe grounding --------
 class TestLiveHarnessSelfTests(unittest.TestCase):
     """No network, no keys: the harness must be safe and complete by default."""
@@ -494,6 +738,183 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         for provider_id in ("openrouter", "ollama", "gateway"):
             self.assertIsNone(LIVE_MATRIX[provider_id]["chat_model"], provider_id)
             self.assertIsNone(LIVE_MATRIX[provider_id]["reasoning_model"], provider_id)
+
+    def test_sampling_probe_map_matches_adapters(self):
+        """Every mapped sampling field must be one the provider's adapter
+        forwards, and providers with no mapped fields must advertise none."""
+        from backend.providers.anthropic import anthropic_chat_capabilities
+        from backend.providers.deepseek_models import (
+            deepseek_chat_capabilities,
+            deepseek_wire_effort,
+        )
+        from backend.providers.groq_models import GROQ_GPT_OSS_SAMPLING
+        from backend.providers.mistral_models import (
+            MISTRAL_SAMPLING_PARAMETERS,
+            mistral_chat_capabilities,
+        )
+        from backend.providers.model_discovery import _infer_capabilities
+        from backend.providers.ollama import OLLAMA_SAMPLING_PARAMETERS
+        from backend.providers.openai_models import openai_chat_profile
+        from backend.response_events import ModelCapabilities
+
+        entry = LIVE_MATRIX["openai"]
+        self.assertEqual(
+            list(entry["sampling_fields"]),
+            list(openai_chat_profile(entry["sampling_model"]).sampling),
+        )
+
+        entry = LIVE_MATRIX["groq"]
+        self.assertEqual(tuple(entry["sampling_fields"]), GROQ_GPT_OSS_SAMPLING)
+
+        entry = LIVE_MATRIX["mistral"]
+        self.assertEqual(tuple(entry["sampling_fields"]), MISTRAL_SAMPLING_PARAMETERS)
+        self.assertEqual(
+            list(entry["sampling_fields"]),
+            mistral_chat_capabilities(entry["sampling_model"], ModelCapabilities()).sampling_parameters,
+        )
+
+        entry = LIVE_MATRIX["deepseek"]
+        advertised = deepseek_chat_capabilities("deepseek-v4-pro").sampling_parameters
+        self.assertEqual(set(entry["sampling_fields"]), set(advertised))
+        # The probe runs v4-pro with reasoning off, the only effort for
+        # which deepseek_sampling forwards the fields.
+        self.assertEqual(deepseek_wire_effort(entry["sampling_effort"]), "none")
+
+        entry = LIVE_MATRIX["openrouter"]
+        self.assertIsNone(entry["sampling_model"])
+        self.assertEqual(
+            set(entry["sampling_fields"]),
+            {"top_p", "top_k", "frequency_penalty", "presence_penalty"},
+        )
+
+        entry = LIVE_MATRIX["ollama"]
+        self.assertIsNone(entry["sampling_model"])
+        self.assertEqual(tuple(entry["sampling_fields"]), OLLAMA_SAMPLING_PARAMETERS)
+
+        for provider_id in ("anthropic", "nvidia", "together", "gemini", "gateway"):
+            entry = LIVE_MATRIX[provider_id]
+            self.assertIsNone(entry["sampling_model"], provider_id)
+            self.assertEqual(entry["sampling_fields"], (), provider_id)
+        self.assertEqual(
+            anthropic_chat_capabilities("claude-sonnet-4").sampling_parameters, []
+        )
+        for provider_id, model_id in (
+            ("nvidia", "nim-llama-3-1-8b"),
+            ("together", "together_ai/qwq-32b"),
+            ("gemini", "gemini-2-5-flash"),
+            ("gateway", "gateway::fixture-model"),
+        ):
+            self.assertEqual(
+                _infer_capabilities(model_id, provider_id).sampling_parameters, [],
+                provider_id,
+            )
+
+    def test_tool_probe_map_matches_app_tool_mapping(self):
+        """Every tool probe model must be one the app itself maps as
+        tool-capable; Mistral is excluded because the app maps it
+        tools=False, and catalog-only providers need an override model."""
+        from backend.providers.mistral_models import mistral_chat_capabilities
+        from backend.providers.model_discovery import _infer_capabilities
+        from backend.response_events import ModelCapabilities
+
+        for provider_id in ("openai", "anthropic", "nvidia", "together", "groq", "deepseek", "gemini"):
+            model = LIVE_MATRIX[provider_id]["tool_model"]
+            self.assertIsNotNone(model, provider_id)
+            self.assertTrue(_infer_capabilities(model, provider_id).tools, provider_id)
+        self.assertFalse(
+            mistral_chat_capabilities("mistral-large", ModelCapabilities()).tools
+        )
+        self.assertIsNone(LIVE_MATRIX["mistral"]["tool_model"])
+        for provider_id in ("openrouter", "ollama", "gateway"):
+            self.assertIsNone(LIVE_MATRIX[provider_id]["tool_model"], provider_id)
+            self.assertIsNone(LIVE_MATRIX[provider_id]["chat_model"], provider_id)
+
+    def test_sampling_probe_passes_only_mapped_fields(self):
+        import asyncio
+        import tempfile
+
+        seen: dict = {}
+
+        class StubProvider:
+            async def stream_completion(self, model_id, messages, **kwargs):
+                seen.update(kwargs)
+                yield "OK"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
+                outcome = asyncio.run(_probe_sampling(
+                    "groq", StubProvider(), "groq::groq/openai/gpt-oss-20b"))
+        self.assertEqual(outcome, "accepted")
+        self.assertEqual(seen["sampling"], {"top_p": 0.9})
+        self.assertIsNone(seen["temperature"])
+        self.assertEqual(seen["max_tokens"], 32)
+
+    def test_sampling_probe_records_rejected_and_not_applicable(self):
+        import asyncio
+        import tempfile
+
+        class RejectingProvider:
+            async def stream_completion(self, model_id, messages, **kwargs):
+                raise ValueError("400 Bad Request: top_p not supported")
+                yield  # pragma: no cover - makes this an async generator
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
+                self.assertEqual(
+                    asyncio.run(_probe_sampling("groq", RejectingProvider(), "groq::groq/openai/gpt-oss-20b")),
+                    "rejected",
+                )
+                self.assertEqual(asyncio.run(_probe_sampling("gemini", RejectingProvider(), None)),
+                                 "not-applicable")
+                lines = next(Path(tmp).glob("live-provider-acceptance-*.jsonl")).read_text(
+                    encoding="utf-8"
+                ).strip().splitlines()
+                outcomes = [json.loads(line)["outcome"] for line in lines]
+        self.assertEqual(outcomes, ["rejected", "not-applicable"])
+
+    def test_tool_probe_records_tool_call_no_tool_call_and_rejected(self):
+        import asyncio
+        import tempfile
+        from types import SimpleNamespace
+
+        class ToolCallingProvider:
+            async def stream_completion(self, model_id, messages, **kwargs):
+                self.kwargs = kwargs
+                yield SimpleNamespace(text=None, tool_calls=[{
+                    "id": "call_1", "type": "function",
+                    "function": {"name": "calculator", "arguments": '{"expression": "6*7"}'},
+                }])
+
+        class PlainProvider:
+            async def stream_completion(self, model_id, messages, **kwargs):
+                yield "42"
+
+        class RejectingProvider:
+            async def stream_completion(self, model_id, messages, **kwargs):
+                raise ValueError("400 Bad Request: tools not supported")
+                yield  # pragma: no cover - makes this an async generator
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
+                tooler = ToolCallingProvider()
+                self.assertEqual(
+                    asyncio.run(_probe_tool_call("openai", tooler, "gpt-4o-mini")),
+                    "tool-call",
+                )
+                self.assertEqual(tooler.kwargs["tools"], [_CALCULATOR_TOOL])
+                self.assertTrue(tooler.kwargs["include_metadata"])
+                self.assertEqual(
+                    asyncio.run(_probe_tool_call("openai", PlainProvider(), "gpt-4o-mini")),
+                    "no-tool-call",
+                )
+                self.assertEqual(
+                    asyncio.run(_probe_tool_call("openai", RejectingProvider(), "gpt-4o-mini")),
+                    "rejected",
+                )
+                self.assertEqual(
+                    asyncio.run(_probe_tool_call("mistral", PlainProvider(), None)),
+                    "not-applicable",
+                )
 
     def test_probe_model_override_env(self):
         with mock.patch.dict(
