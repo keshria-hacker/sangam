@@ -123,10 +123,20 @@ To roll a batch back:
    a reset), run the full isolated suite, and record the revert in RESUME.md
    + CODEX_PROGRESS.md + CHANGELOG.md.
 
-### 4.1 Rehearsal result (P0 cluster D batch)
+### 4.1 Rehearsal result (P0 cluster D batch, 2026-12-05)
 
-(Recorded after the batch's implementation commit; see the batch section in
-`docs/planning/RESUME.md` for the log path.)
+- Stage (a) — implementation commit `a046c8a` reverted in a scratch worktree
+  (`git revert --no-commit a046c8a`): clean, no conflicts; `git diff a1f423b
+  --stat` after the revert is EMPTY (the reverted tree is byte-identical to
+  the pre-batch state); the pre-existing docs-drift test passes on the
+  reverted tree (1 passed, log
+  `test-results/dec05-p0d-release-rehearsal.log`, exit 0).
+- Stage (b) — both batch commits (`4517479` + `a046c8a`) reverted in a scratch
+  worktree (`git revert --no-commit 4517479 a046c8a`): clean, no conflicts;
+  `git diff a1f423b --stat` after the revert is EMPTY (the whole batch is
+  cleanly revertible to the pre-batch state); the pre-existing docs-drift
+  test passes on the reverted tree (1 passed, log
+  `test-results/dec05-p0d-release-rehearsal.log`, exit 0).
 
 ## 5. Data backup before a significant change
 

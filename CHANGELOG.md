@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-05 — 298-partials programme (P0 clusters A–D)
+
+- Cluster A (SG-0009/0010/0017/0021/0022/0028/0031/0032/0034): UI checks — 7 rows Implemented (SG-0010, SG-0031 stay Partial). Counts 442 Implemented / 291 Partially implemented.
+- Cluster B (SG-0033/SG-0086): accessibility implementation portion — both rows Implemented; the physical screen-reader pass stays blocked. Counts 444 / 289.
+- Cluster C (SG-0040/0041/0042/0043/0054): provider capability fixture/local portion — 5 rows Implemented (SG-0045 stays Partial: Agents Hub run-panel model picker still open); live hosted-provider acceptance stays blocked. Counts 449 / 284.
+- Cluster D (SG-0113–0119 / SG-0122 / SG-0129 / SG-0130 / SG-0132 / SG-0134 / SG-0137): docs/process + licensing — 12 rows Implemented (SG-0134 stays Partial: acceptance-test error-state coverage is programme-scale work). Reference inventory reviewed (17 reviewed / 47 mentioned-only / 30 not-reviewed); comparison matrix and reference assessment written ("Muse" recorded as unidentified); THIRD_PARTY_NOTICES.md created as the canonical notices file with a full dependency/license audit (SBOM: 26 pinned, 148 installed, no GPL-family); adapted-code register (copied code paths: none); fresh integration-program report with the deleted-reports retention ruling (12 paths recoverable from git history); five-state feature inventory (Implemented 444 / Partial 272 / Missing 0 / Broken 0 / Not Verified 17); duplication audit (0 live-route duplicates, 0 same-file frontend duplicates, compose `redis` identical in both files); rollback plan with a rehearsed provider_keys migration rollback. Counts 461 Implemented / 272 Partially implemented / 0 Not implemented out of 733.
+
 ### Release checks
 
 - The browser release command and CI job cover streaming, workspace restoration, tabs, attachments and provider switching. Failed or skipped checks fail the gate.
