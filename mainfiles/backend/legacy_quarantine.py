@@ -108,7 +108,11 @@ review, and there is no auto-delete:
      ``--uploads-dir`` the review was computed with; a row with
      bytes that cannot be resolved inside that directory is
      refused rather than left half-removed. A ``stored_path=""``
-     placeholder needs no uploads directory.
+     placeholder needs no uploads directory. Its Chroma chunks are
+     NOT deleted here — this tool is stdlib-only and cannot reach
+     the vector store (see ``remove_row``); the removal result
+     reports ``chunks_removed: False`` and names the sweep
+     (``scripts/prune_orphan_chunks.py``) that deletes them.
    * ``uploads_disk`` — a top-level uploads file with no row: the
      disk file is unlinked only when it resolves inside the
      review's ``--uploads-dir`` (a symlink is unlinked itself,
@@ -1468,8 +1472,22 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     ``file_ids`` (all accounts, reported as ``messages_updated`` —
     see ``_strip_file_id_from_messages``) and clears the file's id
     from every crawl page's ``file_id`` (reported as
-    ``crawl_pages_cleared`` — see ``_clear_file_id_from_crawl_pages``);
-    removing a ``chats`` row
+    ``crawl_pages_cleared`` — see ``_clear_file_id_from_crawl_pages``).
+    It does NOT delete the file's Chroma chunks: this tool imports
+    stdlib only and cannot reach the vector store (no app import, no
+    ``chromadb``, no ``CHROMA_DB_PATH``), and shelling out to the app
+    venv would couple the operator tool to the deployment layout and
+    could fail a removal — so the asymmetry is recorded explicitly
+    instead of hidden. The result reports ``chunks_removed: False``
+    with a ``chunks_note`` naming the sweep
+    (``scripts/prune_orphan_chunks.py --db <database> --confirm``),
+    which deletes chunks whose ``file_id`` matches no
+    ``uploaded_files`` row; the same note applies to an
+    ``uploads_disk`` removal, whose row-less bytes may carry chunks
+    indexed under a row deleted out-of-band. The HTTP owner delete
+    is the asymmetric opposite: it deletes chunks inline and fails
+    closed with 503 when the store is down (see ``files_routes``).
+    Removing a ``chats`` row
     also deletes its ``kind="chat"`` sources — all accounts, in the
     same transaction (see ``_delete_notebook_sources_for_file``); the
     count is reported as ``notebook_sources_removed``. Removing a
@@ -1823,6 +1841,21 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             except OSError as exc:
                 disk_removed = False
                 disk_error = str(exc)
+    # Chroma chunks (SG-0094/SG-0147, 2026-12-04): this tool cannot
+    # reach the vector store (stdlib-only), so a file removal leaves
+    # its chunks behind; the result says so and names the sweep
+    # instead of pretending otherwise. Other categories have no
+    # chunks, so both keys stay None there.
+    chunks_removed: bool | None = None
+    chunks_note: str | None = None
+    if category in ("uploaded_files", "uploads_disk"):
+        chunks_removed = False
+        chunks_note = (
+            "Chroma chunks for this file are NOT deleted by this tool "
+            "(stdlib-only; it cannot reach the vector store) — run "
+            "scripts/prune_orphan_chunks.py --db <database> --confirm "
+            "to remove chunks whose file_id matches no uploaded_files row."
+        )
     return {
         "db_path": str(db_path),
         "removed": {
@@ -1838,6 +1871,8 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         "messages_updated": messages_updated,
         "notebook_sources_removed": notebook_sources_removed,
         "crawl_pages_cleared": crawl_pages_cleared,
+        "chunks_removed": chunks_removed,
+        "chunks_note": chunks_note,
         "disk_removed": disk_removed,
         "disk_paths": [str(p) for p in disk_targets + disk_dir_targets],
         "disk_error": disk_error,

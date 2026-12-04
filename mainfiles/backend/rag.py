@@ -388,6 +388,37 @@ def retrieve_hybrid_chunks(
 # Cleanup
 # ---------------------------------------------------------------------------
 
+def list_chunk_file_ids() -> dict[str, int] | None:
+    """Map every ``file_id`` present in the vector index to its chunk count.
+
+    Metadata-only, paginated ``collection.get`` — the orphan-chunk sweep
+    (``scripts/prune_orphan_chunks.py``) uses it to find chunk file_ids
+    with no ``uploaded_files`` row. Returns ``None`` when the store is
+    unreachable (the caller must fail loudly, not report "0 orphans").
+    """
+    try:
+        collection = _get_collection()
+        counts: dict[str, int] = {}
+        offset = 0
+        page = 1000
+        while True:
+            batch = collection.get(include=["metadatas"], limit=page, offset=offset) or {}
+            metas = batch.get("metadatas", []) or []
+            if not metas:
+                break
+            for meta in metas:
+                fid = (meta or {}).get("file_id")
+                if fid:
+                    counts[fid] = counts.get(fid, 0) + 1
+            if len(metas) < page:
+                break
+            offset += len(metas)
+        return counts
+    except Exception:
+        logger.exception("list_chunk_file_ids failed")
+        return None
+
+
 def delete_document_chunks(file_id: str) -> bool:
     """Remove all chunks belonging to *file_id* from the vector index."""
     try:
