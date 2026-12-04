@@ -1050,6 +1050,10 @@ The `.github/workflows/ci.yml` has two jobs:
 
 **security** — Bandit static analysis and Safety dependency scan, uploaded as build artifacts (both non-blocking).
 
+### 12.4 Rollback
+
+The rollback plan for significant architecture changes is `docs/planning/ROLLBACK_PLAN.md` (SG-0137): schema-migration rollback (reverse table-rebuild, with the rehearsed `provider_keys` PK shape and its precondition), snapshot-push rollback via the sync record, configuration rollback, and per-batch release revert in a scratch worktree first. Rehearsals: `scripts/rehearse_provider_keys_rollback.py`.
+
 ---
 
 ## 13. Configuration Reference

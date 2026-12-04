@@ -11,9 +11,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Collection of 100+ specialized agents, including a Design Division (UI designer, UX researcher, UX architect, brand guardian, visual storyteller, UI finish-gate reviewer, and others).",
+    "architecture": "Specialized agent roles, each with a specialty and use case; design-system principles drawn from multiple projects, including accessible-by-default headless component primitives (Radix/shadcn pattern).",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Specialist-agent role table (role, specialty, use case) as a pattern for Sangam's agent roster.",
+      "A UI finish-gate reviewer role: evidence-based review against generic-UI anti-patterns.",
+      "Headless, accessible-by-default component primitives."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/02-frontend-ui.md: 'Agency Agents - Design Division' + 'Design System Principles (from multiple projects)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "anatomy",
@@ -29,7 +36,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "andrej-karpathy-skills",
@@ -40,7 +50,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "anything-llm",
@@ -58,7 +71,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "archify",
@@ -72,9 +88,15 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Turn ideas into interactive visual diagrams.",
+    "architecture": "Input layer (natural-language description, optional repository reading, AI agent integration) producing interactive HTML diagrams with exploration/customization, source linking, path tracing and theme switching.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Natural-language-to-diagram as an interaction pattern.",
+      "Interactive HTML diagram output with source linking and path tracing."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/02-frontend-ui.md: 'Archify (Interactive Diagramming)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "autoskills",
@@ -92,7 +114,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "awesome-llm-apps",
@@ -106,9 +131,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Catalogue of 100+ AI agent templates: reusable agent skills and single-file starter agents.",
+    "architecture": "Template catalogue by category (agent skills; starter agents needing only an API key). Skills include Project Graveyard, First Reader, Scope Creep Detector, Commit Archaeologist, Dependency Doctor and self-improving skills.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Agent-skill patterns: scope-creep detection on diffs, commit archaeology, dependency-manifest health checks.",
+      "Single-file starter agents (API key only) as a low-friction distribution shape.",
+      "Self-improving skills driven by evals."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/01-ai-llm-agents.md: 'awesome-llm-apps (100+ AI Agent Templates)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "awesome-mcp-servers",
@@ -124,7 +156,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "awesome-n8n-templates",
@@ -140,7 +175,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "browser-use",
@@ -158,7 +196,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "claw-code",
@@ -174,7 +215,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "codebase-memory-mcp",
@@ -190,7 +234,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "ComfyUI",
@@ -209,7 +256,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "coolify",
@@ -225,9 +275,15 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Self-hosted deployment platform: dashboard plus Docker orchestration, domain/HTTPS automation and backups.",
+    "architecture": "Next.js dashboard (server management, application deployments, database management, 300+ one-click services); core services for SSH connection management, Docker orchestration, domain/HTTPS automation and backup/restore.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "One-click service marketplace (300+ services) as a discovery pattern.",
+      "Profile-gated optional services (e.g. Redis behind a profile)."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/00-master-index.md: 'Coolify Deployment Architecture'",
+    "review_status": "reviewed"
   },
   {
     "repository": "coucou",
@@ -247,7 +303,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "council-of-high-intelligence",
@@ -263,7 +322,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "crawl4ai",
@@ -280,9 +342,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Web crawling and AI data extraction with a CLI that renders pages to Markdown, runs deep crawls and answers questions over a page.",
+    "architecture": "CLI (`crwl`) over the crawl engine: page-as-Markdown output, breadth-first deep crawl with a page budget, optional LLM question step over the crawled page.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Page-as-Markdown crawl output as the unit of research ingestion.",
+      "Deep crawl with an explicit page budget.",
+      "Ask-a-question-over-a-page CLI pattern."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/07-dev-tools-platforms.md: 'Crawl4AI CLI (`crwl`)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "diagram-design",
@@ -298,7 +367,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "dify",
@@ -314,9 +386,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "LLM application development platform: visual workflows, broad model support, prompt IDE, RAG pipeline, agents and LLMOps.",
+    "architecture": "Visual workflow builder (node-based canvas, built-in and custom nodes) over a model integration layer (hundreds of LLMs), with a RAG pipeline (document ingestion to retrieval), autonomous agents with sandbox capabilities and a backend-as-a-service API.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Visual node-based workflow builder with built-in node types (LLM, tool, decision).",
+      "Prompt IDE with model comparison.",
+      "RAG pipeline from document ingestion to retrieval as one platform surface."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/01-ai-llm-agents.md: 'Dify (LLM App Development Platform)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "Dodaios",
@@ -335,7 +414,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "e2e",
@@ -353,7 +435,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "ECC",
@@ -372,7 +457,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "ego-lite",
@@ -388,7 +476,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "flowsint",
@@ -407,7 +498,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "Fooocus",
@@ -423,7 +517,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "freebuff",
@@ -441,7 +538,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "gpt-researcher",
@@ -460,7 +560,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "Graft",
@@ -478,7 +581,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "graphify",
@@ -500,7 +606,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "gstack",
@@ -518,7 +627,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "hackingtool",
@@ -536,7 +648,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "harper",
@@ -555,7 +670,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "heretic",
@@ -573,7 +691,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "hindsight",
@@ -590,9 +711,14 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "AI system observability and monitoring platform.",
+    "architecture": "Split into API service, CLI, control plane, embedding service, extensions, integrations, integration tests and monitoring.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "AI observability split (api / cli / control-plane / embed) as a service-boundary pattern."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/07-dev-tools-platforms.md: 'Hindsight (AI Observability)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "i-have-adhd",
@@ -610,7 +736,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "imajev",
@@ -628,7 +757,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "impeccable",
@@ -647,7 +779,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "invisible_dots",
@@ -666,7 +801,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "iwe",
@@ -684,7 +822,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "jailbreaks",
@@ -695,7 +836,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "javascript-testing-best-practices",
@@ -713,7 +857,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "keploy",
@@ -729,9 +876,14 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "API testing and mocking platform (Go).",
+    "architecture": "Go layout: CLI, packages, tests and tools.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "API testing/mocking as a Go CLI + library layout, a reference shape for Sangam's own API test tooling."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/07-dev-tools-platforms.md: 'Keploy (API Testing)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "langflow",
@@ -748,9 +900,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Visual AI agent builder with an interactive playground, multi-agent orchestration and API/MCP deployment.",
+    "architecture": "Visual builder interface for quick iteration with Python source access for customization; interactive playground; deploy as API, export as JSON, or serve as an MCP server; observability via LangSmith/LangFuse.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Visual builder plus interactive playground for iteration.",
+      "Deploy as API / export JSON / serve as MCP server \u2014 three distribution shapes for one flow.",
+      "Pluggable observability (LangSmith, LangFuse)."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/01-ai-llm-agents.md: 'LangFlow (Visual AI Agent Builder)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "LibreChat",
@@ -768,7 +927,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "llmfit",
@@ -786,7 +948,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "manimgx",
@@ -816,7 +981,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "mem0",
@@ -832,9 +1000,17 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Memory system for RAG enhancement: persistent agent memory with a newer ADD-only extraction algorithm.",
+    "architecture": "Single-pass ADD-only extraction (one LLM call, no UPDATE/DELETE); agent-generated facts as first-class citizens; entity linking across memories; multi-signal retrieval (semantic + BM25 + entity matching); temporal reasoning; user, session and agent memory types.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "ADD-only single-pass memory extraction (one LLM call).",
+      "Agent-generated facts as first-class memory citizens.",
+      "Multi-signal retrieval (semantic + BM25 + entity matching) with temporal reasoning.",
+      "User / session / agent memory types as separate scopes."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/01-ai-llm-agents.md: 'Mem0 Memory System for RAG Enhancement' + 'Mem0 Architecture'",
+    "review_status": "reviewed"
   },
   {
     "repository": "mempalace",
@@ -853,7 +1029,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "metrics",
@@ -871,7 +1050,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "MiroFish",
@@ -889,7 +1071,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "munder-difflin",
@@ -911,7 +1096,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "n8n",
@@ -931,9 +1119,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Workflow automation platform: visual workflow building with 1000+ integrations, custom code nodes, conditional logic, error handling/retry and scheduling/triggers.",
+    "architecture": "Workflow editor (visual drag-and-drop, 500+ node palette, expression editor, debug/execute panel) over a node execution engine with scheduling and triggers.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from); origin not recorded \u2014 local directory inventoried without a remote",
+    "extracted_ideas": [
+      "Visual workflow editor with a large node palette and expression editor.",
+      "Debug/execute panel alongside the canvas.",
+      "Error handling/retry and scheduling/triggers as first-class workflow features."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/05-automation-workflow.md: 'n8n Workflow Automation Platform'",
+    "review_status": "reviewed"
   },
   {
     "repository": "n8n-workflows",
@@ -951,7 +1146,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "no-ai-slop",
@@ -967,7 +1165,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "odysseus",
@@ -987,7 +1188,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "oh-my-claudecode",
@@ -1005,7 +1209,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "OmniRoute",
@@ -1021,9 +1228,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Multi-agent routing and management platform.",
+    "architecture": "Next.js/React frontend (agent management dashboard, route configuration UI, monitoring and analytics, MCP integration panel, testing workspace); key features: multi-agent orchestration UI, agent selection and routing, performance monitoring, agent skill management.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Agent selection and routing as a dedicated configuration UI.",
+      "MCP integration panel inside the routing surface.",
+      "Testing workspace for routes."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/02-frontend-ui.md: 'OmniRoute Architecture'",
+    "review_status": "reviewed"
   },
   {
     "repository": "OmniVoice",
@@ -1041,7 +1255,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "open-design",
@@ -1059,7 +1276,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "Open-Generative-AI",
@@ -1077,7 +1297,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "open-notebook",
@@ -1095,7 +1318,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "open-webui",
@@ -1119,10 +1345,17 @@
         "sha256": "3ccfbd02375b05a423e74c19eadca9c64c09e04215c8e0e64249364705b4bbfd"
       }
     ],
-    "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "license": "Inspected 2026-10-31 (master report): LICENSE includes branding restrictions and exceptions; not MIT-style unrestricted reuse. No source/assets imported; reuse deferred pending path/version assessment.",
+    "purpose": "AI chat interface with multiple model support.",
+    "architecture": "Svelte/SvelteKit + TypeScript + TailwindCSS + i18n; real-time streaming (SSE/WebSocket); chat, model selection/configuration, knowledge-base integration, optional voice interaction and file handling. The composer separates model selection, attachments, voice and rich input modules (MessageInput.svelte imports) and uses Svelte stores and DOMPurify.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Composer separation of responsibilities (model selection, attachments, voice, rich input as separate modules).",
+      "Knowledge-base integration inside the chat surface.",
+      "Svelte stores for chat state."
+    ],
+    "reviewed_from": "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md: Open WebUI rows (manifest uses SvelteKit/Svelte; composer imports; LICENSE branding restrictions) + integration-program/analysed_md_files_for_implimentation/02-frontend-ui.md: 'OpenWebUI Architecture'",
+    "review_status": "reviewed"
   },
   {
     "repository": "OpenHands",
@@ -1140,7 +1373,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "OpenMAIC",
@@ -1156,9 +1392,16 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Educational multi-agent platform: classroom playback, slide rendering, whiteboard and a Pro workbench.",
+    "architecture": "Next.js/React frontend (classroom playback, canvas-based slide renderer, SVG whiteboard, Pro workbench); API layer (generation API with async jobs, chat API over SSE, persistence API, agent runtime API); core libraries: two-stage generation pipeline (outline then scenes), LangGraph orchestration, playback state machine, action execution engine.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Two-stage generation pipeline (outline, then scenes).",
+      "Playback state machine for lesson playback.",
+      "Chat API over SSE alongside a separate generation API."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/00-master-index.md: 'OpenMAIC Architecture (Educational Multi-Agent)'",
+    "review_status": "reviewed"
   },
   {
     "repository": "OpenMontage",
@@ -1176,7 +1419,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "openpanel",
@@ -1194,7 +1440,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "orca",
@@ -1212,7 +1461,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "overmind",
@@ -1228,9 +1480,15 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "AI-powered monitoring and operations platform.",
+    "architecture": "React frontend (monitoring dashboard, alert management, incident response UI, operational controls); Python/Django backend (event processing, alert generation, integration with monitoring tools).",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Monitoring dashboard plus incident-response UI as one surface.",
+      "Event-processing backend split from the operations frontend."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/02-frontend-ui.md: 'Overmind Architecture'",
+    "review_status": "reviewed"
   },
   {
     "repository": "paperclip",
@@ -1248,7 +1506,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "pentagi",
@@ -1264,7 +1525,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "pentest-agents",
@@ -1277,7 +1541,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "PersonalJarvis",
@@ -1296,7 +1563,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "pi",
@@ -1314,7 +1584,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "PixelRAG",
@@ -1333,7 +1606,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "ponytail",
@@ -1351,7 +1627,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "quickemu",
@@ -1367,7 +1646,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "RAG-Anything",
@@ -1386,7 +1668,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "rea",
@@ -1404,7 +1689,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "repomix",
@@ -1422,7 +1710,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "reverse-skill",
@@ -1438,7 +1729,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "scientific-agent-skills",
@@ -1456,7 +1750,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "server",
@@ -1474,7 +1771,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "shannon",
@@ -1492,7 +1792,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "sketchvlm",
@@ -1505,7 +1808,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "skills",
@@ -1523,7 +1829,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "spec-kit",
@@ -1539,9 +1848,15 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Specification workflow: prioritized independently testable stories with acceptance scenarios.",
+    "architecture": "Spec template (spec-template.md) plus README workflow; a process artefact, not a runtime dependency \u2014 no templates copied into the product.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Independently testable stories, each with acceptance scenarios.",
+      "Spec-first workflow adopted in Sangam's own docs process (acceptance checklists recorded before implementation)."
+    ],
+    "reviewed_from": "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md: spec-kit row (spec-template.md, README) + THIRD_PARTY_CREDITS.md",
+    "review_status": "reviewed"
   },
   {
     "repository": "strix",
@@ -1559,7 +1874,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "superpowers",
@@ -1577,7 +1895,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "taste-skill",
@@ -1593,7 +1914,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   },
   {
     "repository": "Turnitout-Humanizer",
@@ -1609,7 +1933,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "Understand-Anything",
@@ -1627,7 +1954,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "Vane",
@@ -1645,7 +1975,10 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "not-reviewed"
   },
   {
     "repository": "VoiceStudio",
@@ -1666,9 +1999,15 @@
       }
     ],
     "license": "Not legally assessed; presence is not permission to reuse",
-    "purpose": "Not audited",
-    "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "purpose": "Electron desktop application for voice cloning, dubbing, voice design and model management.",
+    "architecture": "Electron main process + preload; React frontend split per capability (VoiceCloning, Dubbing, VoiceDesign, Models components); native modules.",
+    "decision": "Reviewed 2026-12-05 (see reviewed_from)",
+    "extracted_ideas": [
+      "Electron + React desktop shell pattern.",
+      "Per-capability component split (cloning / dubbing / design / models)."
+    ],
+    "reviewed_from": "integration-program/analysed_md_files_for_implimentation/02-frontend-ui.md: 'VoiceStudio Desktop UI'",
+    "review_status": "reviewed"
   },
   {
     "repository": "winutil",
@@ -1684,6 +2023,9 @@
     "license": "Not legally assessed; presence is not permission to reuse",
     "purpose": "Not audited",
     "architecture": "Not audited",
-    "decision": "Defer pending source review"
+    "decision": "Defer pending source review",
+    "extracted_ideas": [],
+    "reviewed_from": "",
+    "review_status": "mentioned-only"
   }
 ]
