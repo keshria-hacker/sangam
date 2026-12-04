@@ -7396,18 +7396,19 @@ def verify_notebook_ownership(page, url):
 
 
 def verify_knowledge_graph_keyboard(page, url):
-    # SG-0086/SG-0033 Knowledge graph keyboard access: the SVG graph is
-    # mouse-only — node circles and edge lines carry click handlers only,
-    # with no tabindex, role or key handling, and there is no pan to make
-    # keyboard-equivalent (zoom is the three native buttons). The keyboard
-    # path is the "Read graph" text view following the flow/Mermaid
+    # SG-0086/SG-0033 Knowledge graph keyboard access: the keyboard path
+    # is the "Read graph" text view following the flow/Mermaid
     # "Read diagram" pattern: a native disclosure listing nodes and
     # connections, with a button per node (selects it, like clicking its
     # circle) and per connection (opens the edge-provenance detail, like
     # clicking its line). Prove it all by keyboard: open the disclosure,
     # select a node, open a connection, and close each detail with focus
     # restored — and that selecting a node does not rebuild the text view
-    # (the disclosure stays open, focus stays on the node button).
+    # (the disclosure stays open, focus stays on the node button). The
+    # SVG canvas itself is keyboard-navigable too (roving tabindex on the
+    # node circles — exactly one Tab stop — see
+    # verify_knowledge_graph_canvas_keyboard below); the assertion here
+    # pins that roving shape on the two-node fixture.
     page.goto(url)
     page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
     page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
@@ -7443,8 +7444,9 @@ def verify_knowledge_graph_keyboard(page, url):
         await knowledgeJob;
     }''')
     expect(page.locator('#knGraph .kn-node')).to_have_count(2)
-    # The SVG nodes themselves are not keyboard-reachable: no tabindex.
-    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).every(n => !n.hasAttribute('tabindex'))")
+    # The SVG nodes are keyboard-reachable via roving tabindex: exactly
+    # one Tab stop (the first node), the rest -1.
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('tabindex'))") == ['0', '-1']
     # Zoom is already keyboard-reachable, but only via title — it now has
     # explicit accessible names.
     for name in ('Zoom in', 'Zoom out', 'Reset zoom'):
@@ -7485,6 +7487,137 @@ def verify_knowledge_graph_keyboard(page, url):
     expect(node_btn).to_be_focused()
     expect(node_btn).not_to_have_attribute('aria-current', 'true')
     print('PASS: Closing the node detail by keyboard returns focus to its graph text-view button and clears its selection')
+    # verify_knowledge_state unroutes the same stub for the same reason:
+    # the Study checks that follow import the real learn.js.
+    page.unroute('**/js/features/learn/learn.js')
+
+
+def verify_knowledge_graph_canvas_keyboard(page, url):
+    # SG-0086/SG-0033 Knowledge graph canvas keyboard navigation: the node
+    # circles carry roving tabindex (exactly one Tab stop) with
+    # adjacency-based arrow traversal. The fixture is a chain
+    # Alpha -> Beta -> Gamma plus an isolated Delta: arrows walk along
+    # the chain and back (Right-then-Left returns), Home/End jump to the
+    # ends, arrows on the isolated node move in graph data order so
+    # traversal never dead-ends, Enter selects exactly as clicking does
+    # (with focus explicitly restored to the rebuilt circle — the
+    # selection re-render destroys the focused element), Escape closes
+    # the detail with focus on the circle, and Close returns focus to
+    # the circle for a canvas selection. Edge lines stay mouse-only by
+    # design (covered by the text view's Connections list); there is no
+    # pan to make keyboard-equivalent and the force layout is untouched,
+    # so no spatial (up/down/left/right by screen position) movement is
+    # claimed — positions are recomputed on every render.
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.knowledge = await import('/js/features/knowledge/knowledge.js');
+        window.graphRequests = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url:path, resolve}));
+            if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
+            if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
+            if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+            if (path.includes('/memory?')) return Promise.resolve(Response.json([]));
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        window.finishGraph = async () => {
+            graphRequests[0].resolve(new Response(JSON.stringify({
+                nodes: [
+                    {id: 'mem:alpha', label: 'Alpha note', type: 'memory', metadata: {kind: 'semantic'}},
+                    {id: 'doc:beta', label: 'Beta document', type: 'document', metadata: {mime: 'text/plain'}},
+                    {id: 'mem:gamma', label: 'Gamma note', type: 'memory', metadata: {kind: 'semantic'}},
+                    {id: 'doc:delta', label: 'Delta document', type: 'document', metadata: {mime: 'text/plain'}},
+                ],
+                edges: [
+                    {from: 'mem:alpha', to: 'doc:beta', type: 'mentions', provenance: 'INFERRED', source: 'keyword_match'},
+                    {from: 'doc:beta', to: 'mem:gamma', type: 'relates', provenance: 'EXTRACTED'},
+                ],
+                stats: {memories: 2, documents: 2},
+            })));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
+        window.knowledgeJob = knowledge.renderKnowledgeTab(document.querySelector('#knowledge'));
+        await finishGraph();
+        await knowledgeJob;
+    }''')
+    nodes = page.locator('#knGraph .kn-node')
+    expect(nodes).to_have_count(4)
+    # The SVG is a group (not a leaf image) with keyboard instructions,
+    # and the circles are named buttons in roving tabindex.
+    expect(page.locator('#knGraph')).to_have_attribute('role', 'group')
+    assert 'Left and Right arrows move between connected nodes' in (page.locator('#knGraph').get_attribute('aria-label') or '')
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('tabindex'))") == ['0', '-1', '-1', '-1']
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('role'))") == ['button'] * 4
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('aria-label'))") == [
+        'Alpha note, memory node', 'Beta document, document node', 'Gamma note, memory node', 'Delta document, document node']
+    # Tab from the last zoom button enters the graph at the first node
+    # and shows the hover tooltip for it. (The visible focus ring comes
+    # from the existing global :focus-visible rule in style.css, which
+    # this fixture does not load; focus itself is asserted here.)
+    page.locator('#knZoomReset').press('Tab')
+    expect(nodes.nth(0)).to_be_focused()
+    expect(page.locator('#knTooltip')).to_contain_text('Alpha note')
+    expect(page.locator('#knTooltip')).to_be_visible()
+    # ArrowRight walks the chain Alpha -> Beta -> Gamma; ArrowLeft walks
+    # back Gamma -> Beta -> Alpha (Right-then-Left returns). Focus moves
+    # only — nothing is selected.
+    nodes.nth(0).press('ArrowRight')
+    expect(nodes.nth(1)).to_be_focused()
+    expect(page.locator('#knDetail')).to_be_hidden()
+    nodes.nth(1).press('ArrowRight')
+    expect(nodes.nth(2)).to_be_focused()
+    nodes.nth(2).press('ArrowLeft')
+    expect(nodes.nth(1)).to_be_focused()
+    nodes.nth(1).press('ArrowLeft')
+    expect(nodes.nth(0)).to_be_focused()
+    print('PASS: Knowledge graph arrows walk connected neighbours forward and back with a single Tab stop')
+    # Home/End jump to the ends; Up/Down walk every node in data order
+    # so the isolated node is reachable by arrows from anywhere, and
+    # Left/Right from it fall back to data order — no dead end.
+    nodes.nth(0).press('End')
+    expect(nodes.nth(3)).to_be_focused()
+    nodes.nth(3).press('ArrowDown')
+    expect(nodes.nth(0)).to_be_focused()
+    nodes.nth(0).press('ArrowUp')
+    expect(nodes.nth(3)).to_be_focused()
+    nodes.nth(3).press('ArrowRight')
+    expect(nodes.nth(0)).to_be_focused()
+    nodes.nth(0).press('Home')
+    expect(nodes.nth(0)).to_be_focused()
+    print('PASS: Knowledge graph Home/End jump to the ends and Up/Down walk all nodes including the isolated one')
+    # Enter selects exactly as clicking does — detail opens — and focus
+    # is explicitly restored to the rebuilt circle (the selection
+    # re-render destroyed the focused element), with the roving Tab stop
+    # following the selection.
+    nodes.nth(1).press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Beta document')
+    expect(page.locator('#knDetail')).to_contain_text('text/plain')
+    focused = page.evaluate("() => { const el = document.activeElement; return el ? el.getAttribute('data-node-id') : null; }")
+    assert focused == 'doc:beta', focused
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('tabindex'))") == ['-1', '0', '-1', '-1']
+    assert page.evaluate("document.querySelector('#knGraph .kn-node[data-node-id=\"doc:beta\"]').getAttribute('aria-current')") == 'true'
+    print('PASS: Knowledge graph Enter selects the focused node and focus survives the selection re-render on the rebuilt circle')
+    # Escape closes the detail with focus staying on the circle.
+    nodes.nth(1).press('Escape')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(nodes.nth(1)).to_be_focused()
+    # Tab from the circle reaches the detail Close button; closing from
+    # there returns focus to the circle for a canvas selection.
+    nodes.nth(1).press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Beta document')
+    page.locator('#knGraph .kn-node[data-node-id="doc:beta"]').press('Tab')
+    expect(page.get_by_role('button', name='Close details')).to_be_focused()
+    page.get_by_role('button', name='Close details').press('Enter')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(nodes.nth(1)).to_be_focused()
+    print('PASS: Knowledge graph Escape closes the detail on the circle and Close returns focus to the circle for a canvas selection')
     # verify_knowledge_state unroutes the same stub for the same reason:
     # the Study checks that follow import the real learn.js.
     page.unroute('**/js/features/learn/learn.js')
@@ -9604,6 +9737,7 @@ def main():
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_knowledge_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_knowledge_graph_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_graph_canvas_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_scenes(page, f'http://127.0.0.1:{server.server_port}/package.json')

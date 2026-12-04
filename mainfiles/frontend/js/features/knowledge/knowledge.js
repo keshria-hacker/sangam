@@ -36,6 +36,12 @@ export async function renderKnowledgeTab(bodyEl) {
     graphData: { nodes: [], edges: [], stats: {} }, includeCode: false,
     selectedNode: null, zoom: 1, searchTimer: null, graphRequest: 0, searchRequest: 0,
     memoryActions: new Set(),
+    // SG-0086/SG-0033 canvas keyboard navigation: roving-tabindex node id
+    // (the single Tab stop in the graph), which node focus arrived from
+    // (the anchor for next/previous-neighbour arrows), and whether the
+    // open detail was selected from the canvas (focus returns to the
+    // circle on Close) or elsewhere (focus returns to the text view).
+    graphFocusNodeId: null, graphFromId: null, selectedVia: null,
   };
   knowledgeStates.set(bodyEl, state);
   bodyEl.innerHTML = `
@@ -59,7 +65,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
             <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i></button>
           </div>
-          <svg id="knGraph" class="kn-graph" role="img" aria-label="Knowledge graph"></svg>
+          <svg id="knGraph" class="kn-graph" role="group" aria-label="Knowledge graph. Tab to enter the graph. Left and Right arrows move between connected nodes, Up and Down arrows move through all nodes, Home and End jump to the first and last node, Enter selects a node."></svg>
           <div class="kn-tooltip hidden" id="knTooltip"></div>
         </div>
         <div class="kn-detail hidden" id="knDetail"></div>
@@ -285,6 +291,17 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knZoomOut').addEventListener('click', () => { state.zoom = Math.max(state.zoom / 1.2, 0.4); applyZoom(bodyEl); });
   bodyEl.querySelector('#knZoomReset').addEventListener('click', () => { state.zoom = 1; applyZoom(bodyEl); });
 
+  // SG-0086/SG-0033 canvas keyboard navigation: Escape inside the detail
+  // panel closes it via the Close button, reusing its focus return
+  // exactly (the panel element survives renderDetail's innerHTML swaps,
+  // so this listener is attached once at mount).
+  bodyEl.querySelector('#knDetail').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      bodyEl.querySelector('#knDetailClose')?.click();
+    }
+  });
+
   // Batch 9: Memory & Research section.
   initMemoryResearch(bodyEl);
 
@@ -394,6 +411,53 @@ function forceLayout(nodes, edges, width, height) {
   return pos;
 }
 
+/**
+ * SG-0086/SG-0033 canvas keyboard navigation helpers. The graph is
+ * rebuilt from scratch on every selection (layoutAndRender clears the
+ * SVG), and forceLayout recomputes positions from scratch each time, so
+ * arrow movement is topology-based (edge adjacency), never spatial:
+ * the node "above" is not stable across re-renders, but the neighbour
+ * list is.
+ */
+// Neighbour ids of a node, in edge order, deduplicated, both directions.
+function graphNeighbours(state, nodeId) {
+  const seen = new Set();
+  const out = [];
+  for (const e of state.graphData.edges || []) {
+    const other = e.from === nodeId ? e.to : e.to === nodeId ? e.from : null;
+    if (other && other !== nodeId && !seen.has(other)) { seen.add(other); out.push(other); }
+  }
+  return out;
+}
+
+// The roving-tabindex node: the selected node if any, else the last
+// arrow/click-focused node if it still exists, else the first node.
+// Validated on every render so a graph reload never strands the tab stop.
+function graphRovingId(state) {
+  const nodes = state.graphData.nodes || [];
+  if (!nodes.length) return null;
+  const ids = new Set(nodes.map((n) => n.id));
+  if (state.selectedNode && ids.has(state.selectedNode.id)) return state.selectedNode.id;
+  if (state.graphFocusNodeId && ids.has(state.graphFocusNodeId)) return state.graphFocusNodeId;
+  return nodes[0].id;
+}
+
+function focusGraphNode(bodyEl, nodeId) {
+  bodyEl.querySelector(`.kn-node[data-node-id="${CSS.escape(nodeId)}"]`)?.focus();
+}
+
+// Show the node tooltip (same text as mouse hover) anchored at a rect.
+function showNodeTooltip(bodyEl, nd, rect) {
+  const tooltip = bodyEl.querySelector('#knTooltip');
+  const wrap = bodyEl.querySelector('.kn-graph-wrap');
+  if (!tooltip || !wrap || !rect) return;
+  tooltip.textContent = nd.label || nd.id;
+  tooltip.classList.remove('hidden');
+  const r = wrap.getBoundingClientRect();
+  tooltip.style.left = `${rect.right - r.left + 12}px`;
+  tooltip.style.top = `${rect.top + rect.height / 2 - r.top - 8}px`;
+}
+
 function layoutAndRender(bodyEl) {
   const state = knowledgeStates.get(bodyEl);
   const { graphData, selectedNode } = state;
@@ -452,8 +516,10 @@ function layoutAndRender(bodyEl) {
     g.appendChild(line);
   }
 
-  // Nodes
+  // Nodes — roving tabindex: exactly one circle is the Tab stop.
   const tooltip = bodyEl.querySelector('#knTooltip');
+  const rovingId = graphRovingId(state);
+  state.graphFocusNodeId = rovingId;
   for (const nd of nodes) {
     const p = pos.get(nd.id);
     const color = TYPE_COLORS[nd.type] || '#888';
@@ -462,14 +528,94 @@ function layoutAndRender(bodyEl) {
     circle.setAttribute('r', 9);
     circle.setAttribute('fill', color);
     circle.setAttribute('class', 'kn-node' + (selectedNode?.id === nd.id ? ' selected' : ''));
+    circle.setAttribute('data-node-id', nd.id);
+    // SG-0086/SG-0033: the canvas is keyboard-navigable. Each circle is
+    // a named button in the roving tabindex; Left/Right move between
+    // connected neighbours and Up/Down walk all nodes in data order
+    // (topology, not screen position — positions are recomputed on
+    // every render), Enter/Space selects exactly as clicking does, and
+    // Escape closes an open detail. Focus shows the same tooltip as
+    // mouse hover.
+    circle.setAttribute('role', 'button');
+    circle.setAttribute('aria-label', `${nd.label || nd.id}, ${nd.type || 'node'} node`);
+    circle.setAttribute('tabindex', nd.id === rovingId ? '0' : '-1');
+    if (selectedNode?.id === nd.id) circle.setAttribute('aria-current', 'true');
     circle.style.cursor = 'pointer';
-    circle.addEventListener('click', () => { state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl); });
+    circle.addEventListener('click', () => {
+      state.selectedVia = 'canvas';
+      state.graphFocusNodeId = nd.id;
+      state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl);
+    });
+    circle.addEventListener('focus', () => {
+      state.graphFocusNodeId = nd.id;
+      bodyEl.querySelectorAll('#knGraph .kn-node').forEach((c) => {
+        c.setAttribute('tabindex', c.dataset.nodeId === nd.id ? '0' : '-1');
+      });
+      showNodeTooltip(bodyEl, nd, circle.getBoundingClientRect());
+    });
+    circle.addEventListener('blur', () => tooltip.classList.add('hidden'));
+    circle.addEventListener('keydown', (e) => {
+      const key = e.key;
+      if (key === 'Enter' || key === ' ') {
+        // Select exactly as clicking does, then explicitly focus the
+        // rebuilt circle: layoutAndRender destroys the focused element.
+        e.preventDefault();
+        state.selectedVia = 'canvas';
+        state.graphFocusNodeId = nd.id;
+        state.graphFromId = null;
+        state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl);
+        focusGraphNode(bodyEl, nd.id);
+        return;
+      }
+      if (key === 'Escape') {
+        // Close whatever detail is open via its Close button (reusing
+        // its focus return); if none is open, do nothing.
+        const close = bodyEl.querySelector('#knDetailClose');
+        if (close) { e.preventDefault(); close.click(); }
+        return;
+      }
+      if (key !== 'ArrowRight' && key !== 'ArrowDown' && key !== 'ArrowLeft'
+        && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+      e.preventDefault();
+      const neighbours = graphNeighbours(state, nd.id);
+      const idx = nodes.findIndex((n) => n.id === nd.id);
+      let targetId = null;
+      if (key === 'Home') targetId = nodes[0]?.id;
+      else if (key === 'End') targetId = nodes[nodes.length - 1]?.id;
+      else if (key === 'ArrowDown' || key === 'ArrowUp') {
+        // Up/Down walk every node in graph data order (wrapping), so an
+        // isolated node is reachable by arrows from anywhere — Left/Right
+        // alone could never discover one.
+        const step = key === 'ArrowDown' ? 1 : -1;
+        targetId = nodes[(idx + step + nodes.length) % nodes.length]?.id;
+      } else if (neighbours.length) {
+        // Left/Right move between connected neighbours. The neighbour
+        // list is a ring with the cursor on the node focus arrived from:
+        // ArrowRight steps to the next neighbour, ArrowLeft to the
+        // previous one (wrapping). With no anchor (Tab entry, after a
+        // selection) Right starts at the first neighbour and Left at
+        // the last.
+        const anchor = neighbours.indexOf(state.graphFromId);
+        if (key === 'ArrowRight') {
+          targetId = neighbours[(anchor + 1) % neighbours.length];
+        } else {
+          targetId = anchor < 0
+            ? neighbours[neighbours.length - 1]
+            : neighbours[(anchor - 1 + neighbours.length) % neighbours.length];
+        }
+      } else {
+        // Isolated node: Left/Right move in graph data order (wrapping),
+        // so traversal never dead-ends.
+        const step = key === 'ArrowRight' ? 1 : -1;
+        targetId = nodes[(idx + step + nodes.length) % nodes.length]?.id;
+      }
+      if (targetId && targetId !== nd.id) {
+        state.graphFromId = nd.id;
+        focusGraphNode(bodyEl, targetId);
+      }
+    });
     circle.addEventListener('mouseenter', (ev) => {
-      tooltip.textContent = nd.label || nd.id;
-      tooltip.classList.remove('hidden');
-      const r = wrap.getBoundingClientRect();
-      tooltip.style.left = `${ev.clientX - r.left + 12}px`;
-      tooltip.style.top = `${ev.clientY - r.top - 8}px`;
+      showNodeTooltip(bodyEl, nd, { right: ev.clientX, top: ev.clientY, height: 0 });
     });
     circle.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
     g.appendChild(circle);
@@ -502,15 +648,15 @@ function layoutAndRender(bodyEl) {
 }
 
 /**
- * SG-0086/SG-0033 Knowledge graph keyboard access: the SVG itself is
- * mouse-only (circles and lines carry click handlers only, no tabindex,
- * role or key handling, and there is no pan to make keyboard-equivalent —
- * zoom is the three native buttons above). The keyboard path is a text
- * view following the saved-flow / Mermaid "Read diagram" pattern: a
+ * SG-0086/SG-0033 Knowledge graph keyboard access: the "Read graph" text
+ * view following the saved-flow / Mermaid "Read diagram" pattern — a
  * native disclosure listing every node and connection, with a button per
  * node (selects it, exactly like clicking its circle) and per connection
- * (opens the same edge-provenance detail as clicking its line). The view
- * is rebuilt only when the node/edge set changes (signature-gated):
+ * (opens the same edge-provenance detail as clicking its line). The SVG
+ * canvas itself is also keyboard-navigable now (roving tabindex on the
+ * circles, arrow-key neighbour traversal — see layoutAndRender); this
+ * view stays the path for edge detail, which has no canvas target. The
+ * view is rebuilt only when the node/edge set changes (signature-gated):
  * selection re-renders call layoutAndRender, and rebuilding here would
  * destroy the disclosure's open state and the focused button, so on
  * selection changes only aria-current / the selected class are synced.
@@ -544,6 +690,7 @@ function renderGraphText(bodyEl) {
       btn.addEventListener('click', () => {
         const target = (state.graphData.nodes || []).find((n) => n.id === btn.dataset.nodeId);
         if (!target) return;
+        state.selectedVia = 'text';
         state.selectedNode = target;
         renderDetail(bodyEl);
         layoutAndRender(bodyEl);
@@ -614,14 +761,20 @@ function renderDetail(bodyEl) {
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     const closedId = state.selectedNode?.id;
+    const wasCanvas = state.selectedVia === 'canvas';
     state.selectedNode = null;
+    state.selectedVia = null;
     panel.classList.add('hidden');
     layoutAndRender(bodyEl);
-    // The close button is hidden with the panel, so return focus to the
-    // text-view button for the node just closed (or the graph text view).
+    // The close button is hidden with the panel, so return focus to
+    // where the selection came from: the node circle for a canvas
+    // selection (the re-render rebuilt it — focus the new element), the
+    // text-view button otherwise, or the graph text view as fallback.
     const fallback = bodyEl.querySelector('#knGraphText summary')
       || bodyEl.querySelector('#knGraphText');
-    const target = (closedId
+    const target = (wasCanvas && closedId
+      && bodyEl.querySelector(`.kn-node[data-node-id="${CSS.escape(closedId)}"]`))
+      || (closedId
       && bodyEl.querySelector(`.kn-graph-node-btn[data-node-id="${CSS.escape(closedId)}"]`))
       || fallback;
     target?.focus();
@@ -629,7 +782,7 @@ function renderDetail(bodyEl) {
   panel.querySelectorAll('.kn-related-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = (graphData.nodes || []).find((n) => n.id === btn.dataset.id);
-      if (target) { state.selectedNode = target; renderDetail(bodyEl); layoutAndRender(bodyEl); }
+      if (target) { state.selectedVia = 'panel'; state.selectedNode = target; renderDetail(bodyEl); layoutAndRender(bodyEl); }
     });
   });
 }
