@@ -9230,6 +9230,495 @@ def verify_workspace_preset_account(page):
     print('PASS: workspace presets apply real settings and stay with the owning account')
 
 
+# --- December 5 P0 cluster A (UI / visual language) -------------------------
+# Acceptance checklists: RESUME.md "December 5 P0 cluster A acceptance
+# checklists". Each check below proves one checklist item in Chromium.
+
+_TAB_SHELL = '''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>'''
+
+
+def verify_studio_pipeline_job_close(page, url):
+    # SG-0010: the Media Studio pipeline job keeps running after its 202,
+    # so the tab must keep its pending marker (and warn on close) until
+    # the job reaches a terminal state — the same treatment media.js
+    # gives Media jobs (verify_media_job_close).
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'studio-one', 'status': 'pending'})
+        elif request.url.endswith('/studio-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'studio-one', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': []})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.studio');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.studio')
+        # The pipeline form lives inside a collapsed <details>.
+        body.locator('summary', has_text='Advanced: combine steps').click()
+        expect(body.get_by_role('button', name='Create pipeline job')).to_be_visible()
+        body.get_by_role('textbox', name='Pipeline script or prompt').fill('Hello pipeline')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            body.get_by_role('button', name='Create pipeline job').click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        # The job is still running server-side after the 202, so the
+        # pending marker must survive the submit, not just the POST.
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(1)
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        poll_status[0] = 'succeeded'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.studio')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        # No dialog is expected now: nothing is dirty or pending, so do
+        # NOT pre-register a dialog handler here — a leftover handler
+        # would accept the next check's dialog instead.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(0)
+        print('PASS: closing a Studio tab warns while its pipeline job runs, keeps the tab on cancel, and closes once the job finishes')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_chat_import_picker_no_tab_draft(page, url):
+    # SG-0009: the Chat import picker is dialog-scoped — picking a file
+    # shows the picker's own status and must NOT mark the Chat tab dirty
+    # (no false positive), and closing the dialog without importing needs
+    # no confirmation because re-picking the on-disk file is cheap.
+    page.goto(url)
+    page.set_content('<button id="importTrigger">Import conversation</button>')
+    dialogs = []
+    page.on('dialog', lambda dialog: dialogs.append(dialog.message))
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        const {openChatImportDialog} = await import('/js/features/sidebar/chat_import.js');
+        openChatImportDialog(document.querySelector('#importTrigger'));
+    }''')
+    dialog_el = page.locator('[data-chat-import-dialog]')
+    expect(dialog_el).to_be_visible()
+    transcript = ('{"format":"sangam.chat","version":1,'
+                  '"conversation":{"title":"Test chat"},'
+                  '"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}')
+    page.set_input_files('#chatImportFile', files=[{
+        'name': 'chat.json', 'mimeType': 'application/json',
+        'buffer': transcript.encode(),
+    }])
+    expect(dialog_el.locator('[data-import-status]')).to_have_text('Test chat · 2 saved messages')
+    expect(dialog_el.get_by_role('button', name='Import conversation')).to_be_enabled()
+    # Picking a file is not a tab draft: no draft marker anywhere.
+    assert page.evaluate("document.querySelectorAll('[data-workspace-draft=\"true\"]').length") == 0
+    dialog_el.get_by_role('button', name='Cancel').click()
+    expect(dialog_el).to_have_count(0)
+    assert dialogs == [], dialogs
+    print('PASS: picking a Chat import file shows its own dialog status, marks no tab draft, and cancels without a prompt')
+
+
+def verify_all_registered_tabs_open(page, url):
+    # SG-0017: every registered feature tab leads to functional content —
+    # an enabled tab button and a body with real content. A failed loader
+    # renders an in-tab error plus a Retry button (tabs.js renderTool),
+    # never a dead tab.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        const {FEATURES} = await import('/js/features/tabs/features.js');
+        window.__featureIds = FEATURES.map((f) => f.id);
+    }''')
+    feature_ids = page.evaluate('window.__featureIds')
+    assert len(feature_ids) == 23, feature_ids
+    dead = []
+    for feature_id in feature_ids:
+        tab_id = f'feat-{feature_id}'
+        page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
+        # Renderers are async: wait until the body has text (real content
+        # or the in-tab load error) instead of asserting immediately.
+        try:
+            page.wait_for_function(
+                "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
+                arg=tab_id, timeout=20000)
+        except Exception:
+            dead.append(f'{feature_id}: body stayed empty')
+            continue
+        # The tab button must exist and be enabled: tabs.js sets its
+        # aria-controls to the body id.
+        enabled = page.evaluate(
+            "(tabId) => { const btn = document.querySelector(`[aria-controls=\"tabbody-${tabId}\"]`);"
+            " return btn ? !btn.disabled : false; }", tab_id)
+        if not enabled:
+            dead.append(f'{feature_id}: tab button missing or disabled')
+    assert not dead, dead
+    # The main Chat tab is still there alongside the feature tabs.
+    expect(page.locator('#mainTab')).to_be_visible()
+    print(f'PASS: all {len(feature_ids)} registered feature tabs open with functional content and enabled tab buttons')
+
+
+def verify_app_shell_tabs_topbar(page, url):
+    # SG-0021: one consistent app shell — the compact top bar (mobile
+    # topbar + tab strip) is present with the same controls on Chat and
+    # on an open tool tab, and switching tabs preserves the mounted body.
+    # The mobile topbar only displays at <=900px (style.css responsive
+    # block), so this check runs at a compact 800px width.
+    page.set_viewport_size({'width': 800, 'height': 800})
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <header class="mobile-topbar"><span class="mobile-brand">Sangam</span>
+          <button id="mobileSidebarToggle">Mobile menu</button>
+          <button id="themeToggle">Theme</button></header>
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
+        <div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        tabs.openToolTab('create.media');
+    }''')
+    body = page.locator('#tabbody-feat-create\\.media')
+    expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
+    topbar = page.locator('.mobile-topbar')
+    expect(topbar).to_be_visible()
+    expect(topbar.get_by_role('button', name='Mobile menu')).to_be_visible()
+    expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
+    expect(page.locator('#tabStrip')).to_be_visible()
+    expect(page.get_by_role('tab', name='Media jobs')).to_be_visible()
+    # Switch back to Chat: the draft survives, the tool tab stays mounted.
+    page.locator('#mainTab').click()
+    expect(page.locator('#chatView textarea')).to_have_value('keep my draft')
+    expect(body).to_have_count(1)
+    expect(page.locator('#tabStrip')).to_be_visible()
+    expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
+    # Switch back to the tool tab: the media form is still there.
+    page.get_by_role('tab', name='Media jobs').click()
+    expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
+    # A second tool tab: the top bar keeps the same controls there too.
+    page.evaluate("(id) => window.tabs.openToolTab(id)", 'knowledge.files')
+    files_body = page.locator('#tabbody-feat-knowledge\\.files')
+    expect(files_body.locator('input[type="search"]').first).to_be_visible()
+    expect(topbar.get_by_role('button', name='Mobile menu')).to_be_visible()
+    expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
+    expect(page.locator('#tabStrip')).to_be_visible()
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    print('PASS: compact top bar and tab strip stay consistent across Chat and tool tabs, and switching preserves mounted bodies')
+
+
+def verify_no_duplicate_nav_destinations(page, url):
+    # SG-0022: opening the same feature twice yields one tab (no duplicate
+    # tab buttons), and a single view has exactly one primary action per
+    # form (one Send in Chat, one Create per Studio form).
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        tabs.openToolTab('create.media');
+        tabs.openToolTab('create.media');
+        tabs.openToolTab('create.studio');
+        tabs.openToolTab('create.studio');
+    }''')
+    media_tabs = page.evaluate(
+        "() => document.querySelectorAll(`[aria-controls='tabbody-feat-create.media']`).length")
+    studio_tabs = page.evaluate(
+        "() => document.querySelectorAll(`[aria-controls='tabbody-feat-create.studio']`).length")
+    assert media_tabs == 1, media_tabs
+    assert studio_tabs == 1, studio_tabs
+    # get_by_role reads the accessibility tree, which excludes the hidden
+    # (inactive) tab panel — switch to each tab (openToolTab reuses the
+    # existing tab) before counting its buttons. Clicking the tab-strip
+    # button itself is ambiguous: its centre can be the close button.
+    # Renders are async, so wait for each primary button before counting.
+    page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.media')
+    media_body = page.locator('#tabbody-feat-create\\.media')
+    expect(media_body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
+    assert media_body.get_by_role('button', name='Create job', exact=True).count() == 1
+    page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.studio')
+    studio_body = page.locator('#tabbody-feat-create\\.studio')
+    # The pipeline form lives inside a collapsed <details>.
+    expect(studio_body.locator('summary', has_text='Advanced: combine steps')).to_be_visible()
+    studio_body.locator('summary', has_text='Advanced: combine steps').click()
+    expect(studio_body.get_by_role('button', name='Create pipeline job')).to_be_visible()
+    assert studio_body.get_by_role('button', name='Create pipeline job').count() == 1
+    assert studio_body.get_by_role('button', name='Validate diagram').count() == 1
+    assert studio_body.get_by_role('button', name='Build subtitles').count() == 1
+    print('PASS: reopening a feature yields one tab, and each form has exactly one primary action')
+
+
+def verify_ink_paper_visual_language(page, url):
+    # SG-0028: the ink/paper language is the token values, not a vibe —
+    # page, sidebar, top bar and chat surfaces compute to the tokens in
+    # light AND dark themes, and the single accent colours only primary
+    # actions / selected states, never body text.
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <aside class="sidebar" id="sidebar"><button class="btn-primary" id="primaryBtn">New chat</button>
+          <p class="body-copy">Plain body text</p></aside>
+        <header class="mobile-topbar"><span class="mobile-brand">Sangam</span></header>
+        <main id="chatView"><p class="chat-copy">Chat body text</p></main>
+        <div id="pageProbe" style="background:var(--bg-base); color:var(--text-primary);">probe</div>
+        <div class="model-option selected" id="selectedProbe">Selected model</div>''')
+    # Note: body itself cannot be measured this way — its background
+    # propagates to the canvas, so getComputedStyle(body) always reads
+    # transparent. #pageProbe uses the same tokens the body rule uses
+    # (background:var(--bg-base); color:var(--text-primary)).
+    for theme, expected in (
+        ('light', {'bg': 'rgb(244, 241, 234)', 'surface': 'rgb(248, 246, 241)',
+                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(184, 101, 27)',
+                   'selected': 'rgba(184, 101, 27, 0.08)'}),
+        ('dark', {'bg': 'rgb(30, 29, 27)', 'surface': 'rgb(36, 35, 33)',
+                  'text': 'rgb(236, 232, 223)', 'accent': 'rgb(217, 154, 98)',
+                  'selected': 'rgba(217, 154, 98, 0.08)'}),
+    ):
+        page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+        # body has a 200ms background/color transition: reading computed
+        # styles immediately would catch the start values, not the tokens.
+        page.wait_for_timeout(300)
+        styles = page.evaluate('''() => {
+            const cs = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+            return {
+                bodyBg: cs('#pageProbe', 'backgroundColor'),
+                sidebarBg: cs('#sidebar', 'backgroundColor'),
+                topbarBg: cs('.mobile-topbar', 'backgroundColor'),
+                bodyText: cs('#pageProbe', 'color'),
+                chatText: cs('.chat-copy', 'color'),
+                primaryBg: cs('#primaryBtn', 'backgroundColor'),
+                selectedBg: cs('#selectedProbe', 'backgroundColor'),
+            };
+        }''')
+        assert styles['bodyBg'] == expected['bg'], (theme, styles)
+        assert styles['sidebarBg'] == expected['surface'], (theme, styles)
+        assert styles['topbarBg'] == expected['surface'], (theme, styles)
+        assert styles['bodyText'] == expected['text'], (theme, styles)
+        assert styles['chatText'] == expected['text'], (theme, styles)
+        assert styles['primaryBg'] == expected['accent'], (theme, styles)
+        # A selected state uses the accent only as a tint, never as body text.
+        assert styles['selectedBg'] == expected['selected'], (theme, styles)
+        # Body text never computes to the accent in either theme.
+        assert styles['bodyText'] != expected['accent']
+        assert styles['chatText'] != expected['accent']
+    print('PASS: ink/paper surfaces compute to the tokens in light and dark themes, and the accent colours only the primary action')
+
+
+def verify_responsive_workspace_sweep(page, url):
+    # SG-0032: at tablet (768px) and mobile (390px) widths the shell plus
+    # a sample of tool tabs show their primary action with no page-level
+    # horizontal overflow, primary controls meet the WCAG 2.2 AA target
+    # size (24px), and a touch tap switches tabs.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    # Research renders its real form only with its own endpoints routed
+    # (the global fixture returns an object, not a job list).
+    def route_research(route):
+        request = route.request
+        if request.url.endswith('/research/search-provider'):
+            route.fulfill(json={'provider': 'duckduckgo', 'enabled': False})
+        elif request.url.endswith('/research/jobs') and request.method == 'GET':
+            route.fulfill(json={'jobs': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    page.route('**/api/research/**', route_research)
+    # Primary action per sampled tab: the control the user comes for.
+    primary = {
+        'create.media': ('button', 'Create job'),
+        'knowledge.files': ('search', 'Filename'),
+        'knowledge.research': ('button', 'Run research'),
+        'library.skills': ('text', 'No skills registered.'),
+    }
+    try:
+        page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            window.tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+        }''')
+        for width, features in ((768, ['create.media', 'knowledge.files']),
+                                (390, ['create.media', 'knowledge.files', 'knowledge.research', 'library.skills'])):
+            page.set_viewport_size({'width': width, 'height': 844})
+            for feature_id in features:
+                page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
+                body = page.locator(f'#tabbody-feat-{feature_id.replace(".", chr(92) + ".")}')
+                page.wait_for_function(
+                    "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
+                    arg=f'feat-{feature_id}', timeout=20000)
+                expect(body).to_be_visible()
+                kind, name = primary[feature_id]
+                if kind == 'button':
+                    expect(body.get_by_role('button', name=name)).to_be_visible()
+                elif kind == 'search':
+                    expect(body.locator('input[type="search"]').first).to_be_visible()
+                elif kind == 'text':
+                    # The feature-tab Library section has no tablist
+                    # (renderLibrarySection renders the section directly);
+                    # its primary content is the empty state.
+                    expect(body).to_contain_text(name)
+                else:
+                    expect(body.get_by_role('tab', name=name)).to_be_visible()
+                overflow = page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+                assert overflow <= 1, (width, feature_id, overflow)
+                # Every visible enabled button in the body meets the 24px
+                # WCAG 2.2 AA target-size minimum.
+                small = page.evaluate('''(tabId) => {
+                    const el = document.getElementById('tabbody-' + tabId);
+                    const bad = [];
+                    for (const btn of el.querySelectorAll('button:not([disabled])')) {
+                        const r = btn.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+                            bad.push(btn.textContent.trim().slice(0, 40) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+                        }
+                    }
+                    return bad;
+                }''', f'feat-{feature_id}')
+                assert not small, (width, feature_id, small)
+            # The tab strip itself stays usable at this width. (chatView is
+            # an empty div here, so assert the hidden class, not visibility.)
+            page.locator('#mainTab').click()
+            expect(page.locator('#toolView')).to_have_class(re.compile('hidden'))
+            assert page.evaluate("!document.querySelector('#chatView').classList.contains('hidden')")
+    finally:
+        page.unroute('**/api/research/**', route_research)
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    # Touch: the shared page has no touch support, so the tap probe runs
+    # on a separate touch-enabled page (same shell, same tab switch).
+    touch_page = page.context.browser.new_page(
+        viewport={'width': 390, 'height': 844}, has_touch=True)
+    try:
+        touch_page.goto(url)
+        touch_page.set_content(_TAB_SHELL)
+        touch_page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            window.tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+            tabs.openToolTab('create.media');
+        }''')
+        touch_page.wait_for_function(
+            "() => (document.getElementById('tabbody-feat-create.media')?.textContent.trim().length || 0) > 0",
+            timeout=20000)
+        touch_page.locator('#mainTab').tap()
+        expect(touch_page.locator('#toolView')).to_have_class(re.compile('hidden'))
+        assert touch_page.evaluate("!document.querySelector('#chatView').classList.contains('hidden')")
+    finally:
+        touch_page.close()
+    print('PASS: tablet and mobile widths show primary actions without horizontal overflow, with 24px touch targets and tap-to-switch tabs')
+
+
+def verify_library_empty_and_no_results(page, url):
+    # SG-0034: Library renders a polished empty state when a section has
+    # nothing, and a no-results state when a filter matches nothing —
+    # keeping the search input and the other tabs usable.
+    page.goto(url)
+    page.set_content('<div id="recover-library"></div>')
+    # The global --only fixture returns an object for /api/skills, but
+    # loadIndividualSkills expects an array — route the skills endpoints
+    # with the shapes the renderers consume.
+    def route_skills(route):
+        request = route.request
+        if request.url.endswith('/skills/recommend'):
+            route.fulfill(json={'detected_stack': [], 'recommended': []})
+        elif request.url.endswith('/skills/packs'):
+            route.fulfill(json=[])
+        elif request.url.endswith('/skills/lock'):
+            route.fulfill(json={'skills': []})
+        elif request.url.endswith('/skills'):
+            route.fulfill(json=[])
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    page.route('**/api/skills*', route_skills)
+    try:
+        page.evaluate('''async () => {
+            const {renderLibrary} = await import('/js/features/library/library.js');
+            await renderLibrary(document.querySelector('#recover-library'));
+        }''')
+        root = page.locator('#recover-library')
+        # Skills with the global empty fixture: a visible empty state,
+        # not a blank — "No skills registered." at the top level.
+        expect(root.get_by_role('tab', name='Skills')).to_be_visible()
+        expect(root.locator('#libraryBody')).to_contain_text('No skills registered.', timeout=15000)
+        # The individual-skills search lives inside the collapsed
+        # "Advanced skill tools" details: open it, then the empty state
+        # ("No individual skills.") and the filter are visible.
+        root.locator('summary', has_text='Advanced skill tools').click()
+        expect(root.locator('#libraryBody')).to_contain_text('No individual skills.')
+        # Filter to something that matches nothing: the no-results state
+        # keeps the search input visible and reports zero matches.
+        # (get_by_role('searchbox') does not match this input in this
+        # Playwright/Chromium build; the stable selector is used.)
+        search = root.locator('[data-search-skills]')
+        expect(search).to_be_visible()
+        search.fill('zzz-no-such-skill')
+        expect(root.locator('#libraryBody')).to_contain_text('0 matching skills')
+        expect(search).to_be_visible()
+        search.fill('')
+        # The other tabs still open real panels from the empty state.
+        root.locator('[data-libtab="templates"]').click()
+        expect(root).to_contain_text('Prompt templates')
+        print('PASS: Library shows empty and no-results states and keeps its tabs usable')
+    finally:
+        page.unroute('**/api/skills*', route_skills)
+
+
+def verify_files_offline_state(page, url):
+    # SG-0034: when the backend is unreachable (offline/disconnected),
+    # Files shows a failed state with a retry — it does not go blank or
+    # spin forever. Modelled on verify_files_recovery, with the route
+    # aborted instead of a 503.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.route('**/api/files**', lambda route: route.abort('internetdisconnected'))
+    page.route('**/api/projects**', lambda route: route.abort('internetdisconnected'))
+    try:
+        page.evaluate('''async () => {
+            const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
+            renderFilesWorkspace(document.querySelector('#files-test'));
+        }''')
+        files = page.locator('#files-test')
+        expect(files.get_by_role('button', name='Retry loading files')).to_be_visible(timeout=15000)
+        expect(files.get_by_role('status')).not_to_be_empty()
+        # Retry re-issues the request (still offline here) and the failed
+        # state with its retry stays put.
+        files.get_by_role('button', name='Retry loading files').click()
+        expect(files.get_by_role('button', name='Retry loading files')).to_be_visible(timeout=15000)
+        print('PASS: Files shows a failed state with retry when the backend is unreachable')
+    finally:
+        page.unroute('**/api/files**')
+        page.unroute('**/api/projects**')
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -9744,6 +10233,15 @@ def main():
             verify_media_job_awaiting_approval_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_media_job_refresh_keeps_focus(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_studio_pipeline_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_import_picker_no_tab_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_all_registered_tabs_open(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_app_shell_tabs_topbar(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_no_duplicate_nav_destinations(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ink_paper_visual_language(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_responsive_workspace_sweep(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_library_empty_and_no_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_files_offline_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')

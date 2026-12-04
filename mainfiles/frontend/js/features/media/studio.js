@@ -67,7 +67,60 @@ export async function renderStudioSection(container) {
   const dubInput = select('#studioDub');
   const jobs = select('#studioJobs');
   const activeRequests = new Set();
+  // SG-0010: pipeline jobs keep running server-side after their 202,
+  // exactly like Media jobs (media.js watchJob). The pending-action
+  // marker must survive the submit until the job reaches a terminal
+  // state, so closing the tab warns "leave submitted server requests
+  // running". Confirming the close never cancels the job: pipeline
+  // jobs are deliberately not registered in the client job store, so
+  // closeTabs() has nothing to stop. A job paused for approval stays
+  // pending: it still needs the user.
+  const watchedJobs = new Set();
+  const TERMINAL_PIPELINE_STATUSES = new Set(['succeeded', 'failed']);
   let listRevision = 0;
+
+  function syncPendingMarker() {
+    container.toggleAttribute(
+      'data-workspace-pending-action',
+      activeRequests.size > 0 || watchedJobs.size > 0,
+    );
+  }
+
+  function watchPipelineJob(jobId) {
+    // One watcher per job: the create/approve submit already adds the
+    // id to watchedJobs before this starts polling.
+    let approvalReloaded = false;
+    const timer = setInterval(async () => {
+      if (!container.isConnected) { clearInterval(timer); return; }
+      try {
+        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+        if (!data || typeof data.status !== 'string') {
+          // Cannot see a job status at all (e.g. a fixture list
+          // response): treat as terminal so the marker cannot stick
+          // forever. Nothing to announce without a status.
+          clearInterval(timer);
+          watchedJobs.delete(jobId);
+          if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
+          return;
+        }
+        if (data.status === 'awaiting_approval' && !approvalReloaded) {
+          // Paused for approval: not terminal — keep polling — but
+          // re-render once so the Approve button is visible.
+          approvalReloaded = true;
+          if (container.isConnected) void loadJobs();
+          return;
+        }
+        if (TERMINAL_PIPELINE_STATUSES.has(data.status)) {
+          clearInterval(timer);
+          watchedJobs.delete(jobId);
+          if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
+        }
+      } catch {
+        // Transient poll failure: keep watching; the marker stays
+        // until a later poll proves the job finished.
+      }
+    }, 2000);
+  }
 
   async function submit(button, run, key = button) {
     if (activeRequests.has(key)) return;
@@ -82,7 +135,9 @@ export async function renderStudioSection(container) {
       for (const other of jobs.querySelectorAll('[data-approve]')) {
         other.disabled = activeRequests.has(other.dataset.approve);
       }
-      container.toggleAttribute('data-workspace-pending-action', activeRequests.size > 0);
+      // SG-0010: keep the marker while a created pipeline job is still
+      // running; watchPipelineJob() clears it at a terminal state.
+      syncPendingMarker();
     }
   }
 
@@ -126,6 +181,9 @@ export async function renderStudioSection(container) {
       const data = await res.json();
       if (!container.isConnected) return;
       showToast({ type: 'success', title: `Pipeline job ${data.id} created (${data.status})` });
+      // SG-0010: the job keeps running after the 202 — watch it until
+      // a terminal state so the tab's close warning survives submit.
+      if (data.id) { watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id); }
       void loadJobs();
     },
   });
@@ -182,6 +240,9 @@ export async function renderStudioSection(container) {
             await apiPost(`/media-jobs/${encodeURIComponent(id)}/approve`, {});
             if (!container.isConnected) return;
             showToast({ type: 'success', title: 'Approved — pipeline continues' });
+            // SG-0010: the approved job keeps running — watch it until
+            // a terminal state, as after create.
+            if (!watchedJobs.has(id)) { watchedJobs.add(id); syncPendingMarker(); watchPipelineJob(id); }
             await loadJobs();
           } catch (err) {
             if (container.isConnected) showToast({ type: 'error', title: 'Approve failed', message: err?.message || String(err) });
