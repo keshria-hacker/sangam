@@ -243,7 +243,8 @@ live file (the tool refuses a path resolving to
   which keeps other accounts' `kind="chat"` sources. Never
   removable by this action: `messages` (with their parent chat),
   `chat_generated_media` blobs, `design_projects`
-  rows and disk directories (design delete path), and anything
+  rows and disk directories (no design delete path exists — only
+  claim and read routes), and anything
   with no timestamp. No auto-delete; there is no rollback for
   removal (recovery is the pre-run backup, §4).
 - Unreferenced `chat_generated_media` blobs may be pruned only via
@@ -402,9 +403,10 @@ never listed for removal in quarantine. Tests:
 unmodified baseline). Remaining: the single-owner-legacy decision
 (§5, incl. the owner-only RAG variant and the non-nullable
 `user_id` schema decision for Artifact/Notebook legacy sources)
-still open, pending Abhishek; plus dangling
-`ProjectFile`/`Message.file_ids` links. (The quarantine-`remove`
-ownerless-upload case is now closed by the 2026-12-04 split below.)
+still open, pending Abhishek. (The quarantine-`remove`
+ownerless-upload case and the dangling `ProjectFile` /
+`Message.file_ids` links are now closed by the 2026-12-04 splits
+below.)
 The `NotebookSource` `kind="chat"` leg is closed for the
 deleter's own sources by the 2026-12-04 split below; other
 accounts' `kind="chat"` sources pointing at a deleted chat stay in
@@ -530,9 +532,7 @@ degenerate DB without the table fails cleanly with
 `notebook_sources_removed` in the result dict, following the
 `messages_removed` precedent. No HTTP endpoint, no retention-clock
 or eligibility change, no rollback mechanism (recovery is the
-pre-run backup). Residuals that stay open: `Message.file_ids`
-strings dangle on both paths but reads degrade to a 404 preview
-and RAG selects via SQL first; Chroma orphan chunks are inert
+pre-run backup). Residuals that stay open: Chroma orphan chunks are inert
 (retrieval selects via SQL first) and the tool is stdlib-SQLite-only
 against a DB copy; `NotebookNote` `source_chat_id` /
 `source_message_id` pointers dangle but the copied content
@@ -540,6 +540,52 @@ survives; `NotebookInsight` / `NotebookTransform` stale pointers
 are the already-accepted residual. Tests:
 `tests/test_legacy_phase4_quarantine.py` (17 passed, 4 new, all 4
 fail on the unmodified baseline).
+
+Dangling-links split (2026-12-04, SG-0094/SG-0147) — the
+dangling `ProjectFile` / `Message.file_ids` residual above is now
+closed: deleting a file strips its id from every message's
+`file_ids` on both delete paths, and `ProjectFile` rows need no
+code change. `ProjectFile` (`models.py:40-44`) has both FKs
+`ON DELETE CASCADE` and no `user_id` column, so the file-row
+delete already removes every account's link rows on both paths
+(the app engine sets `PRAGMA foreign_keys=ON` per connection;
+quarantine sets it explicitly) — locked in with tests and a
+comment in `delete_owned_upload`, not an explicit delete. The
+`file_ids` strip runs on BOTH paths, ALL accounts, in the same
+transaction/commit as the file delete: `delete_owned_upload`
+selects delimiter-matching messages (`instr(',' || file_ids ||
+',', ',' || :fid || ',') > 0`, the `rag_visibility.py`
+precedent, never bare LIKE) and rewrites each to the kept ids or
+NULL (split on ",", drop exact matches and empty fragments,
+preserving the NULL-empty invariant), after chunk/unlink cleanup
+succeeds; `remove_row()` does the same strip in the same
+transaction via the stdlib-only `_strip_file_id_from_messages`
+(a deliberate duplicate — the module must stay stdlib-only — with
+a comment cross-referencing the HTTP implementation) and reports
+the count as `messages_updated`, following the `messages_removed`
+/ `notebook_sources_removed` precedent. The all-accounts scoping
+is deliberate: the id is a pointer to the deleter's file, not the
+other account's content — the message text is untouched, only a
+dead pointer is removed; leaving it gives the other account a
+broken attachment button that 404s. The HTTP deleter-only
+`NotebookSource` precedent does NOT apply here because that
+precedent protects the other account's own content
+(`summary_text`/`context_mode`), while a `file_ids` entry
+contains no content of its own. Pre-existing dangling ids (files
+deleted by earlier batches) are NOT cleaned by any migration in
+this batch — reads still degrade gracefully (404 preview),
+locked in by test. One fixture finding: a listed (unknown) file
+cannot carry a `ProjectFile` link to a real owned project — that
+link would make it inferable and unlistable, so `remove_row`
+would refuse it — so the quarantine cascade is proved with a
+dangling-`project_id` link row (the cascade keys off `file_id`),
+while the realistic cascade is pinned by the HTTP test. The
+`legacy_quarantine.py` docstring's "design delete path" citation
+is corrected in passing (no design delete route exists in
+production code — only claim and read routes); the review reason
+string keeps the old wording because a pre-existing test pins it.
+Tests: `tests/test_legacy_file_delete_link_cleanup.py` (5 passed,
+3 fail on the unmodified baseline).
 
 ## 4. Safety checks and rollback
 
