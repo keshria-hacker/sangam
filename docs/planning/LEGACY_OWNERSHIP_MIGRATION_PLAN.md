@@ -237,14 +237,27 @@ live file (the tool refuses a path resolving to
   accounts, in the same transaction, reported as
   `notebook_sources_removed` (quarantine-`remove` ownerless-upload
   split, 2026-12-04, SG-0094/SG-0147; see the split note below).
+  Removing an ownerless `design_projects` row with a `created_at`
+  clock also deletes the row and, after the commit, removes its
+  `designs/<project_id>/` directory with `shutil.rmtree` (quarantine
+  designs-removal split, 2026-12-04, SG-0094/SG-0147; see the split
+  note below): the directory must resolve inside the review's
+  `--designs-dir`, be a real directory, and the id must match the
+  design id pattern; a row whose directory is already missing still
+  succeeds, with `disk_removed` True and the path reported (the
+  missing-bytes precedent). No `NotebookSource` / `Message` /
+  `ProjectFile` cleanup applies to designs — no reference to a
+  design project exists anywhere. Owned design rows are never
+  removable by this action, and disk directories with no row have
+  no timestamp and no row to delete, so they stay listed but never
+  eligible and never removable — no clock is invented for them.
   The all-accounts scoping is deliberate: the operator CLI has no
   signed-in user to scope to, and the operator already deletes rows
   other accounts can read — asymmetric with `DELETE /api/chats/{id}`,
   which keeps other accounts' `kind="chat"` sources. Never
   removable by this action: `messages` (with their parent chat),
-  `chat_generated_media` blobs, `design_projects`
-  rows and disk directories (no design delete path exists — only
-  claim and read routes), and anything
+  `chat_generated_media` blobs, disk directories with no
+  `design_projects` row, and anything
   with no timestamp. No auto-delete; there is no rollback for
   removal (recovery is the pre-run backup, §4).
 - Unreferenced `chat_generated_media` blobs may be pruned only via
@@ -583,9 +596,73 @@ while the realistic cascade is pinned by the HTTP test. The
 `legacy_quarantine.py` docstring's "design delete path" citation
 is corrected in passing (no design delete route exists in
 production code — only claim and read routes); the review reason
-string keeps the old wording because a pre-existing test pins it.
+string kept the old wording at the time because a pre-existing test
+pinned it — the designs-removal split below fixes it as a reviewed
+change, since the row is now removable by this action.
 Tests: `tests/test_legacy_file_delete_link_cleanup.py` (5 passed,
 3 fail on the unmodified baseline).
+
+Quarantine designs-removal split (2026-12-04, SG-0094/SG-0147) —
+the design rows/dirs residual above is now closed for ownerless
+rows: an eligible ownerless `design_projects` row is removable by
+the operator CLI (`remove_row()` gains a `design_projects` branch
+and the remove CLI gains `--designs-dir`). `DesignProject`
+(`models.py:124-152`) has only `project_id` (PK), nullable
+`owner_id`, and `created_at` (Python-side default only); no
+production code ever creates an ownerless row — the only
+constructor is inside `claim_design_project`
+(`design_ownership.py:116`), always with an owner set — so
+ownerless rows in the wild are pre-ownership artefacts and the
+live legacy population is rowless disk dirs. Disk layout is
+`<WORKSPACE_ROOT>/designs/<project_id>/`, a verbatim 1:1 mapping;
+no `NotebookSource` kind, FK, loose id column, RAG/Chroma, or
+export pointer to a design project exists anywhere (verified by
+grep), so no linked-row cleanup applies — post-delete breakage is
+only graceful 404s (serve/preview/claim) and a stale frontend
+localStorage id that self-heals via "New". Removal follows the
+existing discipline exactly: `design_projects` joins
+`REMOVABLE_CATEGORIES`; the review flips the DB-row leg to
+`removable: True` (the `_item` retention guard still applies);
+the stale "removed only via the design delete path" reason string
+is fixed as an explicit, reviewed change (with the pinning test
+assertions updated in the same batch, not silently); the remove
+mirrors the `--uploads-dir` matching block for `--designs-dir`
+(refuse on mismatch, fall back to the report's, refuse with no
+designs dir anywhere — without one the operator cannot prove the
+row has no disk directory); the fresh recompute passes the
+RESOLVED designs dir and the row must still be listed
+eligible+removable (refusing out-of-band claims/adoptions); the
+row is re-read from the live DB pre-transaction; the directory is
+scoped with `_resolve_inside(designs_dir, project_id)` and refused
+pre-transaction if it escapes the root, is not a real directory,
+or the id fails the design id pattern (the
+`design_ownership._PROJECT_ID_RE` pattern, duplicated because the
+module must stay stdlib-only) — never rmtree a symlink/file, never
+the `designs/` root itself; audit row first with the same summary
+format; `DELETE FROM design_projects WHERE project_id=? AND
+owner_id IS NULL` with a rowcount==1 guard; disk removal
+(`shutil.rmtree` on the resolved dir) ONLY after commit, reported
+as `disk_removed` / `disk_paths` / `disk_error` in the same result
+shape. Delete-scope decisions, pinned by test: row+dir deletes
+exactly the row and the whole dir tree, exactly one audit row,
+other design rows/dirs and all other categories untouched; row
+with no dir on disk deletes the row alone and succeeds with
+`disk_removed` True and the path reported — the missing-bytes
+precedent, not the placeholder one (the disk target was
+identified, there was simply nothing left to remove); orphan disk
+dir (no row, no timestamp) stays listed but never eligible and
+never removable — no clock is invented for it (no
+mtime-as-`created_at`), recorded explicitly; owned rows/dirs are
+never removable by this path (cross-account deletion with no
+consent signal). No HTTP endpoint (operator CLI only, per Phase
+4); no change to retention clocks, eligibility, or `--confirm`
+for existing categories; no design.claim audit row (known gap,
+flagged as a follow-up, not expanded here). The exact-18 review
+set is unchanged; the summary assertions move intentionally
+(`design_projects.removable` 0→1, `total_removable` 6→7). Tests:
+`tests/test_legacy_phase4_quarantine.py` (24 passed, 7 new, 8
+fail on the unmodified baseline — the 7 new plus the updated
+exact-18 test).
 
 ## 4. Safety checks and rollback
 
