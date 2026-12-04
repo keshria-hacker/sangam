@@ -16,7 +16,7 @@ uploads/designs directories), that the operator CLI in
   (``created_at`` + the operator-set retention period) and
   eligibility, and never lists a row as removable that this action
   cannot remove (messages go with their chat, blobs are prune-only,
-  designs go via the design delete path, rows with no timestamp can
+  orphan disk dirs can never age out, rows with no timestamp can
   never age out);
 * removal is a separate explicit per-row action (refused without
   ``--confirm``, without a matching review report, before the
@@ -425,11 +425,17 @@ def test_review_lists_exactly_the_unknown_rows(seeded):
     assert orphan_bytes["created_at"] is None and orphan_bytes["eligible"] is False
     assert "cannot age out" in orphan_bytes["reason"]
     assert "cannot age out" in items[("media_disk", "media/malformed.json")]["reason"]
-    # Designs are listed as due but never removable by this action.
+    # Ownerless design rows are removable by this action: the row
+    # goes with its disk directory (shutil.rmtree after the commit).
     design = items[("design_projects", "design-old-unknown")]
-    assert design["eligible"] is True and design["removable"] is False
-    assert "design delete path" in design["reason"]
-    assert items[("design_projects", "orphan-design-dir")]["eligible"] is False
+    assert design["eligible"] is True and design["removable"] is True
+    assert design["reason"] is None
+    # Orphan disk dirs have no timestamp and no row: listed forever,
+    # never eligible, never removable — no clock is invented for them.
+    orphan_dir = items[("design_projects", "orphan-design-dir")]
+    assert orphan_dir["eligible"] is False
+    assert orphan_dir["removable"] is False
+    assert "no creation timestamp" in orphan_dir["reason"]
     # Summary counts: listed / eligible / removable per category.
     summary = report["summary"]
     assert summary["uploaded_files"] == {"listed": 4, "eligible": 3, "removable": 3}
@@ -437,10 +443,10 @@ def test_review_lists_exactly_the_unknown_rows(seeded):
     assert summary["messages"] == {"listed": 3, "eligible": 2, "removable": 0}
     assert summary["chat_generated_media"] == {"listed": 2, "eligible": 0, "removable": 0}
     assert summary["media_disk"] == {"listed": 5, "eligible": 2, "removable": 2}
-    assert summary["design_projects"] == {"listed": 2, "eligible": 1, "removable": 0}
+    assert summary["design_projects"] == {"listed": 2, "eligible": 1, "removable": 1}
     assert summary["total_listed"] == 18
     assert summary["total_eligible"] == 9
-    assert summary["total_removable"] == 6
+    assert summary["total_removable"] == 7
     assert summary["not_listed"] == {
         "project_links_unknown": 0, "provider_keys_total": 0,
     }
@@ -654,6 +660,224 @@ def test_remove_media_sidecar_removes_sidecar_and_bytes(seeded):
     assert ("media_disk", "media/ab12cd34ef56.json") not in _items(_review(seeded))
 
 
+def test_remove_design_row_with_dir_removes_row_and_dir_tree(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    # A nested tree inside the design dir: removal is an rmtree.
+    (designs / "design-old-unknown" / "index.html").write_text(
+        "<h1>old</h1>", encoding="utf-8")
+    (designs / "design-old-unknown" / "assets").mkdir()
+    (designs / "design-old-unknown" / "assets" / "a.css").write_text(
+        "x{}", encoding="utf-8")
+    result = remove_row(db, report, category="design_projects",
+                        row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                        confirm=True, designs_dir=designs)
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(designs / "design-old-unknown")]
+    assert result["disk_error"] is None
+    assert result["notebook_sources_removed"] == 0
+    assert result["messages_removed"] == 0
+    assert result["messages_updated"] == 0
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects WHERE project_id='design-old-unknown'") == [(0,)]
+    assert not (designs / "design-old-unknown").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    # The owned design row and the orphan dir survive, as does
+    # everything else: other files, chats, sources, disk bytes.
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects WHERE project_id='design-owned-alice'") == [(1,)]
+    assert (designs / "orphan-design-dir").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files") == [(7,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM chats") == [(5,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM notebook_sources") == [(7,)]
+    assert (uploads / "old.bin").exists()
+    # The removed row no longer appears in a fresh review; the
+    # orphan dir still does.
+    fresh = _items(_review(seeded))
+    assert ("design_projects", "design-old-unknown") not in fresh
+    assert ("design_projects", "orphan-design-dir") in fresh
+
+
+def test_remove_design_row_without_dir_succeeds(seeded):
+    db, uploads, designs = seeded
+    import shutil
+    shutil.rmtree(designs / "design-old-unknown")
+    report = _review(seeded)
+    result = remove_row(db, report, category="design_projects",
+                        row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                        confirm=True, designs_dir=designs)
+    # DECISION (pinned): the missing-bytes precedent, not the
+    # placeholder one — the disk target was identified
+    # (``designs/<project_id>/``), there was simply nothing left to
+    # remove, so disk_removed is True with the path reported.
+    assert result["disk_removed"] is True
+    assert result["disk_paths"] == [str(designs / "design-old-unknown")]
+    assert result["disk_error"] is None
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects WHERE project_id='design-old-unknown'") == [(0,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(1,)]
+    assert ("design_projects", "design-old-unknown") not in _items(_review(seeded))
+
+
+def test_remove_design_reuses_review_designs_dir(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    # Omitting --designs-dir when the reviewed report carries it
+    # reuses the reviewed directory (it is part of the reviewed
+    # document), so the removal succeeds — the uploads-dir
+    # precedent.
+    result = remove_row(db, report, category="design_projects",
+                        row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                        confirm=True)
+    assert result["disk_removed"] is True
+    assert not (designs / "design-old-unknown").exists()
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects WHERE project_id='design-old-unknown'") == [(0,)]
+
+
+def test_remove_design_refuses_when_path_is_not_a_directory(seeded):
+    db, uploads, designs = seeded
+    import shutil
+    shutil.rmtree(designs / "design-old-unknown")
+    (designs / "design-old-unknown").write_text("not a dir", encoding="utf-8")
+    report = _review(seeded)
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert (designs / "design-old-unknown").is_file()
+
+
+def test_remove_design_refusals(seeded, tmp_path):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    # A not-yet-due ownerless design row, added in this test only
+    # (the exact-18 fixture is untouched — this row is added after
+    # seeding, so the review counts in the other tests are unchanged).
+    conn = sqlite3.connect(str(db))
+    conn.execute(
+        "INSERT INTO design_projects (project_id, owner_id, created_at) "
+        "VALUES (?, NULL, ?)",
+        ("design-new-unknown",
+         datetime.now(UTC).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S.%f")),
+    )
+    conn.commit()
+    conn.close()
+    (designs / "design-new-unknown").mkdir()
+    fresh_report = _review(seeded)
+    new_item = _items(fresh_report)[("design_projects", "design-new-unknown")]
+    assert new_item["eligible"] is False
+    assert new_item["removable"] is True
+    assert new_item["reason"] == "retention period has not elapsed"
+    before = file_sha256(db)
+    # Orphan disk dir: never eligible, never removable.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="orphan-design-dir", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    # Not-yet-due row.
+    with pytest.raises(QuarantineError):
+        remove_row(db, fresh_report, category="design_projects",
+                   row_id="design-new-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    # Without --confirm.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=False, designs_dir=designs)
+    # Mismatched retention days.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=31,
+                   confirm=True, designs_dir=designs)
+    # Mismatched --designs-dir.
+    other_designs = tmp_path / "other-designs"
+    other_designs.mkdir()
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=other_designs)
+    # No --designs-dir anywhere: the review was computed without one
+    # and none is given, so the operator cannot prove the row has no
+    # disk directory (this fixture's dir does exist) — refused
+    # rather than risk orphaning it; re-review with --designs-dir.
+    no_dir_report = compute_review(db, retention_days=RETENTION_DAYS,
+                                   uploads_dir=uploads)
+    assert no_dir_report["designs_dir"] is None
+    with pytest.raises(QuarantineError):
+        remove_row(db, no_dir_report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True)
+    # A row never in the report (owned, so unlisted) cannot be removed.
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-owned-alice", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-no-such-row", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    # Every refusal left the database, the audit log and the disk untouched.
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert (designs / "design-old-unknown").exists()
+    assert (designs / "orphan-design-dir").exists()
+    assert (designs / "design-new-unknown").exists()
+
+
+def test_remove_design_refuses_out_of_band_claim(seeded):
+    db, uploads, designs = seeded
+    report = _review(seeded)
+    # The row was claimed out-of-band after the review, so it is no
+    # longer unknown.
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE design_projects SET owner_id=? WHERE project_id='design-old-unknown'", (ALICE,))
+    conn.commit()
+    conn.close()
+    before = file_sha256(db)
+    with pytest.raises(QuarantineError):
+        remove_row(db, report, category="design_projects",
+                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
+                   confirm=True, designs_dir=designs)
+    # The out-of-band change itself is the only change.
+    assert file_sha256(db) == before
+    assert _db_rows(db, "SELECT owner_id FROM design_projects WHERE project_id='design-old-unknown'") == [(ALICE,)]
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert (designs / "design-old-unknown").exists()
+
+
+def test_cli_review_and_remove_design_roundtrip(seeded, tmp_path, capsys):
+    db, uploads, designs = seeded
+    review_path = tmp_path / "design-review.json"
+    assert main(["review", str(db), "--retention-days", str(RETENTION_DAYS),
+                 "--uploads-dir", str(uploads), "--designs-dir", str(designs),
+                 "--output", str(review_path)]) == 0
+    capsys.readouterr()
+    # No --confirm: refused.
+    assert main(["remove", str(db), "--report", str(review_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "design_projects", "--row-id", "design-old-unknown",
+                 "--designs-dir", str(designs)]) == 1
+    assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]
+    assert (designs / "design-old-unknown").exists()
+    remove_path = tmp_path / "design-removed.json"
+    assert main(["remove", str(db), "--report", str(review_path),
+                 "--retention-days", str(RETENTION_DAYS),
+                 "--category", "design_projects", "--row-id", "design-old-unknown",
+                 "--confirm", "--designs-dir", str(designs),
+                 "--note", "operator reviewed 2026-12-04",
+                 "--output", str(remove_path)]) == 0
+    capsys.readouterr()
+    result = json.loads(remove_path.read_text())
+    assert result["audit_action"] == "legacy.quarantine.remove"
+    assert result["removed"]["row_id"] == "design-old-unknown"
+    assert result["disk_removed"] is True
+    assert _db_rows(db, "SELECT COUNT(*) FROM design_projects WHERE project_id='design-old-unknown'") == [(0,)]
+    assert not (designs / "design-old-unknown").exists()
+    audit = _db_rows(db, "SELECT summary FROM security_audit")
+    assert len(audit) == 1
+    assert "operator reviewed 2026-12-04" in audit[0][0]
+
+
 def test_remove_refuses_before_retention_elapsed(seeded):
     db, uploads, designs = seeded
     report = _review(seeded)
@@ -689,11 +913,6 @@ def test_remove_refuses_non_removable_rows(seeded):
     with pytest.raises(QuarantineError):
         remove_row(db, report, category="messages",
                    row_id="msgoldunk001", retention_days=RETENTION_DAYS,
-                   confirm=True)
-    # Designs: removed only via the design delete path.
-    with pytest.raises(QuarantineError):
-        remove_row(db, report, category="design_projects",
-                   row_id="design-old-unknown", retention_days=RETENTION_DAYS,
                    confirm=True)
     assert file_sha256(db) == before
     assert _db_rows(db, "SELECT COUNT(*) FROM security_audit") == [(0,)]

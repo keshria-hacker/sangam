@@ -82,7 +82,7 @@ review, and there is no auto-delete:
    now — so a stale, hand-edited, or time-drifted report cannot
    remove a row the operator never reviewed as due, and a row
    claimed or adopted since the review is refused.
-2. Only three categories are removable by this action, each with
+2. Only four categories are removable by this action, each with
    its own rule:
    * ``uploaded_files`` — the row is deleted (its ``project_files``
      links cascade away, as the schema declares). Disk bytes are
@@ -100,13 +100,30 @@ review, and there is no auto-delete:
      sidecar JSON and the byte files sharing its stem are deleted
      from ``--uploads-dir/media``. Bytes with no sidecar and
      malformed sidecars have no timestamp and are never removable.
+   * ``design_projects`` — an ownerless row with a ``created_at``
+     clock: the row is deleted and the ``designs/<project_id>/``
+     directory under the review's ``--designs-dir`` is removed
+     with ``shutil.rmtree`` after the commit. The directory is
+     removed only when it resolves inside that designs directory,
+     is a real directory (never a symlink, a file, or the
+     ``designs/`` root itself), and the id matches the design id
+     pattern. A row whose directory is already missing still
+     succeeds — ``disk_removed`` is True with the path reported,
+     the missing-bytes precedent, not the placeholder one: the
+     disk target was identified, there was simply nothing left to
+     remove. No ``NotebookSource`` / ``Message`` / ``ProjectFile``
+     cleanup applies: no reference to a design project exists
+     anywhere (no FK, no loose id column, no ``NotebookSource``
+     kind, no RAG/Chroma/export pointer — verified by grep).
+     Owned rows are never removable by this action.
 3. Everything else is listed with ``removable: false`` and its
    reason: ``messages`` go with their parent chat; ``chat_generated_media``
    blobs are prunable only via the existing ``prune_generated_media``
-   path (plan Phase 4) and have no timestamp anyway; ``design_projects``
-   rows and disk directories have no removal path in this action
-   (no design delete route exists in production code — only claim
-   and read routes) and are never removed by it.
+   path (plan Phase 4) and have no timestamp anyway; disk
+   directories with no ``design_projects`` row have no timestamp
+   and no row to delete, so they are listed but never eligible
+   and never removable — no clock is invented for them (no
+   mtime-as-``created_at``).
 4. Removal is one transaction, audit-first: a ``security_audit``
    row (action ``legacy.quarantine.remove``, ``run_id`` carrying
    the row id, ``user_id`` ``operator`` — the CLI has no signed-in
@@ -132,6 +149,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
+import shutil
 import sqlite3
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -151,7 +170,13 @@ ITEM_CATEGORIES = (
 )
 
 # Categories this action can remove, one row at a time.
-REMOVABLE_CATEGORIES = ("uploaded_files", "chats", "media_disk")
+REMOVABLE_CATEGORIES = ("uploaded_files", "chats", "media_disk",
+                        "design_projects")
+
+# Design project ids, mirroring ``design_ownership._PROJECT_ID_RE``
+# (this module must stay stdlib-only, so the pattern is duplicated,
+# not imported). A row id failing it is never passed to rmtree.
+_DESIGN_PROJECT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 
 
 class QuarantineError(Exception):
@@ -477,12 +502,14 @@ def _review_designs(conn: sqlite3.Connection, designs_dir: Path | None,
             "SELECT project_id, created_at FROM design_projects "
             "WHERE owner_id IS NULL ORDER BY project_id"
         ).fetchall():
+            # Removable: the row goes with its disk directory (see
+            # remove_row's design_projects branch). ``_item`` still
+            # forces "retention period has not elapsed" while the
+            # row is not yet eligible.
             items.append(_item(
                 "design_projects", project_id, project_id,
                 "ownerless design row",
-                _parse_ts(created), retention_days, False,
-                "removed only via the design delete path; "
-                "this action never deletes design rows or disk directories",
+                _parse_ts(created), retention_days, True, None,
             ))
     if designs_dir is not None and designs_dir.is_dir():
         row_ids = set()
@@ -495,6 +522,9 @@ def _review_designs(conn: sqlite3.Connection, designs_dir: Path | None,
         for disk_dir in sorted(p for p in designs_dir.iterdir() if p.is_dir()):
             if disk_dir.name in row_ids:
                 continue
+            # Orphan disk dir: no DB row, so no created_at clock.
+            # Listed but never eligible and never removable — no
+            # clock is invented for it (no mtime-as-created_at).
             items.append(_item(
                 "design_projects", disk_dir.name, disk_dir.name,
                 "disk directory with no design_projects row",
@@ -758,6 +788,7 @@ def _resolve_inside(base: Path, stored_path: str) -> Path | None:
 def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                retention_days: int, confirm: bool = False,
                uploads_dir: str | Path | None = None,
+               designs_dir: str | Path | None = None,
                note: str | None = None) -> dict:
     """Remove exactly one reviewed, eligible row.
 
@@ -775,7 +806,16 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     see ``_strip_file_id_from_messages``); removing a ``chats`` row
     also deletes its ``kind="chat"`` sources — all accounts, in the
     same transaction (see ``_delete_notebook_sources_for_file``); the
-    count is reported as ``notebook_sources_removed``.
+    count is reported as ``notebook_sources_removed``. Removing a
+    ``design_projects`` row deletes the ownerless row and, after the
+    commit, removes its ``designs/<project_id>/`` directory with
+    ``shutil.rmtree`` — only when the directory resolves inside the
+    review's ``--designs-dir``, is a real directory, and the id
+    matches the design id pattern; a row whose directory is already
+    missing still succeeds, with ``disk_removed`` True and the path
+    reported (the missing-bytes precedent). No ``NotebookSource`` /
+    ``Message`` / ``ProjectFile`` cleanup applies to designs: no
+    reference to a design project exists anywhere.
     """
     db_path = Path(db_path)
     _refuse_live_db(db_path)
@@ -820,10 +860,24 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             "re-run the review with the same uploads directory"
         )
     uploads = given_uploads if given_uploads is not None else report_uploads
+    # The report's disk state must match for designs too: a removal
+    # that touches a design directory requires the same designs
+    # directory the review was computed with.
+    report_designs = (
+        Path(report["designs_dir"]).resolve() if report.get("designs_dir") else None
+    )
+    given_designs = Path(designs_dir).resolve() if designs_dir else None
+    if report_designs is not None and given_designs is not None \
+            and report_designs != given_designs:
+        raise QuarantineError(
+            "designs_dir does not match the reviewed report; "
+            "re-run the review with the same designs directory"
+        )
+    designs = given_designs if given_designs is not None else report_designs
     fresh = compute_review(
         db_path, retention_days=retention_days,
         uploads_dir=uploads,
-        designs_dir=report.get("designs_dir"),
+        designs_dir=designs,
     )
     current = _find_item(fresh, category, row_id)
     if current is None or not current.get("eligible") \
@@ -837,6 +891,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     # resolved inside the review's uploads directory is refused rather
     # than left half-removed.
     disk_targets: list[Path] = []
+    disk_dir_targets: list[Path] = []
     disk_required = False
     if category == "uploaded_files":
         # Re-read the stored path from the live database (the review's
@@ -879,6 +934,60 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             p for p in (uploads / "media").iterdir()
             if p.is_file() and p.stem == sidecar.stem and p.suffix != ".json"
         )
+    elif category == "design_projects":
+        # Re-read the row from the live database (the review's detail
+        # is descriptive, not authoritative) and refuse a row claimed
+        # since the review — the DELETE below also guards this with
+        # owner_id IS NULL and a rowcount of 1.
+        conn = sqlite3.connect(str(db_path))
+        try:
+            row = conn.execute(
+                "SELECT owner_id FROM design_projects WHERE project_id = ?",
+                (row_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            raise QuarantineError(
+                f"design row {row_id} no longer exists; "
+                "re-run the review and review the new report before removing"
+            )
+        if row[0] is not None:
+            raise QuarantineError(
+                f"design row {row_id} was claimed since the review; "
+                "re-run the review and review the new report before removing"
+            )
+        if not _DESIGN_PROJECT_ID_RE.fullmatch(row_id):
+            raise QuarantineError(
+                f"refusing to remove: design project id {row_id!r} fails "
+                "the design id pattern; remove it by hand instead"
+            )
+        if designs is None:
+            # Without a designs directory the operator cannot prove
+            # the row has no disk directory: a directory could exist
+            # and be left orphaned by a row-only delete. Re-review
+            # with --designs-dir so the disk state can be checked.
+            raise QuarantineError(
+                "refusing to remove a design row without --designs-dir "
+                "(must match the reviewed report)"
+            )
+        target = _resolve_inside(designs, row_id)
+        if target is None or target == designs.resolve():
+            raise QuarantineError(
+                "refusing to remove: design directory resolves outside "
+                "--designs-dir; remove it by hand instead"
+            )
+        if target.exists() and (target.is_symlink() or not target.is_dir()):
+            raise QuarantineError(
+                "refusing to remove: design path exists but is not a "
+                "directory; remove it by hand instead"
+            )
+        # The target is recorded even when it does not exist: a row
+        # whose directory is already missing still succeeds, with
+        # disk_removed True and the path reported (the missing-bytes
+        # precedent — the disk target was identified, there was
+        # simply nothing left to remove).
+        disk_dir_targets = [target]
 
     conn = sqlite3.connect(str(db_path))
     try:
@@ -928,6 +1037,20 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                 notebook_sources_removed = _delete_notebook_sources_for_chat(
                     conn, row_id
                 )
+            elif category == "design_projects":
+                cur = conn.execute(
+                    "DELETE FROM design_projects WHERE project_id = ? "
+                    "AND owner_id IS NULL",
+                    (row_id,),
+                )
+                if cur.rowcount != 1:
+                    raise QuarantineError(
+                        f"row changed during removal: {category} {row_id}"
+                    )
+                # No NotebookSource / Message / ProjectFile cleanup:
+                # no reference to a design project exists anywhere
+                # (no FK, no loose id column, no NotebookSource kind
+                # for designs, no RAG/Chroma/export pointer).
             # media_disk has no DB row: the audit row is the record.
             conn.commit()
         except Exception:
@@ -938,12 +1061,24 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
 
     disk_removed: bool | str = "none"
     disk_error: str | None = None
-    if disk_targets:
+    if disk_targets or disk_dir_targets:
         disk_removed = True
         for target in disk_targets:
             try:
                 if target.exists():
                     target.unlink()
+            except OSError as exc:
+                disk_removed = False
+                disk_error = str(exc)
+        for target in disk_dir_targets:
+            try:
+                if target.exists():
+                    # The pre-transaction check already refused a
+                    # symlink, a file, and the designs/ root itself;
+                    # rmtree raises on a symlink if one appears
+                    # between the check and here, and that failure
+                    # is reported honestly instead of silently.
+                    shutil.rmtree(target)
             except OSError as exc:
                 disk_removed = False
                 disk_error = str(exc)
@@ -961,7 +1096,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         "messages_updated": messages_updated,
         "notebook_sources_removed": notebook_sources_removed,
         "disk_removed": disk_removed,
-        "disk_paths": [str(p) for p in disk_targets],
+        "disk_paths": [str(p) for p in disk_targets + disk_dir_targets],
         "disk_error": disk_error,
         "removed_at": _now().isoformat(),
         "audit_action": REMOVE_ACTION,
@@ -999,6 +1134,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="explicit operator confirmation; without it removal is refused")
     remove.add_argument("--uploads-dir", default=None,
                         help="uploads directory (must match the reviewed report when disk is touched)")
+    remove.add_argument("--designs-dir", default=None,
+                        help="designs directory (must match the reviewed report when a design directory is touched)")
     remove.add_argument("--note", default=None,
                         help="operator note recorded in the audit row")
     remove.add_argument("--output", default=None, help="write removal result JSON to this file")
@@ -1019,7 +1156,8 @@ def main(argv: list[str] | None = None) -> int:
             result = remove_row(
                 args.db, report, category=args.category, row_id=args.row_id,
                 retention_days=args.retention_days, confirm=args.confirm,
-                uploads_dir=args.uploads_dir, note=args.note,
+                uploads_dir=args.uploads_dir, designs_dir=args.designs_dir,
+                note=args.note,
             )
             text = json.dumps(result, indent=2, sort_keys=True)
             if args.output:
