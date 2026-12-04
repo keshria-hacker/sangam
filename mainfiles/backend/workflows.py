@@ -360,6 +360,14 @@ async def _run_node(
             return []
         if db is None:
             raise WorkflowError("retrieve node needs a database session")
+        # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): a
+        # file id in a workflow definition that no longer exists is
+        # left in the definition, not stripped on file delete —
+        # rag_visible_file_ids selects by SQL existence, so dangling
+        # ids silently drop out here and the run degrades to fewer
+        # (or no) chunks instead of crashing or serving stale
+        # content. Rewriting every definition on file delete would
+        # mutate user-authored JSON for no user-visible gain.
         visible_ids = await rag_visible_file_ids(db, user_id, file_ids)
         chunks = retrieve_hybrid_chunks(query, visible_ids, top_k=int(config.get("top_k", 5))) if visible_ids else []
         return [c.get("citation", {}) for c in chunks]

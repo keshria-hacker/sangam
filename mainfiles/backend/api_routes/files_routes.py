@@ -11,7 +11,7 @@ from pathlib import Path
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import String, case, cast, delete, func, literal, select, update
+from sqlalchemy import String, case, cast, delete, func, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -172,6 +172,7 @@ async def delete_owned_upload(
 ) -> Response:
     """Remove an owned upload and its search chunks. Incomplete cleanup can be retried."""
     from .notebooks_routes import NotebookSource
+    from ..crawl_job import CrawlPage
 
     ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)
     record = (await db.execute(update(UploadedFile).where(*ownership).values(deletion_pending=True)
@@ -258,6 +259,32 @@ async def delete_owned_upload(
                     if part and part != file_id]
             await db.execute(update(Message).where(Message.id == message_id).values(
                 file_ids=",".join(kept) or None))
+        # Stale-pointers batch (SG-0094/SG-0147): clear this file's id
+        # from CrawlPage.file_id, in the same commit as the file-row
+        # delete below. A crawl page's file_id is a live pointer to
+        # the indexed document, not content of its own — the page row
+        # keeps its url/title/depth/job history; leaving the id serves
+        # a dead pointer to any API consumer, the same defect class
+        # as Message.file_ids above. CLEAR to "" (the table's existing
+        # sentinel for "no indexed document": run_crawl stores
+        # file_id or "" and the column defaults to ""), do not delete
+        # the page row. Match on file_id only, no user predicate: a
+        # file_id is written only at crawl creation to a
+        # freshly-created file owned by the crawler, so rows matching
+        # this id can only belong to the creating job — the deleter's
+        # own job here. Guarded by a table-existence check: the crawl
+        # tables are created only when crawl_job is imported (top-level
+        # in knowledge_routes.py since this batch), so a database built
+        # before that — or a test DB built without the api import chain
+        # — may not have the table, and an unguarded UPDATE would fail
+        # the delete. This runs only after chunk/unlink cleanup
+        # succeeded, so a 503 retry leaves the pointers in place.
+        _crawl_table = (await db.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='crawl_pages'"))).first()
+        if _crawl_table is not None:
+            await db.execute(update(CrawlPage).where(
+                CrawlPage.file_id == file_id).values(file_id=""))
         await db.execute(delete(UploadedFile).where(*ownership, UploadedFile.deletion_pending.is_(True)))
         await db.commit()
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

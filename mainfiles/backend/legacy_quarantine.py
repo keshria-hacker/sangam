@@ -868,6 +868,40 @@ def _strip_file_id_from_messages(conn: sqlite3.Connection,
     return len(rows)
 
 
+def _clear_file_id_from_crawl_pages(conn: sqlite3.Connection,
+                                    file_id: str) -> int:
+    """Clear a removed file's id from every crawl page's ``file_id``.
+
+    ``CrawlPage.file_id`` is a plain string with no FK, so deleting
+    a file leaves the id dangling on its crawl pages. Clear it to
+    ``""`` — the table's existing sentinel for "no indexed document"
+    (``run_crawl`` stores ``file_id or ""`` and the column defaults
+    to ``""``) — on EVERY page, all accounts, in the same transaction
+    as the file delete (the HTTP ``delete_owned_upload`` path does
+    the same clear — see ``files_routes.py`` — and the two
+    implementations are deliberately duplicated, not shared: this
+    module must stay stdlib-only, so it cannot import the app's
+    async SQLAlchemy stack). The page row itself is crawl history
+    (url/title/depth/job) and is kept; only the dead pointer is
+    cleared. Match on ``file_id`` only, no user predicate: a
+    ``file_id`` is written only at crawl creation to a
+    freshly-created file owned by the crawler, so rows matching this
+    id can only belong to the creating job. Returns the count of
+    ``CrawlPage`` rows cleared. A database without the table (built
+    before the crawl tables were registered — see the top-level
+    ``crawl_job`` import in ``knowledge_routes.py``) clears nothing
+    and returns 0 instead of failing the removal, following the
+    ``_delete_notebook_sources_for_file`` ``_has_table`` precedent.
+    """
+    if not _has_table(conn, "crawl_pages"):
+        return 0
+    cur = conn.execute(
+        "UPDATE crawl_pages SET file_id = '' WHERE file_id = ?",
+        (file_id,),
+    )
+    return cur.rowcount
+
+
 def _find_item(report: dict, category: str, row_id: str) -> dict | None:
     for item in report.get("items", []):
         if item.get("category") == category and item.get("row_id") == row_id:
@@ -1195,9 +1229,12 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
     after the commit, reported in the result. Removing an
     ``uploaded_files`` row also deletes the ``NotebookSource`` rows
     backed by it (``kind="file"`` via ``ref``, ``kind="url"`` via
-    ``file_id``) and strips the file's id from every message's
+    ``file_id``), strips the file's id from every message's
     ``file_ids`` (all accounts, reported as ``messages_updated`` —
-    see ``_strip_file_id_from_messages``); removing a ``chats`` row
+    see ``_strip_file_id_from_messages``) and clears the file's id
+    from every crawl page's ``file_id`` (reported as
+    ``crawl_pages_cleared`` — see ``_clear_file_id_from_crawl_pages``);
+    removing a ``chats`` row
     also deletes its ``kind="chat"`` sources — all accounts, in the
     same transaction (see ``_delete_notebook_sources_for_file``); the
     count is reported as ``notebook_sources_removed``. Removing a
@@ -1439,6 +1476,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
             messages_removed = 0
             messages_updated = 0
             notebook_sources_removed = 0
+            crawl_pages_cleared = 0
             if category == "uploaded_files":
                 cur = conn.execute(
                     "DELETE FROM uploaded_files WHERE id = ? AND owner_id IS NULL",
@@ -1452,6 +1490,8 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
                     conn, row_id
                 )
                 messages_updated = _strip_file_id_from_messages(conn, row_id)
+                crawl_pages_cleared = _clear_file_id_from_crawl_pages(
+                    conn, row_id)
             elif category == "chats":
                 messages_removed = conn.execute(
                     "SELECT COUNT(*) FROM messages WHERE chat_id = ?", (row_id,)
@@ -1526,6 +1566,7 @@ def remove_row(db_path: str | Path, report: dict, *, category: str, row_id: str,
         "messages_removed": messages_removed,
         "messages_updated": messages_updated,
         "notebook_sources_removed": notebook_sources_removed,
+        "crawl_pages_cleared": crawl_pages_cleared,
         "disk_removed": disk_removed,
         "disk_paths": [str(p) for p in disk_targets + disk_dir_targets],
         "disk_error": disk_error,

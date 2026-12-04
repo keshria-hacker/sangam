@@ -23,6 +23,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..code_graph import ensure_fresh_graph
+from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
+    # this module registers CrawlJob/CrawlPage with Base.metadata, so
+    # init_db's create_all creates the crawl tables on every startup.
+    # The import used to live inside the two crawl endpoints only, so
+    # a fresh database never got the tables and the first crawl failed
+    # with "no such table" (stale-pointers split, SG-0094/SG-0147,
+    # 2026-12-04).
+    DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_PAGES,
+    CrawlJob,
+    CrawlPage,
+    browser_fetcher,
+    crawl_job_out,
+    crawl_page_out,
+    fetch_page_http,
+    run_crawl,
+)
 from ..database import get_db
 from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
@@ -377,17 +394,6 @@ async def start_crawl(
     import uuid as _uuid
 
     from ..contracts import RunState, run_store
-    from ..crawl_job import (
-        DEFAULT_MAX_DEPTH,
-        DEFAULT_MAX_PAGES,
-        CrawlJob,
-        CrawlPage,
-        browser_fetcher,
-        crawl_job_out,
-        crawl_page_out,
-        fetch_page_http,
-        run_crawl,
-    )
     from ..ingest_url import IngestUrlError, slug_from_url, validate_url
     from ..rag import index_document
 
@@ -487,8 +493,6 @@ async def get_crawl(
 ):
     """A crawl job plus its pages with parent_url provenance."""
     from sqlalchemy import select as _select
-
-    from ..crawl_job import CrawlJob, CrawlPage, crawl_job_out, crawl_page_out
 
     job = await db.get(CrawlJob, job_id)
     if job is None or job.user_id != user.id:

@@ -162,6 +162,14 @@ class NotebookNote(Base):
     user_id: Mapped[str] = mapped_column(String(64), index=True)
     title: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text, default="")
+    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): provenance
+    # only, never dereferenced — no code reads these ids back (the note
+    # serializer echoes them; there is no jump-to-source endpoint and
+    # no per-message delete route). The note's content is a copy of the
+    # message, so when the source chat is deleted the note survives
+    # with its origin intact instead of being cleared: the ids record
+    # where the note came from, still true history after the chat is
+    # gone. Deliberately left in place on chat delete.
     source_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     source_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -190,6 +198,12 @@ class NotebookTransform(Base):
     name: Mapped[str] = mapped_column(String(200))
     prompt: Mapped[str] = mapped_column(Text, default="")
     output: Mapped[str] = mapped_column(Text, default="")
+    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): a
+    # historical record of the source ids the transform ran over,
+    # never re-read for execution (_context_entries uses the REQUEST's
+    # source_ids, not this stored list). When a source is deleted the
+    # ids stay as the transform's input record instead of being
+    # stripped; the output is a copy that survives the source.
     source_ids: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
@@ -220,6 +234,12 @@ class NotebookInsight(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
     user_id: Mapped[str] = mapped_column(String(64), index=True)
+    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): provenance
+    # only, never dereferenced — the serializer echoes it and
+    # save-as-note copies the content without touching it, so when
+    # the source is deleted the id stays as the insight's origin
+    # record instead of being nulled; the content is a copy that
+    # survives the source. No FK by design (see NotebookTransform).
     source_id: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
     transform_name: Mapped[str] = mapped_column(String(200), default="")
     content: Mapped[str] = mapped_column(Text, default="")
