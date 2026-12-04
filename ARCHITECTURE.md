@@ -686,21 +686,23 @@ The `_resolve_model()` function in `llm.py` handles all three formats; unknown I
 
 ### 7.5 Provider Key Management
 
-Users can link API keys entirely from the Settings UI — no `.env` editing required:
+Users can link API keys entirely from the Settings UI — no `.env` editing required. Keys are **per-account** (2026-12-04, SG-0094/SG-0147): the `provider_keys` table has a nullable `user_id` FK to `users.id` and a composite PK `(provider_id, user_id)`, so each account holds at most one key per provider. Resolution for a user is their own DB key first, then the operator env key as an explicit fallback, then no key. Rows with `user_id = NULL` are legacy (pre-scoping, unattributed — provenance does not exist and must not be guessed): they are **never resolved**, are listed as legacy presence only with no masked fragment, are deletable by any authenticated account, and are replaced by an owned row when an account re-enters the key (re-entry, not silent re-assignment; there is no claim flow for legacy keys). Key set/delete writes a `security_audit` row (`provider_key.set` / `provider_key.delete`, no key material).
 
-- **PUT** `/api/settings/providers/{id}/key` — Save a new key (stored in SQLite `provider_keys` table, encrypted with Fernet)
-- **DELETE** `/api/settings/providers/{id}/key` — Remove a saved key
-- **GET** `/api/settings/providers` — List all providers with masked key status
+- **PUT** `/api/settings/providers/{id}/key` — Save a new key for the signed-in account (stored in SQLite `provider_keys` table, encrypted with Fernet)
+- **DELETE** `/api/settings/providers/{id}/key` — Remove the signed-in account's key, or a legacy (ownerless) key
+- **GET** `/api/settings/providers` — List all providers with masked key status for the signed-in account (legacy rows show `legacy: true` with no masked fragment)
 
-The `resolve_api_key()` function checks database keys first (Fernet-encrypted `provider_keys` table), then falls back to `.env` values:
+The `resolve_api_key()` function checks the caller's own database key first (Fernet-encrypted `provider_keys` table), then falls back to `.env` values:
 
 ```python
-async def resolve_api_key(provider_id: str, db: AsyncSession) -> str | None:
-    db_keys = await get_db_keys(db)
+async def resolve_api_key(provider_id: str, db: AsyncSession, user_id: str | None = None) -> str | None:
+    db_keys = await get_db_keys(db, user_id=user_id)
     if provider_id in db_keys:
         return db_keys[provider_id]
     return get_static_env_key(provider_id)
 ```
+
+With no user context at all (background work with no account in scope), `get_db_keys` returns `{}` and only the env fallback applies — never another account's key and never a legacy row. On request paths the resolver falls back to the `tool_owner_id` context variable `bind_tool_owner` sets, so call sites that do not thread the user explicitly still resolve as the requesting account. The OAuth callback stores the user id from the verified state token on the `oauth:<name>` row, and the gateway status/config routes resolve through the same user-scoped resolver.
 
 ---
 
@@ -1217,10 +1219,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/notebooks/{id}/notes/{note_id}/expand` | Yes | Token-budgeted graph-expansion retrieval from a seed note (Deep-read merge) |
 | POST | `/api/notebooks/{id}/transforms` | Yes | Run a prompt over sources; stored as transform + note (Batch 4) |
 | GET | `/api/notebooks/{id}/transforms` | Yes | List notebook transforms (Batch 4) |
-| GET | `/api/settings/providers` | Yes | Provider key status |
-| PUT | `/api/settings/providers/{id}/key` | Yes | Save API key |
-| DELETE | `/api/settings/providers/{id}/key` | Yes | Remove API key |
-| GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider |
+| GET | `/api/settings/providers` | Yes | Provider key status for the signed-in account (legacy rows `legacy: true`, no masked fragment) |
+| PUT | `/api/settings/providers/{id}/key` | Yes | Save the signed-in account's API key (audited `provider_key.set`) |
+| DELETE | `/api/settings/providers/{id}/key` | Yes | Remove the signed-in account's key, or a legacy (ownerless) key (audited `provider_key.delete` when a row is deleted) |
+| GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider using the signed-in account's key (400 when none) |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
 | GET | `/api/knowledge/search` | Yes | Search visible saved memories, document filenames and conversation text |
 | GET | `/api/knowledge/memory/{memory_id}` | Yes | Preview a saved memory visible to the current account |
@@ -1256,10 +1258,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
 | POST | `/api/media/storyboard` | Yes | Scene plan -> still-image prompts; no video rendered (Batch 11) |
 | POST | `/api/image/mask` | Yes | PNG mask in/out with edge feathering; server never invents a mask (Batch 11) |
-| GET | `/api/connectors` | Yes | List OAuth connectors + status (Phase 5) |
+| GET | `/api/connectors` | Yes | List OAuth connectors + status for the signed-in account (Phase 5) |
 | GET | `/api/connectors/{name}/authorize` | Yes | OAuth authorize URL (Phase 5) |
-| GET | `/api/connectors/{name}/callback` | Yes | OAuth callback, token stored encrypted (Phase 5) |
-| DELETE | `/api/connectors/{name}` | Yes | Disconnect an OAuth connector (Phase 5) |
+| GET | `/api/connectors/{name}/callback` | Yes | OAuth callback, token stored encrypted under the signed-in account (Phase 5) |
+| DELETE | `/api/connectors/{name}` | Yes | Disconnect the signed-in account's OAuth connector (Phase 5) |
 | GET | `/api/security/allowlist` | Yes | List target allowlist (Batch 2) |
 | POST | `/api/security/allowlist` | Yes | Add allowlist target (Batch 2) |
 | DELETE | `/api/security/allowlist/{target_id}` | Yes | Remove allowlist target (Batch 2) |

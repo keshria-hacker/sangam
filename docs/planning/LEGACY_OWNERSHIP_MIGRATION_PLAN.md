@@ -40,7 +40,7 @@ owned project or chat; **unknown** = no owner and no inferable link
 | `design_projects` | `owner_id` nullable (`models.py:144`) | `created_at` | Direct; disk dirs with no row are ownerless with no record | Solved pattern — see §2 |
 | `chats` / `messages` | `Chat.owner_id` nullable (`models.py:89`); `Message` has none | `created_at` | Chat owner, or project owner | Legacy chats are deletable only by their effective owner — `DELETE /api/chats/{id}` is gated on effective owner since the 2026-12-04 delete split (`chats_routes.py:1036-1093`; see Phase 5 follow-up below) |
 | `project_files` / `project_documents` / `project_saved_replies` | None | None | Via `project_id` → `Project.user_id` | Link rows only; no timestamp for retention-by-age |
-| `provider_keys` | **None at all** (`models.py:268`) | `updated_at` only | None — one global key per provider | Out of migration scope (not user content) |
+| `provider_keys` | `user_id` nullable, FK to `users.id` (`models.py`, composite PK `(provider_id, user_id)` since the 2026-12-04 scoping split) | `updated_at` only | Direct; `user_id IS NULL` rows are legacy (pre-scoping, unattributed) | Per-account since the scoping split: own key → env key → no key; legacy rows are never resolved, listed legacy-only, deletable by any account, re-entered as owned (no claim flow) |
 | Saved memories | `user_id` in Chroma metadata (`memory/models.py:44-58`); SQL graph tables use plain `String(64)` with no FK | `created_at` / `first_seen` | Direct in metadata | Chroma store is a separate database, not inventoried here |
 
 Other ownerless tables found (no direct user content, recorded for
@@ -326,7 +326,8 @@ requirements stay Partially implemented): chat/project/memory
 exports still drop owner fields, so a re-imported legacy item
 becomes owned by the importer; `provider_keys` are still global;
 the single-owner-legacy decision (§5) is still open, pending
-Abhishek.
+Abhishek. (Both the exports leg and the `provider_keys` leg are
+now closed by the follow-up splits below.)
 
 Exports-owner-fields split (2026-12-04, SG-0094/SG-0147) — the
 exports leg above is now closed: chat and project exports carry
@@ -356,10 +357,43 @@ row, and gains an honest re-entry path: `POST /memory/import`
 owner fields (`Message` inherits the chat by design) and no
 re-linking of `file_ids`/media by id on chat import (severance
 stays severed — re-linking would re-introduce the RAG leg just
-closed). Remaining: `provider_keys` still global; the
-single-owner-legacy decision (§5, incl. the owner-only RAG
-variant and the non-nullable `user_id` schema decision for
-Artifact/Notebook legacy sources) still open, pending Abhishek.
+closed). Remaining: the single-owner-legacy decision (§5, incl. the
+owner-only RAG variant and the non-nullable `user_id` schema decision
+for Artifact/Notebook legacy sources) still open, pending Abhishek;
+`provider_keys` are now per-account (see the scoping split below).
+
+Provider-keys scoping split (2026-12-04, SG-0094/SG-0147) — the
+`provider_keys` leg above is now closed: `ProviderKey` gains a
+nullable `user_id` FK to `users.id` with composite PK
+`(provider_id, user_id)` (Alembic migration `a7b8c9d0e1f2`, plus a
+startup rebuild in `database.py` for pre-migration tables);
+resolution for a user is their own DB key → operator env key →
+no key, and legacy (NULL-owner) rows are NEVER resolved. Legacy
+rows are preserved, listed legacy-only with no masked fragment,
+deletable by any account, and re-PUT creates an owned row beside
+them (re-entry, not silent re-assignment); a claim flow for legacy
+keys was considered and rejected — no project/chat/file linkage
+exists to check a claim against, so any account could seize a key
+it never owned. CRUD takes the authenticated user; the OAuth
+callback stores the user id from the verified state token;
+disconnect deletes only the caller's row; gateway status/config
+resolve through the user-scoped resolver (fixing the direct-DB-read
+divergence); key set/delete writes a `security_audit` row
+(`provider_key.set` / `provider_key.delete`, no key material).
+`user_id` is threaded through `resolve_api_key` / `get_db_keys` /
+`list_linked_providers` at every call site that has one; call
+sites with no user context (background automations/pipelines,
+engineering pipeline, classroom, skills executor) resolve env-only
+via the `tool_owner_id` context variable. The inventory counts
+owned keys as known and legacy rows as unknown; legacy keys are
+never listed for removal in quarantine. Tests:
+`tests/test_provider_keys_scoping.py` (15 passed, 14 fail on the
+unmodified baseline). Remaining: the single-owner-legacy decision
+(§5, incl. the owner-only RAG variant and the non-nullable
+`user_id` schema decision for Artifact/Notebook legacy sources)
+still open, pending Abhishek; plus `NotebookSource` `kind="chat"`
+dangling rows, the quarantine-`remove` ownerless-upload case, and
+dangling `ProjectFile`/`Message.file_ids` links.
 
 RAG legacy-chunks split (2026-12-04, SG-0094/SG-0147) — the
 "RAG yes" leg above is now closed: all four RAG call sites
@@ -462,8 +496,17 @@ Before any Phase 2–5 run, on the production installation:
   first-class files to claim, or text-only index entries to leave
   ownerless? Phase 1 stops new ones; historic ones need a decision.
 - **`provider_keys`**: global keys with no owner — leave global, or
-  scope per account? Out of this migration's scope; decide
-  separately.
+  scope per account? **Decided in the provider-keys scoping split
+  (2026-12-04, SG-0094/SG-0147): scoped per account** — `user_id`
+  (nullable, FK to users) + composite PK `(provider_id, user_id)`;
+  resolution is own DB key → operator env key → no key; legacy
+  (NULL-owner) rows are never resolved, listed legacy-only with no
+  masked fragment, deletable by any account, and re-PUT creates an
+  owned row (re-entry, not silent re-assignment); no claim flow for
+  legacy keys (rejected: no project/chat/file linkage exists to check
+  a claim against); OAuth callback stores the user from the verified
+  state token; gateway resolves through the user-scoped resolver; key
+  set/delete is audited (`provider_key.set` / `provider_key.delete`).
 - **Retention periods**: no auto-delete exists for chats, media, or
   uploads today (only `POST /artifacts/retention/prune`, owner-
   scoped, explicit). Any retention period for unknown legacy rows
