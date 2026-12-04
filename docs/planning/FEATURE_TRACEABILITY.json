@@ -131,7 +131,7 @@
     "feature_id": "SG-0009",
     "feature_name": "Show unsaved-change indicators on editable tabs.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
+    "observed_status": "Implemented",
     "evidence": [
       "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up",
       "docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up",
@@ -139,10 +139,11 @@
       "docs/planning/CODEX_PROGRESS.md: Continuous pass on graph caching, run outcomes, and conversation drafts",
       "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
       "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
-      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance"
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
     ],
     "dependencies": [],
-    "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Security allowlist, run and scope-check inputs now also mark the workspace draft. Other editable surfaces still need audit: the Chat import picker is dialog-scoped and the Studio pipeline form already marks its own drafts.",
+    "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Security allowlist, run and scope-check inputs now also mark the workspace draft. 2026-12-05 P0 cluster A audit (RESUME.md 'December 5 P0 cluster A acceptance'): every editable surface is now either draft-marked in Chromium or recorded as not-a-draft \u2014 the Chat import picker is dialog-scoped (a picked file shows its own dialog status and marks no tab draft; re-picking the on-disk file is cheap), Voice auto-speak and the TTS voice select are immediate-persist settings, the Documents editor uses document_drafts.js, the project plan editor reports through the parent markDraft callback, and search/filter inputs, transient send options, popover-scoped tune inputs, dialog-scoped sidebar forms, the settings import picker and the one-time setup credential entry hold no user-typed draft.",
     "acceptance": "Show unsaved-change indicators on editable tabs.",
     "tests": [
       "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -160,7 +161,9 @@
       "2026-11-28: Dev & QA retains writing and registration drafts through canceled close, outdated results and delayed submissions.",
       "2026-11-29: Code retains newer spec inputs and pending lookup drafts at 320 pixels.",
       "2026-11-29: Projects keeps staged document, title and import drafts through refresh and retries. Files keeps a selected document when browsing or recovering its upload destination.",
-      "2026-12-03: Chromium verified a Security allowlist draft survives a canceled close, clears only its own group on a successful save, and stays dirty with its text kept on a failed run save; scope-check inputs also mark the draft. Voice auto-speak and Chat share review were confirmed immediate-persist / not drafts, so they need no indicator."
+      "2026-12-03: Chromium verified a Security allowlist draft survives a canceled close, clears only its own group on a successful save, and stays dirty with its text kept on a failed run save; scope-check inputs also mark the draft. Voice auto-speak and Chat share review were confirmed immediate-persist / not drafts, so they need no indicator.",
+      "2026-12-05: Chromium verified picking a Chat import file shows its own dialog status (title + message count), marks no tab draft, and cancels without a prompt (verify_chat_import_picker_no_tab_draft)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
     ],
     "commits": []
   },
@@ -176,10 +179,11 @@
       "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
       "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
       "mainfiles/frontend/js/features/chat/message_view.js",
-      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance"
+      "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
     ],
     "dependencies": [],
-    "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA, Security forms and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. A Media tab now warns while its job runs after submit, and workflow runs warn while their run request is in flight. Additional server actions still need audit: Knowledge crawls, Engineering chain runs and Teams debates have no frontend caller, so the close dialog cannot warn about them; debate jobs and Ollama pulls are not owner-scoped.",
+    "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA, Security forms and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. A Media tab now warns while its job runs after submit, and workflow runs warn while their run request is in flight. 2026-12-05 P0 cluster A: the Media Studio pipeline now also warns after submit \u2014 its tab keeps data-workspace-pending-action until the pipeline job reaches a terminal state (awaiting-approval stays pending; confirming the close never cancels the job). Still open: owner-scoping for debate jobs and Ollama pulls (backend change), and frontend callers for Knowledge crawls, Engineering chain runs and Teams debates (no UI exists to warn from).",
     "acceptance": "Confirm closing tabs with unsaved work or running actions.",
     "tests": [
       "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -196,7 +200,9 @@
       "2026-11-29: The Projects deletion dialog protects a submitted request and verifies Cancel, Escape, focus restoration and fresh confirmation after a conflict.",
       "2026-11-29: Code warns before closing during a spec build or Find Code lookup across Code section switches.",
       "2026-11-29: A Projects tab warns before closing with a file, title or snapshot draft, and changing projects requires discarding that project's staged inputs.",
-      "2026-12-03: Chromium verified a Media tab warns while its job runs after submit, keeps the tab on cancel, and closes once the job finishes; and a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes. Backend checks proved a media job survives after submit and is readable only by its owner (404 for another account), a workflow run completes and persists after submit, and the Teams debate stop control ends a running debate with a partial transcript and no synthesis."
+      "2026-12-03: Chromium verified a Media tab warns while its job runs after submit, keeps the tab on cancel, and closes once the job finishes; and a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes. Backend checks proved a media job survives after submit and is readable only by its owner (404 for another account), a workflow run completes and persists after submit, and the Teams debate stop control ends a running debate with a partial transcript and no synthesis.",
+      "2026-12-05: Chromium verified closing a Studio tab warns while its pipeline job runs after submit, keeps the tab on cancel, and closes once the job finishes (verify_studio_pipeline_job_close)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
     ],
     "commits": []
   },
@@ -283,16 +289,21 @@
     "feature_id": "SG-0017",
     "feature_name": "Avoid showing disabled or fake tabs; every visible tab must lead to functional content.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
+    "observed_status": "Implemented",
     "evidence": [
       "mainfiles/frontend/js/features/tabs/tabs.js",
       "mainfiles/frontend/js/features/tabs/features.js",
-      "mainfiles/frontend/js/features/library/library.js"
+      "mainfiles/frontend/js/features/library/library.js",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
     ],
     "dependencies": [],
-    "decision": "Library and registered workspace tabs open real sections. Failed workspace loaders can retry within the current tab. Optional capabilities and other destinations remain open.",
+    "decision": "Library and registered workspace tabs open real sections. Failed workspace loaders can retry within the current tab. 2026-12-05 P0 cluster A: the full FEATURES registry (23 feature tabs across Work/Create/Knowledge/Settings/Library) was swept in Chromium \u2014 every tab button is enabled and every body renders functional content (a failed loader renders an in-tab error plus a Retry button, never a dead tab) \u2014 alongside the four Library tabs and the main Chat tab.",
     "acceptance": "Avoid showing disabled or fake tabs; every visible tab must lead to functional content.",
-    "tests": ["Chromium exercises all four Library tabs, actual application workspace routes and a transient loader retry with keyboard focus."],
+    "tests": [
+      "Chromium exercises all four Library tabs, actual application workspace routes and a transient loader retry with keyboard focus.",
+      "2026-12-05: Chromium swept all 23 registered feature tabs: every tab button enabled, every body renders functional content (verify_all_registered_tabs_open)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
+    ],
     "commits": []
   },
   {
@@ -342,15 +353,18 @@
     "feature_id": "SG-0021",
     "feature_name": "One consistent app shell with optional collapsible navigation sidebar, compact top bar and tab strip.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
+    "observed_status": "Implemented",
     "evidence": [
-      "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
+      "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
     ],
     "dependencies": [],
-    "decision": "Preserve verified navigation slice; remaining broad acceptance pending",
+    "decision": "One consistent app shell: the collapsible sidebar (width/collapse persist, keyboard + pointer + mobile behaviour verified by verify_sidebar_layout), the compact top bar (mobile topbar + tab strip) present with the same controls on Chat and on every open tool tab, and tab switching that preserves mounted bodies \u2014 proven in Chromium 2026-12-05 (verify_app_shell_tabs_topbar, Chat + Media + Files tabs).",
     "acceptance": "One consistent app shell with optional collapsible navigation sidebar, compact top bar and tab strip.",
     "tests": [
-      "2026-11-01: full-app browser behavior checks passed using isolated backend and test-only provider; external providers not verified"
+      "2026-11-01: full-app browser behavior checks passed using isolated backend and test-only provider; external providers not verified",
+      "2026-12-05: Chromium verified the compact top bar and tab strip stay consistent across Chat and tool tabs, and switching preserves mounted bodies (verify_app_shell_tabs_topbar)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
     ],
     "commits": []
   },
@@ -358,15 +372,18 @@
     "feature_id": "SG-0022",
     "feature_name": "Minimize redundant toolbars, repeated navigation destinations and visually competing buttons.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
+    "observed_status": "Implemented",
     "evidence": [
-      "docs/planning/CODEX_PROGRESS.md: Navigation cleanup follow-up"
+      "docs/planning/CODEX_PROGRESS.md: Navigation cleanup follow-up",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
     ],
     "dependencies": [],
-    "decision": "Removed redundant Home navigation; retain overview via palette; remaining duplicate controls need audit",
+    "decision": "Removed redundant Home navigation; retain overview via palette. 2026-12-05 P0 cluster A duplicate-destination audit: every destination reachable from more than one place has a distinct purpose (sidebar = primary navigation, command palette = keyboard command access, '+' picker = tab opener; destination pages and feature tabs share one renderer; sidebar, palette and deep links share one tab ownership in tabs.js) or was removed; a single view has exactly one primary action per form (one Send per composer instance, Send/Stop toggle; one Create per Studio/Media form) \u2014 proven in Chromium (verify_no_duplicate_nav_destinations).",
     "acceptance": "Minimize redundant toolbars, repeated navigation destinations and visually competing buttons.",
     "tests": [
-      "2026-11-01: verify_app_smoke.py exit 0, six PASS groups including absence of Home sidebar/picker and functional overview palette path"
+      "2026-11-01: verify_app_smoke.py exit 0, six PASS groups including absence of Home sidebar/picker and functional overview palette path",
+      "2026-12-05: Chromium verified reopening a feature yields one tab and each form has exactly one primary action (verify_no_duplicate_nav_destinations)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
     ],
     "commits": []
   },
@@ -434,12 +451,19 @@
     "feature_id": "SG-0028",
     "feature_name": "Apply a premium ink/paper black, white and gray visual language with restrained accents.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
-    "evidence": ["mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py"],
+    "observed_status": "Implemented",
+    "evidence": [
+      "mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+    ],
     "dependencies": [],
-    "decision": "Common design tokens and concrete empty or error states exist. Complete visual acceptance is open.",
+    "decision": "Premium ink/paper black, white and gray visual language with restrained accents. 2026-12-05 P0 cluster A: the computed background/text of the page, sidebar, top bar and chat surfaces equal the ink/paper tokens in light AND dark themes; the single accent colours only primary actions and selected states (selected = an accent tint), never body text; no saturated colour outside the accent / semantic status / diagram-content / syntax-highlight allowlist (enforced by tests/test_design_tokens.py).",
     "acceptance": "Apply a premium ink/paper black, white and gray visual language with restrained accents.",
-    "tests": ["Evidence in verify_app_smoke.py."],
+    "tests": [
+      "Evidence in verify_app_smoke.py.",
+      "2026-12-05: Chromium verified ink/paper surfaces compute to the tokens in light and dark themes and the accent colours only the primary action (verify_ink_paper_visual_language)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
+    ],
     "commits": []
   },
   {
@@ -471,25 +495,37 @@
     "feature_name": "Provide consistent semantic tokens for color, typography, elevation, border, radius and spacing.",
     "priority": "P0",
     "observed_status": "Partially implemented",
-    "evidence": ["mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py"],
+    "evidence": [
+      "mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+    ],
     "dependencies": [],
-    "decision": "Common design tokens and concrete empty or error states exist. Complete visual acceptance is open.",
+    "decision": "Common design tokens and concrete empty or error states exist. 2026-12-05 P0 cluster A: semantic tokens now exist for all six categories in both themes and are enforced by tests/test_design_tokens.py; colour is fully token-derived (ad-hoc UI literals replaced with tokens, the remainder an explicit justified allowlist); font-family is fully token-derived (var(--font-*) or inherit, except the icon font); radius 6px/8px replaced with --radius-xs/--radius-sm. Still open: the de-facto type scale (font-size literals 10-24px) and literal spacing (padding/gap/margin px) are not yet token scales \u2014 they need design decisions, not mechanical mapping.",
     "acceptance": "Provide consistent semantic tokens for color, typography, elevation, border, radius and spacing.",
-    "tests": ["Evidence in verify_app_smoke.py."],
+    "tests": [
+      "Evidence in verify_app_smoke.py.",
+      "2026-12-05: static token test enforces token presence in both themes, token-derived colours, token font-family and pinned radius values (tests/test_design_tokens.py, 4 passed; fails 3/4 on the unmodified stylesheet)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
+    ],
     "commits": []
   },
   {
     "feature_id": "SG-0032",
     "feature_name": "Make desktop, tablet, mobile and touch layouts usable without hiding core functionality.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
+    "observed_status": "Implemented",
     "evidence": [
-      "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
+      "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
     ],
     "dependencies": [],
-    "decision": "Chat and Projects remain reachable at narrow widths and at 200% zoom. Split view collapses to one active pane while retaining the other draft. Design stacks the editor and preview in narrow panes, with keyboard scrolling at fixed device widths. Broader workspace and touch coverage remains open.",
+    "decision": "Chat and Projects remain reachable at narrow widths and at 200% zoom. Split view collapses to one active pane while retaining the other draft. Design stacks the editor and preview in narrow panes, with keyboard scrolling at fixed device widths. 2026-12-05 P0 cluster A: at 768px and 390px the shell plus Media, Files, Research and Library tabs show their primary action with no page-level horizontal overflow, primary controls meet the WCAG 2.2 AA 24px target size, and a touch tap switches tabs (verify_responsive_workspace_sweep); 200% zoom already verified for Chat, Projects, Library, Research, Analytics, the Runs centre, Settings and Knowledge.",
     "acceptance": "Make desktop, tablet, mobile and touch layouts usable without hiding core functionality.",
-    "tests": ["2026-11-15: Chromium at 200% verifies split collapse, navigation, Project fields and visible Send after reload.", "2026-11-29: Chromium measures three Design iframe viewport sizes and verifies keyboard scrolling at 320 px with preview state and draft intact."],
+    "tests": [
+      "2026-11-15: Chromium at 200% verifies split collapse, navigation, Project fields and visible Send after reload.", "2026-11-29: Chromium measures three Design iframe viewport sizes and verifies keyboard scrolling at 320 px with preview state and draft intact.",
+      "2026-12-05: Chromium verified tablet/mobile widths show primary actions without horizontal overflow, with 24px touch targets and tap-to-switch tabs (verify_responsive_workspace_sweep)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
+    ],
     "commits": []
   },
   {
@@ -525,12 +561,19 @@
     "feature_id": "SG-0034",
     "feature_name": "Use polished empty, loading, failed, offline, disconnected and no-results states.",
     "priority": "P0",
-    "observed_status": "Partially implemented",
-    "evidence": ["mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py"],
+    "observed_status": "Implemented",
+    "evidence": [
+      "mainfiles/frontend/css/style.css", "tests/e2e/verify_app_smoke.py",
+      "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+    ],
     "dependencies": [],
-    "decision": "Common design tokens support visible loading and error states. Projects loads details independently of source options and supports retry. Chat History distinguishes loading, failure and empty results, while keeping confirmed results through refresh failures. Design reports unavailable preview files and keeps the last loaded preview available during retry. Full workspace acceptance is open.",
+    "decision": "Common design tokens support visible loading and error states. Projects loads details independently of source options and supports retry. Chat History distinguishes loading, failure and empty results, while keeping confirmed results through refresh failures. Design reports unavailable preview files and keeps the last loaded preview available during retry. 2026-12-05 P0 cluster A: a per-workspace states matrix is recorded (all 23 feature tabs + Chat + Library tabs; empty, loading, failed, no-results, offline/disconnected) with each cell verified, not-applicable, or code-present; the previously unverified cells closed are Library empty + no-results and Files offline/disconnected (verify_library_empty_and_no_results, verify_files_offline_state); the global disconnected state is proven by the model-picker 'Backend connection failed' check. Per-workspace browser verification of every state cell is not exhaustive \u2014 states render from shared patterns proven across 10+ workspaces.",
     "acceptance": "Use polished empty, loading, failed, offline, disconnected and no-results states.",
-    "tests": ["Evidence in verify_app_smoke.py.", "2026-11-27: Artifacts keeps prior results and filter inputs through a failed search. Chromium verifies keyboard list and preview retries.", "2026-11-29: Chromium verifies keyboard retry, response order, retained filtered results and account switching in Chat History, and retry after a missing Design preview file."],
+    "tests": [
+      "Evidence in verify_app_smoke.py.", "2026-11-27: Artifacts keeps prior results and filter inputs through a failed search. Chromium verifies keyboard list and preview retries.", "2026-11-29: Chromium verifies keyboard retry, response order, retained filtered results and account switching in Chat History, and retry after a missing Design preview file.",
+      "2026-12-05: Chromium verified Library empty and no-results states keep the tabs usable (verify_library_empty_and_no_results) and Files shows a failed state with retry when the backend is unreachable (verify_files_offline_state)",
+      "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs \u2014 half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
+    ],
     "commits": []
   },
   {

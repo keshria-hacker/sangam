@@ -99,6 +99,7 @@
 - A security browser run can now download authorized files: every navigate and download address is checked against the allowlist before anything runs, downloads are saved server-side under the run (25 MB per file, documents/images/audio only — no executables, scripts, or archives), and saved files are listed and served only to the account that owns the run.
 - While a security browser run is in flight, the Runs centre shows a live badge and the latest browser screenshot, refreshed by its normal poll. The live view shows only that a browser run is running, which mode it is in, and screenshots as they appear — never the page text, typed text, or current address. Screenshots are visible only to the account that owns the run.
 - A Media tab announces when a job succeeds, fails, or awaits approval, naming the job and its kind in both the status region and a toast, and a list refresh keeps keyboard focus on the same job.
+- A Media Studio tab warns before closing while a pipeline job runs after submit, and keeps the warning until the job succeeds, fails, or waits for approval; confirming the close leaves the server-side job running. Setup cards and the workflow canvas now follow the dark theme instead of rendering white.
 
 - Artifacts and Activity keep the previous artifact results if a search or refresh fails. Their artifact lists and previews can retry by keyboard.
 - Activity confirms bulk pruning and named artifact deletion. A failed prune keeps the open preview, and closing during a submitted delete warns that the request can continue.
