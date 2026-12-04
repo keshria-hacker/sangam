@@ -358,8 +358,10 @@ Residual splits, deliberately out of this slice (the
 requirements stay Partially implemented): chat/project/memory
 exports still drop owner fields, so a re-imported legacy item
 becomes owned by the importer; `provider_keys` are still global;
-the single-owner-legacy decision (§5) is still open, pending
-Abhishek. (Both the exports leg and the `provider_keys` leg are
+the single-owner-legacy decision (§5) — decided 2026-12-04 (see §5):
+single-owner as the target direction, owner-or-linked RAG kept,
+legacy Artifact/Notebook sources keep being dropped on import.
+(Both the exports leg and the `provider_keys` leg are
 now closed by the follow-up splits below.)
 
 Exports-owner-fields split (2026-12-04, SG-0094/SG-0147) — the
@@ -378,8 +380,11 @@ v2 sources carry legacy flags — a legacy `UploadedFile` excerpt
 restores ownerless (nullable `owner_id`), while a legacy
 Artifact / NotebookNote / NotebookSource is dropped with a warning
 count and a `project.import` audit row (their `user_id` columns
-are non-nullable, so ownerless restore needs a schema decision —
-recorded as needing Abhishek's decision). Memory export no
+are non-nullable, so ownerless restore would need a schema decision —
+decided 2026-12-04 (see §5): keep dropping, no migration — the
+exporter never produces a legacy document/note/webpage, and
+notebooks/artifacts have no legacy-allowance, so an ownerless
+restore would be an invisible orphan). Memory export no
 longer includes legacy (`user_id=""`) rows for any account
 (list/read paths untouched), carries the opaque `user_id` per
 row, and gains an honest re-entry path: `POST /memory/import`
@@ -390,9 +395,10 @@ row, and gains an honest re-entry path: `POST /memory/import`
 owner fields (`Message` inherits the chat by design) and no
 re-linking of `file_ids`/media by id on chat import (severance
 stays severed — re-linking would re-introduce the RAG leg just
-closed). Remaining: the single-owner-legacy decision (§5, incl. the
-owner-only RAG variant and the non-nullable `user_id` schema decision
-for Artifact/Notebook legacy sources) still open, pending Abhishek;
+closed). Remaining: the single-owner-legacy decision (§5) — decided
+2026-12-04 (see §5): single-owner as the target direction,
+owner-or-linked RAG kept, legacy Artifact/Notebook sources keep
+being dropped on import;
 `provider_keys` are now per-account (see the scoping split below).
 
 Provider-keys scoping split (2026-12-04, SG-0094/SG-0147) — the
@@ -422,9 +428,9 @@ owned keys as known and legacy rows as unknown; legacy keys are
 never listed for removal in quarantine. Tests:
 `tests/test_provider_keys_scoping.py` (15 passed, 14 fail on the
 unmodified baseline). Remaining: the single-owner-legacy decision
-(§5, incl. the owner-only RAG variant and the non-nullable
-`user_id` schema decision for Artifact/Notebook legacy sources)
-still open, pending Abhishek. (The quarantine-`remove`
+(§5) — decided 2026-12-04 (see §5): single-owner as the target
+direction, owner-or-linked RAG kept, legacy Artifact/Notebook
+sources keep being dropped on import. (The quarantine-`remove`
 ownerless-upload case and the dangling `ProjectFile` /
 `Message.file_ids` links are now closed by the 2026-12-04 splits
 below.)
@@ -464,8 +470,9 @@ to express project/chat linkage); no index rebuild, no backfill,
 no chunk/file deletion. The stricter owner-only variant (no
 legacy file in RAG at all) was explicitly NOT adopted — it would
 cut RAG for legacy files a user legitimately uses via their own
-project or a chat they can see — and that is the still-open
-single-owner-legacy decision (§5). Tests:
+project or a chat they can see — and keeping owner-or-linked is
+the decided final RAG rule (single-owner-legacy decision, §5,
+decided 2026-12-04). Tests:
 `tests/test_legacy_rag_retrieval.py` (10 passed, 9 of them fail
 on the reverted implementation).
 
@@ -693,22 +700,133 @@ Before any Phase 2–5 run, on the production installation:
    deletion, if ever approved, is a separate reviewed action with
    its own backup.
 
-## 5. Open decisions (need Abhishek, not code)
+## 5. Decided (2026-12-04, by delegation — see the single-owner entry below)
 
-- **Single-owner legacy?** A legacy file used by several accounts
-  (e.g. a legacy chat's generated media, a legacy upload used as
-  RAG context by many chats) cannot be owned by one of them without
-  taking it from the others. Default in this plan: it stays legacy
-  until every referencing account agrees, or until a shared-
-  ownership model is decided. Do not guess. The RAG leg applies
-  the owner-or-linked rule (2026-12-04) rather than the stricter
-  owner-only variant — no legacy file in RAG at all — which would
-  cut retrieval for legacy files a user legitimately uses via
-  their own project or a chat they can see; whether to adopt
-  owner-only RAG is part of this open decision, pending Abhishek.
-- **URL-ingested placeholders** (`stored_path=""`): are they
-  first-class files to claim, or text-only index entries to leave
-  ownerless? Phase 1 stops new ones; historic ones need a decision.
+The open decisions in this section are now decided. The section
+heading keeps its original wording so older references still land
+here; each entry is marked DECIDED with its reasoning.
+
+- **Single-owner legacy? DECIDED 2026-12-04 (SG-0094/SG-0147, by
+  delegation — Abhishek: "do it which is correct and good and best
+  for sangam and the requirement, don't ask me next"). The end state
+  is single-owner as the TARGET DIRECTION, not a deadline: every
+  legacy row ends up owned by exactly one account via the existing
+  claim (Phase 2) / auto-adoption (Phase 3) / quarantine-removal
+  (Phase 4) paths, and every category now has a claim path (files,
+  media sidecars, chat-generated media, chats, designs, memory) —
+  except the enumerated permanent exceptions below, for which
+  ownerless-forever is the accepted steady state, not a failure.
+  Unclaimed-but-claimable rows stay legacy-readable under the
+  legacy-allowance indefinitely: no forced deadline, no
+  auto-adoption of unknown rows, no bulk backfill, no guessed
+  owners, no admin role, no silent re-owning (reading a legacy row
+  never claims it — pinned by
+  `tests/test_legacy_single_owner_end_state.py`). Reasoning: the
+  whole plan's direction is inventory → claim → adoption →
+  quarantine → enforcement, and every category now has a claim
+  path; leaving rows permanently ownerless by default would keep
+  them readable via visibility but un-deletable by anyone and
+  un-exportable cleanly, which is exactly the cost the plan was
+  written to retire. The exceptions are where single ownership is
+  impossible or meaningless, and forcing it there would take
+  something from another account or invent data:
+  (1) ambiguous multi-owner `chat_generated_media` blobs
+  (referenced by chats of different owners) — owning it for one
+  account takes it from the others; claim is refused and the blob
+  stays legacy (Phase 2 test
+  `test_multi_owner_blob_stays_legacy`);
+  (2) legacy `provider_keys` rows — no project/chat/file linkage
+  exists to check a claim against, so any account could seize a
+  key it never owned; legacy rows are never resolved, are
+  deletable by any account, and re-PUT creates an owned row
+  (provider-keys scoping split, decided);
+  (3) record-less disk artefacts (orphan design dirs, disk files
+  with no DB row) — no row to own and no retention clock; listed,
+  never eligible, never removable (no clock invented);
+  (4) Chroma orphan chunks after quarantine remove — inert,
+  retrieval selects via SQL first.
+  Notebook/Artifact/NotebookSource/NotebookNote rows need no claim
+  path: their `user_id` columns are non-nullable and always set to
+  the creator at creation, so no legacy row of those kinds can
+  exist via production code (see the Artifact/Notebook decision
+  below). The remaining deliberate residuals are unchanged:
+  other accounts' `kind="chat"` sources surviving an HTTP chat
+  delete (their rows are owned by their adder — deleting them
+  would be cross-account deletion without a gate), disk files
+  with no record having no retention clock, Chroma orphan chunks
+  (inert), and the other out-of-scope dangling references
+  (`CrawlPage.file_id`, workflow-JSON `file_ids`,
+  `NotebookNote`/`Insight`/`Transform` stale pointers).
+- **RAG variant: DECIDED 2026-12-04 — keep owner-or-linked, do NOT
+  adopt owner-only.** The RAG leg keeps the rule in
+  `backend/rag_visibility.py`: a file's chunks are retrievable by
+  user U iff `owner_id == U`, or (`owner_id IS NULL` AND the file
+  is linked to U via one of their projects or referenced in
+  `Message.file_ids` of a chat visible to U). Reasoning: owner-only
+  would cut RAG for legacy files a user legitimately uses via
+  their own project or a chat they can see — the exact legitimate
+  uses the migration preserves everywhere else (legacy-allowance
+  for list/preview; project/chat linkage is the same inference
+  chain adoption uses). The link is a positive, auditable
+  relationship the user already has, not mere visibility; and
+  under the single-owner decision above, unclaimed rows stay
+  usable until claimed, so RAG must not require claiming first —
+  a user who can see a legacy file in their own project and could
+  claim it in one click getting zero RAG from it until they claim
+  would be a pointless cliff. The rule stays strict where it
+  matters: an unlinked legacy file returns no chunks, another
+  account's file returns nothing, the global sweep filters before
+  the limit. Pinned by `tests/test_legacy_rag_retrieval.py`
+  (project-link and chat-link legs return chunks; unlinked returns
+  nothing) and recorded as the final decision in the module
+  docstring.
+- **Artifact/Notebook non-nullable `user_id` schema: DECIDED
+  2026-12-04 — keep dropping legacy Artifact / NotebookNote /
+  NotebookSource rows on project import; NO migration, NO
+  nullable `user_id`.** Reasoning, verified against the code
+  before deciding: (1) Sangam's own exporter never produces a
+  legacy document/note/webpage — the v2 export queries return
+  only the exporter's own rows (`Artifact.user_id == exporter`,
+  `NotebookNote.user_id == exporter AND Notebook.user_id ==
+  exporter`, `NotebookSource.user_id == exporter`) and the export
+  code sets `row["legacy"] = False` for those kinds with an
+  explicit comment — so a `legacy: true` document/note/webpage in
+  an import can only come from a hand-edited or foreign snapshot,
+  and the drop branch is a defensive guard for untrusted input,
+  not a live data-loss path; (2) restoring ownerless would create
+  rows no account can ever reach — notebooks/artifacts have NO
+  legacy-allowance anywhere, every gate is strict `user_id ==
+  caller` (`_get_notebook` / `_get_source` / `_get_note` 404 on
+  mismatch including NULL, list queries filter `user_id ==
+  user.id`, project source queries filter the same) — ownerless
+  rows would be invisible orphans, strictly worse than an honest,
+  counted, audited drop; (3) making them restorable would need
+  nullable `user_id` on six tables (Notebook, NotebookSource,
+  NotebookNote, Artifact, plus Transform/SavedTransform/Insight
+  for consistency), legacy-allowance gates across
+  `notebooks_routes`, `artifacts_routes` and the project source
+  queries, AND new claim endpoints for notebooks/artifacts (none
+  exist) — a large new ownership surface for content whose text
+  the importer already keeps (the export file itself, and the
+  files leg restores legacy excerpts ownerless and claimable);
+  (4) the alternative — restore importer-owned — would silently
+  steal them, already rejected in the exports batch. The drop
+  stays honest: counted per kind in `dropped_sources` in the
+  import response and in the `project.import` audit row, and it
+  leaves no empty container behind (a dropped note/webpage
+  creates no Notebook row — pinned by
+  `tests/test_legacy_single_owner_end_state.py`, which also pins
+  the export-side proof that documents/notes/webpages are never
+  legacy in an export this code produces). The
+  `_restore_project_sources` docstring records this as the final
+  decision. No Alembic migration is written for this batch; the
+  pre-existing duplicate revision `d4e5f6a7b8c9` is untouched.
+- **URL-ingested placeholders** (`stored_path=""`): DECIDED
+  2026-12-04 as part of the single-owner decision — historic
+  placeholders are first-class claimable files, not text-only
+  index entries to leave ownerless. Phase 1 stops new ones; the
+  Phase 2 file-claim tests already prove a placeholder row is
+  claimed and deleted by its claimer. No code change.
 - **`provider_keys`**: global keys with no owner — leave global, or
   scope per account? **Decided in the provider-keys scoping split
   (2026-12-04, SG-0094/SG-0147): scoped per account** — `user_id`
