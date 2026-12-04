@@ -120,7 +120,12 @@ export function renderLibrary(bodyEl) {
     state.activeTab = section;
     tabs.panel(section).append(content);
     renderTab(bodyEl, state);
-  });
+  }, { activation: 'automatic' }); // SG-0033 decision 2026-12-04: Library panels
+  // render synchronously from already-fetched state (Prompts are static), so
+  // arrow keys activate as well as move focus — the APG recommendation for
+  // instantly-switching panels. The other wireSectionTabs tablists stay
+  // manual: their panels mount asynchronously, and Create can confirm a
+  // discard when leaving a dirty document.
   tabs.panel(state.activeTab).append(content);
   return loadExtensions(bodyEl, state);
 }
