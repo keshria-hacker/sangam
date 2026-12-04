@@ -352,6 +352,7 @@ async def _run_node(
 
         from .models import UploadedFile
         from .rag import retrieve_hybrid_chunks
+        from .rag_visibility import rag_visible_file_ids
 
         query = render_template(config.get("query", ""), run_input, node_outputs)
         file_ids = config.get("file_ids") or []
@@ -359,9 +360,7 @@ async def _run_node(
             return []
         if db is None:
             raise WorkflowError("retrieve node needs a database session")
-        visible_ids = list(await db.scalars(select(UploadedFile.id).where(
-            UploadedFile.id.in_(file_ids), UploadedFile.visible_to(user_id),
-        )))
+        visible_ids = await rag_visible_file_ids(db, user_id, file_ids)
         chunks = retrieve_hybrid_chunks(query, visible_ids, top_k=int(config.get("top_k", 5))) if visible_ids else []
         return [c.get("citation", {}) for c in chunks]
     if ntype == "memory_save":

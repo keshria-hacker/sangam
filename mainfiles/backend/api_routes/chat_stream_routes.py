@@ -33,6 +33,7 @@ from ..models import (
 )
 from ..rag import TOP_K as RAG_TOP_K
 from ..rag import retrieve_relevant_chunks
+from ..rag_visibility import rag_visible_to
 from ..response_events import (
     ResponseEventBuilder,
     ResponseEventType,
@@ -541,7 +542,7 @@ async def chat_stream(  # noqa: PLR0912
         ))[:10]
     if effective_file_ids:
         result = await db.execute(select(UploadedFile).where(
-            UploadedFile.id.in_(effective_file_ids), UploadedFile.visible_to(current_user.id),
+            UploadedFile.id.in_(effective_file_ids), rag_visible_to(current_user.id),
         ))
         files = result.scalars().all()
         if files and messages:

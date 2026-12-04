@@ -194,10 +194,16 @@ async def retrieve_knowledge(
     the response, and every citation carries its grade.
     """
     from ..rag import retrieve_hybrid_chunks
+    from ..rag_visibility import rag_visible_file_ids
 
     ids = [f.strip() for f in file_ids.split(",") if f.strip()]
-    visible_files = select(UserFile.id).where(UserFile.visible_to(user.id))
-    ids = list(await db.scalars(visible_files.where(UserFile.id.in_(ids)) if ids else visible_files.limit(200)))
+    # RAG-only visibility (SG-0094/SG-0147): legacy files retrievable
+    # only when owned by the caller or linked to them via a project
+    # or a visible chat — never the bare visible_to sweep. The
+    # filter runs before the limit so legacy rows cannot crowd
+    # owned ones out of the global sweep.
+    ids = list(await rag_visible_file_ids(
+        db, user.id, ids or None, limit=None if ids else 200))
     results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
     grade, top_score = grade_results(results, threshold=grade_threshold)
     if llm_grade and results:

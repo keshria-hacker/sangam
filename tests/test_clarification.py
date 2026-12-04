@@ -3165,14 +3165,22 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
 @pytest.mark.asyncio
 async def test_document_followup_reuses_only_same_provider_and_conversation(auth_client, monkeypatch):
     from backend import llm
-    from backend.models import UploadedFile
+    from backend.models import UploadedFile, User
     from backend.providers.base import ModelInfo
     from backend.response_events import ResponseEventBuilder
+    from sqlalchemy import select
 
     file_id = "000000000092"
     async with AsyncSessionLocal() as db:
+        # RAG-only visibility (SG-0094/SG-0147): the chat-stream
+        # fallback only stuffs files the caller owns or is linked
+        # to, so the fixture file is owned by the test account —
+        # an unlinked legacy row would return no chunks and no
+        # extracted-text fallback.
+        tester = await db.scalar(select(User).where(User.username == "tester"))
         db.add(UploadedFile(id=file_id, filename="private.txt", stored_path="unused",
-                            extension="txt", size_bytes=17, extracted_text="Specific document fact"))
+                            extension="txt", size_bytes=17, extracted_text="Specific document fact",
+                            owner_id=tester.id))
         await db.commit()
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *args, **kw: [])
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda model:
@@ -3209,17 +3217,26 @@ async def test_document_followup_reuses_only_same_provider_and_conversation(auth
 @pytest.mark.asyncio
 async def test_overlapping_replies_keep_their_own_prompt_sources(auth_client, monkeypatch):
     from backend import llm, websearch
-    from backend.models import UploadedFile
+    from backend.models import UploadedFile, User
     from backend.providers.base import ModelInfo
     from backend.response_events import ResponseEventBuilder, ResponseEventType
+    from sqlalchemy import select
 
     first_file, second_file = "000000000099", "000000000100"
     async with AsyncSessionLocal() as db:
+        # RAG-only visibility (SG-0094/SG-0147): the chat-stream
+        # fallback only stuffs files the caller owns or is linked
+        # to — see test_document_followup_reuses_only_same_provider_
+        # and_conversation above — so both fixture files are owned
+        # by the test account.
+        tester = await db.scalar(select(User).where(User.username == "tester"))
         db.add_all([
             UploadedFile(id=first_file, filename="first.txt", stored_path="unused",
-                         extension="txt", extracted_text="First document evidence"),
+                         extension="txt", extracted_text="First document evidence",
+                         owner_id=tester.id),
             UploadedFile(id=second_file, filename="second.txt", stored_path="unused",
-                         extension="txt", extracted_text="Second document evidence"),
+                         extension="txt", extracted_text="Second document evidence",
+                         owner_id=tester.id),
         ])
         await db.commit()
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *a, **k: [])

@@ -69,6 +69,7 @@ from ..note_graph import (
     index_note_rows,
     rename_note_propagate,
 )
+from ..rag_visibility import rag_visible_to
 from .common import router, visible_chat_scope
 
 __all__ = [
@@ -319,7 +320,7 @@ async def _full_source_text(
         unavailable = ("No retrievable text for this file source." if source.kind == "file"
                        else "URL source was ingested but its document is unavailable.")
         row = await db.scalar(select(UploadedFile).where(
-            UploadedFile.id == file_id, UploadedFile.visible_to(source.user_id),
+            UploadedFile.id == file_id, rag_visible_to(source.user_id),
         ))
         if row is None:
             return None, unavailable
