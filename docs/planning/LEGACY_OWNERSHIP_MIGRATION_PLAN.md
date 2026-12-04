@@ -33,7 +33,7 @@ owned project or chat; **unknown** = no owner and no inferable link
 |---|---|---|---|---|
 | `uploaded_files` (original files) | `owner_id` nullable (`models.py:252`) | `created_at` | Direct; or via `project_files` → project owner | Legacy rows are listable/previewable by everyone, downloadable/deletable by no one; no claim route |
 | `uploaded_files` URL-ingested rows | `owner_id` never set (`knowledge_routes.py:320-330, 447-452`; `notebooks_routes.py:394-400`), `stored_path=""` | `created_at` | None — indistinguishable from pre-ownership legacy rows | New ownerless rows are still created today |
-| `Message.file_ids` (chat doc attachments) | None (comma-separated string, `models.py:177`) | via `Message.created_at` | Via `UploadedFile` / chat scope | Three gates disagree for legacy (preview yes / download no / RAG yes) |
+| `Message.file_ids` (chat doc attachments) | None (comma-separated string, `models.py:177`) | via `Message.created_at` | Via `UploadedFile` / chat scope | Three gates disagreed for legacy (preview yes / download no / RAG yes); the RAG leg is now closed (2026-12-04, owner-or-linked rule in `backend/rag_visibility.py`) — RAG returns chunks only to the owner or a linked account |
 | `uploads/media/` sidecars | `owner_id` optional in sidecar JSON (`media_routes.py:86-89`) | `created_at` in sidecar | Sidecar, or `Message.media_json` → chat | No list/delete route; a lost sidecar makes bytes unservable |
 | `chat_generated_media` | **None** | **None** | Only via `chat_media_references` → `Message` → `Chat` | Unattributable and undatable from the row alone; binary blob in SQLite; referenced by multiple chats after branching it is ambiguous |
 | `media_jobs` | `user_id` non-nullable (`models.py:555`) | `created_at`/`updated_at` | Direct | No legacy rows possible by schema; no DELETE route |
@@ -322,13 +322,45 @@ owner). The first full isolated run caught the last of these
 green.
 
 Residual splits, deliberately out of this slice (the
-requirements stay Partially implemented): RAG retrieval still
-returns legacy file chunks to any account (the "RAG yes" leg of
-the `Message.file_ids` split); chat/project/memory exports still
-drop owner fields, so a re-imported legacy item becomes owned by
-the importer; `provider_keys` are still global; the
-single-owner-legacy decision (§5) is still open, pending
+requirements stay Partially implemented): chat/project/memory
+exports still drop owner fields, so a re-imported legacy item
+becomes owned by the importer; `provider_keys` are still global;
+the single-owner-legacy decision (§5) is still open, pending
 Abhishek.
+
+RAG legacy-chunks split (2026-12-04, SG-0094/SG-0147) — the
+"RAG yes" leg above is now closed: all four RAG call sites
+(`GET /knowledge/retrieve`, chat streaming, notebook retrieve,
+workflow retrieve node) select files through the shared RAG-only
+rule in `backend/rag_visibility.py` (`rag_visible_to` /
+`rag_visible_file_ids`): a file's chunks are retrievable by user
+U iff `owner_id == U`, OR (`owner_id IS NULL` AND the file is
+linked to U via one of their projects — `EXISTS project_files
+JOIN projects ON p.user_id = U` — OR referenced in
+`Message.file_ids` of a chat visible to U — `EXISTS messages
+JOIN chats`, chat in `visible_chat_scope(U)`). A legacy file
+with no link to U returns no chunks in RAG even though it stays
+listable/previewable (the Phase 5 legacy-allowance); a legacy
+file in U's own project or attached in a chat U can see returns
+chunks; a file owned by another account returns nothing; a file
+owned by U returns chunks, unchanged. `deletion_pending` rows
+are excluded, same as `visible_to`. The filter runs BEFORE the
+`limit(200)` at `/knowledge/retrieve` so legacy rows cannot
+crowd owned ones out of the global sweep. The `Message.file_ids`
+match is delimiter-based (`instr(',' || file_ids || ',',
+',' || file_id || ',') > 0`), never a bare `LIKE '%id%'`.
+Filtering the selection also closes the chat-stream and notebook
+extracted-text fallbacks, which operate on the same
+already-selected file objects. No owner metadata was added to
+Chroma (re-indexing, dual-write on claim/adopt, and still unable
+to express project/chat linkage); no index rebuild, no backfill,
+no chunk/file deletion. The stricter owner-only variant (no
+legacy file in RAG at all) was explicitly NOT adopted — it would
+cut RAG for legacy files a user legitimately uses via their own
+project or a chat they can see — and that is the still-open
+single-owner-legacy decision (§5). Tests:
+`tests/test_legacy_rag_retrieval.py` (10 passed, 9 of them fail
+on the reverted implementation).
 
 Legacy-chat delete split (2026-12-04, SG-0094/SG-0147) — the
 first residual above is now closed: `DELETE /api/chats/{id}`
@@ -387,7 +419,12 @@ Before any Phase 2–5 run, on the production installation:
   RAG context by many chats) cannot be owned by one of them without
   taking it from the others. Default in this plan: it stays legacy
   until every referencing account agrees, or until a shared-
-  ownership model is decided. Do not guess.
+  ownership model is decided. Do not guess. The RAG leg applies
+  the owner-or-linked rule (2026-12-04) rather than the stricter
+  owner-only variant — no legacy file in RAG at all — which would
+  cut retrieval for legacy files a user legitimately uses via
+  their own project or a chat they can see; whether to adopt
+  owner-only RAG is part of this open decision, pending Abhishek.
 - **URL-ingested placeholders** (`stored_path=""`): are they
   first-class files to claim, or text-only index entries to leave
   ownerless? Phase 1 stops new ones; historic ones need a decision.
