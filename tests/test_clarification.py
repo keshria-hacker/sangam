@@ -3969,11 +3969,20 @@ async def test_project_chat_access_is_scoped_across_workspaces(auth_client):
         ("PUT", f"/api/projects/{own_id}/chats/{private}", {"include": True}),
         ("POST", f"{nb_path}/sources", {"kind": "chat", "ref": private}),
         ("POST", f"{nb_path}/notes/from-chat", {"chat_id": private, "message_id": reply_id}),
-        ("DELETE", chat_path, None),
+        # DELETE is not in this list: the legacy-chat delete split
+        # (SG-0094/SG-0147) gates DELETE on the chat's effective
+        # owner, not visibility, so deleting a chat effectively
+        # owned by another account is refused 403 — the claim route
+        # already returns 403 for exactly these rows, so 404 buys
+        # no secrecy — instead of the 404 the visibility-gated
+        # routes return. Intended behaviour change; asserted below.
     ]
     for method, path, body in calls:
         response = await auth_client.request(method, path, json=body)
         assert response.status_code == 404, (method, path, response.text)
+
+    response = await auth_client.request("DELETE", chat_path)
+    assert response.status_code == 403, ("DELETE", chat_path, response.text)
 
     async with AsyncSessionLocal() as db:
         saved = await db.get(Chat, private)

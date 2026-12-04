@@ -757,6 +757,10 @@ class ChatManagementTests(unittest.TestCase):
         from fastapi import HTTPException
 
         mock_db = _make_mock_db()
+        # The delete gate loads the chat by id first (legacy-chat
+        # delete split, SG-0094/SG-0147): a missing chat means
+        # db.get returns None, so the 404 comes from the gate.
+        mock_db.get.return_value = None
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=None)
         mock_db.execute.return_value = mock_result
@@ -775,7 +779,13 @@ class ChatManagementTests(unittest.TestCase):
         from backend.api import delete_chat
 
         mock_chat = MagicMock()
+        # The delete gate loads the chat first and checks its
+        # effective owner (SG-0094/SG-0147): the fixture chat is
+        # directly owned by the caller, so the delete proceeds.
+        mock_chat.owner_id = "fixture-owner"
+        mock_chat.project_id = None
         mock_db = _make_mock_db()
+        mock_db.get.return_value = mock_chat
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=mock_chat)
         mock_db.execute.return_value = mock_result

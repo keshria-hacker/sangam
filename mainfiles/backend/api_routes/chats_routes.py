@@ -1035,9 +1035,44 @@ async def save_chat_instructions(
 
 @router.delete("/chats/{chat_id}", status_code=204)
 async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    # Legacy-chat delete split (SG-0094/SG-0147): the delete gate is
+    # the chat's effective owner, mirroring the claim route — not
+    # mere visibility. Load the chat by id first, then decide:
+    # missing -> 404; effectively owned by the caller (direct
+    # owner_id, or via the caller's project with owner_id NULL) ->
+    # 204 delete; effectively owned by another account — including
+    # a chat directly owned by another account inside the caller's
+    # own project, where the direct owner wins over the project —
+    # -> 403; ownerless with no effective owner (no project) -> 403
+    # too: no owner exists to consent, so the intended path is
+    # claim-then-delete, which also leaves a durable audit trail.
+    # 403 (not 404) for refusals: the claim route already returns
+    # 403 for exactly these rows, so 404 buys no secrecy and 403
+    # gives the UI a meaningful message. Refusals write nothing.
+    from ..chat_ownership import effective_chat_owner
+    from ..security_guardrails import audit_row
+
+    record = await db.get(Chat, chat_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    effective_owner = await effective_chat_owner(db, record)
+    if effective_owner is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Chat is legacy; claim it before deleting it",
+        )
+    if effective_owner != current_user.id:
+        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+    title = record.title
     # Lock the chat before gathering assets so a parallel reply cannot leave unreferenced media.
+    # The lock scopes by id only: the effective-owner gate above
+    # is the sole authorization check. Scoping it by _chat_scope
+    # would re-impose visibility and wrongly 404 the direct owner
+    # of a chat inside another account's project (a project chat
+    # is visible only via its project), even though the gate just
+    # authorized that owner to delete it.
     result = await db.execute(
-        update(Chat).where(*_chat_scope(chat_id, current_user.id))
+        update(Chat).where(Chat.id == chat_id)
         .values(updated_at=Chat.updated_at).returning(Chat).options(selectinload(Chat.messages))
     )
     chat = result.scalar_one_or_none()
@@ -1049,6 +1084,12 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     await db.delete(chat)
     await db.flush()
     await prune_generated_media(db, media_ids)
+    db.add(audit_row(
+        run_id=chat_id,
+        user_id=current_user.id,
+        action="chat.delete",
+        summary=(f"Chat {chat_id} ({title}) deleted by {current_user.id}."),
+    ))
     await db.commit()
 
 

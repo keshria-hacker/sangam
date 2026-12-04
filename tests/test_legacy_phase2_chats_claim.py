@@ -305,11 +305,16 @@ def test_ownerless_chat_claimed_by_first_account(client):
         assert chat_id not in _listed_ids(bob_client, h_bob)
         # Bob cannot re-claim it; the owner and the audit log are
         # unchanged by the refusal — and he can no longer delete it.
+        # (Legacy-chat delete split, SG-0094/SG-0147: a chat
+        # effectively owned by another account is refused 403, not
+        # 404 — the claim route already returns 403 for exactly
+        # these rows, so 404 buys no secrecy. Intended behaviour
+        # change; this assertion was 404 before the split.)
         r = bob_client.post(f"/api/chats/{chat_id}/claim", headers=h_bob)
         assert r.status_code == 403, r.text
         assert _chat_owner(chat_id) == alice_id
         assert len(_claim_audit_rows(chat_id)) == 1
-        assert bob_client.delete(f"/api/chats/{chat_id}", headers=h_bob).status_code == 404
+        assert bob_client.delete(f"/api/chats/{chat_id}", headers=h_bob).status_code == 403
         assert _chat_exists(chat_id) is True
         # Alice re-claiming her own chat is a 200 no-op that writes
         # no second audit row.

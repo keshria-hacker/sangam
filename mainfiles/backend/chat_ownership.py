@@ -80,6 +80,29 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+async def effective_chat_owner(db: Any, chat: Any) -> str | None:
+    """Return the chat's effective owner id, or None for a legacy chat.
+
+    The same rule the claim uses and ``Chat.visible_to`` keys off:
+    ``Chat.owner_id`` when set, else the owning user of its project
+    (``Project.user_id`` where ``Chat.project_id`` is set and the
+    project row exists), else None. The delete gate
+    (``DELETE /api/chats/{chat_id}``) shares this helper so the two
+    routes can never drift apart on who owns a chat.
+    """
+    if chat.owner_id is not None:
+        return chat.owner_id
+    if chat.project_id is None:
+        return None
+    from sqlalchemy import select
+
+    from .models import Project
+
+    return await db.scalar(
+        select(Project.user_id).where(Project.id == chat.project_id)
+    )
+
+
 async def claim_chat(db: Any, chat_id: str, owner_id: str | None) -> dict | None:
     """Record ``owner_id`` for ``chat_id`` if it has no effective owner yet.
 
