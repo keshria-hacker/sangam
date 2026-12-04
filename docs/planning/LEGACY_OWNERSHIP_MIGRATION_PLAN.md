@@ -773,7 +773,8 @@ branch for bytes with no sidecar (it deletes the byte file
 itself); its `disk_targets` are deduplicated so the path is
 reported once. The dates-file format is category-keyed, so a
 later batch can extend the same mechanism to orphan design dirs
-as an explicit reviewed extension. The exact-18 review set is
+as an explicit reviewed extension (done 2026-12-04, SG-0094/SG-0147
+— orphan design dirs split; see CODEX_PROGRESS.md). The exact-18 review set is
 unchanged for rows without an operator-set date. Tests:
 `tests/test_legacy_phase4_quarantine.py` (now 32 passed, 8 new —
 see the split note's test list in CODEX_PROGRESS.md).
@@ -871,13 +872,16 @@ here; each entry is marked DECIDED with its reasoning.
   (provider-keys scoping split, decided);
   (3) record-less disk artefacts (orphan design dirs, disk files
   with no DB row) — no row to own; orphan design dirs are listed,
-  never eligible, never removable (no clock invented — the
-  operator-set review-date split, 2026-12-04, covers listed
-  `media_disk` disk files with no record, giving them an
-  effective `created_at` from an operator-side dates file, and
-  the plain-uploads listing gap split, 2026-12-04, extends the
-  same mechanism to top-level `uploads/` files with no row,
-  listed as `uploads_disk` with the same clock);
+  never eligible without an operator-set review date, and removable
+  once dated (no clock invented — the operator-set review-date
+  split, 2026-12-04, covers listed `media_disk` disk files with no
+  record, giving them an effective `created_at` from an
+  operator-side dates file; the plain-uploads listing gap split,
+  2026-12-04, extends the same mechanism to top-level `uploads/`
+  files with no row, listed as `uploads_disk` with the same clock;
+  and the orphan design dirs split, 2026-12-04, extends it to
+  orphan design dirs under category `design_projects`, with a
+  row-less `rmtree` branch in `remove_row`);
   (4) Chroma orphan chunks after quarantine remove — inert,
   retrieval selects via SQL first.
   Notebook/Artifact/NotebookSource/NotebookNote rows need no claim
@@ -888,7 +892,9 @@ here; each entry is marked DECIDED with its reasoning.
   other accounts' `kind="chat"` sources surviving an HTTP chat
   delete (their rows are owned by their adder — deleting them
   would be cross-account deletion without a gate), orphan design
-  dirs (listed but clock-less) and plain `uploads/` files with no
+  dirs (now clocked by the operator-set review date and removable
+  through the row-less `rmtree` branch — see the orphan design
+  dirs split below) and plain `uploads/` files with no
   DB row (now listed as `uploads_disk`, clocked by the operator-set
   review date, and removable through the normal remove path — see
   the plain-uploads listing gap split above), and Chroma
