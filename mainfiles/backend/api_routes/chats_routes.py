@@ -670,6 +670,12 @@ async def save_code_document(
     if not payload.content.strip():
         raise HTTPException(status_code=422, detail="This code selection is empty.")
     language = payload.language.lower()
+    # SG-0246 (D-CODE-2): assess completeness of the generated code
+    # being saved. The assessment is advisory only — the artifact is
+    # always saved verbatim, never blocked or silently fixed.
+    from ..response_intelligence.completeness import assess_code_completeness
+
+    completeness = assess_code_completeness(payload.content, language)
     source_digest = sha256(f"{language}\0{payload.content}".encode("utf-8")).hexdigest()
     linked = await db.get(SavedChatCode, (current_user.id, message.id, source_digest))
     if linked:
@@ -693,7 +699,8 @@ async def save_code_document(
             family.with_only_columns(literal(current_user.id), Message.id, literal(source_digest), literal(version.id)),
         ).on_conflict_do_nothing())
     await db.commit()
-    return {"id": artifact_id, "revision_id": version.id}
+    return {"id": artifact_id, "revision_id": version.id,
+            "completeness": completeness}
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)

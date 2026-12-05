@@ -99,6 +99,12 @@ function generationRows(details) {
       style: 'currency', currency: 'USD', maximumFractionDigits: 6,
     })]);
   }
+  // SG-0246 (D-CODE-2): a length-finished reply WITH text is partial,
+  // not a refusal — the flag is set in generation_details; the row
+  // appears only when set.
+  if (details.truncated === true) {
+    rows.push(['Reply truncated', 'Yes — the provider stopped at its output limit; the reply may be incomplete']);
+  }
   return rows.filter(([, value]) => value !== undefined).map(([label, value]) => messageRow(label, value)).join('');
 }
 

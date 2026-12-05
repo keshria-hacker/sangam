@@ -48,9 +48,16 @@ def git_paths(*args: str) -> list[str]:
 
 def copy_sources(snapshot: Path) -> None:
     paths = git_paths()
+    # Untracked sources under the three trees are copied too, but only
+    # for the extensions the suite can execute or index: Python, and
+    # every extension the code graph extracts (.js/.jsx/.mjs/.cjs/
+    # .ts/.tsx) — a .ts fixture left out here silently shrinks the
+    # graph under test (SG-0262: web/types.ts was missing from the
+    # snapshot, so the fixture indexed 12 files instead of 13).
     paths.extend(path for path in git_paths(
         "--others", "--exclude-standard", "--", "mainfiles/backend", "mainfiles/frontend/js", "tests",
-    ) if Path(path).suffix in {".py", ".js"})
+    ) if Path(path).suffix in {
+        ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"})
     for path in dict.fromkeys(paths):
         relative = Path(path)
         source = ROOT / relative

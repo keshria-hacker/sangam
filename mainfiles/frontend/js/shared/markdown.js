@@ -242,11 +242,12 @@ export function parseMarkdown(markdown) {
   const html = parseWithFootnotes(processed);
 
   // Sanitize HTML to prevent XSS, then classify every rendered image
-  // (auto-load, click-to-load, or text marker — see gateMarkdownImages).
-  return gateMarkdownImages(DOMPurify.sanitize(html, {
+  // (auto-load, click-to-load, or text marker — see gateMarkdownImages),
+  // then link known workspace file paths (SG-0249).
+  return linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
-  }));
+  })));
 }
 
 /**
@@ -265,12 +266,13 @@ export function renderMarkdownStream(markdown) {
   const html = marked.parse(processed);
 
   // Sanitize HTML to prevent XSS (more permissive for streaming), then
-  // classify every rendered image exactly as parseMarkdown does.
-  return gateMarkdownImages(DOMPurify.sanitize(html, {
+  // classify every rendered image exactly as parseMarkdown does, then
+  // link known workspace file paths (SG-0249).
+  return linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
     KEEP_CONTENT: true,
-  }));
+  })));
 }
 
 // ---------------------------------------------------------------------------
@@ -498,6 +500,156 @@ export function gateMarkdownImages(html) {
     button.textContent =
       `Load image: ${markdownImageAltOrFallback(labelAlt)} from ${markdownImageSourceLabel(src)}`;
     img.replaceWith(button);
+  }
+  return template.innerHTML;
+}
+
+// ---------------------------------------------------------------------------
+// SG-0249 File-path references.
+//
+// Generated file mentions in model replies (e.g. "I updated
+// mainfiles/backend/code_graph.py") render as links to the actual
+// files. The linkifier runs as a post-sanitize DOM pass over the
+// rendered Markdown HTML — the same pattern as gateMarkdownImages —
+// so it covers every surface that renders model text through this
+// module (Chat final + streaming, Compare, Learn, Teams, Runs,
+// Create hub) with no per-caller wiring.
+//
+// A path links ONLY when it is in the known-files registry: the
+// workspace file list from the code graph. An empty registry links
+// nothing — a path is never linked on a guess, and a path the graph
+// does not index (docs, config, non-source files) stays plain text.
+// Paths inside code fences / inline code are never linked (they are
+// code, not references), and existing links are left alone.
+//
+// Clicking a file link opens the Knowledge tab on the file's first
+// code-graph symbol (see openCodeFile in knowledge.js); a file with
+// no symbols still opens Knowledge with code included and reports that.
+
+const GRAPH_FILE_EXTENSIONS = ['py', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx'];
+
+// A workspace-relative path with a graph-indexed extension: at least
+// one directory segment (a bare filename is ambiguous — which file?),
+// an optional leading ./, and a trailing boundary so sentence
+// punctuation (".", ",", ":") is never swallowed into the link.
+const FILE_PATH_PATTERN = new RegExp(
+  `(^|[\\s("'\\[{])((?:\\./)?[A-Za-z0-9_.$-]+(?:/[A-Za-z0-9_.$-]+)+`
+  + `\\.(?:${GRAPH_FILE_EXTENSIONS.join('|')}))(?=[\\s).,;:"'\\]})]|$)`, 'g');
+
+// Workspace files the renderer may link, as graph rel paths
+// ("app/core.py"). Populated from the code graph (see
+// setKnownWorkspaceFiles / ensureKnownWorkspaceFiles); empty until
+// then, and an empty registry links nothing.
+const knownWorkspaceFiles = new Set();
+let knownWorkspaceFilesPromise = null;
+
+export function setKnownWorkspaceFiles(paths) {
+  knownWorkspaceFiles.clear();
+  for (const path of paths || []) {
+    if (typeof path === 'string' && path) knownWorkspaceFiles.add(path.replace(/\\/g, '/'));
+  }
+}
+
+export function getKnownWorkspaceFiles() {
+  return new Set(knownWorkspaceFiles);
+}
+
+export function ensureKnownWorkspaceFiles() {
+  if (knownWorkspaceFilesPromise) return knownWorkspaceFilesPromise;
+  knownWorkspaceFilesPromise = (async () => {
+    try {
+      const { apiFetch } = await import('./http.js');
+      const data = await (await apiFetch('/code-graph/export?format=json')).json();
+      const files = new Set();
+      for (const node of data.nodes || []) {
+        if (node.type === 'file' && node.label) files.add(node.label);
+        if (node.type === 'symbol' && node.file) files.add(node.file);
+      }
+      setKnownWorkspaceFiles(files);
+    } catch {
+      // The graph is best-effort for linking: an unavailable graph
+      // means no links, never a broken render.
+      knownWorkspaceFilesPromise = null;
+    }
+    return knownWorkspaceFiles;
+  })();
+  return knownWorkspaceFilesPromise;
+}
+
+let fileLinkWiringInstalled = false;
+
+function ensureFileLinkWiring() {
+  if (fileLinkWiringInstalled || typeof document === 'undefined') return;
+  fileLinkWiringInstalled = true;
+  // Document-level delegation, like the gated-image wiring: it covers
+  // streaming content and every caller of parseMarkdown /
+  // renderMarkdownStream with no per-container wiring.
+  document.addEventListener('click', async (event) => {
+    const link = event.target?.closest?.('.md-file-link');
+    if (!link || !link.isConnected) return;
+    const path = link.dataset.filePath;
+    if (!path) return;
+    event.preventDefault();
+    try {
+      const { openToolTab } = await import('../features/tabs/tabs.js');
+      openToolTab('knowledge');
+      const { openCodeFile } = await import('../features/knowledge/knowledge.js');
+      await openCodeFile(path);
+    } catch {
+      showToast({ type: 'error', title: 'Could not open the file in Knowledge.' });
+    }
+  });
+}
+
+export function linkFilePaths(html, knownFiles = knownWorkspaceFiles) {
+  ensureFileLinkWiring();
+  if (typeof document === 'undefined') return html;
+  if (!knownFiles || !knownFiles.size) return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.includes('.')) return NodeFilter.FILTER_REJECT;
+      let parent = node.parentElement;
+      while (parent) {
+        const tag = parent.tagName;
+        if (tag === 'CODE' || tag === 'PRE' || tag === 'A' || tag === 'SCRIPT' || tag === 'STYLE') {
+          return NodeFilter.FILTER_REJECT;
+        }
+        parent = parent.parentElement;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  for (const node of textNodes) {
+    const text = node.nodeValue;
+    FILE_PATH_PATTERN.lastIndex = 0;
+    const matches = [];
+    let match;
+    while ((match = FILE_PATH_PATTERN.exec(text)) !== null) {
+      const raw = match[2];
+      const rel = raw.startsWith('./') ? raw.slice(2) : raw;
+      if (knownFiles.has(rel)) {
+        matches.push({ start: match.index + match[1].length, end: match.index + match[1].length + raw.length, rel });
+      }
+    }
+    if (!matches.length) continue;
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const { start, end, rel } of matches) {
+      if (start > cursor) fragment.append(text.slice(cursor, start));
+      const link = document.createElement('a');
+      link.className = 'md-file-link';
+      link.href = '#';
+      link.dataset.filePath = rel;
+      link.textContent = text.slice(start, end);
+      fragment.append(link);
+      cursor = end;
+    }
+    if (cursor < text.length) fragment.append(text.slice(cursor));
+    node.replaceWith(fragment);
   }
   return template.innerHTML;
 }

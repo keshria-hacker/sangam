@@ -70,7 +70,14 @@ function addCodeDocumentActions(response, chatId, messageId) {
           const result = await (await apiPost(path, payload)).json();
           if (!validArtifactId(result.id)) throw new Error('The server did not return a document.');
           artifactId = result.id;
-          status.textContent = '';
+          // SG-0246 (D-CODE-2): an incomplete file is saved verbatim
+          // and the warning names the first issue — never blocked,
+          // never silently fixed.
+          const completeness = result.completeness;
+          status.textContent = (completeness && completeness.complete === false
+            && Array.isArray(completeness.issues) && completeness.issues.length)
+            ? `This code looks incomplete: ${completeness.issues[0]} — saved as-is.`
+            : '';
         }
         if (!button.getClientRects().length || getActiveTabId() !== originatingTab) return;
         const tabId = openArtifactWorkspace(artifactId);

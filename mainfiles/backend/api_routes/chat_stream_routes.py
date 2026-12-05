@@ -1091,6 +1091,12 @@ async def chat_stream(  # noqa: PLR0912
                     "web_search_auto": web_search_auto,
                     "allow_tools": allow_tools,
                     **({"refusal": refusal_kind} if refusal_kind else {}),
+                    # SG-0246 (D-CODE-2): a length-finished reply WITH
+                    # text is partial, not a refusal — flag it so the
+                    # Inspector and history can tell it from a normal
+                    # reply. (Empty replies are classified by the
+                    # SG-0502 refusal matrix instead.)
+                    **({"truncated": True} if str(finish_reason or "").lower() == "length" and collected.strip() else {}),
                     **({"tool_names": tool_names} if tool_names is not None else {}),
                     "use_saved_memory": chat.use_saved_memory,
                 }

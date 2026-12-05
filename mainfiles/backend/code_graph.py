@@ -288,6 +288,10 @@ def _resolve_import(module: str, importer_file: str, file_index: dict) -> str | 
     if module.startswith("."):
         base = posixpath.dirname(importer_file)
         cand = posixpath.normpath(posixpath.join(base, module))
+        # A relative import may already carry its extension
+        # ("./utils.js") — try it as-is before appending one.
+        if cand in file_index:
+            return file_index[cand]
         for tail in ("", "/__init__", "/index"):
             for ext in (".py", ".js", ".ts", ".tsx", ".jsx", ".mjs"):
                 hit = file_index.get(cand + tail + ext)
@@ -295,6 +299,8 @@ def _resolve_import(module: str, importer_file: str, file_index: dict) -> str | 
                     return hit
         return None
     dotted = module.replace(".", "/")
+    if dotted in file_index:
+        return file_index[dotted]
     for tail in ("", "/__init__", "/index"):
         for ext in (".py", ".js", ".ts", ".tsx", ".jsx", ".mjs"):
             hit = file_index.get(dotted + tail + ext)

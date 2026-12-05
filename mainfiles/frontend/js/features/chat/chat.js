@@ -5,7 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
-import { renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
+import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { getDraftRecoveryPreference, readWorkspaceDrafts, saveRecoverableDrafts } from './draft_recovery.js';
 import {
@@ -239,6 +239,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function openConversation(chatId, load = beginChatHistoryLoad(), { preserveModel = false } = {}) {
     if (getChatHistoryLoad() !== load) return;
+    // SG-0249: populate the file-link registry (once per page
+    // session, fire-and-forget) so generated file mentions in this
+    // chat's replies render as links; streaming re-renders pick
+    // links up as tokens arrive.
+    ensureKnownWorkspaceFiles();
     releaseInlineChatAudio(findRoot());
     showFailedTurn(null);
     rememberConversationScroll();

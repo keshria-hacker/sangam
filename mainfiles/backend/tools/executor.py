@@ -323,9 +323,53 @@ class ToolExecutor:
         groups = plan_tool_calls(planned)
         by_id = {c.id: c for c in calls}
         results_by_id: dict[str, ToolResult] = {}
+        # D-CODE-5 (SG-0260): context gathering before code changes.
+        # Before the first group containing a mutating file call
+        # executes, gather the targets' graph context (outline,
+        # imports, callers) and prefix it onto the first mutating
+        # result, so the model sees it in the same tool message and
+        # the persisted tool_calls_json carries it. The gate gathers,
+        # never refuses; a graph failure degrades to a note and the
+        # group still runs. No synthetic tool result is emitted: an
+        # orphan tool_call_id would break strict providers.
+        context_attached = False
         for group in groups:
+            pending_context = None
+            if not context_attached and any(
+                    by_id[c.id].name in _MUTATING_FILE_TOOLS for c in group):
+                targets = [by_id[c.id].arguments.get("path")
+                           for c in group
+                           if by_id[c.id].name in _MUTATING_FILE_TOOLS
+                           and isinstance(by_id[c.id].arguments.get("path"), str)]
+                try:
+                    from ..code_graph_queries import (
+                        format_edit_context,
+                        gather_edit_context_for_root,
+                    )
+                    pending_context = gather_edit_context_for_root(None, targets)
+                    pending_context_text = format_edit_context(pending_context)
+                except Exception as exc:  # noqa: BLE001 — never fatal
+                    logger.warning("edit-context gathering failed: %s", exc)
+                    pending_context = {
+                        "files": {}, "fresh": False,
+                        "note": (f"Context gathering failed ({exc}); "
+                                 "proceeding without it.")}
+                    pending_context_text = (
+                        "Context gathered before this edit (code graph):\n"
+                        f"- Context gathering failed ({exc}); proceeding without it.")
+                context_attached = True
             group_results = await self.execute_multiple(
                 [by_id[c.id] for c in group])
+            if pending_context is not None:
+                for result in group_results:
+                    if result.name in _MUTATING_FILE_TOOLS:
+                        result.content = (
+                            pending_context_text + "\n\n" + result.content)
+                        data = dict(result.data) if isinstance(result.data, dict) else {}
+                        data["context_gathered"] = pending_context
+                        result.data = data
+                        break
+                pending_context = None
             for result in group_results:
                 results_by_id[result.tool_call_id] = result
         return [results_by_id[c.id] for c in calls]

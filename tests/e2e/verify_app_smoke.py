@@ -162,6 +162,129 @@ def verify_code_document_action(page):
     print('PASS: fenced Chat code reopens the same document after reload and keeps the draft through save failure and retry', flush=True)
 
 
+def verify_code_completeness(page):
+    """SG-0246: a complete generated file round-trips through
+    save/reopen with no warning; a truncated file warns and still
+    saves verbatim."""
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: Complete-file generation needs the pinned parser and sanitizer.', flush=True)
+        return
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    complete = 'def sample(x):\n    return x + 1\n'
+    truncated = 'def sample(x):\n    return x +\n'
+    chat_id = page.evaluate('''async (args) => {
+        const {apiPost} = await import('/js/shared/http.js');
+        const {loadChatList} = await import('/js/features/sidebar/sidebar.js');
+        const chat = await (await apiPost('/chats', {title: 'Completeness fixture', model: 'mock::smoke-test'})).json();
+        await apiPost('/chats/' + chat.id + '/messages', {messages: [
+            {role: 'user', content: 'Show a complete sample function.'},
+            {role: 'assistant', content: args.complete},
+            {role: 'user', content: 'Show a truncated sample function.'},
+            {role: 'assistant', content: args.truncated},
+        ]});
+        await loadChatList();
+        return chat.id;
+    }''', {'complete': f'```python\n{complete}```',
+            'truncated': f'```python\n{truncated}```'})
+    page.locator(f'#chatHistory [data-chat-id="{chat_id}"]').click()
+    open_code = page.get_by_role('button', name='Open code in Documents')
+    expect(open_code).to_have_count(2)
+    # Complete file: saves, reopens byte-identical, no warning.
+    with page.expect_response(lambda response: response.url.endswith('/code-document')
+                              and response.request.method == 'POST') as saved:
+        open_code.first.press('Enter')
+    assert saved.value.status == 200
+    assert saved.value.json()['completeness'] == {'complete': True, 'issues': []}
+    editor = page.locator('[role="tabpanel"]:visible #ceContent')
+    expect(editor).to_have_value(complete)
+    expect(page.locator('.code-document-status').first).to_have_text('')
+    page.locator('#mainTab').click()
+    # Truncated file: warns, still saves verbatim.
+    expect(open_code.nth(1)).to_be_visible()
+    with page.expect_response(lambda response: response.url.endswith('/code-document')
+                              and response.request.method == 'POST') as saved_bad:
+        open_code.nth(1).press('Enter')
+    assert saved_bad.value.status == 200
+    completeness = saved_bad.value.json()['completeness']
+    assert completeness['complete'] is False
+    assert any('does not parse' in issue for issue in completeness['issues'])
+    expect(page.locator('.code-document-status').nth(1)).to_contain_text('looks incomplete')
+    expect(page.locator('.code-document-status').nth(1)).to_contain_text('saved as-is')
+    expect(editor).to_have_value(truncated)
+    page.locator('#mainTab').click()
+    print('PASS: complete generated file round-trips with no warning; truncated file warns and saves verbatim', flush=True)
+
+
+def verify_file_links(page):
+    """SG-0249: generated file mentions render as links to the actual
+    files; the linkifier links only known files, never code fences."""
+    # The pinned parser/sanitizer are the markdown libs the renderer
+    # needs — without them replies render as escaped plaintext and
+    # no link can appear (same SKIP pattern as the code-document check).
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: File links need the pinned parser and sanitizer.', flush=True)
+        return
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    unit = page.evaluate('''async () => {
+        const {linkFilePaths, setKnownWorkspaceFiles} = await import('/js/shared/markdown.js');
+        setKnownWorkspaceFiles(['app/core.py', 'web/utils.js']);
+        return {
+          known: linkFilePaths('<p>See app/core.py for the helper.</p>'),
+          unknown: linkFilePaths('<p>See docs/nope.py for details.</p>'),
+          fence: linkFilePaths('<pre><code>app/core.py</code></pre>'),
+          inline: linkFilePaths('<p>Use <code>app/core.py</code> here.</p>'),
+          existing: linkFilePaths('<p><a href="https://example.com/x.py">app/core.py</a></p>'),
+          dotted: linkFilePaths('<p>See ./web/utils.js next.</p>'),
+          trailing: linkFilePaths('<p>Updated app/core.py.</p>'),
+          xss: linkFilePaths('<p>See app/core.py &lt;script&gt;alert(1)&lt;/script&gt; here.</p>'),
+        };
+    }''')
+    assert 'data-file-path="app/core.py"' in unit['known']
+    assert 'md-file-link' in unit['known']
+    assert 'md-file-link' not in unit['unknown']
+    assert 'md-file-link' not in unit['fence']
+    assert 'md-file-link' not in unit['inline']
+    assert 'md-file-link' not in unit['existing']
+    assert 'data-file-path="web/utils.js"' in unit['dotted']
+    assert 'data-file-path="app/core.py"' in unit['trailing']
+    assert unit['trailing'].endswith('.</p>')  # trailing period stays outside the link
+    assert 'data-file-path="app/core.py"' in unit['xss']
+    assert '<script' not in unit['xss']  # the payload stays escaped text, never a live element
+    print('PASS: file linkifier links known paths only, never code fences or existing links', flush=True)
+    # End-to-end: Knowledge loads the graph (populating the registry),
+    # then a scripted reply mentioning fixture paths renders links,
+    # and clicking one opens Knowledge on the file's symbol.
+    page.locator('[data-nav="knowledge"]').click()
+    knowledge = page.locator('#tabbody-tool-knowledge')
+    knowledge.locator('#knIncludeCode').check()
+    graph = knowledge.locator('#knGraph')
+    expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
+    expect(graph).to_contain_text('formatPrice')
+    page.locator('#mainTab').click()
+    chat_id = page.evaluate('''async (content) => {
+        const {apiPost} = await import('/js/shared/http.js');
+        const {loadChatList} = await import('/js/features/sidebar/sidebar.js');
+        const chat = await (await apiPost('/chats', {title: 'File links fixture', model: 'mock::smoke-test'})).json();
+        await apiPost('/chats/' + chat.id + '/messages', {messages: [
+            {role: 'user', content: 'Where is the helper?'},
+            {role: 'assistant', content},
+        ]});
+        await loadChatList();
+        return chat.id;
+    }''', 'The helper lives in app/core.py and prices in web/utils.js.')
+    page.locator(f'#chatHistory [data-chat-id="{chat_id}"]').click()
+    core_link = page.locator('a.md-file-link', has_text='app/core.py')
+    expect(core_link).to_be_visible()
+    expect(page.locator('a.md-file-link', has_text='web/utils.js')).to_be_visible()
+    core_link.click()
+    expect(knowledge.locator('#knDetail h4')).to_have_text('helper', timeout=10000)
+    print('PASS: generated file mentions link to the actual file in Knowledge', flush=True)
+
+
 def verify_perf_generation_indicator(page):
     """D-PERF-1 (SG-0546): the generating indicator paints before I/O.
     The send path sets the generating state synchronously and yields one
@@ -966,7 +1089,8 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
 
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
-                media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False, db_path=None):
+                media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
+                code_completeness_only=False, file_links_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -996,7 +1120,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             page.route('**/*', route_local_only)
             pending_models = []
-            focused = visual or code_only or media_only or share_only or design_only or perf_only or auto_search_only
+            focused = visual or code_only or media_only or share_only or design_only or perf_only or auto_search_only \
+                or code_completeness_only or file_links_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -1041,6 +1166,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if auto_search_only:
                 verify_chat_auto_web_search(page)
+                assert not page_errors, page_errors
+                return
+            if code_completeness_only:
+                verify_code_completeness(page)
+                assert not page_errors, page_errors
+                return
+            if file_links_only:
+                verify_file_links(page)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -2251,6 +2384,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             knowledge.locator('#knIncludeCode').check()
             expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
             expect(graph).to_contain_text('smoke_symbol')
+            # SG-0248: the multi-file fixture project is indexed — a
+            # cross-file Python symbol and a JS symbol both appear.
+            expect(graph).to_contain_text('compute')
+            expect(graph).to_contain_text('formatPrice')
             knowledge.get_by_role('textbox', name='Notebook name').fill('Smoke notebook')
             knowledge.get_by_role('button', name='Create notebook').click()
             knowledge.get_by_role('textbox', name='Note title').fill('Smoke note')
@@ -5264,6 +5401,8 @@ def main():
     mode.add_argument('--design-preview-only', action='store_true')
     mode.add_argument('--perf-only', action='store_true')
     mode.add_argument('--auto-search-only', action='store_true')
+    mode.add_argument('--code-completeness-only', action='store_true')
+    mode.add_argument('--file-links-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -5299,6 +5438,11 @@ def main():
         code_workspace = snapshot / 'code-workspace'
         code_workspace.mkdir()
         (code_workspace / 'example.py').write_text('def smoke_symbol():\n    return 1\n', encoding='utf-8')
+        # SG-0248: the code-workspace is the multi-file fixture project
+        # (Python package + JS app), so the Knowledge graph check proves
+        # cross-file understanding instead of a one-symbol smoke test.
+        shutil.copytree(ROOT / 'tests' / 'fixtures' / 'code_graph_project',
+                        code_workspace, dirs_exist_ok=True)
         design_directory = code_workspace / 'designs' / 'proj-browser-fixture'
         design_directory.mkdir(parents=True)
         (design_directory / 'index.html').write_text(DESIGN_FIXTURE, encoding='utf-8')
@@ -5529,9 +5673,11 @@ def main():
                         run_browser(frontend_url, backend_url, artifacts, visual=visual,
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
-                                    design_only=args.design_preview_only, perf_only=args.perf_only, auto_search_only=args.auto_search_only, db_path=snapshot / 'smoke.db')
+                                    design_only=args.design_preview_only, perf_only=args.perf_only, auto_search_only=args.auto_search_only,
+                                    code_completeness_only=args.code_completeness_only, file_links_only=args.file_links_only, db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
-                                     or args.chat_share_only or args.design_preview_only or args.perf_only or args.auto_search_only)
+                                     or args.chat_share_only or args.design_preview_only or args.perf_only or args.auto_search_only
+                                     or args.code_completeness_only or args.file_links_only)
                     if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:

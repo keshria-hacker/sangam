@@ -505,6 +505,160 @@ def layering_check(graph: dict, layers: list[str]) -> dict:
             "evidence": evidence_block(graph, [])}
 
 
+# ------------------------------------------------------------------ edit context
+# SG-0260 (D-CODE-5): deterministic context gathering before code
+# changes. Free-form Chat requests used to reach a write/edit with no
+# guaranteed context step (the engineering pipeline enforces
+# research/spec stages structurally; Chat did not). The executor
+# calls gather_edit_context_for_root for every mutating target BEFORE
+# the group executes, and prefixes the compact text onto the first
+# mutating result — so the model sees the target's outline, imports
+# and callers in the same tool message, and the persisted
+# tool_calls_json carries it. The gate gathers, never refuses: a
+# graph failure yields a note and execution proceeds.
+EDIT_CONTEXT_MAX_SYMBOLS = 20
+EDIT_CONTEXT_MAX_CALLER_FILES = 10
+
+
+def _normalise_graph_path(path: str) -> str:
+    """Tool-arg path -> graph rel path (POSIX, no leading ./ or /)."""
+    rel = (path or "").replace("\\", "/").strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel.lstrip("/")
+
+
+def gather_edit_context(graph: dict, paths: list[str]) -> dict:
+    """Pre-edit context for target files, pure over a graph dict.
+
+    Per path: file outline (symbols capped at
+    EDIT_CONTEXT_MAX_SYMBOLS, with signatures/lines), imports,
+    importer files, and caller files (capped at
+    EDIT_CONTEXT_MAX_CALLER_FILES). A path missing from the graph
+    reports ``found: False`` with a note — a new file, or a language
+    the graph does not index — never an exception. Freshness is NOT
+    checked here (no root); gather_edit_context_for_root adds it.
+    """
+    out: dict[str, dict] = {}
+    for raw in paths or []:
+        rel = _normalise_graph_path(str(raw))
+        outline = file_api(graph, rel)
+        if outline.get("error"):
+            out[rel] = {"path": rel, "found": False,
+                        "note": "Not in the code graph (new file or "
+                                "a language the graph does not index)."}
+            continue
+        syms = outline.get("symbols") or []
+        capped = len(syms) > EDIT_CONTEXT_MAX_SYMBOLS
+        # Callers are the files that CALL this file's symbols: the
+        # edge's "from" side, resolved to its file. A "from" can be a
+        # symbol id (in graph["symbols"]) or a module-level caller
+        # ("file:<rel>#<module>") — both resolve to a file.
+        sym_ids = {s["symbol"] for s in syms}
+        caller_files = set()
+        for e in graph["edges"]:
+            if e["type"] != "calls" or e["to"] not in sym_ids:
+                continue
+            frm = e["from"]
+            if frm in graph["symbols"]:
+                caller_files.add(graph["symbols"][frm]["file"])
+            elif frm.startswith("file:"):
+                caller_files.add(frm[5:].split("#", 1)[0])
+        caller_files = sorted(caller_files)
+        callers_capped = len(caller_files) > EDIT_CONTEXT_MAX_CALLER_FILES
+        importers = sorted({e["from"][5:] for e in graph["edges"]
+                            if e["type"] == "imports"
+                            and e["to"] == f"file:{rel}"
+                            and e["from"].startswith("file:")})
+        out[rel] = {
+            "path": rel, "found": True,
+            "symbols": [{"name": s["name"], "kind": s["kind"],
+                         "line": s["line"], "signature": s["signature"]}
+                        for s in syms[:EDIT_CONTEXT_MAX_SYMBOLS]],
+            "symbol_count": len(syms),
+            "symbols_capped": capped,
+            "imports": sorted({(e["to"][5:] if e["to"].startswith("file:")
+                               else e["to"][7:] if e["to"].startswith("module:")
+                               else e["to"])
+                              for e in outline.get("imports") or []}),
+            "importers": importers,
+            "caller_files": caller_files[:EDIT_CONTEXT_MAX_CALLER_FILES],
+            "caller_files_capped": callers_capped,
+        }
+    return {"files": out, "fresh": None,
+            "note": "Freshness not checked (no workspace root supplied)."}
+
+
+def gather_edit_context_for_root(root: Path | str | None,
+                                 paths: list[str]) -> dict:
+    """gather_edit_context against the workspace's fresh graph.
+
+    Never raises and never returns None: a graph build failure
+    yields a context whose files are all "not gathered" with the
+    failure noted, so the caller (the executor) proceeds with the
+    edit and the record says the graph was unavailable.
+    """
+    from .code_graph import check_freshness as _graph_freshness
+    from .code_graph import ensure_fresh_graph
+    try:
+        graph, warning = ensure_fresh_graph(root)
+    except Exception as exc:  # noqa: BLE001 — never fatal
+        graph, warning = None, f"code graph unavailable: {exc}"
+    if graph is None:
+        return {"files": {_normalise_graph_path(str(p)): {
+                    "path": _normalise_graph_path(str(p)), "found": False,
+                    "note": warning or "code graph unavailable."}
+                    for p in paths or []},
+                "fresh": False, "warning": warning,
+                "note": warning or "code graph unavailable."}
+    ctx = gather_edit_context(graph, paths)
+    try:
+        freshness = _graph_freshness(root, graph)
+    except Exception:  # noqa: BLE001 — freshness is advisory
+        freshness = {"fresh": None}
+    ctx["fresh"] = freshness.get("fresh")
+    ctx["freshness"] = freshness
+    if warning:
+        ctx["warning"] = warning
+    return ctx
+
+
+def format_edit_context(context: dict) -> str:
+    """One compact block, prefixed onto the mutating tool result."""
+    lines = ["Context gathered before this edit (code graph):"]
+    files = (context or {}).get("files") or {}
+    if not files:
+        lines.append("- No mutating target files.")
+    for rel, info in files.items():
+        if not info.get("found"):
+            lines.append(f"- {rel}: {info.get('note', 'not in the code graph.')}")
+            continue
+        syms = ", ".join(s["name"] for s in info.get("symbols") or [])
+        if info.get("symbols_capped"):
+            syms += f" (+{info['symbol_count'] - len(info.get('symbols') or [])} more)"
+        parts = [f"{rel}: {info.get('symbol_count', 0)} symbol(s) ({syms})"]
+        if info.get("imports"):
+            parts.append(f"imports {', '.join(info['imports'])}")
+        if info.get("importers"):
+            parts.append(f"imported by {', '.join(info['importers'])}")
+        callers = info.get("caller_files") or []
+        if callers:
+            suffix = " (capped)" if info.get("caller_files_capped") else ""
+            parts.append(f"callers in {', '.join(callers)}{suffix}")
+        lines.append("- " + "; ".join(parts))
+    fresh = (context or {}).get("fresh")
+    if fresh is True:
+        lines.append("Graph freshness: fresh.")
+    elif fresh is False:
+        lines.append("Graph freshness: STALE — the graph was rebuilt for this check; "
+                     "verify the target file's current content before relying on it.")
+    if (context or {}).get("warning"):
+        lines.append(f"Graph warning: {context['warning']}")
+    if (context or {}).get("note") and fresh is None:
+        lines.append(str(context["note"]))
+    return "\n".join(lines)
+
+
 # ------------------------------------------------------------------ diff
 def graph_diff(old: dict, new: dict) -> dict:
     """Diff on symbol id + body_hash (symbol-search layer's check shape):
