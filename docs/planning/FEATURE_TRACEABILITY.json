@@ -4657,16 +4657,21 @@
   "feature_id": "SG-0246",
   "feature_name": "Complete-file generation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/completeness.py",
+   "mainfiles/backend/api_routes/chats_routes.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "mainfiles/frontend/js/features/inspector/inspector.js",
    "mainfiles/frontend/js/features/create/hub.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Code documents can be edited and saved. End-to-end complete-file generation acceptance is open.",
+  "decision": "Complete-file generation is assessed locally and round-trips through save/reopen: response_intelligence/completeness.py assess_code_completeness flags Python syntax errors, stub-only bodies (Ellipsis / NotImplementedError / TODO + pass) and omission lines; POST /chats/{id}/messages/{mid}/code-document returns the additive completeness assessment and always saves verbatim (never blocked, never silently fixed); the UI warns in .code-document-status; a length-finished reply with text gets generation_details.truncated: true (Inspector 'Reply truncated' row). Verified by 17-case assessor matrix + code-document route test + browser check verify_code_completeness (complete file round-trips with no warning; truncated file warns and saves verbatim). Remaining acceptance BLOCKED: live-model complete-file generation quality needs a live hosted-provider account - never claimed from fixtures.",
   "acceptance": "Complete-file generation.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "tests/test_code_behaviour_cluster.py: test_assess_code_completeness_matrix (17 parametrized cases), test_assess_code_completeness_names_the_issue, test_code_document_save_returns_completeness_and_saves_verbatim; tests/e2e/verify_app_smoke.py --code-completeness-only verify_code_completeness"
   ],
   "commits": []
  },
@@ -4691,16 +4696,19 @@
   "feature_id": "SG-0248",
   "feature_name": "Multi-file project understanding.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/code_graph.py",
+   "mainfiles/backend/code_graph_queries.py",
    "mainfiles/frontend/js/features/knowledge/knowledge.js",
+   "tests/fixtures/code_graph_project/",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Knowledge can index the project code graph and show source-linked relationships. Comprehensive semantic project understanding remains open.",
+  "decision": "Multi-file project understanding is proven on a realistic 13-file fixture project (tests/fixtures/code_graph_project/: Python package app/ + JS app web/ + TS types): every file indexed per language (python 8 / javascript 5); cross-file calls edges resolve with confidence (same-file EXTRACTED, cross-file INFERRED, ambiguous dropped + counted, never guessed - the JS explicit-extension import fix in code_graph.py _resolve_import closes the case where ./utils.js never resolved); cross-file resolve_symbol (unique to the right file, ambiguous to candidates); multi-file impact analysis; find_code ranks the right symbol first; freshness rebuild updates impact; Knowledge surfaces it (code_memory change_impact/detect_hubs/ surprising_links) and the smoke code-workspace is now the fixture project with the graph check asserting a cross-file Python symbol and a JS symbol. Remaining acceptance BLOCKED: live-model use of the graph needs a live hosted-provider account - never claimed from fixtures. Graph stores no definition bodies (body_hash only); 'semantic' search is BM25 + PageRank over symbol text, not embeddings.",
   "acceptance": "Multi-file project understanding.",
   "tests": [
-   "Full app loads a real graph from a small isolated project."
+   "tests/test_code_behaviour_cluster.py: test_fixture_project_indexes_every_file_per_language, test_cross_file_calls_resolve_with_confidence, test_ambiguous_calls_are_dropped_never_guessed, test_cross_file_symbol_resolution, test_multi_file_impact_analysis, test_find_code_ranks_the_right_symbol_first, test_freshness_rebuild_updates_impact, test_knowledge_surfaces_the_fixture_graph; tests/e2e/verify_app_smoke.py Knowledge graph check (compute + formatPrice)"
   ],
   "commits": []
  },
@@ -4708,16 +4716,19 @@
   "feature_id": "SG-0249",
   "feature_name": "File-path references.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/frontend/js/shared/markdown.js",
+   "mainfiles/frontend/js/features/knowledge/knowledge.js",
+   "mainfiles/frontend/js/features/chat/chat.js",
    "mainfiles/backend/api_routes/code_graph_routes.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Knowledge exposes code graph references and file identifiers. Linking all generated file mentions remains open.",
+  "decision": "Generated file mentions are linked through the single shared Markdown renderer funnel: shared/markdown.js linkFilePaths (post-sanitize DOM pass in parseMarkdown / renderMarkdownStream) wraps workspace-relative paths with graph-indexed extensions only when the path is in the known-files registry (populated from a code-included Knowledge graph load or /code-graph/export via ensureKnownWorkspaceFiles); paths inside code fences/inline code, existing links and paths outside the graph index stay plain text; clicking a link opens Knowledge on the file's first code symbol (knowledge.js openCodeFile). Verified by browser check verify_file_links (7-case linkifier matrix + end-to-end click to the file's symbol). Remaining acceptance BLOCKED: live-model file mentions in generated replies need a live hosted-provider account - never claimed from fixtures.",
   "acceptance": "File-path references.",
   "tests": [
-   "Code memory fixture verifies graph hubs and impact data."
+   "tests/e2e/verify_app_smoke.py --file-links-only verify_file_links (linkifier matrix: known/unknown/fence/inline/existing/dotted/trailing + end-to-end click to 'helper')"
   ],
   "commits": []
  },
@@ -4911,16 +4922,18 @@
   "feature_id": "SG-0260",
   "feature_name": "Context gathering before making code changes.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/tools/executor.py",
+   "mainfiles/backend/code_graph_queries.py",
    "mainfiles/backend/api_routes/spec_routes.py",
    "tests/test_deep_pipeline.py"
   ],
   "dependencies": [],
-  "decision": "The engineering pipeline enforces research and specification steps before planned work. Free-form Chat requests do not guarantee the sequence.",
+  "decision": "Context gathering before code changes now covers free-form Chat as well as the engineering pipeline: ToolExecutor.execute_planned - the single execution path for the chat provider tool loop - gathers context for every mutating target (write_file / edit_file) before its group executes via code_graph_queries.gather_edit_context (outline capped 20 symbols with signatures/lines, imports, importer files, caller files capped 10, freshness note); the context is prefixed onto the first mutating call's result content and recorded in result.data.context_gathered (no synthetic tool result - an orphan tool_call_id would break strict providers); the write still executes (gather, never refuse) and a graph failure yields a note while execution proceeds. Verified by gather tests + 4 executor tests incl. a real gather over a temp workspace. Remaining acceptance BLOCKED: live-model use of the gathered context needs a live hosted-provider account - never claimed from fixtures.",
   "acceptance": "Context gathering before making code changes.",
   "tests": [
-   "Tests verify stage order and prerequisite checks."
+   "tests/test_code_behaviour_cluster.py: test_gather_edit_context_covers_outline_imports_callers, test_gather_edit_context_for_root_reports_freshness, test_execute_planned_gathers_context_before_the_write, test_execute_planned_gathers_nothing_without_mutation, test_execute_planned_graph_failure_still_writes, test_execute_planned_real_gather_over_tmp_workspace"
   ],
   "commits": []
  },
@@ -4945,16 +4958,19 @@
   "feature_id": "SG-0262",
   "feature_name": "Awareness of project structure and dependencies.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/code_graph.py",
+   "mainfiles/backend/code_graph_queries.py",
+   "ARCHITECTURE.md",
    "mainfiles/backend/api_routes/code_graph_routes.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Code graph and task context provide project structure and dependency evidence. Coverage for every supported ecosystem remains open.",
+  "decision": "Project structure and dependency awareness is covered for every supported ecosystem - exactly Python (stdlib ast) and JavaScript/TypeScript (pure-Python scanner, JS_EXTRACTOR_ID py-js-regex-v1); discover_files indexes only .py .js .jsx .mjs .cjs .ts .tsx; no other ecosystem is claimed. Per-ecosystem coverage table recorded in ARCHITECTURE.md (Code Graph Per-Ecosystem Coverage) with honest gaps: JS has no extends edges, TS interface/type are kind type with no members/calls, JSX markup ignored. Per-ecosystem refresh + impact proven by fixture tests on the SG-0248 project (Python app/core.py, JS web/utils.js, TS types kind check). Remaining acceptance BLOCKED: real-world-repo per-ecosystem fidelity needs live repos per ecosystem - never claimed from fixtures.",
   "acceptance": "Awareness of project structure and dependencies.",
   "tests": [
-   "Fixture checks code graph refresh and change impact."
+   "tests/test_code_behaviour_cluster.py: test_python_ecosystem_refresh_and_impact, test_javascript_ecosystem_refresh_and_impact, test_typescript_types_index_without_members_or_calls"
   ],
   "commits": []
  },

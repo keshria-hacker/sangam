@@ -1897,6 +1897,26 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 - Memory wings: `wing:{kind}` hub nodes group memories by type
 - `backend/graph_provenance.py`: `AnswerProvenance` tracks "used in this answer"
 
+### Code Graph Per-Ecosystem Coverage (2026-12-05, SG-0248/0260/0262)
+- Supported ecosystems are exactly Python (stdlib `ast`) and JavaScript/TypeScript (pure-Python scanner, `JS_EXTRACTOR_ID py-js-regex-v1`); `discover_files` indexes only `.py` `.js` `.jsx` `.mjs` `.cjs` `.ts` `.tsx`. No other ecosystem is claimed.
+
+| Capability | Python | JavaScript / TypeScript |
+|---|---|---|
+| Discovery | `.py` files, `ast` parse | `.js` `.jsx` `.mjs` `.cjs` `.ts` `.tsx`, regex scanner |
+| Symbols | functions, classes, methods, module-level names | functions, methods, classes, `const` arrow functions, TS `interface`/`type` (kind `type`) |
+| `calls` edges | extracted from `ast` calls | extracted from call expressions; cross-file resolved by `resolve_symbol` (unique → INFERRED, ambiguous → dropped + counted, never guessed) |
+| `imports` edges | `import` / `from` (absolute + relative) | `import` / `require`, incl. explicit-extension relative imports (`./utils.js`) |
+| `extends` edges | class bases | not recorded — the scanner records no bases (honest gap) |
+| TS `interface`/`type` | n/a | kind `type`, no members, no `calls` edges (honest gap) |
+| JSX markup | n/a | ignored (honest gap) |
+| Refresh | stat-based freshness (`refresh_if_stale`) + rebuild; impact re-derived | same |
+| Impact analysis | `impact_analysis` / `affected` span files via `calls` + `imports` | same |
+
+- "Semantic" search over the graph is BM25 + PageRank over symbol text (`code_graph_queries.find_code`); the graph stores no definition bodies (only `body_hash`), so there is no embedding-based semantic search over code.
+- Context gathering before edits (SG-0260): `ToolExecutor.execute_planned` gathers context for every mutating target (`write_file` / `edit_file`) before its group executes — `code_graph_queries.gather_edit_context` (outline ≤ 20 symbols, imports, importer files, caller files ≤ 10, freshness note) — and prefixes it onto the first mutating call's result content plus `result.data["context_gathered"]`. The write still executes (gather, never refuse); a graph failure yields a note and execution proceeds. No synthetic tool result is emitted (an orphan `tool_call_id` would break strict providers).
+- Complete-file generation (SG-0246): `response_intelligence/completeness.py` `assess_code_completeness` checks a generated file (parses in its language, no truncation/placeholder marker) and `POST /chats/{id}/messages/{mid}/code-document` returns the additive `completeness` assessment; the file is always saved verbatim (never blocked, never silently fixed) and the UI warns in `.code-document-status`. A `length`-finished chat reply with text gets `generation_details.truncated: true`, surfaced as a "Reply truncated" row in the Inspector.
+- File-path links (SG-0249): the shared Markdown renderer (`shared/markdown.js` `linkFilePaths`) wraps workspace-relative paths in prose as `.md-file-link` anchors only when the path is in the known-files registry (populated from a code-included Knowledge graph load or `/code-graph/export`); paths inside code fences/inline code and paths outside the graph index stay plain text. Clicking a link opens Knowledge on the file's first code symbol (`knowledge.js` `openCodeFile`).
+
 ### Model Compare & Arena
 - `POST /api/compare`: Parallel execution across 2-4 models
 - `POST /api/arena/vote`, `GET /api/arena/leaderboard`: Win rate tracking
