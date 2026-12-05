@@ -415,7 +415,9 @@ def test_skills_chain_passes_results_forward_in_order():
     )
     seen: list[tuple[str, dict]] = []
 
-    async def fake_build_prompt(_self, skill_id, params):
+    async def fake_build_prompt(_self, skill_id, params, *args):
+        # *args: _build_prompt_with_deps gained (depth, available_tools)
+        # in the skills cluster (SG-0108/SG-0102); the stub ignores them.
         seen.append((skill_id, dict(params)))
         return f"prompt for {skill_id}"
 

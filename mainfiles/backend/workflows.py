@@ -29,6 +29,12 @@ third-party code execution); the closed node set is:
   ``human_input: {<node_id>: <value>}`` merged into the run input.
   Resume replays the workflow from its original input (documented
   limitation: non-idempotent nodes, e.g. llm, re-run on resume).
+* Skills-cluster node: ``skill`` (SG-0103) — run one registered skill
+  with typed inputs (``config.params`` rendered as templates, then
+  validated against the skill's declared parameter schema by the
+  executor) and a typed output (``config.output_type`` coerces the
+  skill's string result; a coercion failure fails the node with a
+  dead letter, like any other node failure).
   Any node may carry ``run_if``: a template that must render truthy or
   the node records ``skipped`` (reason run_if false) without failing.
 
@@ -93,7 +99,9 @@ NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               "llm", "agent", "tool", "code", "condition", "loop",
               "crawl", "extract", "prompt_transform",
               # Batch 12: human-in-the-loop pause node.
-              "human_input"}
+              "human_input",
+              # Skills cluster (SG-0103): typed skill execution node.
+              "skill"}
 
 
 class HumanInputNeeded(Exception):
@@ -108,6 +116,61 @@ class HumanInputNeeded(Exception):
         self.node_id = node_id
         self.prompt = prompt
 TRANSFORM_OPS = {"upper", "lower", "reverse", "trim", "title"}
+# SG-0103: output types a ``skill`` node may declare. The skill's
+# result is always a string (model output); the node coerces it to
+# the declared type and fails the node on a mismatch.
+SKILL_OUTPUT_TYPES = {"string", "integer", "number", "boolean", "object", "array"}
+
+
+def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
+    """Coerce a skill node's string result to its declared output type.
+
+    Raises WorkflowError on a mismatch (the node fails with a dead
+    letter; downstream nodes are skipped by the engine).
+    """
+    if output_type == "string":
+        return value if isinstance(value, str) else str(value)
+    text = value if isinstance(value, str) else str(value)
+    stripped = text.strip()
+    if output_type == "integer":
+        try:
+            return int(stripped)
+        except (TypeError, ValueError):
+            try:
+                as_float = float(stripped)
+            except (TypeError, ValueError) as exc:
+                raise WorkflowError(
+                    f"skill node {node_id}: output {text!r} is not an integer") from exc
+            if not as_float.is_integer():
+                raise WorkflowError(
+                    f"skill node {node_id}: output {text!r} is not an integer")
+            return int(as_float)
+    if output_type == "number":
+        try:
+            return float(stripped)
+        except (TypeError, ValueError) as exc:
+            raise WorkflowError(
+                f"skill node {node_id}: output {text!r} is not a number") from exc
+    if output_type == "boolean":
+        lowered = stripped.lower()
+        if lowered in ("true", "1", "yes"):
+            return True
+        if lowered in ("false", "0", "no"):
+            return False
+        raise WorkflowError(
+            f"skill node {node_id}: output {text!r} is not a boolean")
+    if output_type in ("object", "array"):
+        try:
+            parsed = json.loads(stripped)
+        except (ValueError, TypeError) as exc:
+            raise WorkflowError(
+                f"skill node {node_id}: output is not valid JSON: {exc}") from exc
+        want = dict if output_type == "object" else list
+        if not isinstance(parsed, want):
+            raise WorkflowError(
+                f"skill node {node_id}: output is not a JSON {output_type}")
+        return parsed
+    raise WorkflowError(f"skill node {node_id}: unknown output_type {output_type!r}")
 # Tool node allowlist: read-only tools only. Write/execute tools are
 # excluded from workflows by design — a non-interactive run must never
 # silently write files or run shell commands.
@@ -252,6 +315,20 @@ def _validate_new_node(node: dict) -> None:
         raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
     if ntype == "human_input" and not config.get("prompt"):
         raise WorkflowError(f"node {nid}: human_input needs config.prompt")
+    if ntype == "skill":
+        # SG-0103: typed skill I/O. The skill itself is resolved at run
+        # time (the registry may gain skills after the definition is
+        # saved), so validation here covers only the node shape; an
+        # unknown skill or a parameter-schema mismatch fails the node
+        # at run time with a dead letter.
+        if not isinstance(config.get("skill"), str) or not config["skill"].strip():
+            raise WorkflowError(f"node {nid}: skill needs config.skill (a skill id)")
+        if "params" in config and not isinstance(config["params"], dict):
+            raise WorkflowError(f"node {nid}: skill config.params must be an object")
+        output_type = config.get("output_type", "string")
+        if output_type not in SKILL_OUTPUT_TYPES:
+            raise WorkflowError(
+                f"node {nid}: skill output_type must be one of {sorted(SKILL_OUTPUT_TYPES)}")
 
 
 def _truthy(text: str) -> bool:
@@ -656,6 +733,24 @@ async def _run_node(
         if isinstance(submitted, dict) and node["id"] in submitted:
             return submitted[node["id"]]
         raise HumanInputNeeded(node["id"], config.get("prompt", ""))
+    if ntype == "skill":
+        # SG-0103: typed skill I/O. Params render as templates (like
+        # every other node), then the executor validates them against
+        # the skill's declared parameter schema — a mismatch fails the
+        # node. The string result is coerced to config.output_type.
+        from .skills.router import get_router
+
+        params: dict[str, Any] = {}
+        for key, value in (config.get("params") or {}).items():
+            params[key] = (render_template(str(value), run_input, node_outputs)
+                           if isinstance(value, str) else value)
+        result = await get_router().execute(config["skill"], params)
+        if result.error:
+            raise WorkflowError(f"skill node {node['id']}: {result.error}")
+        if result.result is None:
+            raise WorkflowError(f"skill node {node['id']}: skill returned no result")
+        return _coerce_skill_output(
+            node["id"], result.result, config.get("output_type", "string"))
     raise WorkflowError(f"unknown node type: {ntype}")
 
 

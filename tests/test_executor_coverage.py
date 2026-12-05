@@ -499,7 +499,9 @@ class ExecuteChainTests(unittest.TestCase):
 
         call_count = 0
 
-        def mock_execute_impl(skill_id, params, timeout):
+        def mock_execute_impl(skill_id, params, timeout, available_tools=None):
+            # available_tools: execute_chain passes it through since the
+            # skills cluster (SG-0102); the stub ignores it.
             nonlocal call_count
             call_count += 1
             from backend.skills.executor import ExecutionResult

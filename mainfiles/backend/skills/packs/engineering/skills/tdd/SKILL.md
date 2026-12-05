@@ -6,10 +6,25 @@ invocation: both
 description: "Test-driven development, one vertical slice at a time: RED (failing test first), GREEN (smallest change that passes), REFACTOR. Delete code written before its test."
 tags: [tdd, testing, red-green-refactor]
 triggers: ["test-driven", "tdd", "write tests first"]
+parameters:
+  - name: feature
+    type: string
+    description: The feature or behaviour to build test-first, in the user's own words
+    required: true
+  - name: language
+    type: string
+    description: Programming language / test framework context; empty means infer from the feature
+    required: false
+    default: ''
 ---
 # TDD
 
 RED — GREEN — REFACTOR, one slice at a time.
+
+Feature under test:
+{{feature}}
+
+Language: {{language}}
 
 ## Rules
 1. RED: write a failing test for one small behaviour first. Watch it fail

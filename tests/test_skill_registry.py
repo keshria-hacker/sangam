@@ -13,7 +13,8 @@ class SkillRegistryTests(unittest.TestCase):
         registry = SkillRegistry()
 
         self.assertEqual(
-            {"api-design", "coding-standards", "debugging", "web-search"},
+            {"api-design", "coding-standards", "debugging", "docs-writing",
+             "web-search"},
             set(registry.skills),
         )
 

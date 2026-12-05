@@ -255,6 +255,71 @@ def _slug(value: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
 
 
+def _installed_skill_dirs() -> list[Path]:
+    """User-installed skill dirs + bundled pack skill dirs, by name."""
+    dirs: list[Path] = []
+    if USER_SKILLS_ROOT.exists():
+        dirs.extend(p for p in USER_SKILLS_ROOT.iterdir() if p.is_dir())
+    if PACKS_ROOT.exists():
+        for pack_dir in PACKS_ROOT.iterdir():
+            skills_root = pack_dir / "skills"
+            if skills_root.exists():
+                dirs.extend(p for p in skills_root.iterdir() if p.is_dir())
+    return dirs
+
+
+def is_user_skill_dir(skill_dir: Path) -> bool:
+    """True when the dir is a user-installed skill (not a bundled pack skill)."""
+    try:
+        root = USER_SKILLS_ROOT.resolve()
+        return root in Path(skill_dir).resolve().parents
+    except (OSError, RuntimeError):
+        return False
+
+
+def _frontmatter_dependencies(skill_dir: Path) -> list[str]:
+    """Declared ``dependencies`` of one installed skill dir (frontmatter)."""
+    parsed, err = _parse_frontmatter(skill_dir)
+    if err or parsed is None:
+        return []
+    deps = parsed["data"].get("dependencies") or []
+    return [str(d) for d in deps if isinstance(d, (str, int))]
+
+
+def skill_dependents(name: str) -> list[str]:
+    """Installed skills (dir names) declaring ``name`` as a dependency."""
+    wanted = (name or "").strip()
+    out: list[str] = []
+    for d in _installed_skill_dirs():
+        if d.name == wanted:
+            continue
+        if wanted in _frontmatter_dependencies(d):
+            out.append(d.name)
+    return sorted(out)
+
+
+def remove_skill(name: str) -> dict:
+    """Remove a user-installed skill: dir + lock entry. (SG-0101, D-SK-2.)
+
+    Raises ValueError when the skill is not installed, and when it is
+    a bundled pack skill (disable its pack instead — bundled files
+    are never deleted). Dependency refusal lives in the route (it
+    needs the 409 response); this helper removes unconditionally.
+    """
+    skill_dir = find_skill_dir(name)
+    if skill_dir is None:
+        raise ValueError(f"Skill not found: {name}")
+    if not is_user_skill_dir(skill_dir):
+        raise ValueError(
+            f"Skill {name!r} is a bundled pack skill; disable its pack instead of removing it")
+    lock = read_lock()
+    previous_version = (lock.get(name) or {}).get("version")
+    shutil.rmtree(skill_dir, ignore_errors=True)
+    lock.pop(name, None)
+    _write_lock(lock)
+    return {"name": name, "removed": True, "previous_version": previous_version}
+
+
 def install_skill(source: Path, version: str = "1.0.0") -> dict:
     """Copy a local skill dir into the user skills root + lock its hash."""
     preview = dry_run_install(source)
@@ -488,6 +553,22 @@ def run_skill_checks(skill_dir: Path) -> dict:
     else:
         add("allowed-tools", "failed",
             "allowed_tools must be a list of tool-name strings")
+    # SG-0102 (D-SK-3): a declared tool the runtime cannot offer fails
+    # here, not silently at run time — the executor enforces the same
+    # rule per call (see skills/registry.check_runtime_tools).
+    if isinstance(allowed, list) and allowed and all(
+            isinstance(t, str) and t.strip() for t in allowed):
+        from .registry import default_runtime_tools
+
+        missing = [t for t in allowed if t not in default_runtime_tools()]
+        if missing:
+            add("runtime-tools", "failed",
+                "tools not offered by this runtime: " + ", ".join(missing))
+        else:
+            add("runtime-tools", "passed")
+    else:
+        add("runtime-tools", "skipped",
+            "not declared" if allowed is None else "allowed_tools malformed")
     # bootstrap-command: single shell-free command (bootstrap.py rules).
     bootstrap = data.get("bootstrap_command")
     if bootstrap is None:
