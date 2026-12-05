@@ -21,8 +21,8 @@ that this file and `FEATURE_INVENTORY.json` are current.
 ## Counts
 
 - Total rows: 733.
-- Implemented: 548.
-- Partial: 168.
+- Implemented: 620.
+- Partial: 96.
 - Missing: 0 — no row is "Not implemented" and
   every row carries evidence (verified by count).
 - Broken: 0 — see the failures file for the verified
@@ -59,4 +59,5 @@ that this file and `FEATURE_INVENTORY.json` are current.
 
 ## Failures recorded for this inventory
 
-(no failures recorded — the verified run was green)
+- `tests/test_performance_cluster.py::test_db_hot_paths_query_profile` — Timing flake: History GET 1034.9 ms vs the 1000 ms threshold in Q3; fails identically on the stashed baseline (test-results/isolated-pytest-20261205-114827.log) — measures a history GET, not the chat stream; no batch code path.
+- `tests/test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route` — Timing flake under quarter-run contention: client/server TTFT agreement 106.9 ms vs the 100 ms window in Q3; failed standalone with the batch (test-results/isolated-pytest-20261205-114750.log) and passed on the stashed baseline (test-results/isolated-pytest-20261205-114827.log) — flaky both ways. The prompt carries no deictic follow-up and no auto-search trigger, so no batch code path is in the measured stream.
