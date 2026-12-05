@@ -10,6 +10,7 @@ Add --auto-search-only to run the automatic web-search check.
 Add --design-preview-only to check live Design previews and downloads.
 Add --perf-only to measure the generation indicator and TTFT with the mock provider.
 Add --continue-retry-only to run the continue/retry cluster (SG-0369/0378/0379/0388).
+Add --eval-only to run the multi-model-eval cluster (SG-0712/0713/0714).
 No .env, user database, uploads, runtime settings or credentials are copied.
 Artifacts are retained in ignored test-results/app-smoke for diagnosis.
 The isolated application snapshot and its database use native temporary storage.
@@ -688,6 +689,119 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     print('PASS: a failed Compare leg retries on its own and restores the vote', flush=True)
 
 
+def verify_eval_cluster(page, backend_url, db_path=None):
+    """SG-0712/0713/0714: blind compare, ensemble synthesis, second-model review.
+
+    - SG-0712: with Blind comparison on, the cards show Model A/B (never
+      the model names) until a vote, which reveals the mapping — and the
+      vote posts the real model ids from the client-side map.
+    - SG-0713: Synthesise one answer posts the streamed replies and
+      renders the synthesis with per-model attribution (letters while
+      blind, names after the reveal).
+    - SG-0714: Review by another model posts the reply to a second model
+      and renders its verdict + critique under the card.
+    """
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+    compare_models_route = '**/api/models'
+    page.route(compare_models_route, lambda route: route.fulfill(json=[
+        {'id': 'mock::first', 'name': 'Comparison first model', 'provider_label': 'Mock'},
+        {'id': 'mock::second', 'name': 'Comparison second model', 'provider_label': 'Mock'},
+    ]))
+    page.locator('#messageInput').fill('/compare')
+    page.locator('#messageInput').press('Enter')
+    compare = page.locator('.compare-tab')
+    expect(compare.get_by_role('combobox', name='Comparison model 2')).to_be_visible()
+
+    # --- SG-0712: blind run hides identities ---------------------------
+    compare.locator('#cmpBlind').check()
+    compare.get_by_role('textbox', name='Compare prompt').fill('Blind eval fixture prompt')
+    compare_stream_route = '**/api/compare/stream'
+    canned = ''.join(f'data: {json.dumps(frame)}\n\n' for frame in [
+        {'type': 'compare_start', 'models': ['mock::first', 'mock::second']},
+        {'type': 'model_start', 'model': 'mock::first'},
+        {'type': 'model_chunk', 'model': 'mock::first', 'text': 'Fixture reply from mock::first'},
+        {'type': 'model_done', 'model': 'mock::first', 'elapsed_s': 0.1},
+        {'type': 'model_start', 'model': 'mock::second'},
+        {'type': 'model_chunk', 'model': 'mock::second', 'text': 'Fixture reply from mock::second'},
+        {'type': 'model_done', 'model': 'mock::second', 'elapsed_s': 0.2},
+        {'type': 'compare_done'},
+    ])
+    page.route(compare_stream_route,
+               lambda route: route.fulfill(content_type='text/event-stream', body=canned))
+    compare.get_by_role('button', name='Compare', exact=True).click()
+    grid = compare.locator('.cmp-grid')
+    expect(grid.locator('.cmp-card-head strong').first).to_have_text(re.compile(r'^Model [AB]$'))
+    expect(grid.locator('.cmp-card-head strong').nth(1)).to_have_text(re.compile(r'^Model [AB]$'))
+    expect(grid).not_to_contain_text('Comparison first model')
+    expect(grid).not_to_contain_text('Comparison second model')
+    expect(grid).to_contain_text('Fixture reply from mock::first')
+    expect(grid).to_contain_text('Fixture reply from mock::second')
+    expect(compare.locator('[data-cmp-recipients]')).to_be_hidden()
+    expect(compare.locator('#cmpStatus')).to_have_text('2 of 2 models returned a reply.')
+    expect(compare.get_by_role('button', name='Pick winner')).to_have_count(2)
+    print('PASS: a blind comparison hides model identities until the vote', flush=True)
+
+    # --- SG-0713: ensemble synthesis ------------------------------------
+    synth_route = '**/api/compare/synthesize'
+    page.route(synth_route, lambda route: route.fulfill(json={
+        'synthesis': 'Combined fixture answer.',
+        'synthesis_model': 'mock::first',
+        'sources': [{'model': 'mock::first', 'chars': 20}, {'model': 'mock::second', 'chars': 21}],
+        'error': None,
+    }))
+    expect(compare.locator('#cmpSynthModel option')).to_have_count(2)
+    expect(compare.locator('#cmpSynthModel option').first).to_have_text(re.compile(r'^Model [AB]$'))
+    with page.expect_request(synth_route) as synth_request:
+        compare.get_by_role('button', name='Synthesise one answer').click()
+    synth_body = synth_request.value.post_data_json
+    assert synth_body['synthesis_model'] in ('mock::first', 'mock::second')
+    assert [r['model'] for r in synth_body['replies']] == ['mock::first', 'mock::second']
+    assert 'Fixture reply from mock::first' in synth_body['replies'][0]['output']
+    synth_out = compare.locator('#cmpSynthOut')
+    expect(synth_out).to_contain_text('Combined fixture answer.')
+    expect(synth_out).to_contain_text('Based on:')
+    expect(synth_out).not_to_contain_text('Comparison first model')
+    print('PASS: ensemble synthesis combines the streamed replies with attribution', flush=True)
+
+    # --- SG-0714: independent review --------------------------------------
+    review_route = '**/api/compare/review'
+    page.route(review_route, lambda route: route.fulfill(json={
+        'verdict': 'issues',
+        'critique': 'Verdict: issues\nFixture critique: the second step is missing.',
+        'reviewer_model': 'mock::second',
+    }))
+    with page.expect_request(review_route) as review_request:
+        compare.get_by_role('button', name=re.compile(r'Ask another model to review Model [AB]')).first.click()
+    review_body = review_request.value.post_data_json
+    assert review_body['reviewer_model'] in ('mock::first', 'mock::second')
+    assert 'Fixture reply from mock::first' in review_body['response']
+    first_card = grid.locator('.cmp-card').first
+    expect(first_card.locator('[data-review-block]')).to_contain_text('Verdict: issues')
+    expect(first_card.locator('[data-review-block]')).to_contain_text('Fixture critique: the second step is missing.')
+    print('PASS: a second model reviews a reply and its verdict is shown', flush=True)
+
+    # --- SG-0712: the vote reveals identities ------------------------------
+    vote_route = '**/api/arena/vote'
+    page.route(vote_route, lambda route: route.fulfill(json={'id': 'arena-fixture'}))
+    with page.expect_request(vote_route) as vote_request:
+        compare.get_by_role('button', name='Pick winner').first.click()
+    vote_body = vote_request.value.post_data_json
+    assert vote_body['winner_model'] in ('mock::first', 'mock::second')
+    assert vote_body['loser_model'] in ('mock::first', 'mock::second')
+    assert vote_body['winner_model'] != vote_body['loser_model']
+    expect(compare.locator('#cmpStatus')).to_contain_text('Identities revealed:')
+    expect(grid).to_contain_text('Comparison first model')
+    expect(grid).to_contain_text('Comparison second model')
+    expect(synth_out).to_contain_text('Comparison first model')
+    expect(synth_out).to_contain_text('Comparison second model')
+    page.unroute(compare_stream_route)
+    page.unroute(synth_route)
+    page.unroute(review_route)
+    page.unroute(vote_route)
+    page.unroute(compare_models_route)
+    print('PASS: the Arena vote reveals the blind identities everywhere', flush=True)
+
+
 def verify_hosted_media_replies(page):
     composer_image = page.locator('#messageInput')
     generated_reply = page.locator('#messages .msg.assistant')
@@ -1297,7 +1411,7 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
                 media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
-                code_completeness_only=False, file_links_only=False, continue_retry_only=False, db_path=None):
+                code_completeness_only=False, file_links_only=False, continue_retry_only=False, eval_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -1328,7 +1442,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.route('**/*', route_local_only)
             pending_models = []
             focused = visual or code_only or media_only or share_only or design_only or perf_only or auto_search_only \
-                or code_completeness_only or file_links_only or continue_retry_only
+                or code_completeness_only or file_links_only or continue_retry_only or eval_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -1385,6 +1499,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if continue_retry_only:
                 verify_continue_retry_cluster(page, backend_url, db_path=db_path)
+                assert not page_errors, page_errors
+                return
+            if eval_only:
+                verify_eval_cluster(page, backend_url, db_path=db_path)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -5615,6 +5733,7 @@ def main():
     mode.add_argument('--code-completeness-only', action='store_true')
     mode.add_argument('--file-links-only', action='store_true')
     mode.add_argument('--continue-retry-only', action='store_true')
+    mode.add_argument('--eval-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -5887,10 +6006,12 @@ def main():
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
                                     design_only=args.design_preview_only, perf_only=args.perf_only, auto_search_only=args.auto_search_only,
                                     code_completeness_only=args.code_completeness_only, file_links_only=args.file_links_only,
-                                    continue_retry_only=args.continue_retry_only, db_path=snapshot / 'smoke.db')
+                                    continue_retry_only=args.continue_retry_only, eval_only=args.eval_only,
+                                    db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
                                      or args.chat_share_only or args.design_preview_only or args.perf_only or args.auto_search_only
-                                     or args.code_completeness_only or args.file_links_only or args.continue_retry_only)
+                                     or args.code_completeness_only or args.file_links_only or args.continue_retry_only
+                                     or args.eval_only)
                     if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:

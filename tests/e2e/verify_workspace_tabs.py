@@ -9116,6 +9116,27 @@ def verify_routing_rule_edits(page, url):
     }''')
     print('PASS: Pending routing changes take effect immediately and override stale evaluator responses')
 
+    # --- SG-0715/0716/0718: presets, performance, cost cap, eval tasks ---
+    # The stubbed fetch returns {} for the new endpoints, so the sections
+    # render their empty states; the cap input and the eval-task form are
+    # exercised against the same stub.
+    expect(routes.locator('#routePresets')).to_contain_text('No presets available.')
+    expect(routes.locator('#routePerformance')).to_contain_text('No recorded Chat runs yet')
+    expect(routes.locator('#routeEvalTasks')).to_contain_text('No evaluation tasks yet.')
+    expect(routes.locator('#routeEvalResults')).to_contain_text('No evaluation runs yet.')
+    cap_input = routes.locator('#routeCostCap')
+    expect(cap_input).to_be_visible()
+    cap_input.fill('0.05')
+    cap_input.dispatch_event('change')
+    assert page.evaluate('routing.getRoutingCostCap()') == 0.05
+    routes.get_by_role('button', name='+ Add evaluation task').click()
+    eval_form = routes.locator('[data-eval-task-form]')
+    eval_form.get_by_role('textbox', name='Evaluation task name').fill('Smoke capital check')
+    eval_form.get_by_role('textbox', name='Evaluation task prompt').fill('What is the capital of France?')
+    eval_form.get_by_role('button', name='Save task').click()
+    expect(eval_form).to_have_count(0)
+    print('PASS: Routing presets, performance, cost cap, and evaluation tasks render and save')
+
 
 def verify_library_recovery(page, url):
     page.goto(url)

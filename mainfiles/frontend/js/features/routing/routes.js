@@ -107,6 +107,30 @@ export async function renderRoutesTab(bodyEl) {
       </section>
 
       <section class="routes-section">
+        <h4>Model presets</h4>
+        <p class="settings-hint">One recommended model per task, picked by capability, recorded latency, and estimated cost.</p>
+        <div id="routePresets"><p class="settings-hint">Loading…</p></div>
+      </section>
+
+      <section class="routes-section">
+        <h4>Model performance</h4>
+        <p class="settings-hint">Recorded latency and cost from your own completed Chat requests — no live probing.</p>
+        <div id="routePerformance"><p class="settings-hint">Loading…</p></div>
+        <label>Per-run cost cap (USD, 0 = no limit)
+          <input type="number" id="routeCostCap" min="0" max="100" step="0.01" class="provider-key-input" aria-label="Per-run cost cap in USD">
+        </label>
+        <p class="settings-hint">The cap excludes models whose estimated run cost exceeds it from preset selection.</p>
+      </section>
+
+      <section class="routes-section">
+        <h4>Evaluation tasks</h4>
+        <p class="settings-hint">User-approved tasks that score models on the same prompt. A task only runs after you approve it.</p>
+        <div id="routeEvalTasks"><p class="settings-hint">Loading…</p></div>
+        <div id="routeEvalResults"><p class="settings-hint">Loading…</p></div>
+        <button class="btn-secondary btn-sm" id="evalTaskAdd">+ Add evaluation task</button>
+      </section>
+
+      <section class="routes-section">
         <h4>Usage</h4>
         <div id="quotaView"><p class="settings-hint">Loading…</p></div>
         <button class="btn-secondary btn-sm" id="quotaOpen" type="button">Open full usage in Settings → Usage</button>
@@ -116,6 +140,9 @@ export async function renderRoutesTab(bodyEl) {
   renderRouteList(bodyEl);
   renderComboList(bodyEl);
   loadQuota(bodyEl);
+  loadPresets(bodyEl);
+  loadPerformance(bodyEl);
+  loadEvalTasks(bodyEl);
 
   bodyEl.querySelector('#routeAdd')?.addEventListener('click', () => showRouteForm(bodyEl));
   bodyEl.querySelector('#comboAdd')?.addEventListener('click', () => showComboForm(bodyEl));
@@ -383,6 +410,191 @@ function showComboForm(bodyEl) {
     close();
     renderComboList(bodyEl);
     showToast({ type: 'success', title: 'Combo added' });
+  });
+}
+
+/** Per-run cost cap for routing selection (SG-0715, D-EVAL-6), USD. 0 = no limit. */
+export function getRoutingCostCap() {
+  const raw = Number(getSetting('routingCostCapUsd'));
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
+export function setRoutingCostCap(value) {
+  setSetting('routingCostCapUsd', value);
+}
+
+async function loadPresets(bodyEl) {
+  const view = bodyEl.querySelector('#routePresets');
+  const cap = getRoutingCostCap();
+  try {
+    const presets = await (await apiFetch('/routing/presets')).json();
+    const models = await (await apiFetch('/models')).json();
+    const candidates = (Array.isArray(models) ? models : models?.models || [])
+      .filter((m) => typeof m?.id === 'string');
+    const rows = [];
+    for (const preset of presets.presets || []) {
+      try {
+        const decision = await (await apiFetch('/routing/select', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task: preset.task, candidates, max_cost_usd: cap }),
+        })).json();
+        rows.push({ preset, decision });
+      } catch {
+        rows.push({ preset, decision: null });
+      }
+    }
+    if (!view.isConnected) return;
+    view.innerHTML = rows.length ? rows.map(({ preset, decision }) => {
+      if (!decision) return `<p class="settings-hint">${escapeHtml(preset.label)}: could not load a recommendation.</p>`;
+      if (decision.refused) return `<p><strong>${escapeHtml(preset.label)}</strong>: ${cap > 0 ? `no model fits the $${cap.toFixed(2)} per-run cost cap` : 'no model available'}.</p>`;
+      const cost = decision.estimated_cost_usd == null ? 'cost unknown' : `est. $${Number(decision.estimated_cost_usd).toFixed(4)} per run`;
+      const latency = decision.avg_duration_ms == null ? 'no recorded runs' : `${decision.avg_duration_ms} ms avg`;
+      return `<p><strong>${escapeHtml(preset.label)}</strong>: ${escapeHtml(decision.model_id)} — ${decision.capability_matches}/${preset.needs.length} required capabilities, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
+    }).join('') : '<p class="settings-hint">No presets available.</p>';
+  } catch {
+    if (view.isConnected) view.textContent = 'Could not load presets.';
+  }
+}
+
+async function loadPerformance(bodyEl) {
+  const view = bodyEl.querySelector('#routePerformance');
+  const capInput = bodyEl.querySelector('#routeCostCap');
+  capInput.value = getRoutingCostCap() || '';
+  capInput.addEventListener('change', () => {
+    const value = Number(capInput.value);
+    setRoutingCostCap(Number.isFinite(value) && value > 0 ? value : 0);
+    loadPresets(bodyEl);
+  });
+  try {
+    const data = await (await apiFetch('/routing/performance')).json();
+    if (!view.isConnected) return;
+    const rows = data.models || [];
+    view.innerHTML = rows.length ? `<table class="cmp-lb" aria-label="Model performance">
+      <thead><tr><th scope="col">Model</th><th scope="col">Runs</th><th scope="col">Avg reply</th><th scope="col">Avg cost</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.runs}</td>
+      <td>${r.avg_duration_ms == null ? '—' : `${r.avg_duration_ms} ms`}</td>
+      <td>${r.avg_cost_usd == null ? '—' : `$${Number(r.avg_cost_usd).toFixed(4)}`}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="settings-hint">No recorded Chat runs yet — run a chat reply first.</p>';
+  } catch {
+    if (view.isConnected) view.textContent = 'Could not load performance.';
+  }
+}
+
+async function refreshEvalTasks(bodyEl) {
+  const view = bodyEl.querySelector('#routeEvalTasks');
+  const resultsView = bodyEl.querySelector('#routeEvalResults');
+  try {
+    const [tasksData, summary, models] = await Promise.all([
+      (await apiFetch('/evals/tasks')).json(),
+      (await apiFetch('/evals/results')).json(),
+      (await apiFetch('/models')).json().catch(() => []),
+    ]);
+    if (!view.isConnected) return;
+    const tasks = tasksData.tasks || [];
+    const catalog = (Array.isArray(models) ? models : models?.models || [])
+      .filter((m) => typeof m?.id === 'string');
+    const modelOptions = catalog.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name || m.id)}</option>`).join('');
+    view.innerHTML = tasks.length ? tasks.map((t) => `
+      <div class="route-row" data-eval-task="${escapeHtml(t.id)}">
+        <span><strong>${escapeHtml(t.name)}</strong> — ${escapeHtml(t.approved ? 'approved' : 'awaiting approval')} · ${t.result_count} runs</span>
+        ${t.approved ? '' : `<button class="btn-secondary btn-sm" data-eval-approve type="button">Approve</button>`}
+        <select class="provider-key-input" data-eval-model aria-label="Model to run ${escapeHtml(t.name)}">${modelOptions}</select>
+        <button class="btn-secondary btn-sm" data-eval-run type="button" ${t.approved && catalog.length ? '' : 'disabled'}>Run</button>
+      </div>`).join('') : '<p class="settings-hint">No evaluation tasks yet.</p>';
+    const byModel = summary.by_model || [];
+    if (!resultsView.isConnected) return;
+    resultsView.innerHTML = byModel.length ? `<table class="cmp-lb" aria-label="Evaluation scores by model">
+      <thead><tr><th scope="col">Model</th><th scope="col">Runs</th><th scope="col">Pass rate</th><th scope="col">Avg score</th></tr></thead>
+      <tbody>${byModel.map((r) => `<tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.runs}</td>
+      <td>${(Number(r.pass_rate) * 100).toFixed(0)}%</td><td>${Number(r.avg_score).toFixed(2)}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="settings-hint">No evaluation runs yet.</p>';
+  } catch {
+    if (view.isConnected) view.textContent = 'Could not load evaluation tasks.';
+  }
+}
+
+function loadEvalTasks(bodyEl) {
+  const view = bodyEl.querySelector('#routeEvalTasks');
+  const addBtn = bodyEl.querySelector('#evalTaskAdd');
+  // Wired once: refreshEvalTasks re-renders innerHTML (which never
+  // removes listeners on `view` itself), and a create re-calls the
+  // loader — without the guard, approve/run would fire twice.
+  if (!addBtn.dataset.evalWired) {
+    addBtn.dataset.evalWired = '1';
+    addBtn.addEventListener('click', () => showEvalTaskForm(bodyEl));
+  }
+  if (!view.dataset.evalWired) {
+    view.dataset.evalWired = '1';
+    view.addEventListener('click', async (event) => {
+      const approveBtn = event.target.closest('[data-eval-approve]');
+      const runBtn = event.target.closest('[data-eval-run]');
+      if ((!approveBtn && !runBtn) || (runBtn && runBtn.disabled)) return;
+      const row = event.target.closest('[data-eval-task]');
+      const taskId = row?.dataset.evalTask;
+      if (!taskId) return;
+      if (approveBtn) {
+        await apiFetch(`/evals/tasks/${taskId}/approve`, { method: 'POST' });
+        await refreshEvalTasks(bodyEl);
+        return;
+      }
+      const model = row.querySelector('[data-eval-model]')?.value;
+      if (!model) { showToast({ type: 'info', message: 'Connect a model first.' }); return; }
+      runBtn.disabled = true;
+      try {
+        await apiFetch(`/evals/tasks/${taskId}/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ models: [model] }),
+        });
+        showToast({ type: 'success', title: 'Evaluation run finished' });
+      } catch (err) {
+        showToast({ type: 'info', message: `Evaluation run failed. ${err?.message || ''}` });
+      } finally {
+        await refreshEvalTasks(bodyEl);
+      }
+    });
+  }
+  refreshEvalTasks(bodyEl);
+}
+
+function showEvalTaskForm(bodyEl) {
+  const existing = bodyEl.querySelector('[data-eval-task-form]');
+  if (existing) { existing.querySelector('input')?.focus(); return; }
+  const list = bodyEl.querySelector('#routeEvalTasks');
+  const form = document.createElement('form');
+  form.className = 'route-row';
+  form.dataset.evalTaskForm = '';
+  form.innerHTML = `
+    <input class="provider-key-input" data-eval-name placeholder="Task name" aria-label="Evaluation task name" required>
+    <input class="provider-key-input" data-eval-prompt placeholder="Prompt to run against each model" aria-label="Evaluation task prompt" required>
+    <input class="provider-key-input" data-eval-expected placeholder="Expected text (optional)" aria-label="Expected text in the reply">
+    <button class="btn-primary btn-sm" type="submit">Save task</button>
+    <button class="btn-secondary btn-sm" type="button" data-eval-cancel>Cancel</button>`;
+  list.before(form);
+  const nameInput = form.querySelector('[data-eval-name]');
+  const close = protectFormDraft(form, bodyEl.querySelector('#evalTaskAdd'), () =>
+    [...form.querySelectorAll('input')].some((control) => control.value.trim()));
+  nameInput.focus();
+  form.querySelector('[data-eval-cancel]').addEventListener('click', close);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = form.querySelector('[data-eval-name]').value.trim();
+    const prompt = form.querySelector('[data-eval-prompt]').value.trim();
+    const expected = form.querySelector('[data-eval-expected]').value.trim();
+    if (!name || !prompt) return;
+    try {
+      await apiFetch('/evals/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, prompt, expected_contains: expected || null }),
+      });
+      close();
+      showToast({ type: 'success', title: 'Evaluation task saved — approve it to run' });
+      refreshEvalTasks(bodyEl);
+    } catch (err) {
+      showToast({ type: 'info', message: `Could not save the task. ${err?.message || ''}` });
+    }
   });
 }
 

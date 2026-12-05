@@ -83,6 +83,8 @@ export const SETTINGS_SCHEMA = [
     default: '[]', category: 'models' },
   { key: 'modelCombos', label: 'Model combos', description: 'Named model chains (JSON array). The Combos section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
+  { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection (SG-0715). Models whose estimated cost exceeds it are excluded from preset selection; 0 = no limit. The Routes tab edits this.', type: 'number',
+    default: 0, min: 0, max: 100, category: 'models' },
   { key: 'showThinking', label: 'Show thinking', description: 'Show the Thinking block by default.', type: 'boolean',
     default: true, category: 'chat' },
 

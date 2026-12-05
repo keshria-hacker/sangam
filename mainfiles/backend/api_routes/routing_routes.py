@@ -1,25 +1,55 @@
 """
-api_routes/routing_routes.py — backend routing rule evaluation (Phase 7).
+api_routes/routing_routes.py — backend routing rule evaluation (Phase 7)
++ latency/cost-aware selection and task presets (SG-0715/0716, D-EVAL-5–8).
 
 Routing rules are stored in user settings (routingRules as JSON).
 This endpoint evaluates them server-side so every client and automation
 uses the same logic.
+
+Selection (``POST /routing/select``) is a pure ranking over a candidate
+catalog (supplied by the caller, or the live model catalog when omitted)
+using recorded per-model latency/cost and an optional per-run cost cap.
+The cap governs selection only — there is no server-side enforcement
+point on chat sends (D-EVAL-6).
 """
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..analytics.stats import get_model_performance
 from ..auth import get_current_user
 from ..database import get_db
+from ..model_routing import TASK_PRESETS, select_model, select_preset
 from .common import router
 
 
 class RoutingEvaluateIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
+
+
+class RoutingCandidateIn(BaseModel):
+    id: str = Field(min_length=1)
+    name: str | None = None
+    provider: str | None = None
+    litellm_id: str | None = None
+    context_window: int | None = Field(default=None, ge=0)
+    input_price_per_token_usd: float | None = Field(default=None, ge=0)
+    output_price_per_token_usd: float | None = Field(default=None, ge=0)
+    capabilities: dict[str, Any] | None = None
+
+
+class RoutingSelectIn(BaseModel):
+    task: str | None = Field(default=None, min_length=1)
+    candidates: list[RoutingCandidateIn] | None = None
+    max_cost_usd: float | None = Field(default=None, ge=0)
+    est_input_tokens: int = Field(default=1000, ge=0, le=1_000_000)
+    est_output_tokens: int = Field(default=500, ge=0, le=1_000_000)
+    days: int = Field(default=14, ge=1, le=90)
 
 
 def evaluate_routing_rules(message: str, rules: object) -> str | None:
@@ -73,3 +103,89 @@ async def evaluate_routing(
 
     model_id = evaluate_routing_rules(payload.message, rules)
     return {"model_id": model_id, "matched": model_id is not None}
+
+
+@router.get("/routing/presets")
+async def routing_presets(user=Depends(get_current_user)):
+    """The named task presets (SG-0716): capability needs + preference."""
+    return {
+        "presets": [
+            {"task": task, "label": preset["label"], "needs": preset["needs"],
+             "prefer": preset["prefer"], "blurb": preset["blurb"]}
+            for task, preset in TASK_PRESETS.items()
+        ]
+    }
+
+
+@router.get("/routing/performance")
+async def routing_performance(
+    days: int = 14,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Recorded per-model latency/cost from the user's own runs (SG-0715)."""
+    days = min(max(days, 1), 90)
+    return await get_model_performance(db, user.id, days=days)
+
+
+@router.post("/routing/select")
+async def routing_select(
+    payload: RoutingSelectIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Select one model by capability, recorded latency, and cost cap.
+
+    ``candidates`` may be supplied (tests / callers with a catalog in
+    hand); when omitted, the live model catalog is used. ``task`` applies
+    a named preset (coding/research/writing/learning). ``max_cost_usd``
+    is the caller's configured per-run cap (0/None = no limit); models
+    whose estimated cost exceeds it are excluded, and the selection
+    refuses when none remain.
+    """
+    from .. import llm
+
+    if payload.task is not None and payload.task not in TASK_PRESETS:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown preset task: {payload.task!r} (expected one of {sorted(TASK_PRESETS)})",
+        )
+    if payload.candidates is not None:
+        candidates = [c.model_dump() for c in payload.candidates]
+    else:
+        models = await llm.list_models(db, user_id=user.id)
+        candidates = []
+        for model in models:
+            caps = getattr(model, "capabilities", None)
+            candidates.append({
+                "id": model.id,
+                "name": getattr(model, "name", None),
+                "provider": getattr(model, "provider", None),
+                "litellm_id": getattr(model, "litellm_id", None) or model.id,
+                "context_window": getattr(model, "context_window", None),
+                "input_price_per_token_usd": getattr(model, "input_price_per_token_usd", None),
+                "output_price_per_token_usd": getattr(model, "output_price_per_token_usd", None),
+                "capabilities": caps.model_dump() if caps is not None and hasattr(caps, "model_dump") else None,
+            })
+    performance = await get_model_performance(db, user.id, days=payload.days)
+    stats = {
+        row["model"]: {
+            "avg_duration_ms": row["avg_duration_ms"],
+            "avg_cost_usd": row["avg_cost_usd"],
+            "runs": row["runs"],
+        }
+        for row in performance["models"]
+    }
+    kwargs: dict[str, Any] = {
+        "max_cost_usd": payload.max_cost_usd,
+        "est_input_tokens": payload.est_input_tokens,
+        "est_output_tokens": payload.est_output_tokens,
+    }
+    if payload.task is not None:
+        decision = select_preset(payload.task, candidates, stats, **kwargs)
+    else:
+        decision = select_model(candidates, stats, **kwargs)
+    decision["performance_days"] = payload.days
+    return decision

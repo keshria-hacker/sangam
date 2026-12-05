@@ -29,11 +29,21 @@ export async function renderCompareTab(bodyEl) {
           <button class="btn-primary" id="cmpRun" type="button" disabled>Compare</button>
           <button class="btn-secondary hidden" id="cmpStop" type="button">Stop</button>
         </div>
+        <label class="cmp-blind"><input type="checkbox" id="cmpBlind"> Blind comparison — hide model identities until after the vote</label>
       </div>
       <p id="cmpStatus" class="settings-hint" role="status"></p>
       <p class="settings-hint" data-cmp-reply-cap>Replies are capped at 500 tokens for a fair comparison.</p>
       <p class="settings-hint" data-cmp-vote-note hidden>An Arena vote records one pair of models and up to 500 characters of the prompt.</p>
       <div class="cmp-results hidden" id="cmpResults"></div>
+      <div class="cmp-ensemble hidden" id="cmpEnsemble">
+        <h4>Ensemble synthesis</h4>
+        <p class="settings-hint">Combine the successful replies into one synthesised answer, with per-model attribution.</p>
+        <div class="cmp-ensemble-row">
+          <label>Synthesis model <select id="cmpSynthModel" aria-label="Synthesis model"></select></label>
+          <button class="btn-secondary btn-sm" id="cmpSynth" type="button">Synthesise one answer</button>
+        </div>
+        <div id="cmpSynthOut" aria-live="polite"></div>
+      </div>
       <div class="cmp-arena">
         <h4>Arena Leaderboard</h4>
         <div id="cmpLeaderboard" tabindex="-1"><p class="cmp-muted">Loading…</p></div>
@@ -46,6 +56,11 @@ export async function renderCompareTab(bodyEl) {
   const addBtn = bodyEl.querySelector('#cmpAddModel');
   const runBtn = bodyEl.querySelector('#cmpRun');
   const stopBtn = bodyEl.querySelector('#cmpStop');
+  const blindEl = bodyEl.querySelector('#cmpBlind');
+  const ensembleEl = bodyEl.querySelector('#cmpEnsemble');
+  const synthSelect = bodyEl.querySelector('#cmpSynthModel');
+  const synthBtn = bodyEl.querySelector('#cmpSynth');
+  const synthOut = bodyEl.querySelector('#cmpSynthOut');
   const resultsEl = bodyEl.querySelector('#cmpResults');
   const statusEl = bodyEl.querySelector('#cmpStatus');
   const root = bodyEl.querySelector('.compare-tab');
@@ -70,6 +85,139 @@ export async function renderCompareTab(bodyEl) {
   let votePending = false;
   let boardRequest = 0;
   let submitted = '';
+  // SG-0712 (blind compare): the toggle is read at run start; a blind run
+  // shuffles the selected models so the letters genuinely hide which reply
+  // came from which model (the user picked the models, so hiding names
+  // without shuffling would be theatre). `revealed` flips after a vote.
+  // SG-0713 (ensemble): `lastSynthesis` holds the rendered synthesis so
+  // the attribution line can be re-labelled on reveal. SG-0714 (review):
+  // `reviews` holds one verdict + critique per reviewed model.
+  let blind = false;
+  let blindOrder = [];
+  let revealed = false;
+  let synthPending = false;
+  let lastSynthesis = null;
+  const reviews = new Map();
+  const blindLetters = ['A', 'B', 'C', 'D'];
+  const blindLabel = (model) => {
+    const idx = blindOrder.indexOf(model);
+    return idx >= 0 ? `Model ${blindLetters[idx]}` : (names.get(model) || model);
+  };
+  const displayLabel = (model) => (blind && !revealed ? blindLabel(model) : (names.get(model) || model));
+  // SG-0713/0714: the last completed run's data, so the ensemble and
+  // review actions (wired once, at tab scope) can use the streamed
+  // outputs without re-running any model.
+  let currentRun = null;
+  const cardFor = (m) => resultsEl.querySelector(`[data-model="${CSS.escape(m)}"]`);
+
+  function renderSynthModelOptions() {
+    if (!currentRun) return;
+    const current = synthSelect.value;
+    synthSelect.innerHTML = '';
+    for (const m of currentRun.models) {
+      if (!currentRun.successful.has(m)) continue;
+      synthSelect.add(new Option(displayLabel(m), m));
+    }
+    if ([...synthSelect.options].some((o) => o.value === current)) synthSelect.value = current;
+  }
+
+  function renderSynthesis() {
+    if (!lastSynthesis) return;
+    synthOut.innerHTML = '';
+    const attrEl = document.createElement('p');
+    attrEl.className = 'settings-hint';
+    attrEl.textContent = `Based on: ${lastSynthesis.sources.map((m) => displayLabel(m)).join(', ')}.`;
+    const body = document.createElement('div');
+    body.className = 'cmp-synth-body';
+    renderRichMarkdown(body, lastSynthesis.synthesis);
+    synthOut.append(attrEl, body);
+  }
+
+  function renderReview(model) {
+    const entry = reviews.get(model);
+    const card = cardFor(model);
+    if (!entry || !card) return;
+    let block = card.querySelector('[data-review-block]');
+    if (!block) {
+      block = document.createElement('div');
+      block.className = 'cmp-review';
+      block.dataset.reviewBlock = '';
+      card.append(block);
+    }
+    block.innerHTML = `
+      <p><strong>Review by ${escapeHtml(displayLabel(entry.reviewer))} — Verdict: ${escapeHtml(entry.verdict)}</strong></p>
+      <p>${escapeHtml(entry.critique)}</p>`;
+  }
+
+  // SG-0712: after a vote, identities come back everywhere they were
+  // hidden — card headers, synthesis attribution, review headers, and
+  // the synthesis-model picker.
+  function refreshBlindLabels() {
+    renderSynthesis();
+    for (const model of reviews.keys()) renderReview(model);
+    renderSynthModelOptions();
+  }
+
+  async function synthesize() {
+    if (synthPending || !currentRun || currentRun.successful.size < 2) return;
+    synthPending = true;
+    synthBtn.disabled = true;
+    synthOut.innerHTML = '<p class="settings-hint">Synthesising…</p>';
+    const replies = [...currentRun.successful]
+      .map((m) => ({ model: m, output: currentRun.outputs.get(m) || '' }))
+      .filter((r) => r.output.trim());
+    try {
+      const data = await (await apiPost('/compare/synthesize', {
+        prompt: currentRun.prompt,
+        replies,
+        synthesis_model: synthSelect.value,
+      })).json();
+      if (data.synthesis) {
+        lastSynthesis = { synthesis: data.synthesis, sources: data.sources.map((s) => s.model) };
+        renderSynthesis();
+      } else {
+        lastSynthesis = null;
+        synthOut.innerHTML = `<p class="team-error">Synthesis failed. ${escapeHtml(data.error || 'The synthesis model did not return a reply.')}</p>`;
+      }
+    } catch (err) {
+      lastSynthesis = null;
+      synthOut.innerHTML = `<p class="team-error">Synthesis failed. ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      synthPending = false;
+      synthBtn.disabled = false;
+    }
+  }
+
+  async function reviewModel(model) {
+    if (!currentRun || !currentRun.successful.has(model)) return;
+    const reviewer = currentRun.models.find((other) => other !== model && currentRun.successful.has(other));
+    if (!reviewer) return;
+    const card = cardFor(model);
+    if (!card) return;
+    const button = card.querySelector('[data-review]');
+    if (button) button.disabled = true;
+    let block = card.querySelector('[data-review-block]');
+    if (!block) {
+      block = document.createElement('div');
+      block.className = 'cmp-review';
+      block.dataset.reviewBlock = '';
+      card.append(block);
+    }
+    block.innerHTML = `<p class="settings-hint">Asking ${escapeHtml(displayLabel(reviewer))} to review…</p>`;
+    try {
+      const data = await (await apiPost('/compare/review', {
+        response: currentRun.outputs.get(model) || '',
+        reviewer_model: reviewer,
+        original_prompt: currentRun.prompt,
+      })).json();
+      reviews.set(model, { verdict: data.verdict, critique: data.critique, reviewer });
+      renderReview(model);
+    } catch (err) {
+      block.innerHTML = `<p class="team-error">Review failed. ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
   const signature = () => JSON.stringify([promptEl.value.trim(), selected]);
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(
     promptEl.value.trim() && signature() !== submitted,
@@ -93,7 +241,8 @@ export async function renderCompareTab(bodyEl) {
     else if (catalogIncomplete) catalogStatus.textContent = 'Some provider catalogs could not refresh. Earlier results remain available.';
     else catalogStatus.textContent = '';
     const recipients = selected.map((id) => providers.get(id));
-    recipientNote.hidden = selected.length < 2 || missing || duplicates;
+    // SG-0712: a blind run must not leak providers in the recipient note.
+    recipientNote.hidden = selected.length < 2 || missing || duplicates || blind;
     const note = recipientNote.hidden ? '' : recipients.some((provider) => !provider)
       ? 'A provider name is unavailable for one or more selected models.'
       : `This prompt will be sent to ${new Intl.ListFormat(undefined, { type: 'conjunction' })
@@ -178,6 +327,14 @@ export async function renderCompareTab(bodyEl) {
   });
   runBtn.addEventListener('click', () => runCompare());
   stopBtn.addEventListener('click', () => abort?.abort());
+  // SG-0712: the blind toggle only affects the next run; a run already in
+  // flight keeps the mapping it started with.
+  blindEl.addEventListener('change', () => {
+    blind = blindEl.checked;
+    syncControls();
+    syncDraft();
+  });
+  synthBtn.addEventListener('click', () => synthesize());
 
   async function runCompare() {
     if (abort || runBtn.disabled) return;
@@ -187,6 +344,21 @@ export async function renderCompareTab(bodyEl) {
     const prompt = promptEl.value.trim();
     const models = selected.filter(Boolean);
     const submittedRun = signature();
+    // SG-0712: a blind run shuffles the models into letter slots, and a
+    // new run clears the previous run's synthesis, reviews, and reveal.
+    blind = blindEl.checked;
+    revealed = false;
+    blindOrder = [...models];
+    if (blind) {
+      for (let i = blindOrder.length - 1; i > 0; i--) {
+        const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+        [blindOrder[i], blindOrder[j]] = [blindOrder[j], blindOrder[i]];
+      }
+    }
+    lastSynthesis = null;
+    reviews.clear();
+    synthOut.innerHTML = '';
+    ensembleEl.classList.add('hidden');
     if (!prompt) {
       showToast({ type: 'info', title: 'Enter a prompt first' });
       return;
@@ -201,15 +373,16 @@ export async function renderCompareTab(bodyEl) {
     resultsEl.classList.remove('hidden');
     voteNote.hidden = true;
     statusEl.textContent = 'Comparing replies…';
-    resultsEl.innerHTML = `<div class="cmp-grid">${models.map((m) => `
+    resultsEl.innerHTML = `<div class="cmp-grid">${blindOrder.map((m) => `
       <div class="cmp-card" data-model="${escapeHtml(m)}">
         <div class="cmp-card-head">
-          <strong>${escapeHtml(names.get(m) || m)}</strong>
+          <strong>${escapeHtml(displayLabel(m))}</strong>
           <span class="cmp-status" data-status aria-live="polite">Waiting…</span>
         </div>
-        <div class="cmp-card-body" data-body role="region" aria-label="${escapeHtml(names.get(m) || m)} response" tabindex="0"></div>
+        <div class="cmp-card-body" data-body role="region" aria-label="${escapeHtml(displayLabel(m))} response" tabindex="0"></div>
         <div class="cmp-card-foot hidden" data-foot>
           <button class="btn-primary btn-sm" data-winner type="button">Pick winner</button>
+          <button class="btn-secondary btn-sm" data-review type="button">Review by another model</button>
         </div>
       </div>`).join('')}</div>`;
 
@@ -225,7 +398,7 @@ export async function renderCompareTab(bodyEl) {
     const voteKey = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, '0')).join('');
     syncControls();
     const outputs = new Map(models.map((m) => [m, '']));
-    const cardFor = (m) => resultsEl.querySelector(`[data-model="${CSS.escape(m)}"]`);
+    currentRun = { prompt, models, outputs, successful };
 
     // SG-0388 (D-CR-13): shared outcome state for the main run and
     // for a per-model retry — vote affordances appear when at least
@@ -236,15 +409,23 @@ export async function renderCompareTab(bodyEl) {
       if (!root.isConnected) return;
       if (successful.size >= 2) {
         voteNote.hidden = false;
+        ensembleEl.classList.remove('hidden');
+        renderSynthModelOptions();
         for (const model of successful) {
           const card = cardFor(model);
           if (!card) continue;
           const winner = card.querySelector('[data-winner]');
           const loser = models.find((other) => other !== model && successful.has(other));
-          winner.setAttribute('aria-label', `Pick winner · ${names.get(model) || model} over ${names.get(loser) || loser}`);
+          winner.setAttribute('aria-label', `Pick winner · ${displayLabel(model)} over ${displayLabel(loser)}`);
           if (!winner.dataset.voteWired) {
             winner.dataset.voteWired = '1';
             winner.addEventListener('click', () => vote(model));
+          }
+          const reviewer = card.querySelector('[data-review]');
+          reviewer.setAttribute('aria-label', `Ask another model to review ${displayLabel(model)}`);
+          if (!reviewer.dataset.reviewWired) {
+            reviewer.dataset.reviewWired = '1';
+            reviewer.addEventListener('click', () => reviewModel(model));
           }
           card.querySelector('[data-foot]').classList.remove('hidden');
         }
@@ -269,7 +450,7 @@ export async function renderCompareTab(bodyEl) {
       retry.type = 'button';
       retry.className = 'btn-secondary btn-sm cmp-retry-btn';
       retry.textContent = 'Retry';
-      retry.setAttribute('aria-label', `Retry ${names.get(model) || model}`);
+      retry.setAttribute('aria-label', `Retry ${displayLabel(model)}`);
       retry.addEventListener('click', () => retryModel(model));
       text.append(retry);
     }
@@ -292,7 +473,7 @@ export async function renderCompareTab(bodyEl) {
       text.replaceChildren();
       outputs.set(model, '');
       successful.delete(model);
-      statusEl.textContent = `Retrying ${names.get(model) || model}…`;
+      statusEl.textContent = `Retrying ${displayLabel(model)}…`;
       try {
         const res = await apiFetch('/compare/stream', {
           method: 'POST',
@@ -352,8 +533,21 @@ export async function renderCompareTab(bodyEl) {
           idempotency_key: voteKey,
         });
         voted = true;
+        if (blind) {
+          revealed = true;
+          refreshBlindLabels();
+        }
         if (root.isConnected) {
-          statusEl.textContent = `Vote saved for ${names.get(winner) || winner}.`;
+          if (blind) {
+            for (const model of models) {
+              const card = cardFor(model);
+              const head = card?.querySelector('.cmp-card-head strong');
+              if (head) head.textContent = names.get(model) || model;
+            }
+            statusEl.textContent = `Vote saved for ${names.get(winner) || winner}. Identities revealed: ${blindOrder.map((m) => `${blindLabel(m)} = ${names.get(m) || m}`).join(', ')}.`;
+          } else {
+            statusEl.textContent = `Vote saved for ${names.get(winner) || winner}.`;
+          }
           loadLeaderboard();
         }
       } catch (err) {

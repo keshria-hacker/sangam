@@ -1,0 +1,270 @@
+"""
+api_routes/eval_routes.py — user-approved evaluation tasks (SG-0718, D-EVAL-9).
+
+A task is a prompt (+ optional verbatim ``expected_contains``) the user
+writes. Creating it does NOT approve spending provider calls on it:
+tasks start ``approved=False`` and only run after an explicit approve.
+Each run scores every model's reply deterministically
+(``eval_scoring.score_eval_reply``) and stores one ``EvalResult`` row
+per model; ``GET /evals/results`` aggregates per-model pass rate and
+average score so routing can be checked against measured behaviour.
+
+All endpoints are owner-scoped: another user's task id returns 404,
+never a leak of its existence. Live-model quality is never claimed
+from these scores — they are deterministic checks over replies.
+"""
+from __future__ import annotations
+
+import json
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import AsyncSessionLocal, get_db
+from ..eval_scoring import score_eval_reply
+from ..models import EvalResult, EvalTask
+from ..response_events import normalize_error
+from .common import router
+
+_MAX_REPLY_CHARS = 8000
+
+
+class EvalTaskIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=8000)
+    expected_contains: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @field_validator("name", "prompt", mode="before")
+    @classmethod
+    def _strip(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class EvalRunIn(BaseModel):
+    models: list[str] = Field(min_length=1, max_length=4)
+    max_tokens: int = Field(default=500, gt=0, le=128_000)
+
+    @field_validator("models")
+    @classmethod
+    def require_distinct_models(cls, models: list[str]) -> list[str]:
+        if any(not model or model != model.strip() for model in models) or len(set(models)) != len(models):
+            raise ValueError("Choose distinct model IDs.")
+        return models
+
+
+def _task_out(task: EvalTask, result_count: int = 0) -> dict:
+    return {
+        "id": task.id,
+        "name": task.name,
+        "prompt": task.prompt,
+        "expected_contains": task.expected_contains,
+        "approved": bool(task.approved),
+        "result_count": result_count,
+        "created_at": task.created_at.isoformat() if task.created_at else None,
+    }
+
+
+async def _get_owned_task(db: AsyncSession, task_id: str, user_id: str) -> EvalTask:
+    task = await db.get(EvalTask, task_id)
+    if task is None or task.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Evaluation task not found.")
+    return task
+
+
+@router.post("/evals/tasks", status_code=201)
+async def create_eval_task(
+    payload: EvalTaskIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Create an evaluation task. It starts UNAPPROVED (D-EVAL-9)."""
+    task = EvalTask(
+        user_id=user.id,
+        name=payload.name,
+        prompt=payload.prompt,
+        expected_contains=payload.expected_contains,
+        approved=False,
+    )
+    db.add(task)
+    await db.commit()
+    await db.refresh(task)
+    return {"task": _task_out(task)}
+
+
+@router.get("/evals/tasks")
+async def list_eval_tasks(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """List the signed-in user's evaluation tasks (newest first)."""
+    rows = (
+        await db.execute(
+            select(EvalTask)
+            .where(EvalTask.user_id == user.id)
+            .order_by(desc(EvalTask.created_at))
+            .limit(200)
+        )
+    ).scalars().all()
+    counts = {}
+    if rows:
+        from sqlalchemy import func
+
+        counted = (
+            await db.execute(
+                select(EvalResult.task_id, func.count())
+                .where(EvalResult.user_id == user.id)
+                .group_by(EvalResult.task_id)
+            )
+        ).all()
+        counts = dict(counted)
+    return {"tasks": [_task_out(t, counts.get(t.id, 0)) for t in rows]}
+
+
+@router.post("/evals/tasks/{task_id}/approve")
+async def approve_eval_task(
+    task_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Approve a task for model runs (the user-approved gate, D-EVAL-9)."""
+    task = await _get_owned_task(db, task_id, user.id)
+    task.approved = True
+    await db.commit()
+    return {"task": _task_out(task)}
+
+
+@router.post("/evals/tasks/{task_id}/run")
+async def run_eval_task(
+    task_id: str,
+    payload: EvalRunIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Run an APPROVED task against each model and store scored results."""
+    from ..llm import sanitize_error, stream_completion
+
+    task = await _get_owned_task(db, task_id, user.id)
+    if not task.approved:
+        raise HTTPException(
+            status_code=409,
+            detail="Approve this evaluation task before running it.",
+        )
+
+    async def _run_one(model_id: str) -> dict:
+        parts: list[str] = []
+        error: str | None = None
+        try:
+            async with AsyncSessionLocal() as run_db:
+                async for chunk in stream_completion(
+                    model_id, [{"role": "user", "content": task.prompt}], run_db,
+                    max_tokens=payload.max_tokens,
+                    user_id=user.id,
+                ):
+                    text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+                    if text:
+                        parts.append(text)
+        except Exception as exc:  # noqa: BLE001 — a failed leg stores an error row
+            error = sanitize_error(normalize_error(exc).message)[:500]
+        reply = "".join(parts)[:_MAX_REPLY_CHARS]
+        if error is None and not reply.strip():
+            error = "The model returned no reply."
+        scored = score_eval_reply(reply, task.expected_contains) if error is None else {
+            "score": 0.0, "passed": False,
+            "checks": [{"check": "model_reply", "passed": False, "note": error}],
+        }
+        result = EvalResult(
+            task_id=task.id,
+            user_id=user.id,
+            model=model_id,
+            score=scored["score"],
+            passed=bool(scored["passed"]),
+            reply=reply,
+            checks_json=json.dumps(scored["checks"]),
+        )
+        db.add(result)
+        await db.flush()
+        return {
+            "model": model_id,
+            "score": scored["score"],
+            "passed": bool(scored["passed"]),
+            "checks": scored["checks"],
+            "reply_excerpt": reply[:1000],
+            "error": error,
+        }
+
+    results = []
+    for model_id in payload.models:
+        results.append(await _run_one(model_id))
+    await db.commit()
+    return {"task_id": task.id, "results": results}
+
+
+@router.get("/evals/tasks/{task_id}/results")
+async def task_eval_results(
+    task_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Scored runs for one task (newest first)."""
+    task = await _get_owned_task(db, task_id, user.id)
+    rows = (
+        await db.execute(
+            select(EvalResult)
+            .where(EvalResult.task_id == task.id, EvalResult.user_id == user.id)
+            .order_by(desc(EvalResult.created_at))
+            .limit(200)
+        )
+    ).scalars().all()
+    return {"task_id": task.id, "results": [_result_out(r) for r in rows]}
+
+
+def _result_out(row: EvalResult) -> dict:
+    try:
+        checks = json.loads(row.checks_json or "[]")
+    except (ValueError, TypeError):
+        checks = []
+    return {
+        "id": row.id,
+        "task_id": row.task_id,
+        "model": row.model,
+        "score": row.score,
+        "passed": bool(row.passed),
+        "checks": checks,
+        "reply_excerpt": (row.reply or "")[:1000],
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.get("/evals/results")
+async def eval_results_summary(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Per-model pass rate / average score over all the user's eval runs."""
+    rows = (
+        await db.execute(
+            select(EvalResult)
+            .where(EvalResult.user_id == user.id)
+            .order_by(desc(EvalResult.created_at))
+            .limit(500)
+        )
+    ).scalars().all()
+    per_model: dict[str, dict] = {}
+    for row in rows:
+        agg = per_model.setdefault(row.model, {"runs": 0, "passes": 0, "score_sum": 0.0})
+        agg["runs"] += 1
+        agg["passes"] += 1 if row.passed else 0
+        agg["score_sum"] += float(row.score or 0.0)
+    by_model = [
+        {
+            "model": model,
+            "runs": agg["runs"],
+            "pass_rate": round(agg["passes"] / agg["runs"], 3) if agg["runs"] else 0,
+            "avg_score": round(agg["score_sum"] / agg["runs"], 3) if agg["runs"] else 0,
+        }
+        for model, agg in sorted(per_model.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))
+    ]
+    return {"by_model": by_model, "total_runs": len(rows), "results": [_result_out(r) for r in rows]}
