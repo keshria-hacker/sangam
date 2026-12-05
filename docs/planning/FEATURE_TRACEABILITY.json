@@ -12601,16 +12601,20 @@
   "feature_id": "SG-0701",
   "feature_name": "Sandboxed Python or equivalent code execution for data analysis.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Sandboxed execution is the declarative-op engine plus a whitelisted Python-expression subset (ast: literals, column names, arithmetic/comparison/boolean/conditional, abs/min/max/round only; no Attribute, Subscript, Import, Lambda, comprehension, assignment or dunders; 200-node cap; no builtins/globals/I/O), proven by negative tests. Full arbitrary Python (imports, subprocess, file/network I/O) is out of scope, blocked on a containment proof: no Docker exists in this environment, so run_isolated_command would fall back to a host subprocess. The existing agent_runtime/sandbox.py worktree/verify-gate sandbox is not a data-analysis execution environment and was not reused as one.",
   "acceptance": "Sandboxed Python or equivalent code execution for data analysis.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12618,16 +12622,20 @@
   "feature_id": "SG-0702",
   "feature_name": "Spreadsheet and CSV cleaning.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Spreadsheet/CSV cleaning is implemented in the data-analysis workspace: trim, dedup, drop_empty, fill_missing (mean/median/mode/constant) and normalize_numbers, with before/after row counts, sample rows and per-op change counts on every run. Fixture-proven (dirty CSV: 5 rows -> 4, exact transformed rows).",
   "acceptance": "Spreadsheet and CSV cleaning.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12635,16 +12643,20 @@
   "feature_id": "SG-0703",
   "feature_name": "Statistical analysis and calculation verification.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Statistical analysis and calculation verification are implemented: per-numeric-column count/mean/median/stdev/min/max/sum, Pearson correlation, and a verify_claim operation that recomputes a claimed aggregate and reports MATCH/MISMATCH with the recomputed value. Fixture-proven against independently computed values.",
   "acceptance": "Statistical analysis and calculation verification.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12652,16 +12664,20 @@
   "feature_id": "SG-0704",
   "feature_name": "Automatic chart selection based on data.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Automatic chart selection is implemented as a deterministic recommender over data shape: dates + numeric -> line, categorical + numeric -> bar, monotonic first numeric -> line against the second numeric, otherwise bar; the payload renders through the existing renderDataChart (SG-0705). Scatter is never recommended because the renderer supports only bar/line.",
   "acceptance": "Automatic chart selection based on data.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12686,16 +12702,20 @@
   "feature_id": "SG-0706",
   "feature_name": "Data previews before expensive processing.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Data previews before expensive processing are implemented: dataset creation returns sample rows, row count, column names/types, estimated cells and warnings, and runs over the confirm threshold (rows > 5,000 or cells > 25,000) require confirmed=true (409 + preview otherwise); the frontend shows the preview with Confirm/Cancel before starting the run.",
   "acceptance": "Data previews before expensive processing.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12703,16 +12723,20 @@
   "feature_id": "SG-0707",
   "feature_name": "Reproducible analysis with visible methods and assumptions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Reproducible analysis is implemented: every run persists method (ordered ops + expression), parameters, assumptions, dataset SHA-256 and a deterministic result hash, displays them, and POST /runs/{id}/rerun replays the same spec and returns the identical result hash (proven by test).",
   "acceptance": "Reproducible analysis with visible methods and assumptions.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12720,16 +12744,20 @@
   "feature_id": "SG-0708",
   "feature_name": "Downloadable reports and transformed datasets.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Downloadable reports and transformed datasets are implemented: GET /runs/{id}/report (Markdown report) and GET /runs/{id}/dataset.csv (transformed dataset), owner-scoped; tests assert download contents equal the run's stored results.",
   "acceptance": "Downloadable reports and transformed datasets.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12737,16 +12765,20 @@
   "feature_id": "SG-0709",
   "feature_name": "Interactive code, document, and data editing workspaces.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Interactive code, document and data editing workspaces are implemented: the Data section lives inside the Create hub alongside Documents/Code/Diagrams, charts render through the existing renderer, and 'Insert results into a document' creates a doc artifact via POST /api/artifacts with the run's report markdown (proven by a browser check).",
   "acceptance": "Interactive code, document, and data editing workspaces.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
@@ -12754,16 +12786,20 @@
   "feature_id": "SG-0710",
   "feature_name": "Live artifact updates as the underlying task progresses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/frontend/js/features/create/data_analysis.js",
    "mainfiles/frontend/js/features/create/hub.js",
+   "tests/test_data_analysis.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app includes document/code editors, extracted spreadsheet previews, tables and exports. A full data-analysis workspace remains open.",
+  "decision": "Live artifact updates are implemented: runs execute stepwise in a background task with per-step pending/running/done status + partial results; GET /runs/{id} returns steps + partials and the frontend polls every 1s, updating the artifact pane as each step lands (proven by the step-machine generator test and a browser check over stubbed progressive polls).",
   "acceptance": "Live artifact updates as the underlying task progresses.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "17 tests in tests/test_data_analysis.py (engine + API, fixture datasets only); browser check verify_data_analysis_workspace in tests/e2e/verify_workspace_tabs.py (preview + confirm gate + live artifact updates + insert-into-document + Create-hub Data section)."
   ],
   "commits": []
  },
