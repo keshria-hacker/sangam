@@ -11762,18 +11762,20 @@
   "feature_id": "SG-0650",
   "feature_name": "Fill forms and prepare submissions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "tests/test_sg0650_sg0657_browser_review_confirm.py"
   ],
   "dependencies": [],
-  "decision": "The driver can enter text. A form review stage and an explicit submission control remain missing.",
+  "decision": "Implemented 2026-12-05 (D-BR-1/D-BR-2): the driver has an explicit `submit` action ({selector, purpose} - form/purchase/message, executed as a click plus the scope re-check); before submitting, the caller reviews the fill plan via POST /security/runs/{run_id}/browser/review (same gates as the browser POST, executes nothing - filled values shown, password-field values redacted to null, response carries review_id + plan_hash binding the review to that exact submission plan); the browser POST requires the matching, unexpired (15 min) review for any consequential list, else 403 before anything runs (only the hash is stored, in-process, never a filled value); a confirmed execution writes a browser.submit_confirmed audit row (purpose + selector, never values) and the review writes browser.form_reviewed. Recorded boundary: a consequential control whose selector matches none of the pinned patterns (e.g. #btn-7) is not gated, though its selector is still in the browser.<mode> audit row.",
   "acceptance": "Fill forms and prepare submissions.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: 12 new checks in tests/test_sg0650_sg0657_browser_review_confirm.py (review + submit gate + confirm audit; unit + route) - non-vacuous on the stashed baseline; real-driver probe A (real-driver probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, 23/23, local test server only)): the shipped driver filled a local form and submitted it, the test server received the filled values; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": []
  },
@@ -11781,18 +11783,20 @@
   "feature_id": "SG-0651",
   "feature_name": "Extract structured information from webpages.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "tests/test_sg0651_browser_structured_extract.py"
   ],
   "dependencies": [],
-  "decision": "The driver returns page or element text in an action result. Field schemas and structured extraction remain open.",
+  "decision": "Implemented 2026-12-05 (D-BR-3): `extract` accepts an optional `fields` schema (1-20 {name: selector}, names ^[A-Za-z_][A-Za-z0-9_]{0,63}$, selectors non-empty <=512 chars, validated in validate_actions); the driver returns per-field page.textContent (missing -> null, listed in `missing`, 2000-char cap, Python truncates as defence in depth); the result carries `fields` + `missing`. Schemaless `text` behaviour is unchanged.",
   "acceptance": "Extract structured information from webpages.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: 6 new checks in tests/test_sg0651_browser_structured_extract.py (schema validation + wrapper pass-through/truncation + route) - non-vacuous on the stashed baseline; real-driver probe B (real-driver probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, 23/23, local test server only)): named fields came back as a structured record, a missing selector was null and listed in missing; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": []
  },
@@ -11807,14 +11811,16 @@
    "mainfiles/backend/api_routes/security_routes.py",
    "mainfiles/backend/security_guardrails.py",
    "tests/test_batch2_security.py",
-   "tests/test_sg0652_browser_downloads.py"
+   "tests/test_sg0652_browser_downloads.py",
+   "tests/test_sg0652_browser_port_scope.py"
   ],
   "dependencies": [],
-  "decision": "Server-side authorized downloads are implemented: the browser route validates every navigate/download URL (http/https, no credentials, allowlisted host) before anything runs, download actions are fetched server-side into <profile_root>/<run.id>/downloads/ with a 25 MB cap, extension/MIME allowlist and magic sniff, and saved files are listed/served owner-checked only as octet-stream with no-store + nosniff. The driver itself still cannot download, and click-triggered navigation/downloads are not pre-gated.",
+  "decision": "Server-side authorized downloads are implemented: the browser route validates every navigate/download URL (http/https, no credentials, allowlisted host) before anything runs, download actions are fetched server-side into <profile_root>/<run.id>/downloads/ with a 25 MB cap, extension/MIME allowlist and magic sniff, and saved files are listed/served owner-checked only as octet-stream with no-store + nosniff. Scope is port-aware since 2026-12-05 (D-BR-7): a bare host pattern admits only the scheme default port, a pinned host:port pattern only its port, in Python check_scope and driver isUrlInScope alike - a deliberate fail-closed change (a bare-pattern allowlist no longer admits https://app.example.com:8443/). A 2026-12-05 real-driver experiment (local test server: click on a Content-Disposition: attachment PDF link) found the clicked file lands nowhere in the run profile - the driver takes no download action, so Chromium's temp download is discarded when the context closes. Stays Partial by design: the driver NEVER downloads (server-side by design) and there is no download UI.",
   "acceptance": "Download and organize authorized files.",
   "tests": [
    "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
-   "2026-12-03: 21 new fake-driver/fake-fetcher checks (tests/test_sg0652_browser_downloads.py) prove the route gate, the server-side fetch, the size/type gates, owner-only list/serve, and the driver never receiving a download action; full isolated suite 1,906 passed / 101 skipped / 0 failed."
+   "2026-12-03: 21 new fake-driver/fake-fetcher checks (tests/test_sg0652_browser_downloads.py) prove the route gate, the server-side fetch, the size/type gates, owner-only list/serve, and the driver never receiving a download action; full isolated suite 1,906 passed / 101 skipped / 0 failed.",
+   "2026-12-05: 7 new checks in tests/test_sg0652_browser_port_scope.py (Python check_scope/validate/_valid_pattern + node isUrlInScope vectors from the shipped driver source) - non-vacuous on the stashed baseline; real-driver probes F/G (real-driver probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, 23/23, local test server only)): bare host pattern rejects a non-default port, pinned host:port admits the run, click-triggered download lands nowhere in the profile; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": [
    "273c70f"
@@ -11845,7 +11851,7 @@
   "feature_id": "SG-0654",
   "feature_name": "Display a live view of agent browser activity.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
@@ -11854,14 +11860,16 @@
    "mainfiles/backend/api_routes/runs_routes.py",
    "mainfiles/frontend/js/features/runs/runs.js",
    "tests/test_sg0654_browser_live_view.py",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_sg0654_browser_progress.py"
   ],
   "dependencies": [],
-  "decision": "Snapshot live view implemented 2026-12-03: an in-process registry flags a browser run in flight (mode + started_at) while the driver runs via asyncio.to_thread, GET /security/runs/{run_id}/browser/live returns the flag plus on-disk PNG screenshots (owner-checked only, no extracted/typed text, no server paths), GET /security/runs/{run_id}/browser/screenshots/{filename} serves one PNG as image/png with no-store + nosniff, GET /api/runs/live?active_only=true includes the terminal security run while in flight, and the Runs centre shows a Live badge + latest screenshot on its existing 5s poll. No per-action current action/URL is exposed (the driver has no progress channel), so the slice stays Partially implemented by design.",
+  "decision": "Implemented 2026-12-05 (D-BR-4): the driver writes browser.progress.json into the run profile after each action ({action_index, action, selector?, url?, completed, total, updated_at} - never typed/extracted text or field values); GET /security/runs/{run_id}/browser/live exposes the whitelisted progress only while a run is in flight (missing/corrupt -> omitted, never 500) and GET /api/runs/live enriches the live record with browser_progress; the Runs centre shows \"Step N/M: action\" next to the Live badge from its existing 5 s poll. The progress file is browser state, removed by profile cleanup at run end. Recorded open item: there is still no frontend trigger for the browser POST - a trigger without an action-composer UI cannot start a meaningful run, so it needs a product decision, not a button; the live VIEW itself is complete.",
   "acceptance": "Display a live view of agent browser activity.",
   "tests": [
    "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
-   "2026-12-03: 11 new fake-driver-only tests in tests/test_sg0654_browser_live_view.py (live registry, seeded-PNG list/serve with owner 200 / other-account 404 / unauthenticated 401 / traversal/symlink/non-PNG 404, no text/results/server paths in the payload, browser_running true with a mid-run screenshot during a slow fake driver run via a concurrent poll, runs/live inclusion while in flight and exclusion after, failed-driver flag clear, browser POST + downloads + run-detail regression guards) plus a mocked Runs-centre browser check in tests/e2e/verify_workspace_tabs.py (Live badge visible, screenshot src updates on the existing 5s poll, no full URL/typed text); full isolated suite 1,917 passed, 101 skipped, 0 failed."
+   "2026-12-03: 11 new fake-driver-only tests in tests/test_sg0654_browser_live_view.py (live registry, seeded-PNG list/serve with owner 200 / other-account 404 / unauthenticated 401 / traversal/symlink/non-PNG 404, no text/results/server paths in the payload, browser_running true with a mid-run screenshot during a slow fake driver run via a concurrent poll, runs/live inclusion while in flight and exclusion after, failed-driver flag clear, browser POST + downloads + run-detail regression guards) plus a mocked Runs-centre browser check in tests/e2e/verify_workspace_tabs.py (Live badge visible, screenshot src updates on the existing 5s poll, no full URL/typed text); full isolated suite 1,917 passed, 101 skipped, 0 failed.",
+   "2026-12-05: 7 new checks in tests/test_sg0654_browser_progress.py (progress helpers + live endpoint + runs/live enrichment mid-run) - non-vacuous on the stashed baseline; mocked Runs-centre check in tests/e2e/verify_workspace_tabs.py verify_live_activity extended (Step 2/4: click then Step 3/4: type visible on the 5 s poll; fails with runs.js stashed, test-results/dec05-browser-live-activity-baseline.log); real-driver probe C (real-driver probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, 23/23, local test server only)): the progress file appeared mid-run with completed/total and never carried typed or extracted text; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": [
    "70f1740"
@@ -11879,14 +11887,16 @@
    "mainfiles/backend/api_routes/runs_routes.py",
    "mainfiles/frontend/js/features/runs/runs.js",
    "tests/test_sg0655_browser_cancel.py",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_sg0655_browser_cancel_downloads.py"
   ],
   "dependencies": [],
-  "decision": "Cancel implemented 2026-12-03 as stop-after-current-action with partial results kept and cancelled:true on the invocation: POST /security/runs/{run_id}/browser/cancel (owner-checked, 200 while in flight, 409 when none) sets an in-process flag + an on-disk marker the driver polls between actions; the route checks the flag between download fetches and before the driver, and reads it synchronously when the driver returns. Pause/resume and interactive steering are absent, and the run itself is never cancelled (run.status unchanged, no new SecurityRun column), so the slice stays Partially implemented by design.",
+  "decision": "Cancel implemented 2026-12-03 as stop-after-current-action with partial results kept and cancelled:true on the invocation: POST /security/runs/{run_id}/browser/cancel (owner-checked, 200 while in flight, 409 when none) sets an in-process flag + an on-disk marker the driver polls between actions; the route checks the flag between download fetches and before the driver, and reads it synchronously when the driver returns. Download-only runs are cancellable since 2026-12-05 (D-BR-5: the route sets the live flag for download-only requests too and checks the flag between fetches; cancel returns 200 during downloads, the loop stops at the next boundary, saved files are kept), and cancelled state is queryable from the run record itself (D-BR-6: SecurityRun.browser_cancelled column, set when a browser POST ends cancelled in the same commit as the browser.cancelled audit row, exposed in the run list/detail). Stays Partial by design: pause/resume is absent (no resumable session - one-shot subprocess) and interactive steering is absent (mid-run action queue + approval flow is a further slice; the progress channel is its prerequisite); the flag/marker stay in-process (durable homes are the audit rows + the browser_cancelled column).",
   "acceptance": "Allow users to intervene during execution.",
   "tests": [
    "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
-   "2026-12-03: 13 new fake-driver / fake-fetcher checks in tests/test_sg0655_browser_cancel.py (cancel registry + on-disk marker helpers, wrapper cancelled marking from the driver marker result and from the marker file alone, owner mid-run cancel with partial results + screenshot kept, other-account 404 / unauthenticated 401, cancel-when-nothing-running 409, cancel-after-driver-returns 409, cancel-during-downloads skips the driver with saved files kept, cancelled run cannot resume / fresh POST is a new list, no-cancel completion, live cancel_requested flag, runs/live browser_cancel_requested enrichment, failed driver clears live + cancel state) plus a mocked Runs-centre Cancel check in tests/e2e/verify_workspace_tabs.py verify_live_activity; full isolated suite 1,930 passed, 101 skipped, 0 failed."
+   "2026-12-03: 13 new fake-driver / fake-fetcher checks in tests/test_sg0655_browser_cancel.py (cancel registry + on-disk marker helpers, wrapper cancelled marking from the driver marker result and from the marker file alone, owner mid-run cancel with partial results + screenshot kept, other-account 404 / unauthenticated 401, cancel-when-nothing-running 409, cancel-after-driver-returns 409, cancel-during-downloads skips the driver with saved files kept, cancelled run cannot resume / fresh POST is a new list, no-cancel completion, live cancel_requested flag, runs/live browser_cancel_requested enrichment, failed driver clears live + cancel state) plus a mocked Runs-centre Cancel check in tests/e2e/verify_workspace_tabs.py verify_live_activity; full isolated suite 1,930 passed, 101 skipped, 0 failed.",
+   "2026-12-05: 3 new checks in tests/test_sg0655_browser_cancel_downloads.py (download-only cancel + browser_cancelled column) - non-vacuous on the stashed baseline; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": [
    "8e75326"
@@ -11901,13 +11911,15 @@
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/api_routes/security_routes.py",
    "tests/test_sg0656_browser_access_detection.py",
-   "ARCHITECTURE.md"
+   "ARCHITECTURE.md",
+   "tests/test_sg0656_browser_early_stop.py"
   ],
   "dependencies": [],
-  "decision": "Detection-only: detect_access_barrier() spots login/CAPTCHA/access-denied barriers in driver output and the browser route stops with a browser.barrier_detected audit row and hands off to the user; no bypass, no login, no auto-retry. Full user handoff UI and early-stop between actions remain open.",
+  "decision": "Detection + early-stop: detect_access_barrier() spots login/CAPTCHA/access-denied barriers in driver output (login redirect/title, password prompt, CAPTCHA markers, access-denied markers, HTTP 401/403 - since 2026-12-05 from the navigate response status directly as well as in driver output) and the browser route stops with a browser.barrier_detected audit row and hands off to the user; no bypass, no login, no auto-retry. The driver also stops early between actions since 2026-12-05 (D-BR-8): after each navigate/click/submit it checks the live URL + title with the same signal classes (detectBarrierSignal) and stops with a barrier marker result, so no further action runs after a barrier; text markers are still detected only at end of run (the Python detector covers them). Stays Partial: the full user handoff UI remains open (no browser-run UI surface exists yet).",
   "acceptance": "Detect login, CAPTCHA, and access restrictions.",
   "tests": [
-   "2026-12-03: 9 new fake-driver-only checks in tests/test_sg0656_browser_access_detection.py (login redirect/title, password prompt, CAPTCHA stop/handoff, access-denied, no false positive on login/account prose, timeout is not a barrier, no credential/full-text echo, run stops via fake driver, route-level barrier + audit row); full isolated suite 1,876 passed, 101 skipped, 0 failed (test-results/isolated-pytest-dec03-sg0656-full.log)."
+   "2026-12-03: 9 new fake-driver-only checks in tests/test_sg0656_browser_access_detection.py (login redirect/title, password prompt, CAPTCHA stop/handoff, access-denied, no false positive on login/account prose, timeout is not a barrier, no credential/full-text echo, run stops via fake driver, route-level barrier + audit row); full isolated suite 1,876 passed, 101 skipped, 0 failed (test-results/isolated-pytest-dec03-sg0656-full.log).",
+   "2026-12-05: 5 new checks in tests/test_sg0656_browser_early_stop.py (node detectBarrierSignal vectors + wrapper barrier mapping + HTTP-status route tests) - non-vacuous on the stashed baseline; real-driver probes D/E (real-driver probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, 23/23, local test server only)): a login redirect stopped the run before the next action, a 403 navigate carried its HTTP status; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": [
    "b0a9a19"
@@ -11917,18 +11929,20 @@
   "feature_id": "SG-0657",
   "feature_name": "Require confirmation before submitting forms, making purchases, or sending messages.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "tests/test_sg0650_sg0657_browser_review_confirm.py"
   ],
   "dependencies": [],
-  "decision": "The route checks approval for the run and its mode. Confirmation for an individual consequential action remains open.",
+  "decision": "Implemented 2026-12-05 (D-BR-1/D-BR-2, one mechanism with SG-0650): a consequential action is a `submit` ({selector, purpose} - form/purchase/message) or a `click` whose selector matches the pinned case-insensitive substring list (type=submit, submit, checkout, place-order, buy-now, purchase, pay-now, send-message, send, ... - purpose inferred); the browser POST requires a matching, unexpired (15 min) review from POST /security/runs/{run_id}/browser/review for any consequential list, else 403 before anything runs; the review binds plan hash -> submission plan (any change to a filled value or the submit needs a new review) and is not consumed (identical-plan retry works); a confirmed execution writes a browser.submit_confirmed audit row (purpose + selector, never values). Run-level approval still gates the run itself. Recorded boundary: a consequential control whose selector matches none of the pinned patterns is not gated, though its selector is still in the browser.<mode> audit row.",
   "acceptance": "Require confirmation before submitting forms, making purchases, or sending messages.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: 12 new checks in tests/test_sg0650_sg0657_browser_review_confirm.py (review + submit gate + confirm audit; unit + route) - non-vacuous on the stashed baseline; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": []
  },
@@ -11936,20 +11950,21 @@
   "feature_id": "SG-0658",
   "feature_name": "Isolate browser sessions from sensitive host-system resources.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
    "tests/test_batch2_security.py",
-   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "~/workspace/browser-driver-verify/run_real_driver_probes.mjs"
   ],
   "dependencies": [],
-  "decision": "Session profiles have separate paths and are cleaned up at run end; per-run-id dirs keep the credential boundary. Host filesystem, credentials and network containment verification stays BLOCKED on the real browser driver (see SG-0648).",
+  "decision": "Implemented 2026-12-05: containment verified by real-driver probes, not fixtures - 23/23 probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, local test server only, shipped driver + playwright-core 1.65.2, no repo dependency added): pages cannot fetch() a file:// URL (including host credentials), storage set in one run's profile is invisible in another's, out-of-scope network is stopped by the driver, and per-run profile dirs are cleaned up at run end (SG-0653). Recorded boundary: the driver launches Chromium with --no-sandbox unconditionally, because the Chromium process sandbox cannot be enabled in this environment at all - as root Chromium refuses to run with it on, and as a non-root user the sandboxed browser process crashes on launch (SIGTRAP; this VM lacks the kernel support the sandbox needs; probed 2026-12-05 with chromiumSandbox: true). The sandbox is therefore a deployment-environment property, not a driver toggle: on a host where the agent runs non-root on a sandbox-capable kernel, the flag should be dropped.",
   "acceptance": "Isolate browser sessions from sensitive host-system resources.",
   "tests": [
    "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
-   "2026-12-05: no new test — containment verification is blocked on the real browser driver; fixture-driver cleanup/boundary tests exist in tests/test_p1_security_browser.py."
+   "2026-12-05: 23/23 real-driver probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log): file:// fetch blocked (incl. host credentials), no cross-profile storage, out-of-scope network stopped, port-scope enforced; the earlier 'no playwright-core' blocker no longer holds for manual verification in this checkout (Chromium at ~/.cache/ms-playwright/chromium-1248, playwright-core 1.65.2 installed at ~/workspace/browser-driver-verify/ outside the repo); the isolated suite still uses fixture drivers only; full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": []
  },
@@ -11963,14 +11978,16 @@
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
    "tests/test_batch2_security.py",
-   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "tests/test_sg0652_browser_port_scope.py"
   ],
   "dependencies": [],
-  "decision": "Domain restrictions, timeouts and action limits are enforced twice: the driver receives the allowlist (empty = deny all), re-checks scope after every navigate/click and stops out-of-scope runs, and the Python side re-validates result URLs (catching mid-run redirects) and writes a browser.out_of_scope audit row. Driver timeouts (30s navigate / 15s click-type / 120s total) and the 50-action cap are pinned by tests. Real-driver containment verification stays BLOCKED (no playwright-core in this environment).",
+  "decision": "Domain restrictions, timeouts and action limits are enforced twice: the driver receives the allowlist (empty = deny all), re-checks scope after every navigate/click and stops out-of-scope runs, and the Python side re-validates result URLs (catching mid-run redirects) and writes a browser.out_of_scope audit row. Driver timeouts (30s navigate / 15s click-type / 120s total) and the 50-action cap are pinned by tests. Scope is port-aware since 2026-12-05 (D-BR-7): a bare host pattern admits only the scheme default port (443 https / 80 http), a pinned host:port pattern only its port, in Python check_scope and driver isUrlInScope alike - a deliberate fail-closed change (a bare-pattern allowlist no longer admits https://app.example.com:8443/). Real-driver scope enforcement verified 2026-12-05 (23/23 probes, test-results/dec05-browser-real-driver.log).",
   "acceptance": "Enforce domain restrictions, timeouts, and action limits.",
   "tests": [
    "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
-   "2026-12-05: tests/test_p1_security_browser.py (50-action cap, result-URL re-validation, fake-driver out-of-scope flag, driver isUrlInScope vectors under node, profile credential boundary)."
+   "2026-12-05: tests/test_p1_security_browser.py (50-action cap, result-URL re-validation, fake-driver out-of-scope flag, driver isUrlInScope vectors under node, profile credential boundary).",
+   "2026-12-05: 7 new checks in tests/test_sg0652_browser_port_scope.py (Python check_scope/validate/_valid_pattern + node isUrlInScope vectors from the shipped driver source); real-driver probes F (bare host pattern rejects a non-default port, pinned host:port admits the run); full isolated suite reconciled in quarters 2,451 passed / 108 skipped / 0 failed."
   ],
   "commits": []
  },

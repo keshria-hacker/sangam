@@ -21,19 +21,19 @@ this file and `ACCEPTANCE_TEST_COVERAGE.json` are current.
 
 ## Counts (Implemented rows only)
 
-- Implemented rows: 548.
-- With an acceptance test: 531.
-- With an interaction state named: 155.
-- With an error state named: 102.
-- With both states named: 57.
-- With neither state named: 348 — listed below.
-- Without an error state named: 446.
+- Implemented rows: 553.
+- With an acceptance test: 536.
+- With an interaction state named: 159.
+- With an error state named: 108.
+- With both states named: 61.
+- With neither state named: 347 — listed below.
+- Without an error state named: 445.
 
 ## Status
 
 SG-0134 stays Partially implemented: the mapping is defined and counted,
-but 348 Implemented rows name neither an interaction nor an error state in
-their recorded tests, and 446 name no error state. Closing the remainder
+but 347 Implemented rows name neither an interaction nor an error state in
+their recorded tests, and 445 name no error state. Closing the remainder
 is programme-scale work for later theme batches (add the test, or record
 the existing check by name in the row's tests field).
 
@@ -57,7 +57,7 @@ the existing check by name in the row's tests field).
 - SG-0585
 - SG-0596
 
-## Implemented rows with neither state named (348)
+## Implemented rows with neither state named (347)
 
 - SG-0019
 - SG-0020
@@ -380,7 +380,6 @@ the existing check by name in the row's tests field).
 - SG-0642
 - SG-0644
 - SG-0646
-- SG-0659
 - SG-0663
 - SG-0666
 - SG-0668
@@ -408,7 +407,7 @@ the existing check by name in the row's tests field).
 - SG-0723
 - SG-0731
 
-## Implemented rows with no error state named (446)
+## Implemented rows with no error state named (445)
 
 Full list is in `ACCEPTANCE_TEST_COVERAGE.json` (rows with
 `error_state: false` and `observed_status: Implemented`).
