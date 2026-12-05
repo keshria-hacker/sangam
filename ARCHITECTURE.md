@@ -1749,7 +1749,7 @@ WEB_SEARCH_MAX_RESULTS=5
 #### Backward compatibility policy (SG-0602, 2026-12-05)
 
 Guaranteed stable — a change here fails the compat pins in `tests/test_backward_compat.py` and must be a deliberate, recorded decision, never a side effect:
-- The error envelope (`contracts.error_envelope`): `{error: {code, message, details}, correlation_id}`; messages are secret-redacted.
+- The error envelope (`contracts.error_envelope`): `{error: {code, message, details}, correlation_id}`; messages are secret-redacted. Since the 2026-12-06 code-quality batch (SG-0590), every HTTP error carries it alongside the legacy `detail` key — the central `HTTPException` / `RequestValidationError` handlers in `main.py`, the CSRF 403, and the rate-limit 429 (code from `contracts.http_error_code`); the 500 middleware path already did. Validation-error `details` carry only `loc`/`msg`/`type`, never submitted values.
 - The pagination block (`contracts.paginate`): `{items, pagination: {total, limit, offset, has_more}}`; `limit` clamps to 1–200.
 - User settings: version 1 shape plus migration behaviour — a versionless blob migrates to v1 (unknown keys dropped, invalid values reset to schema defaults, stamped `settingsVersion: 1`); a future version is refused, never guessed forward.
 - Project snapshots: version 2 shape plus v1 import (the five v2 sections default to `[]`); an unknown version is refused.

@@ -10868,16 +10868,16 @@
   "feature_id": "SG-0590",
   "feature_name": "Consistent error-handling conventions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/config.py",
    "ARCHITECTURE.md"
   ],
   "dependencies": [],
-  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review.",
+  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review. 2026-12-06 code-quality batch (D-CQ-1–D-CQ-3): CLOSED — one central change, no per-route edits: create_app() gains an HTTPException handler (status, headers and legacy detail preserved; body gains the pinned envelope via contracts.http_error_body with a status-derived code from contracts.http_error_code) plus a RequestValidationError handler (422, details carry only loc/msg/type, never submitted values); the CSRF middleware 403 and the rate-limit 429 carry the same envelope. The 500 middleware path already returned the envelope and is unchanged. Tool-level {\"error\": ...} dicts (internal tool-result contracts) and SSE error events (in-stream payloads) stay out of scope by decision. Verified by tests/test_code_quality_cluster.py (404/401/422/CSRF-403/rate-limit-429 envelope tests).",
   "acceptance": "Consistent error-handling conventions.",
   "tests": [
-   "Verified through ARCHITECTURE.md within its documented fixture scope."
+   "tests/test_code_quality_cluster.py: test_404_carries_envelope_and_keeps_detail, test_401_carries_envelope, test_422_validation_carries_envelope_without_echoing_input, test_csrf_403_carries_envelope, test_rate_limit_429_carries_envelope, test_http_error_code_map_covers_statuses — 6/6 in the cluster file (12/12 total); non-vacuous on the stashed baseline (11/12 fail, the provider-registry test pins pre-existing behaviour)."
   ],
   "commits": []
  },
@@ -10885,16 +10885,16 @@
   "feature_id": "SG-0591",
   "feature_name": "Centralized shared configuration.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/config.py",
    "ARCHITECTURE.md"
   ],
   "dependencies": [],
-  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review.",
+  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review. 2026-12-06 code-quality batch (D-CQ-4–D-CQ-6): CLOSED — Settings gains HTTP_FETCH_TIMEOUT_SECONDS=15.0, HTTP_CONNECT_TIMEOUT_SECONDS=8.0, HTTP_PROBE_TIMEOUT_SECONDS=2.0 plus a http_fetch_timeout() helper; the seven Timeout(15.0, connect=8.0) sites (connectors_routes, workflows x2, websearch, ingest_url, crawl_job, knowledge_routes) and the six 2.0s probe sites (main health check, models_routes, ollama x2, model_discovery x2) now read the central values, ingest_url.FETCH_TIMEOUT_SECONDS re-points at settings, and tools/charts.py is the single home of MAX_CHART_ROWS=20 (data_analysis and artifact_capability import it; MAX_ROWS kept as an alias). The 22 direct os.environ reads were classified per site and stay (dynamic env names, test-mode flags, subprocess env, operator SANGAM_* overrides read at call time). Left local by decision: websearch 20.0s search timeout, per-call 10.0s timeouts, the two different MAX_BODY_BYTES budgets, and single-module named limits. Verified by tests/test_code_quality_cluster.py.",
   "acceptance": "Centralized shared configuration.",
   "tests": [
-   "Verified through ARCHITECTURE.md within its documented fixture scope."
+   "tests/test_code_quality_cluster.py: test_shared_http_timeouts_are_the_centralised_values, test_chart_row_cap_has_one_home — 2/2 in the cluster file (12/12 total); non-vacuous on the stashed baseline."
   ],
   "commits": []
  },
@@ -10902,16 +10902,16 @@
   "feature_id": "SG-0592",
   "feature_name": "Minimal code duplication.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/config.py",
    "ARCHITECTURE.md"
   ],
   "dependencies": [],
-  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review.",
+  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review. 2026-12-06 code-quality batch (D-CQ-7–D-CQ-8): CLOSED — maximal ≥10-line duplicate blocks measured at 35 blocks / 458 duplicated lines before, 23 blocks / 281 after (-177 lines, -39%): providers/__init__ no longer re-states the 10 static ProviderConfig literals (classes attach to registry.get_config(pid); gateway settings-override and mock keep explicit registrations); files_routes imports ALLOWED_MIME_TYPES from common; memory_v2_routes uses reflection.parse_reflection (the local copy was dead code — the endpoint uses reflect_read_only); auth/lan_pairing/phone_approval share token_hash.hash_token via _hash_token aliases. Accepted remainders by decision: legacy operator helpers deliberately duplicated (stdlib-only independence), provider-adapter boilerplate (genuinely distinct implementations), eval result-row blocks, extension registration boilerplate. Verified by tests/test_code_quality_cluster.py (identity assertions + registry field checks).",
   "acceptance": "Minimal code duplication.",
   "tests": [
-   "Verified through ARCHITECTURE.md within its documented fixture scope."
+   "tests/test_code_quality_cluster.py: test_provider_configs_come_from_the_registry_table, test_mime_types_have_one_home, test_reflection_parser_has_one_home, test_token_hash_has_one_home — 4/4 in the cluster file (12/12 total); duplication re-measured 35 blocks / 458 lines -> 23 blocks / 281 lines."
   ],
   "commits": []
  },
