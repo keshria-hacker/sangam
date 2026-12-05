@@ -1,0 +1,3 @@
+# Failing test nodeids from the verified full-suite run for the P1 browser-behaviour batch (SG-0650-SG-0659).
+# Format: <nodeid>[TAB]<exclusion reason; empty = counts as Broken>.
+# (Verified full-suite run reconciled in quarters 2026-12-05: 2,451 passed / 108 skipped / 0 failed - no failures to list.)

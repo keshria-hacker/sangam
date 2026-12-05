@@ -1,0 +1,5145 @@
+{
+ "rows": [
+  {
+   "feature_id": "SG-0001",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0002",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0003",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0004",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0005",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0006",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0007",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0008",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0009",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0010",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0011",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0012",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0013",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0014",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0015",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0016",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0017",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0018",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0019",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0020",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0021",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0022",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0023",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0024",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0025",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0026",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0027",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0028",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0029",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0030",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0031",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0032",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0033",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0034",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0035",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0036",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0037",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0038",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0039",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0040",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0041",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0042",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0043",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0044",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0045",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0046",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0047",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0048",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0049",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0050",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0051",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0052",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0053",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0054",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0055",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0056",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0057",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0058",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0059",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0060",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0061",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0062",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0063",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0064",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0065",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0066",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0067",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0068",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0069",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0070",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0071",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0072",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0073",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0074",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0075",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0076",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0077",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0078",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0079",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0080",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0081",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0082",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0083",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0084",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0085",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0086",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0087",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0088",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0089",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0090",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0091",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0092",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0093",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0094",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0095",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0096",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0097",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0098",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0099",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0100",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0101",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0102",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0103",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0104",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0105",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0106",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0107",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0108",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0109",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0110",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0111",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0112",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0113",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0114",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0115",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0116",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0117",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0118",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0119",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0120",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0121",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0122",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0123",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0124",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0125",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0126",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0127",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0128",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0129",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0130",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0131",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0132",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0133",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0134",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0135",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0136",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0137",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0138",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0139",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0140",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0141",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0142",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0143",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0144",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0145",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0146",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0147",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0148",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0149",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0150",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0151",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0152",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0153",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0154",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0155",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0156",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0157",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0158",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0159",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0160",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0161",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0162",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0163",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0164",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0165",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0166",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0167",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0168",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0169",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0170",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0171",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0172",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0173",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0174",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0175",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0176",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0177",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0178",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0179",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0180",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0181",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0182",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0183",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0184",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0185",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0186",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0187",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0188",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0189",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0190",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0191",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0192",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0193",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0194",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0195",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0196",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0197",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0198",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0199",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0200",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0201",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0202",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0203",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0204",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0205",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0206",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0207",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0208",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0209",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0210",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0211",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0212",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0213",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0214",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0215",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0216",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0217",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0218",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0219",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0220",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0221",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0222",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0223",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0224",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0225",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0226",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0227",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0228",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0229",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0230",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0231",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0232",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0233",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": false,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0234",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0235",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0236",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0237",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0238",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0239",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0240",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0241",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0242",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0243",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0244",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0245",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0246",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0247",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0248",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0249",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0250",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0251",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0252",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0253",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0254",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0255",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0256",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0257",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0258",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0259",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0260",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0261",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0262",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0263",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0264",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0265",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0266",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0267",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0268",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0269",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0270",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0271",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0272",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0273",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0274",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0275",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0276",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0277",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0278",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0279",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0280",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0281",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0282",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0283",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0284",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0285",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0286",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0287",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0288",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0289",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0290",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0291",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0292",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0293",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0294",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0295",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0296",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0297",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0298",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0299",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0300",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0301",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0302",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0303",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0304",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0305",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0306",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0307",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0308",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0309",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0310",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0311",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0312",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0313",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0314",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0315",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0316",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0317",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0318",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0319",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0320",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0321",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0322",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0323",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0324",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0325",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0326",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0327",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0328",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0329",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0330",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0331",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0332",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0333",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0334",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0335",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0336",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0337",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0338",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0339",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0340",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0341",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0342",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0343",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0344",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0345",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0346",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0347",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0348",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0349",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0350",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0351",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0352",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0353",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0354",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0355",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0356",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0357",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0358",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0359",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0360",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0361",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0362",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0363",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0364",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0365",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0366",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0367",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0368",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0369",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0370",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0371",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0372",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0373",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0374",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0375",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0376",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0377",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0378",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0379",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0380",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0381",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0382",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0383",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0384",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0385",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0386",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0387",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0388",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0389",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0390",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0391",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0392",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0393",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0394",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0395",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0396",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0397",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0398",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0399",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0400",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0401",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0402",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0403",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0404",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0405",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0406",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0407",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0408",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0409",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0410",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0411",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0412",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0413",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0414",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0415",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0416",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0417",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0418",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0419",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0420",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0421",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0422",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0423",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0424",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0425",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0426",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0427",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0428",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0429",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0430",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0431",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0432",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0433",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0434",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0435",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0436",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0437",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0438",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0439",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0440",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0441",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0442",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0443",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0444",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0445",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0446",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0447",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0448",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0449",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0450",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0451",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0452",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0453",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0454",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0455",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0456",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0457",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0458",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0459",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0460",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0461",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0462",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0463",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0464",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0465",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0466",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0467",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0468",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0469",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0470",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0471",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0472",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0473",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0474",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0475",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0476",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0477",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0478",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0479",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0480",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0481",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0482",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0483",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0484",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0485",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0486",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0487",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0488",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0489",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0490",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0491",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0492",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0493",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0494",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0495",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0496",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0497",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0498",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0499",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0500",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0501",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0502",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0503",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0504",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0505",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0506",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0507",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0508",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0509",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0510",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0511",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0512",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0513",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0514",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0515",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0516",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0517",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0518",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0519",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0520",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0521",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0522",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0523",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0524",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0525",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0526",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0527",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0528",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0529",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0530",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0531",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0532",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0533",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0534",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0535",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0536",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0537",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0538",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0539",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0540",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0541",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0542",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0543",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0544",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0545",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0546",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0547",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0548",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0549",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0550",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0551",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0552",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0553",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0554",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0555",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0556",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0557",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0558",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0559",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0560",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0561",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0562",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0563",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0564",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0565",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0566",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0567",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0568",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0569",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0570",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0571",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0572",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0573",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0574",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0575",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0576",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0577",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0578",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0579",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0580",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0581",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0582",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0583",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0584",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0585",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0586",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0587",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0588",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0589",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0590",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0591",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0592",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0593",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0594",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0595",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0596",
+   "observed_status": "Implemented",
+   "has_acceptance_test": false,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0597",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0598",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0599",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0600",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0601",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0602",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0603",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0604",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0605",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0606",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0607",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0608",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0609",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0610",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0611",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0612",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0613",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0614",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0615",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0616",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0617",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0618",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0619",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0620",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0621",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0622",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0623",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0624",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0625",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0626",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0627",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0628",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0629",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0630",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0631",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0632",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0633",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0634",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0635",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0636",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0637",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0638",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0639",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0640",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0641",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0642",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0643",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0644",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0645",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0646",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0647",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0648",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0649",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0650",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0651",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0652",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0653",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0654",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0655",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0656",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0657",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0658",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0659",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0660",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0661",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0662",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0663",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0664",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0665",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0666",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0667",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0668",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0669",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0670",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0671",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0672",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0673",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0674",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0675",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0676",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0677",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0678",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0679",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0680",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0681",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0682",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0683",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0684",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0685",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0686",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0687",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0688",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0689",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0690",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0691",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0692",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0693",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0694",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0695",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0696",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0697",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0698",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0699",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0700",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0701",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0702",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0703",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0704",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0705",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0706",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0707",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0708",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0709",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0710",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0711",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0712",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0713",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0714",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0715",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0716",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0717",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0718",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0719",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0720",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0721",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0722",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0723",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0724",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0725",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0726",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0727",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0728",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0729",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": true
+  },
+  {
+   "feature_id": "SG-0730",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0731",
+   "observed_status": "Implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0732",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": true,
+   "error_state": false
+  },
+  {
+   "feature_id": "SG-0733",
+   "observed_status": "Partially implemented",
+   "has_acceptance_test": true,
+   "interaction_state": false,
+   "error_state": false
+  }
+ ],
+ "counts": {
+  "total": 733,
+  "implemented": 565,
+  "implemented_with_acceptance_test": 548,
+  "implemented_with_interaction_state": 161,
+  "implemented_with_error_state": 120,
+  "implemented_with_both_states": 63,
+  "implemented_with_neither_state": 347,
+  "implemented_without_error_state": 445
+ }
+}
