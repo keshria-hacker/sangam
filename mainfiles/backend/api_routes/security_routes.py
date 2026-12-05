@@ -18,6 +18,9 @@ shared router AND registers the security tables with Base.metadata):
   POST   /security/runs/{run_id}/browser
   POST   /security/runs/{run_id}/browser/review
   POST   /security/runs/{run_id}/browser/cancel
+  POST   /security/runs/{run_id}/browser/pause
+  POST   /security/runs/{run_id}/browser/resume
+  GET    /security/runs/{run_id}/browser/barrier
   GET    /security/runs/{run_id}/browser/live
   GET    /security/runs/{run_id}/browser/screenshots/{filename}
   GET    /security/runs/{run_id}/downloads
@@ -62,19 +65,28 @@ from ..browser_agent import (
     cancel_marker_exists,
     clear_browser_cancel,
     clear_browser_live,
+    clear_browser_pause,
+    clear_browser_paused,
     clear_browser_progress,
     clear_cancel_marker,
+    clear_pause_marker,
     consequential_action,
     create_cancel_marker,
+    create_pause_marker,
     detect_access_barrier,
     get_browser_live,
+    get_browser_paused,
     get_browser_review,
     is_browser_cancel_requested,
+    is_browser_pause_requested,
+    pause_marker_exists,
     plan_hash_for_actions,
     read_browser_progress,
     request_browser_cancel,
+    request_browser_pause,
     run_browser_actions,
     set_browser_live,
+    store_browser_paused,
     store_browser_review,
     validate_actions,
 )
@@ -150,6 +162,21 @@ class BrowserIn(BaseModel):
     # POST .../browser/review. Required when the action list contains
     # a consequential action; ignored otherwise.
     review_id: str | None = None
+
+
+class ResumeIn(BaseModel):
+    """SG-0655 (D-BR2-4): resume a paused browser run.
+
+    `actions` are queued AFTER the remaining paused plan (bounded
+    interactive steering at a pause boundary — never mid-run). When
+    the combined list (remaining + queued) contains a consequential
+    action, `review_id` must be the matching review for that combined
+    list (same D-BR-2 gate as the browser POST). `abandon` drops the
+    paused session and cleans the profile instead of resuming.
+    """
+    actions: list[dict] = Field(default_factory=list, max_length=50)
+    review_id: str | None = None
+    abandon: bool = False
 
 
 class FindingIn(BaseModel):
@@ -607,6 +634,32 @@ def _resolve_download(downloads_dir: Path, filename: str) -> Path | None:
         return None
 
 
+async def _fetch_one_download(db, run, user_id: str, url: str,
+                              patterns: list[str]) -> dict:
+    """SG-0652: fetch one download server-side with audit rows.
+
+    Shared by the browser POST and resume (D-BR2-4): a fetch rejection
+    (oversize, disallowed type) is audited as browser.download_rejected
+    and raises 422 before anything else runs; a save is audited as
+    browser.download_saved. The caller commits the saved rows.
+    """
+    try:
+        saved = fetch_download(url, _downloads_dir(run.id), patterns)
+    except Exception as exc:  # noqa: BLE001 — any fetch failure rejects the download
+        db.add(audit_row(
+            run.id, user_id, "browser.download_rejected",
+            f"Download rejected: {url[:200]} — {exc}"[:200]))
+        await db.commit()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    db.add(audit_row(
+        run.id, user_id, "browser.download_saved",
+        f"Download saved: {saved['filename']} "
+        f"({saved['size_bytes']} bytes) from {url[:200]}"[:200]))
+    return {"filename": saved["filename"],
+            "size_bytes": saved["size_bytes"],
+            "source_url": saved["source_url"]}
+
+
 @router.post("/security/runs/{run_id}/browser/review")
 async def review_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
@@ -702,6 +755,15 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     the driver returns. A cancel that arrives after the driver has
     returned gets a 409 from the cancel endpoint, not a cancelled
     response for a completed run.
+
+    SG-0655 (D-BR2-4): pause means the same boundary with state held
+    — the driver stops after the current action, the remaining
+    validated actions are stored in the in-process paused session, the
+    response reports paused:true + the remaining count, and profile
+    cleanup is SKIPPED so resume continues in the same profile dir.
+    A fresh browser POST on a run with a paused session supersedes it
+    (the session is cleared up front; a later POST is a new list, not
+    a resume — same contract as cancel).
     """
     run = await _get_run(db, user.id, run_id)
     if run.status != "executed":
@@ -769,6 +831,17 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     # or unclean exit left a marker behind.)
     clear_browser_cancel(run.id)
     clear_cancel_marker(profile_dir)
+    # SG-0655 (D-BR2-4): same stale-state clearing for pause, plus a
+    # fresh POST supersedes any paused session for the run (a later
+    # POST is a new action list, not a resume — the supersede is
+    # audited so the abandoned plan is not silent).
+    clear_browser_pause(run.id)
+    clear_pause_marker(profile_dir)
+    if get_browser_paused(run.id) is not None:
+        clear_browser_paused(run.id)
+        db.add(audit_row(
+            run.id, user.id, "browser.pause_abandoned",
+            "Paused browser run superseded by a new browser run"))
     # SG-0654: a stale progress file (e.g. a driver run that failed
     # before cleanup) must never be surfaced by a later live poll.
     clear_browser_progress(profile_dir)
@@ -781,24 +854,12 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                       if not (isinstance(a, dict) and a.get("action") == "download")]
 
     async def _fetch_download(url: str) -> dict:
-        try:
-            saved = fetch_download(url, _downloads_dir(run.id), patterns)
-        except Exception as exc:  # noqa: BLE001 — any fetch failure rejects the download
-            db.add(audit_row(
-                run.id, user.id, "browser.download_rejected",
-                f"Download rejected: {url[:200]} — {exc}"[:200]))
-            await db.commit()
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        db.add(audit_row(
-            run.id, user.id, "browser.download_saved",
-            f"Download saved: {saved['filename']} "
-            f"({saved['size_bytes']} bytes) from {url[:200]}"[:200]))
-        return {"filename": saved["filename"],
-                "size_bytes": saved["size_bytes"],
-                "source_url": saved["source_url"]}
+        return await _fetch_one_download(db, run, user.id, url, patterns)
 
     downloads: list[dict] = []
     cancelled = False
+    paused = False
+    paused_remaining: list[dict] = []
     if driver_actions:
         # SG-0654 + SG-0655: mark the run in flight BEFORE the download
         # fetches, not just before the driver, so a cancel posted
@@ -825,12 +886,29 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                 if is_browser_cancel_requested(run.id):
                     cancelled = True
                     break
+                # SG-0655 (D-BR2-4): same boundary for pause — the
+                # driver never starts; the remainder is stored below.
+                if is_browser_pause_requested(run.id):
+                    paused = True
+                    break
                 downloads.append(await _fetch_download(url))
             if downloads:
                 # Persist the download audit rows before the driver
                 # runs, so a later driver failure cannot roll them back.
                 await db.commit()
-            if cancelled:
+            if paused:
+                # SG-0655 (D-BR2-4): pause during downloads — the
+                # remainder is the unfetched downloads plus every
+                # driver action (the driver never started).
+                download_actions = [a for a in payload.actions
+                                    if isinstance(a, dict)
+                                    and a.get("action") == "download"]
+                paused_remaining = (download_actions[len(downloads):]
+                                    + driver_actions)
+                result = BrowserResult(mode=payload.mode, results=[],
+                                       screenshot_paths=[], paused=True,
+                                       paused_index=0)
+            elif cancelled:
                 # SG-0655 pre-start cancel: skip the driver entirely.
                 result = BrowserResult(mode=payload.mode, results=[],
                                        screenshot_paths=[], cancelled=True)
@@ -853,10 +931,22 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                 cancelled = (result.cancelled
                              or is_browser_cancel_requested(run.id)
                              or cancel_marker_exists(profile_dir))
+                # SG-0655 (D-BR2-4): same synchronous capture for
+                # pause — the remainder is the driver actions from
+                # the index the driver stopped at.
+                paused = result.paused
+                if paused:
+                    idx = (result.paused_index
+                           if isinstance(result.paused_index, int)
+                           else len(driver_actions))
+                    paused_remaining = driver_actions[
+                        max(0, min(idx, len(driver_actions))):]
         finally:
             clear_browser_live(run.id)
             clear_browser_cancel(run.id)
             clear_cancel_marker(profile_dir)
+            clear_browser_pause(run.id)
+            clear_pause_marker(profile_dir)
     else:
         # Download-only request: no driver needed at all — but (D-BR-5)
         # it IS cancellable while in flight. The live flag is set so
@@ -870,6 +960,10 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                 if is_browser_cancel_requested(run.id):
                     cancelled = True
                     break
+                # SG-0655 (D-BR2-4): same boundary for pause.
+                if is_browser_pause_requested(run.id):
+                    paused = True
+                    break
                 downloads.append(await _fetch_download(url))
             if downloads:
                 await db.commit()
@@ -877,8 +971,18 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             clear_browser_live(run.id)
             clear_browser_cancel(run.id)
             clear_cancel_marker(profile_dir)
+            clear_browser_pause(run.id)
+            clear_pause_marker(profile_dir)
+        if paused:
+            # SG-0655 (D-BR2-4): pause during downloads — the
+            # remainder is the unfetched downloads.
+            download_actions = [a for a in payload.actions
+                                if isinstance(a, dict)
+                                and a.get("action") == "download"]
+            paused_remaining = download_actions[len(downloads):]
         result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[],
-                               cancelled=cancelled)
+                               cancelled=cancelled, paused=paused,
+                               paused_index=0 if paused else None)
     db.add(audit_row(run.id, user.id, f"browser.{payload.mode}",
                      f"Browser actions: {len(result.results)}; "
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
@@ -905,6 +1009,20 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             run.id, user.id, "browser.cancelled",
             f"Browser run cancelled after {len(result.results)} action(s); "
             "partial results kept"))
+    if paused:
+        # SG-0655 (D-BR2-4): hold the remainder for resume — the
+        # durable record is the audit row; the session itself is
+        # in-process (lost on restart, like the live/cancel flags).
+        store_browser_paused(run.id, {
+            "mode": payload.mode, "remaining_actions": paused_remaining,
+            "patterns": patterns,
+            "completed": len(payload.actions) - len(paused_remaining),
+            "total": len(payload.actions)})
+        db.add(audit_row(
+            run.id, user.id, "browser.paused",
+            f"Browser run paused after "
+            f"{len(payload.actions) - len(paused_remaining)} action(s); "
+            f"{len(paused_remaining)} remaining"))
     if confirmed_consequential:
         # SG-0657 (D-BR-2): the executed confirmation, audited per
         # action — purpose + selector only, never filled values.
@@ -926,22 +1044,32 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         db.add(audit_row(
             run.id, user.id, "browser.barrier_detected",
             f"Browser access barrier detected: {barrier['kind']}"
-            + (f" at {barrier_url[:200]}" if barrier_url else "")))
+            + (f" at {barrier_url[:200]}" if barrier_url else ""),
+            # SG-0656 (D-BR2-5): the structured barrier for the
+            # handoff endpoint (kind + blocked URL); the human
+            # summary above is unchanged.
+            poc_reference=json.dumps(
+                {"kind": barrier["kind"], "url": barrier_url})))
     await db.commit()
     # SG-0653 (D-S8): clean browser state out of the run profile now that
     # the audit rows are committed; screenshots/downloads are kept for
     # their serving routes. Cleanup failure is logged, never fails this
-    # response.
-    try:
-        from ..browser_agent import cleanup_browser_profile
-        cleanup_browser_profile(profile_dir)
-    except Exception as exc:  # noqa: BLE001 — cleanup must never break the run
-        import logging as _logging
-        _logging.getLogger(__name__).warning("Browser profile cleanup failed: %s", exc)
+    # response. SG-0655 (D-BR2-4): a PAUSED run skips cleanup — its
+    # cookies/storage must survive for resume in the same profile dir.
+    if not paused:
+        try:
+            from ..browser_agent import cleanup_browser_profile
+            cleanup_browser_profile(profile_dir)
+        except Exception as exc:  # noqa: BLE001 — cleanup must never break the run
+            import logging as _logging
+            _logging.getLogger(__name__).warning("Browser profile cleanup failed: %s", exc)
     return {"mode": result.mode, "results": result.results,
             "screenshot_paths": result.screenshot_paths,
             "downloads": downloads, "cancelled": cancelled,
-            "barrier": barrier, "stopped": barrier is not None or result.out_of_scope,
+            "paused": paused,
+            "paused_actions_remaining": len(paused_remaining) if paused else 0,
+            "barrier": barrier,
+            "stopped": barrier is not None or result.out_of_scope or paused,
             "out_of_scope": result.out_of_scope,
             "out_of_scope_urls": result.out_of_scope_urls}
 
@@ -982,6 +1110,279 @@ async def cancel_browser(run_id: str, db: AsyncSession = Depends(get_db),
             "browser_running": True}
 
 
+@router.post("/security/runs/{run_id}/browser/pause")
+async def pause_browser(run_id: str, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """SG-0655 pause for an in-flight browser run (D-BR2-4).
+
+    Owner-checked via _get_run (404 for another account). Pauses the
+    browser INVOCATION, not the run: run.status is unchanged. Contract:
+    409 when no browser run is in flight for this run (a paused run is
+    not in flight — resume or abandon it instead). Idempotent while a
+    run is in flight: a repeat pause returns the same 200. Sets the
+    in-process flag (the route reads it between download fetches and
+    the wrapper reads it when the driver returns) AND creates the
+    on-disk marker the driver polls at the top of each action
+    iteration, then records a durable browser.pause_requested audit
+    row. The current action still finishes (up to its 30s/15s timeout)
+    before the loop breaks; partial results and screenshots are kept,
+    and the remaining actions are held in the paused session for
+    resume. A pause requested for a run that then completes before the
+    driver polls is a completed run, not a paused one — the response
+    reports paused:false in that case.
+    """
+    run = await _get_run(db, user.id, run_id)
+    live = get_browser_live(run.id)
+    if live is None:
+        raise HTTPException(status_code=409, detail="No browser run is in flight for this run")
+    request_browser_pause(run.id)
+    create_pause_marker(_browser_profile_dir(run.id))
+    db.add(audit_row(
+        run.id, user.id, "browser.pause_requested",
+        f"Browser run pause requested ({live['mode']})"))
+    await db.commit()
+    return {"run_id": run.id, "pause_requested": True,
+            "browser_running": True}
+
+
+@router.post("/security/runs/{run_id}/browser/resume")
+async def resume_browser(run_id: str, payload: ResumeIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """SG-0655 resume (or abandon) a paused browser run (D-BR2-4).
+
+    Owner-checked via _get_run (404 for another account). Contract:
+    409 when no paused session exists for the run (nothing paused, or
+    already resumed/abandoned/superseded by a fresh browser POST).
+    Resume runs the remaining actions through the driver in the SAME
+    profile dir (browser state survived because a paused run skips
+    profile cleanup); optional `actions` in the body are validated and
+    APPENDED after the remaining plan — the bounded interactive
+    steering at a pause boundary (never mid-run, never mid-action).
+    When the combined list (remaining + queued) contains a
+    consequential action, the request must carry the review_id of a
+    matching, unexpired review for that combined list (same D-BR-2
+    gate as the browser POST), else 403 before anything runs.
+    `{"abandon": true}` drops the session, runs profile cleanup, and
+    writes a browser.pause_abandoned audit row instead of resuming.
+    The invocation itself mirrors the browser POST: downloads are
+    fetched server-side with cancel/pause checks between fetches, the
+    driver runs via asyncio.to_thread, a cancel or a second pause
+    during resume behaves exactly as in the browser POST (a second
+    pause stores a fresh session), and the response carries the same
+    shape plus `resumed: true`.
+    """
+    run = await _get_run(db, user.id, run_id)
+    if run.status != "executed":
+        raise HTTPException(status_code=409, detail="Run must be approved/executed before browser use")
+    session = get_browser_paused(run.id)
+    if session is None:
+        raise HTTPException(status_code=409, detail="No paused browser run for this run")
+    profile_dir = _browser_profile_dir(run.id)
+    if payload.abandon:
+        clear_browser_paused(run.id)
+        clear_browser_pause(run.id)
+        clear_pause_marker(profile_dir)
+        try:
+            from ..browser_agent import cleanup_browser_profile
+            cleanup_browser_profile(profile_dir)
+        except Exception as exc:  # noqa: BLE001 — cleanup must never break the response
+            import logging as _logging
+            _logging.getLogger(__name__).warning(
+                "Browser profile cleanup failed: %s", exc)
+        db.add(audit_row(
+            run.id, user.id, "browser.pause_abandoned",
+            "Paused browser run abandoned by the user"))
+        await db.commit()
+        return {"run_id": run.id, "abandoned": True, "paused": False,
+                "resumed": False}
+    mode = session["mode"]
+    if mode == "automation" and not run.browser_automation_approved:
+        raise HTTPException(status_code=403, detail="Browser automation is not approved on this run")
+    if mode == "security-test" and not run.browser_security_approved:
+        raise HTTPException(status_code=403, detail="Browser security-test is not approved on this run")
+    if mode not in ("automation", "security-test"):
+        raise HTTPException(status_code=422, detail=f"Unknown browser mode: {mode!r}")
+    patterns = await _patterns(db, user.id)
+    if not check_scope(run.target, patterns):
+        raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
+    remaining = session["remaining_actions"]
+    try:
+        clean_remaining = (validate_actions(remaining, patterns=patterns)
+                           if remaining else [])
+        clean_queued = (validate_actions(payload.actions, patterns=patterns)
+                        if payload.actions else [])
+    except BrowserActionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    combined = clean_remaining + clean_queued
+    if not combined:
+        raise HTTPException(status_code=409, detail="Paused browser run has no remaining actions")
+    # D-BR-2 on the combined list (remaining + queued): a consequential
+    # action anywhere in it needs a matching review for the whole
+    # combined plan, else 403 before anything runs.
+    combined_consequential = [c for c in
+                              (consequential_action(a) for a in combined)
+                              if c is not None]
+    if combined_consequential:
+        wanted_hash = plan_hash_for_actions(combined)
+        review_url = f"POST /api/security/runs/{run.id}/browser/review"
+        if not payload.review_id:
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                f"review the action list first ({review_url}) and pass "
+                "its review_id"))
+        stored = get_browser_review(run.id)
+        if stored is None:
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                "the review is missing or expired — review the action "
+                f"list again ({review_url}) and pass its review_id"))
+        if (stored["review_id"] != payload.review_id
+                or stored["plan_hash"] != wanted_hash):
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                "the review does not match this action list — review "
+                f"the action list again ({review_url}) and pass its "
+                "review_id"))
+    # Consume the session before running: a second pause stores a
+    # fresh one, and a fresh browser POST supersedes a stale one.
+    clear_browser_paused(run.id)
+    clear_browser_pause(run.id)
+    clear_pause_marker(profile_dir)
+    clear_browser_progress(profile_dir)
+    download_urls = [str(a.get("url") or "") for a in combined
+                     if isinstance(a, dict) and a.get("action") == "download"]
+    driver_actions = [a for a in combined
+                      if not (isinstance(a, dict) and a.get("action") == "download")]
+    downloads: list[dict] = []
+    cancelled = False
+    paused = False
+    paused_remaining: list[dict] = []
+    result = BrowserResult(mode=mode, results=[], screenshot_paths=[])
+    set_browser_live(run.id, mode)
+    try:
+        for url in download_urls:
+            await asyncio.sleep(0)
+            if is_browser_cancel_requested(run.id):
+                cancelled = True
+                break
+            if is_browser_pause_requested(run.id):
+                paused = True
+                break
+            downloads.append(await _fetch_one_download(
+                db, run, user.id, url, patterns))
+        if downloads:
+            await db.commit()
+        if paused:
+            download_actions = [a for a in combined
+                                if isinstance(a, dict)
+                                and a.get("action") == "download"]
+            paused_remaining = (download_actions[len(downloads):]
+                                + driver_actions)
+            result = BrowserResult(mode=mode, results=[],
+                                   screenshot_paths=[], paused=True,
+                                   paused_index=0)
+        elif cancelled:
+            result = BrowserResult(mode=mode, results=[],
+                                   screenshot_paths=[], cancelled=True)
+        elif driver_actions:
+            try:
+                result = await asyncio.to_thread(
+                    run_browser_actions, mode, driver_actions,
+                    profile_dir, patterns=patterns)
+            except BrowserActionError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            except BrowserDriverUnavailable as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            cancelled = (result.cancelled
+                         or is_browser_cancel_requested(run.id)
+                         or cancel_marker_exists(profile_dir))
+            paused = result.paused
+            if paused:
+                idx = (result.paused_index
+                       if isinstance(result.paused_index, int)
+                       else len(driver_actions))
+                paused_remaining = driver_actions[
+                    max(0, min(idx, len(driver_actions))):]
+    finally:
+        clear_browser_live(run.id)
+        clear_browser_cancel(run.id)
+        clear_cancel_marker(profile_dir)
+        clear_browser_pause(run.id)
+        clear_pause_marker(profile_dir)
+    db.add(audit_row(run.id, user.id, "browser.resumed",
+                     f"Browser run resumed: {len(clean_remaining)} remaining"
+                     f" + {len(clean_queued)} queued action(s); "
+                     f"{len(result.results)} action(s) ran"))
+    db.add(audit_row(run.id, user.id, f"browser.{mode}",
+                     f"Browser actions: {len(result.results)}; "
+                     f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
+                     + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
+                        if downloads else ""),
+                     poc_reference=json.dumps(result.results)[:2000]))
+    if result.out_of_scope:
+        db.add(audit_row(
+            run.id, user.id, "browser.out_of_scope",
+            "Browser navigation left the approved scope: "
+            + ", ".join(result.out_of_scope_urls)[:500]))
+    if cancelled:
+        run.browser_cancelled = True
+        db.add(audit_row(
+            run.id, user.id, "browser.cancelled",
+            f"Browser run cancelled after {len(result.results)} action(s); "
+            "partial results kept"))
+    if paused:
+        store_browser_paused(run.id, {
+            "mode": mode, "remaining_actions": paused_remaining,
+            "patterns": patterns,
+            "completed": len(combined) - len(paused_remaining),
+            "total": len(combined)})
+        db.add(audit_row(
+            run.id, user.id, "browser.paused",
+            f"Browser run paused after "
+            f"{len(combined) - len(paused_remaining)} action(s); "
+            f"{len(paused_remaining)} remaining"))
+    if combined_consequential:
+        db.add(audit_row(
+            run.id, user.id, "browser.submit_confirmed",
+            "Consequential browser action confirmed by review: "
+            + "; ".join(f"{c['action']} ({c['purpose']}) on {c['selector']}"
+                        for c in combined_consequential)[:500]))
+    barrier = detect_access_barrier(result.results)
+    if barrier is not None:
+        barrier_url = next(
+            (r.get("url") for r in result.results
+             if isinstance(r, dict) and isinstance(r.get("url"), str) and r.get("url")),
+            "")
+        db.add(audit_row(
+            run.id, user.id, "browser.barrier_detected",
+            f"Browser access barrier detected: {barrier['kind']}"
+            + (f" at {barrier_url[:200]}" if barrier_url else ""),
+            poc_reference=json.dumps(
+                {"kind": barrier["kind"], "url": barrier_url})))
+    await db.commit()
+    # A paused resume skips cleanup, like the browser POST — the
+    # profile state must survive for the next resume.
+    if not paused:
+        try:
+            from ..browser_agent import cleanup_browser_profile
+            cleanup_browser_profile(profile_dir)
+        except Exception as exc:  # noqa: BLE001 — cleanup must never break the response
+            import logging as _logging
+            _logging.getLogger(__name__).warning(
+                "Browser profile cleanup failed: %s", exc)
+    return {"mode": result.mode, "results": result.results,
+            "screenshot_paths": result.screenshot_paths,
+            "downloads": downloads, "cancelled": cancelled,
+            "paused": paused,
+            "paused_actions_remaining": len(paused_remaining) if paused else 0,
+            "resumed": True, "abandoned": False,
+            "barrier": barrier,
+            "stopped": barrier is not None or result.out_of_scope or paused,
+            "out_of_scope": result.out_of_scope,
+            "out_of_scope_urls": result.out_of_scope_urls}
+
+
 @router.get("/security/runs/{run_id}/downloads")
 async def list_run_downloads(run_id: str, db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
@@ -1018,6 +1419,56 @@ async def serve_run_download(run_id: str, filename: str, db: AsyncSession = Depe
         path, media_type="application/octet-stream", filename=path.name,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/security/runs/{run_id}/browser/barrier")
+async def browser_barrier(run_id: str, db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """SG-0656 (D-BR2-5): the latest access barrier for a run, for the
+    handoff UI.
+
+    Owner-checked via _get_run (404 for another account). Reads the
+    latest `browser.barrier_detected` audit row and returns it as
+    structured `{kind, url, detected_at}` (from the row's
+    `poc_reference`, written as JSON by the browser POST / resume;
+    older rows without it fall back to parsing the human summary).
+    `{barrier: null}` when no barrier was ever detected on the run.
+    The barrier record is durable (an audit row, not an in-process
+    registry), so the handoff survives a restart. No credentials, no
+    page text, no typed values are ever returned — kind + blocked URL
+    only.
+    """
+    run = await _get_run(db, user.id, run_id)
+    rows = (await db.execute(
+        select(SecurityAudit)
+        .where(SecurityAudit.run_id == run.id,
+               SecurityAudit.action == "browser.barrier_detected")
+        .order_by(desc(SecurityAudit.created_at)).limit(1)
+    )).scalars().all()
+    if not rows:
+        return {"run_id": run.id, "barrier": None}
+    row = rows[0]
+    detected_at = (row.created_at.isoformat() if row.created_at else None)
+    barrier: dict | None = None
+    try:
+        parsed = json.loads(row.poc_reference or "")
+        if isinstance(parsed, dict) and parsed.get("kind"):
+            barrier = {"kind": str(parsed["kind"]),
+                       "url": str(parsed.get("url") or ""),
+                       "detected_at": detected_at}
+    except (ValueError, TypeError):
+        barrier = None
+    if barrier is None:
+        # Fallback for rows written before the structured reference:
+        # "Browser access barrier detected: <kind>[ at <url>]".
+        summary = row.summary or ""
+        kind = summary.split(":", 1)[-1].strip().split(" at ")[0].strip()
+        url = ""
+        if " at " in summary:
+            url = summary.split(" at ", 1)[1].strip()
+        barrier = {"kind": kind or "unknown", "url": url,
+                   "detected_at": detected_at}
+    return {"run_id": run.id, "barrier": barrier}
 
 
 # ------------------------------------------------- SG-0654 live view
@@ -1114,6 +1565,20 @@ async def live_browser(run_id: str, db: AsyncSession = Depends(get_db),
         body["cancel_requested"] = (
             is_browser_cancel_requested(run.id)
             or cancel_marker_exists(_browser_profile_dir(run.id)))
+        # SG-0655 (D-BR2-4): same in-flight shape for a pause
+        # request (True once requested, even if the driver is still
+        # finishing its current action).
+        body["pause_requested"] = (
+            is_browser_pause_requested(run.id)
+            or pause_marker_exists(_browser_profile_dir(run.id)))
+    # SG-0655 (D-BR2-4): a paused run is not in flight, but its
+    # held plan is surfaced here so the run surface can offer Resume
+    # (and the remaining count) without a second endpoint.
+    paused_session = get_browser_paused(run.id)
+    if paused_session is not None:
+        body["browser_paused"] = True
+        body["browser_paused_remaining"] = len(
+            paused_session.get("remaining_actions") or [])
     return body
 
 

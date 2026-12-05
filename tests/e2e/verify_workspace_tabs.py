@@ -1523,7 +1523,7 @@ def verify_rich_chat_replies(page, url):
     }''')
     expect(copy_selection).to_have_count(0)
     page.evaluate('window.getSelection().removeAllRanges()')
-    more = page.get_by_role('button', name='More message actions')
+    more = page.locator('.msg.assistant').get_by_role('button', name='More message actions')
     more.press('Enter')
     page.get_by_role('button', name='Save as document').press('Escape')
     expect(more).to_be_focused()
@@ -4481,6 +4481,205 @@ def verify_live_activity(page, url):
         page.unroute(history_pattern, route_history)
         page.unroute(detail_pattern, route_details)
         page.unroute(workflow_pattern)
+
+
+def verify_browser_br2_controls(page, url):
+    """SG-0652 / SG-0655 / SG-0656 (D-BR2-3–D-BR2-5): the Runs-centre
+    browser controls (Pause → Pausing… → Paused + Resume, Abandon,
+    Downloads toggle) and the Security page per-run surfaces
+    (Downloads list, access-barrier handoff). All endpoints are
+    mocked; nothing here runs a real browser or driver."""
+    # ---- Runs centre: pause / resume / abandon / downloads. ----
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    server_runs = [
+        {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
+         'state': 'succeeded', 'browser_running': True, 'browser_mode': 'automation',
+         'browser_progress': {'action_index': 0, 'action': 'navigate',
+                              'completed': 1, 'total': 3,
+                              'updated_at': '2026-12-06T10:00:00Z'}},
+    ]
+    pause_requests = []
+    resume_requests = []
+
+    def route_live(route):
+        route.fulfill(json={'runs': server_runs})
+
+    def route_pause(route):
+        pause_requests.append(route.request.url)
+        route.fulfill(json={'run_id': 'sec-live', 'pause_requested': True,
+                            'browser_running': True})
+
+    def route_resume(route):
+        resume_requests.append(route.request.post_data_json)
+        route.fulfill(json={'run_id': 'sec-live', 'resumed': True,
+                            'abandoned': bool(route.request.post_data_json.get('abandon')),
+                            'paused': False})
+
+    def route_downloads(route):
+        route.fulfill(json={'run_id': 'sec-live', 'downloads': [
+            {'filename': 'report.pdf', 'size_bytes': 1234}]})
+
+    page.route('**/api/runs/live**', route_live)
+    page.route('**/api/security/runs/sec-live/browser/pause', route_pause)
+    page.route('**/api/security/runs/sec-live/browser/resume', route_resume)
+    page.route('**/api/security/runs/sec-live/downloads', route_downloads)
+    page.route('**/api/runs?*', lambda route: route.fulfill(
+        json={'runs': [], 'pagination': {'total': 0}}))
+    page.route('**/api/workflow-runs?*', lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            window.activityJobs = await import('/js/core/jobs.js');
+            const original = window.setInterval;
+            const originalClear = window.clearInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        live = page.get_by_role('region', name='Live runs')
+        # SG-0655 (D-BR2-4): Pause posts the pause endpoint with no
+        # confirm dialog (pausing is reversible via Resume).
+        pause = live.get_by_role('button', name='Pause browser run Security browser run')
+        expect(pause).to_be_visible()
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/pause')):
+            pause.click()
+        assert len(pause_requests) == 1
+        server_runs[0]['browser_pause_requested'] = True
+        page.evaluate('activityTick()')
+        pausing = live.get_by_role('button', name='Pause browser run Security browser run')
+        expect(pausing).to_be_disabled()
+        expect(pausing).to_have_text('Pausing…')
+        print('PASS: Runs centre Pause button posts the browser pause endpoint and reads Pausing… while requested')
+        # The next poll reports the run paused with 2 actions left.
+        server_runs[0]['browser_running'] = False
+        server_runs[0]['browser_paused'] = True
+        server_runs[0]['browser_paused_remaining'] = 2
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 2 actions left', exact=True)).to_be_visible()
+        expect(live.get_by_role('button', name='Pause browser run Security browser run')).to_have_count(0)
+        # SG-0652 (D-BR2-3): the Downloads toggle lists the run's
+        # files with same-origin links and no server path.
+        downloads = live.get_by_role('button', name='Show browser downloads for Security browser run')
+        expect(downloads).to_be_visible()
+        downloads.click()
+        panel = live.locator('[data-browser-downloads="sec-live"]')
+        expect(panel.get_by_text('report.pdf', exact=True)).to_be_visible()
+        expect(panel.locator('a')).to_have_attribute(
+            'href', re.compile(r'/api/security/runs/sec-live/downloads/report\.pdf$'))
+        expect(panel).not_to_contain_text('.sangam-browser-profiles')
+        print('PASS: Runs centre Browser downloads toggle lists the run downloads with same-origin links')
+        # SG-0655 (D-BR2-4): Resume posts an empty body.
+        resume = live.get_by_role('button', name='Resume browser run Security browser run')
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
+            resume.click()
+        assert resume_requests == [{}]
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 2 actions left', exact=True)).to_have_count(0)
+        print('PASS: Runs centre Resume button posts the browser resume endpoint for a paused run')
+        # A second paused run exercises Abandon (confirm accepted).
+        server_runs.append({'run_id': 'sec-live', 'title': 'Security browser run',
+                            'kind': 'security', 'state': 'succeeded',
+                            'browser_paused': True, 'browser_paused_remaining': 1,
+                            'browser_mode': 'automation'})
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 1 action left', exact=True)).to_be_visible()
+        page.once('dialog', lambda dialog: dialog.accept())
+        abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
+            abandon.click()
+        assert resume_requests[-1] == {'abandon': True}
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 1 action left', exact=True)).to_have_count(0)
+        print('PASS: Runs centre Abandon button posts abandon=true for a paused run')
+        page.evaluate('disposeActivity();')
+        assert page.evaluate('activityCleared')
+    finally:
+        page.unroute('**/api/runs/live**')
+        page.unroute('**/api/security/runs/sec-live/browser/pause')
+        page.unroute('**/api/security/runs/sec-live/browser/resume')
+        page.unroute('**/api/security/runs/sec-live/downloads')
+        page.unroute('**/api/runs?*')
+        page.unroute('**/api/workflow-runs?*')
+
+    # ---- Security page: downloads list + barrier handoff. ----
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+
+    def route_security(route):
+        request = route.request
+        if request.url.endswith('/security/allowlist'):
+            route.fulfill(json={'targets': []})
+        elif request.url.endswith('/security/catalog'):
+            route.fulfill(json={'tools': [], 'exclusions': []})
+        elif request.url.endswith('/security/runs/sec-1/findings'):
+            route.fulfill(json={'findings': []})
+        elif request.url.endswith('/security/runs/sec-2/findings'):
+            route.fulfill(json={'findings': []})
+        elif request.url.endswith('/security/runs/sec-1/browser/barrier'):
+            route.fulfill(json={'run_id': 'sec-1', 'barrier': {
+                'kind': 'login', 'url': 'https://app.example.com/login',
+                'detected_at': '2026-12-06T10:00:00Z'}})
+        elif request.url.endswith('/security/runs/sec-2/browser/barrier'):
+            route.fulfill(json={'run_id': 'sec-2', 'barrier': None})
+        elif request.url.endswith('/security/runs/sec-1/downloads'):
+            route.fulfill(json={'run_id': 'sec-1', 'downloads': [
+                {'filename': 'report.pdf', 'size_bytes': 1234}]})
+        elif request.url.endswith('/security/runs/sec-2/downloads'):
+            route.fulfill(json={'run_id': 'sec-2', 'downloads': []})
+        elif request.url.endswith('/security/runs'):
+            route.fulfill(json={'runs': [
+                {'id': 'sec-1', 'target': 'https://app.example.com',
+                 'status': 'executed', 'phase': 'recon',
+                 'tool_class': 'browser-automation',
+                 'isolation': 'workspace-fallback'},
+                {'id': 'sec-2', 'target': 'https://app.example.com/other',
+                 'status': 'executed', 'phase': 'recon',
+                 'tool_class': 'browser-automation',
+                 'isolation': 'workspace-fallback'}]})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    page.route('**/api/security/**', route_security)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          const {renderSecurityPage} = await import('/js/features/security/security.js');
+          tabs.initTabs();
+          tabs.registerTabRenderer('work', renderSecurityPage);
+          tabs.openToolTab('work');
+        }''')
+        root = page.locator('#tabbody-tool-work')
+        # SG-0656 (D-BR2-5): the handoff shows the barrier type + the
+        # blocked URL + what the user can do next — once, for the run
+        # that hit the barrier; the other run shows no block.
+        barrier = root.locator('[data-barrier="sec-1"]')
+        expect(barrier).to_contain_text('Access blocked: login')
+        expect(barrier).to_contain_text('https://app.example.com/login')
+        expect(barrier).to_contain_text('review flow')
+        expect(root.locator('[data-barrier]')).to_have_count(1)
+        print('PASS: Security page shows the access-barrier handoff (type + blocked URL + next steps) for the barriered run only')
+        # SG-0652 (D-BR2-3): per-run downloads list with a same-origin
+        # link; the run without downloads reports that honestly.
+        root.get_by_role('button', name='Show downloads for https://app.example.com', exact=True).click()
+        downloads_list = root.locator('[data-downloads-list="sec-1"]')
+        expect(downloads_list.get_by_text('report.pdf', exact=True)).to_be_visible()
+        expect(downloads_list.locator('a')).to_have_attribute(
+            'href', re.compile(r'/api/security/runs/sec-1/downloads/report\.pdf$'))
+        expect(downloads_list).not_to_contain_text('.sangam-browser-profiles')
+        root.get_by_role('button', name='Show downloads for https://app.example.com/other', exact=True).click()
+        expect(root.locator('[data-downloads-list="sec-2"]')).to_contain_text('No downloads saved for this run yet.')
+        print('PASS: Security page per-run downloads list links the saved files and reports an empty run honestly')
+    finally:
+        page.unroute('**/api/security/**')
 
 
 def verify_runs_live_announcements(page, url):
@@ -13557,6 +13756,7 @@ def main():
             verify_heuristic_reasoning_model_hides_tune_effort(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_browser_br2_controls(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_runs_live_announcements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
