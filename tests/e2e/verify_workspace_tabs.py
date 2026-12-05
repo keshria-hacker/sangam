@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from inspect import signature
 from pathlib import Path
@@ -10332,6 +10333,646 @@ def verify_files_offline_state(page, url):
         page.unroute('**/api/projects**')
 
 
+def verify_ui_polish_typography_reading(page, url):
+    # D-UI-1/D-UI-2/D-UI-3: type scale, reading width, spacing scale, measured
+    # as computed styles in both themes at desktop and mobile widths.
+    long_para = ('The quick brown fox jumps over the lazy dog. ' * 12).strip()
+    page.goto(url)
+    page.set_content(f'''
+        <link rel="stylesheet" href="/css/style.css">
+        <div class="tool-view-header"><h2>Settings</h2></div>
+        <div class="chat-column"><div class="messages" id="messages">
+          <div class="msg user"><div class="msg-body">
+            <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">12:00</span></div>
+            <div class="msg-content">{long_para}</div>
+            <div class="msg-actions always-visible" role="group" aria-label="Message actions">
+              <button class="msg-action-btn">Edit</button><button class="msg-action-btn">Copy</button>
+            </div>
+          </div></div>
+          <div class="msg assistant"><div class="msg-body">
+            <div class="msg-meta"><span class="msg-author">Assistant</span><span class="msg-time">12:01</span></div>
+            <article class="assistant-response"><p>{long_para}</p><h2>Heading two</h2><p>Short paragraph.</p></article>
+            <div class="msg-actions always-visible" role="group" aria-label="Message actions">
+              <button class="msg-action-btn">Copy</button><button class="msg-action-btn">Regenerate</button>
+            </div>
+          </div></div>
+        </div></div>
+    ''')
+    for theme in ('light', 'dark'):
+        page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+        # The theme tokens feed transitioned properties (body background and
+        # color transition over 200ms), so let the transition settle before
+        # reading computed colours.
+        page.wait_for_timeout(300)
+        for width, expected_resp, expected_pad in ((1280, 16.0, '28px 24px 12px'), (390, 15.5, '18px 14px 8px')):
+            page.set_viewport_size({'width': width, 'height': 800})
+            m = page.evaluate('''() => {
+              const cs = (el, p) => getComputedStyle(el)[p];
+              const content = document.querySelector('.msg.assistant .assistant-response p');
+              const range = document.createRange();
+              range.selectNodeContents(content);
+              const lines = range.getClientRects().length;
+              const col = document.querySelector('.chat-column');
+              const resp = document.querySelector('.assistant-response');
+              const ratio = (el) => parseFloat(cs(el, 'lineHeight')) / parseFloat(cs(el, 'fontSize'));
+              return {
+                bodyFont: parseFloat(cs(document.body, 'fontSize')),
+                bodyLine: ratio(document.body),
+                msgFont: parseFloat(cs(document.querySelector('.msg-content'), 'fontSize')),
+                msgLine: ratio(document.querySelector('.msg-content')),
+                respFont: parseFloat(cs(resp, 'fontSize')),
+                respLine: ratio(resp),
+                h2Font: parseFloat(cs(document.querySelector('.assistant-response h2'), 'fontSize')),
+                timeFont: parseFloat(cs(document.querySelector('.msg-time'), 'fontSize')),
+                actionFont: parseFloat(cs(document.querySelector('.msg-action-btn'), 'fontSize')),
+                gap: cs(document.querySelector('.messages'), 'gap'),
+                colWidth: Math.round(col.getBoundingClientRect().width),
+                colMax: cs(col, 'maxWidth'),
+                cpl: Math.round(content.textContent.length / lines),
+                actionsMargin: cs(document.querySelector('.msg-actions'), 'marginTop'),
+                colPadTop: cs(col, 'paddingTop'), colPadRight: cs(col, 'paddingRight'),
+                colPadBottom: cs(col, 'paddingBottom'),
+                headerFont: parseFloat(cs(document.querySelector('.tool-view-header h2'), 'fontSize')),
+              };
+            }''')
+            assert m['bodyFont'] == 15, m
+            assert abs(m['bodyLine'] - 1.55) < 0.02, m
+            assert m['msgFont'] == 14.5, m
+            assert abs(m['msgLine'] - 1.7) < 0.02, m
+            assert abs(m['respFont'] - expected_resp) < 0.15, m
+            assert abs(m['respLine'] - 1.7) < 0.02, m
+            assert m['h2Font'] > m['respFont'], m
+            assert m['timeFont'] == 11, m
+            assert m['actionFont'] == 12, m
+            assert m['gap'] == '24px', m
+            assert m['actionsMargin'] == '10px', m
+            assert (m['colPadTop'], m['colPadRight'], m['colPadBottom']) == tuple(expected_pad.split()), m
+            assert m['headerFont'] == 17, m
+            if width == 1280:
+                assert m['colWidth'] == 760 and m['colMax'] == '760px', m
+                assert 45 <= m['cpl'] <= 95, m
+            else:
+                assert m['cpl'] <= 60, m
+        print(f'PASS: typography scale, 760px reading width and spacing hold in {theme} at desktop and mobile')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+
+
+def verify_ui_polish_response_actions(page, url):
+    # D-UI-4/D-UI-5/D-UI-13 (actions slice): quiet, grouped, gated actions
+    # rendered by the real message renderer.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.wait_for_timeout(300)
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'assistant', id: 'a1', content: 'First answer', created_at: '2026-12-05T10:00:00Z'},
+            {role: 'user', id: 'u1', content: 'Follow-up prompt', created_at: '2026-12-05T10:01:00Z'},
+            {role: 'assistant', id: 'a2', content: 'Second answer', created_at: '2026-12-05T10:02:00Z'},
+            {role: 'assistant', id: 'a3', content: 'Partial answer', interrupted: true, created_at: '2026-12-05T10:03:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(4)
+    first, user, second, last = (msgs.nth(i) for i in range(4))
+    # Regenerate/continue are gated to the last assistant message by CSS.
+    expect(first.locator('.regenerate-btn')).to_be_hidden()
+    expect(second.locator('.regenerate-btn')).to_be_hidden()
+    expect(last.locator('.regenerate-btn')).to_be_visible()
+    expect(last.locator('.continue-reply-btn')).to_be_visible()
+    expect(last.locator('.msg-stopped')).to_contain_text('Stopped')
+    # A complete message renders at most 4 primary actions; an interrupted
+    # message adds exactly one more (Continue reply). The long tail lives
+    # behind the More menu, hidden until opened. (The copy-selection button
+    # is a separate hidden mechanism and is excluded from the count.)
+    def rendered_actions(msg):
+        return msg.locator(':scope > .msg-body > .msg-actions > .msg-action-btn:not(.copy-selection-btn)')
+    def visible_actions(msg):
+        return msg.locator(':scope > .msg-body > .msg-actions > .msg-action-btn:visible')
+    assert rendered_actions(first).count() == 4, rendered_actions(first).count()
+    assert rendered_actions(user).count() == 3, rendered_actions(user).count()
+    assert rendered_actions(last).count() == 5, rendered_actions(last).count()
+    assert visible_actions(first).count() == 3, visible_actions(first).count()
+    assert visible_actions(last).count() == 5, visible_actions(last).count()
+    more = last.locator('.msg-more-btn')
+    menu = last.locator('.msg-more-menu')
+    expect(menu).to_be_hidden()
+    expect(menu.get_by_role('button', name='Save as document')).to_be_hidden()
+    more.click()
+    expect(menu).to_be_visible()
+    expect(menu.get_by_role('button', name='Save as document')).to_be_visible()
+    expect(menu.get_by_role('button', name='Inspect', exact=False)).to_be_visible()
+    # Escape closes the menu and returns focus to the trigger.
+    page.keyboard.press('Escape')
+    expect(menu).to_be_hidden()
+    expect(more).to_be_focused()
+    # While generating, regenerate/continue are hidden by CSS too.
+    page.evaluate("document.getElementById('messages').setAttribute('data-generating', '')")
+    expect(last.locator('.regenerate-btn')).to_be_hidden()
+    expect(last.locator('.continue-reply-btn')).to_be_hidden()
+    page.evaluate("document.getElementById('messages').removeAttribute('data-generating')")
+    expect(last.locator('.regenerate-btn')).to_be_visible()
+    # Quiet styling: 12px tertiary buttons on a transparent background.
+    style = page.evaluate('''() => {
+        const btn = document.querySelector('#messages .msg-action-btn');
+        const cs = getComputedStyle(btn);
+        return {fontSize: cs.fontSize, color: cs.color, background: cs.backgroundColor};
+    }''')
+    assert style == {'fontSize': '12px', 'color': 'rgb(111, 105, 93)', 'background': 'rgba(0, 0, 0, 0)'}, style
+    print('PASS: response actions are quiet, grouped behind More, and gated to the last message / not while generating')
+
+
+def verify_ui_polish_long_response(page, url):
+    # D-UI-9: a ~60KB reply renders stably, scrolls, and stays navigable.
+    paras = ''.join(f'<p>Paragraph {i}: ' + ('Long response body text. ' * 12) + '</p>' for i in range(300))
+    wide_table = '<div class="table-scroll"><table><tr>' + ''.join(f'<th>Column {i}</th>' for i in range(12)) + '</tr><tr>' + ''.join(f'<td>cell value {i} here</td>' for i in range(12)) + '</tr></table></div>'
+    page.goto(url)
+    page.set_content(f'''<link rel="stylesheet" href="/css/style.css">
+      <div id="chatScroll" style="height:600px; overflow-y:auto;">
+        <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
+        <article class="assistant-response" id="longReply">{paras}{wide_table}</article>
+        </div></div></div></div></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    size = page.evaluate("document.getElementById('longReply').textContent.length")
+    assert size > 60000, size
+    for width in (1280, 390):
+        page.set_viewport_size({'width': width, 'height': 800})
+        overflow = page.evaluate('''() => ({
+            doc: document.documentElement.scrollWidth - window.innerWidth,
+            col: document.querySelector('.chat-column').scrollWidth
+                - document.querySelector('.chat-column').clientWidth,
+            tableScrolls: document.querySelector('.table-scroll').scrollWidth
+                > document.querySelector('.table-scroll').clientWidth,
+            tableOverflowX: getComputedStyle(document.querySelector('.table-scroll')).overflowX,
+            colMax: getComputedStyle(document.querySelector('.chat-column')).maxWidth,
+        })''')
+        assert overflow['doc'] <= 0, overflow
+        assert overflow['col'] <= 0, overflow
+        assert overflow['tableScrolls'], overflow
+        assert overflow['tableOverflowX'] == 'auto', overflow
+        if width == 1280:
+            assert overflow['colMax'] == '760px', overflow
+    scroll = page.locator('#chatScroll')
+    assert scroll.evaluate('el => el.scrollHeight') > scroll.evaluate('el => el.clientHeight')
+    deep = page.locator('#longReply p').nth(250)
+    deep.scroll_into_view_if_needed()
+    box = deep.bounding_box()
+    assert box is not None and 0 <= box['y'] < 800, box
+    expect(deep).to_be_visible()
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    print(f'PASS: {size} chars of long reply render with no overflow, internal table scroll, and deep navigation')
+
+
+def verify_ui_polish_rendering_parity(page, url):
+    # D-UI-10/D-UI-12: surfaces x widths parity matrix, no overflow/clipping.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+      <div class="app-shell">
+        <aside class="sidebar" id="sidebar">
+          <div class="sidebar-brand"><span class="brand-name">Sangam</span></div>
+          <div class="sidebar-search"><input aria-label="Search chats" placeholder="Search"></div>
+          <nav><button class="tool-nav-item">Library</button></nav>
+        </aside>
+        <div style="flex:1; min-width:0; display:flex; flex-direction:column;">
+          <header class="topbar">
+            <button class="model-selector-btn"><span class="model-name">Model name</span><span class="model-provider">Provider</span></button>
+          </header>
+          <div id="chatScroll" class="chat-scroll">
+            <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
+              <article class="assistant-response"><p>The quick brown fox jumps over the lazy dog.</p></article>
+            </div></div></div></div>
+          </div>
+          <div class="composer"><textarea id="messageInput" aria-label="Message" placeholder="Message"></textarea><button id="sendBtn" class="send-btn">Send</button></div>
+        </div>
+      </div>
+      <div class="tool-view"><div class="tool-view-header"><h2>Settings</h2></div>
+      <div class="tool-view-body"><p class="settings-hint">Hint text for the settings surface.</p></div></div>''')
+    for theme in ('light', 'dark'):
+        page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({'width': width, 'height': 800})
+            page.wait_for_timeout(300)
+            m = page.evaluate('''() => {
+              const sidebar = document.getElementById('sidebar');
+              const box = sidebar.getBoundingClientRect();
+              const cs = (el, p) => getComputedStyle(el)[p];
+              return {
+                overflow: document.documentElement.scrollWidth - window.innerWidth,
+                sidebarX: Math.round(box.x),
+                sidebarW: Math.round(box.width),
+                sidebarPosition: cs(sidebar, 'position'),
+                modelName: cs(document.querySelector('.model-name'), 'display'),
+                respFont: parseFloat(cs(document.querySelector('.assistant-response'), 'fontSize')),
+                sendVisible: (() => { const b = document.getElementById('sendBtn').getBoundingClientRect();
+                    return b.width > 0 && b.left >= 0 && b.right <= window.innerWidth; })(),
+                inputVisible: (() => { const b = document.getElementById('messageInput').getBoundingClientRect();
+                    return b.width > 0 && b.left >= 0 && b.right <= window.innerWidth; })(),
+                headerFont: parseFloat(cs(document.querySelector('.tool-view-header h2'), 'fontSize')),
+              };
+            }''')
+            assert m['overflow'] <= 0, (theme, width, m)
+            assert 13 <= m['respFont'] <= 16, (theme, width, m)
+            assert m['headerFont'] == 17, (theme, width, m)
+            assert m['sendVisible'] and m['inputVisible'], (theme, width, m)
+            if width <= 900:
+                assert m['sidebarPosition'] == 'fixed' and m['sidebarX'] < 0, (theme, width, m)
+                assert m['modelName'] == 'none', (theme, width, m)
+            else:
+                assert m['sidebarX'] == 0, (theme, width, m)
+                assert m['sidebarW'] == 280, (theme, width, m)
+                assert m['modelName'] != 'none', (theme, width, m)
+        print(f'PASS: rendering parity holds in {theme} at 320 / 390 / 768 / 1280px')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+
+
+def verify_ui_polish_contrast_keyboard(page, url):
+    # D-UI-11: WCAG AA contrast from computed styles in both themes, plus a
+    # full keyboard walkthrough. The physical screen-reader pass stays
+    # BLOCKED (out of reach here) and is not claimed by this check.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+      <a href="#messages" class="skip-link">Skip to conversation</a>
+      <header class="topbar"><button class="model-selector-btn" aria-label="Choose model"><span class="model-name">Model</span></button></header>
+      <div id="chatScroll" class="chat-scroll"><div class="chat-column"><div class="messages" id="messages">
+        <div class="msg user"><div class="msg-body">
+          <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">12:00</span></div>
+          <div class="msg-content">Hello</div>
+          <div class="msg-actions always-visible" role="group" aria-label="Message actions">
+            <button class="msg-action-btn" aria-label="Edit message">Edit</button>
+            <button class="msg-action-btn" aria-label="Copy message">Copy</button>
+            <button class="msg-action-btn msg-more-btn" aria-label="More message actions" aria-expanded="false">More</button>
+            <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+              <button class="msg-action-btn">Branch from here</button>
+            </div>
+          </div>
+        </div></div>
+        <div class="msg assistant"><div class="msg-body">
+          <div class="msg-meta"><span class="msg-author">Assistant</span><span class="msg-time">12:01</span></div>
+          <article class="assistant-response"><p id="probeBody">Reply text with a <a id="probeLink" href="#" tabindex="-1">link</a>.</p>
+          <span class="msg-agent-badge" id="probeBadge">Agent</span></article>
+          <div class="msg-citations"><div class="citation-item" id="probeCitation">
+            <span class="citation-badge">[1]</span><span class="citation-title">Source title</span>
+          </div></div>
+          <div class="clarification-card"><button class="clarify-btn" id="probeClarify" tabindex="-1">Option A</button></div>
+          <div class="msg-actions always-visible" role="group" aria-label="Message actions">
+            <button class="msg-action-btn" aria-label="Copy message">Copy</button>
+            <button class="msg-action-btn" aria-label="Regenerate response">Regenerate</button>
+          </div>
+        </div></div>
+      </div></div></div>
+      <div class="composer"><textarea id="messageInput" aria-label="Message"></textarea>
+      <button id="sendBtn" class="send-btn" aria-label="Send">Send</button></div>
+      <p><span id="probeSecondary" style="color:var(--text-secondary)">secondary</span>
+      <span id="probeTertiary" style="color:var(--text-tertiary)">tertiary</span>
+      <span id="probeSuccess" style="color:var(--success)">success</span>
+      <span id="probeWarning" style="color:var(--warning)">warning</span>
+      <span id="probeDanger" style="color:var(--danger)">danger</span>
+      <span id="probeInfo" style="color:var(--info)">info</span>
+      <span id="probeReasoning" style="color:var(--reasoning)">reasoning</span></p>
+      <button class="btn-primary" id="probePrimary" tabindex="-1">Primary action</button>
+      <button class="model-selector-btn" tabindex="-1"><span class="reasoning-effort" id="probeEffort">Effort</span></button>
+      <button class="pill-control toggle-pill active" id="probePill" tabindex="-1">Active pill</button>
+      <div style="background:var(--bg-elevated); padding:8px;"><span id="probeElevated" style="color:var(--text-secondary)">on elevated</span></div>''')
+    for theme in ('light', 'dark'):
+        page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+        # The theme tokens feed transitioned properties (body background and
+        # color transition over 200ms), so let the transition settle before
+        # reading computed colours.
+        page.wait_for_timeout(300)
+        ratios = page.evaluate('''() => {
+          const parse = (s) => { const m = s.match(/[\\d.]+/g).map(Number);
+            // Chromium serialises color-mix() backgrounds as
+            // `color(srgb r g b / a)` with 0-1 channels, unlike rgb()/rgba().
+            if (s.startsWith('color(')) return [m[0] * 255, m[1] * 255, m[2] * 255, m[3]];
+            return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+          const lum = ([r, g, b]) => {
+            const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+          };
+          const ratio = (fg, bg) => {
+            const a = lum(parse(fg)), b = lum(parse(bg));
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          };
+          // A translucent background (e.g. the agent badge's 12% accent
+          // tint) must be composited over what lies beneath it, not read
+          // as a solid colour: parse the alpha and blend over the page.
+          const blendOver = (top, under) => {
+            const [r, g, b, a] = parse(top);
+            const [ur, ug, ub] = parse(under);
+            return `rgb(${Math.round(r * a + ur * (1 - a))}, ${Math.round(g * a + ug * (1 - a))}, ${Math.round(b * a + ub * (1 - a))})`;
+          };
+          const cs = (el, p) => getComputedStyle(el)[p];
+          const body = document.body;
+          const bodyBg = cs(body, 'backgroundColor');
+          const badge = document.getElementById('probeBadge');
+          const effort = document.getElementById('probeEffort');
+          const pill = document.getElementById('probePill');
+          const out = {
+            body: ratio(cs(body, 'color'), cs(body, 'backgroundColor')),
+            secondary: ratio(cs(document.getElementById('probeSecondary'), 'color'), cs(body, 'backgroundColor')),
+            tertiary: ratio(cs(document.getElementById('probeTertiary'), 'color'), cs(body, 'backgroundColor')),
+            link: ratio(cs(document.getElementById('probeLink'), 'color'), cs(body, 'backgroundColor')),
+            primary: ratio(cs(document.getElementById('probePrimary'), 'color'), cs(document.getElementById('probePrimary'), 'backgroundColor')),
+            success: ratio(cs(document.getElementById('probeSuccess'), 'color'), cs(body, 'backgroundColor')),
+            warning: ratio(cs(document.getElementById('probeWarning'), 'color'), cs(body, 'backgroundColor')),
+            danger: ratio(cs(document.getElementById('probeDanger'), 'color'), cs(body, 'backgroundColor')),
+            info: ratio(cs(document.getElementById('probeInfo'), 'color'), cs(body, 'backgroundColor')),
+            reasoning: ratio(cs(document.getElementById('probeReasoning'), 'color'), cs(body, 'backgroundColor')),
+            elevated: ratio(cs(document.getElementById('probeElevated'), 'color'),
+              cs(document.getElementById('probeElevated').parentElement, 'backgroundColor')),
+            badge: ratio(cs(badge, 'color'), blendOver(cs(badge, 'backgroundColor'), bodyBg)),
+            effort: ratio(cs(effort, 'color'), blendOver(cs(effort, 'backgroundColor'), bodyBg)),
+            pill: ratio(cs(pill, 'color'), blendOver(cs(pill, 'backgroundColor'), bodyBg)),
+          };
+          return out;
+        }''')
+        for name, value in ratios.items():
+            assert value >= 4.5, (theme, name, round(value, 2))
+        # Hover states: citation rows and clarify options stay readable.
+        # The citation hover background transitions over 200ms; settle first.
+        page.hover('#probeCitation')
+        page.wait_for_timeout(300)
+        hover_ratio = page.evaluate('''() => {
+          const parse = (s) => s.match(/[\\d.]+/g).slice(0, 3).map(Number);
+          const lum = ([r, g, b]) => {
+            const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+          };
+          const item = document.getElementById('probeCitation');
+          const cs = (el, p) => getComputedStyle(el)[p];
+          const a = lum(parse(cs(item.querySelector('.citation-title'), 'color')));
+          const b = lum(parse(cs(item, 'backgroundColor')));
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        }''')
+        assert hover_ratio >= 4.5, (theme, 'citation hover', round(hover_ratio, 2))
+        page.hover('#probeClarify')
+        clarify_color = page.evaluate(
+            "getComputedStyle(document.getElementById('probeClarify')).color")
+        expected_on_accent = 'rgb(255, 249, 240)' if theme == 'light' else 'rgb(36, 26, 18)'
+        assert clarify_color == expected_on_accent, (theme, clarify_color)
+        print(f'PASS: WCAG AA contrast holds in {theme} (worst {min(ratios.values()):.2f}:1; citation hover {hover_ratio:.2f}:1)')
+    # Keyboard walkthrough on the light theme: Tab order follows the DOM,
+    # every stop shows a visible focus indicator, and there is no trap.
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.keyboard.press('Tab')
+    order = []
+    for _ in range(12):
+        order.append(page.evaluate('''() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return JSON.stringify({label: 'body', outline: 0, shadow: false});
+          const cs = getComputedStyle(el);
+          return JSON.stringify({label: el.getAttribute('aria-label') || el.textContent.trim().slice(0, 20),
+                                 outline: parseFloat(cs.outlineWidth) || 0,
+                                 shadow: cs.boxShadow !== 'none'});
+        }'''))
+        page.keyboard.press('Tab')
+    labels = [json.loads(item)['label'] for item in order]
+    expected = ['Skip to conversation', 'Choose model', 'Edit message', 'Copy message',
+                'More message actions', 'Copy message', 'Regenerate response', 'Message', 'Send']
+    assert labels[:len(expected)] == expected, labels
+    for item in order[:len(expected)]:
+        parsed = json.loads(item)
+        assert parsed['outline'] >= 2 or parsed['shadow'], parsed
+    assert labels[len(expected)] == 'body', labels
+    print('PASS: keyboard walkthrough reaches every control in DOM order with visible focus and no trap')
+    # The More menu's keyboard open/Escape/focus-return behaviour is proven
+    # with the real renderer in verify_ui_polish_response_actions; this
+    # static fixture has no menu wiring, so it is not re-proven here.
+
+
+def verify_ui_polish_streaming_frames(page, url):
+    # D-UI-6: rAF-coalesced flushes cap DOM updates at display refresh.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="reply"></main>')
+    result = page.evaluate('''async () => {
+      const {createResponseController} = await import('/js/features/chat/response_controller.js');
+      let emits = 0, chars = 0;
+      const c = createResponseController({textDelta: (t) => { emits++; chars += t.length; }});
+      const ev = (type, sequence, content) => c.handleSSE({event: 'response_event',
+        data: JSON.stringify({type, sequence, content})});
+      ev('message_start', 0);
+      ev('text_start', 1);
+      for (let i = 0; i < 200; i++) ev('text_delta', 2 + i, 'word' + i + ' ');
+      const beforeFrame = {emits, chars};
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const afterFrames = {emits, chars};
+      // Frame timing during a 60-frame streamed render.
+      const host = document.createElement('div');
+      host.className = 'assistant-response';
+      document.body.append(host);
+      const stamps = [];
+      let frames = 0;
+      await new Promise(done => {
+        const tick = (t) => {
+          stamps.push(t); frames++;
+          host.textContent += 'streamed text chunk number ' + frames + ' ';
+          if (frames < 60) requestAnimationFrame(tick); else done();
+        };
+        requestAnimationFrame(tick);
+      });
+      const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
+      return {beforeFrame, afterFrames, frames,
+              maxGap: Math.round(Math.max(...gaps) * 10) / 10,
+              p95Gap: Math.round(gaps[Math.floor(gaps.length * 0.95)] * 10) / 10};
+    }''')
+    assert result['beforeFrame'] == {'emits': 0, 'chars': 0}, result
+    assert result['afterFrames'] == {'emits': 1, 'chars': 1490}, result
+    assert result['frames'] == 60, result
+    assert result['p95Gap'] <= 50, result
+    assert result['maxGap'] <= 150, result
+    print(f"PASS: 200 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms")
+    # Under reduced motion the stream cursor animation is frozen by CSS.
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.emulate_media(reduced_motion='reduce')
+    duration_ms = page.evaluate('''() => {
+      const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
+      return raw.endsWith('ms') ? parseFloat(raw) : parseFloat(raw) * 1000;
+    }''')
+    assert duration_ms <= 0.1, duration_ms
+    page.emulate_media(reduced_motion='no-preference')
+    print('PASS: stream cursor animation is frozen under reduced motion')
+
+
+def verify_ui_polish_smooth_scroll(page, url):
+    # D-UI-7: smooth generation-start scrolls arrive monotonically and on
+    # budget; the per-token path stays instant; scroll-up disengages follow.
+    page.goto(url)
+    page.set_content('''<style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
+        <div id="chatScroll" class="scroller"><div class="messages"></div></div>
+        <button id="jumpBtn" class="hidden">Jump to latest</button>''')
+    result = page.evaluate('''async () => {
+      const {createAutoscroll} = await import('/js/features/chat/autoscroll.js');
+      const chatScroll = document.getElementById('chatScroll');
+      const c = createAutoscroll({chatScroll, scrollBottomBtn: document.getElementById('jumpBtn')});
+      const calls = [];
+      const orig = Element.prototype.scrollTo;
+      Element.prototype.scrollTo = function (opts) { calls.push(opts?.behavior); return orig.call(this, opts); };
+      try {
+        // Let the ResizeObserver's initial callback fire before measuring.
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const bottom0 = chatScroll.scrollHeight - chatScroll.clientHeight;
+        chatScroll.scrollTop = 0;
+        calls.length = 0;
+        const samples = [];
+        const start = performance.now();
+        c.scrollToBottom(true);
+        await new Promise(done => {
+          const tick = () => {
+            samples.push(chatScroll.scrollTop);
+            const bottom = chatScroll.scrollHeight - chatScroll.clientHeight;
+            if (performance.now() - start > 600 || chatScroll.scrollTop >= bottom) done();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const elapsed = Math.round(performance.now() - start);
+        const bottom = chatScroll.scrollHeight - chatScroll.clientHeight;
+        const monotonic = samples.every((v, i) => i === 0 || v >= samples[i - 1]);
+        const smooth = {behavior: calls[0], samples: samples.length,
+                        distinct: new Set(samples).size, monotonic,
+                        final: chatScroll.scrollTop, bottom, elapsed};
+        // Per-token streaming path stays instant: re-engage follow, sit just
+        // above the bottom, and the near-bottom path jumps at once.
+        c.resetFollow();
+        chatScroll.scrollTop = bottom - 30;
+        calls.length = 0;
+        c.scrollToBottomIfNearBottom();
+        const instant = {behavior: calls.at(-1), top: chatScroll.scrollTop, bottom};
+        // Let the smooth-scroll settle window elapse, then a user scroll-up
+        // disengages follow and shows the jump button.
+        await new Promise(r => setTimeout(r, 500));
+        chatScroll.scrollTop = 0;
+        chatScroll.dispatchEvent(new Event('scroll'));
+        calls.length = 0;
+        c.scrollToBottomIfNearBottom();
+        const held = {calls: calls.length, top: chatScroll.scrollTop,
+                      jumpVisible: !document.getElementById('jumpBtn').classList.contains('hidden')};
+        return {smooth, instant, held};
+      } finally {
+        Element.prototype.scrollTo = orig;
+        // Deliberately no c.dispose(): the check clicks the jump button
+        // from Python after this evaluate, and dispose would detach it.
+      }
+    }''')
+    smooth = result['smooth']
+    assert smooth['behavior'] == 'smooth', smooth
+    assert smooth['samples'] >= 2, smooth
+    assert smooth['monotonic'], smooth
+    assert smooth['final'] == smooth['bottom'], smooth
+    assert smooth['elapsed'] <= 600, smooth
+    assert smooth['distinct'] >= 2, smooth
+    assert result['instant']['behavior'] == 'auto', result['instant']
+    assert result['instant']['top'] == result['instant']['bottom'], result['instant']
+    assert result['held'] == {'calls': 0, 'top': 0, 'jumpVisible': True}, result['held']
+    page.get_by_role('button', name='Jump to latest').click()
+    expect(page.locator('#jumpBtn')).to_be_hidden()
+    assert page.locator('#chatScroll').evaluate('el => el.scrollTop') == 800
+    print(f"PASS: smooth scroll arrives monotonically in {smooth['elapsed']}ms ({smooth['distinct']} sampled positions); streaming path stays instant; scroll-up holds position")
+
+
+def verify_ui_polish_lazy_mounts(page, url):
+    # D-UI-8: lazy mounts show loading + recovery states and stay fast.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip" class="tab-strip" role="tablist">
+        <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
+        <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
+        <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+    page.evaluate('''async () => { window.tabs = await import('/js/features/tabs/tabs.js'); tabs.initTabs(); }''')
+
+    def panel(dest):
+        # Attribute selector: the panel id contains dots (feat-library.x),
+        # which would need CSS escaping in an #id selector.
+        return page.locator(f'[id="tabbody-feat-{dest}"]')
+
+    def wait_mounted(dest, timeout_ms=5000):
+        page.wait_for_function('''([id]) => {
+          const el = document.getElementById(id);
+          return el && !el.hasAttribute('aria-busy') && el.textContent.trim().length > 0;
+        }''', arg=[f'tabbody-feat-{dest}'], timeout=timeout_ms)
+
+    # A delayed module fetch must show the loading state + aria-busy first.
+    def delay_library(route):
+        time.sleep(0.4)
+        route.continue_()
+    page.route('**/js/features/library/library.js', delay_library)
+    started = time.time()
+    page.evaluate("tabs.openToolTab('library.templates')")
+    loading_seen = False
+    busy_seen = False
+    for _ in range(80):
+        # Guard every read with count(): get_attribute/inner_text wait up
+        # to 30s for a missing element, which would stall this poll loop.
+        if panel('library.templates').count():
+            status = panel('library.templates').locator('[role="status"]')
+            if status.count() and 'Loading' in status.inner_text():
+                loading_seen = True
+            if panel('library.templates').get_attribute('aria-busy') == 'true':
+                busy_seen = True
+        if loading_seen and busy_seen:
+            break
+        page.wait_for_timeout(25)
+    assert loading_seen, 'loading state never appeared while library.js was delayed'
+    assert busy_seen, 'aria-busy never set while library.js was delayed'
+    wait_mounted('library.templates')
+    first_ms = int((time.time() - started) * 1000)
+    assert first_ms < 1000, first_ms
+    expect(panel('library.templates')).to_contain_text('Artifact templates')
+    page.unroute('**/js/features/library/library.js')
+    print(f'PASS: first lazy mount shows Loading + aria-busy and lands in {first_ms}ms')
+    # The remaining first mounts stay inside the budget.
+    for dest in ('library.skills', 'library.mcp', 'library.extensions'):
+        started = time.time()
+        page.evaluate(f"tabs.openToolTab('{dest}')")
+        wait_mounted(dest)
+        elapsed = int((time.time() - started) * 1000)
+        assert elapsed < 1000, (dest, elapsed)
+        print(f'PASS: first mount of {dest} lands in {elapsed}ms')
+    # Re-showing a mounted tab is instant and shows no loader (mount-once).
+    page.locator('#mainTab').click()
+    started = time.time()
+    page.evaluate("tabs.openToolTab('library.templates')")
+    page.wait_for_timeout(50)
+    reshow_ms = int((time.time() - started) * 1000)
+    assert reshow_ms < 100, reshow_ms
+    assert panel('library.templates').locator('[role="status"]').count() == 0
+    assert panel('library.templates').get_attribute('aria-busy') is None
+    expect(panel('library.templates')).to_contain_text('Artifact templates')
+    print(f'PASS: re-show of a mounted tab takes {reshow_ms}ms with no loading state')
+    # A failed module load shows an error + Retry, and Retry recovers.
+    page.route('**/js/features/agents/hub.js',
+               lambda route: route.fulfill(status=500, body='fixture module error'))
+    page.evaluate("tabs.openToolTab('work.agents')")
+    agents = panel('work.agents')
+    expect(agents.get_by_role('alert')).to_contain_text('Could not load:')
+    expect(agents.get_by_role('button', name='Retry Agents')).to_be_visible()
+    page.unroute('**/js/features/agents/hub.js')
+    agents.get_by_role('button', name='Retry Agents').click()
+    wait_mounted('work.agents')
+    expect(agents.get_by_role('button', name='Retry Agents')).to_have_count(0)
+    expect(agents).to_contain_text('Agents')
+    print('PASS: failed lazy mount shows an error with a Retry button that recovers')
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -10858,6 +11499,14 @@ def main():
             verify_no_duplicate_nav_destinations(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ink_paper_visual_language(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_responsive_workspace_sweep(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_typography_reading(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_response_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_long_response(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_rendering_parity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_contrast_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_streaming_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_smooth_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ui_polish_lazy_mounts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_library_empty_and_no_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_files_offline_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')

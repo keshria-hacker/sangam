@@ -59,10 +59,10 @@ html{transition:background var(--dur-med) var(--ease);}
 /* ---------- PAPER — light theme ---------- */
 [data-theme="light"]{
   /* Warm amber is reserved for actions and selected states. */
-  --accent:#B8651B;
+  --accent:#96501A;
   --logo-filter:brightness(0);
-  --accent-rgb:184,101,27;
-  --accent-soft:#8F4E16;
+  --accent-rgb:150,80,26;
+  --accent-soft:#7A4212;
   --on-accent:#FFF9F0;
 
   --bg-base:#F4F1EA;
@@ -351,7 +351,7 @@ a{color:var(--accent);}
 .ds-frame{display:block; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
 
 /* ---------- Agent mode ---------- */
-.msg-agent-badge{display:inline-flex; align-items:center; gap:4px; font-size:10px; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:2px 8px; border-radius:999px; margin-left:8px;}
+.msg-agent-badge{display:inline-flex; align-items:center; gap:4px; font-size:10px; font-weight:600; color:var(--accent-soft); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:2px 8px; border-radius:999px; margin-left:8px;}
 /* Think mode */
 .reasoning-unsupported{opacity:.45;}
 .reasoning-unsupported #reasoningBtn{cursor:not-allowed;}
@@ -943,7 +943,7 @@ server auto-selected for the Code path or the artifact workspace. */
 
 .model-selector-btn .reasoning-effort{
   display:inline-flex; align-items:center; gap:3px; margin-left:4px;
-  font-size:10px; font-weight:600; color:var(--accent);
+  font-size:10px; font-weight:600; color:var(--accent-soft);
   padding:1px 6px; border-radius:999px;
   background:rgba(var(--accent-rgb),.12); border:1px solid rgba(var(--accent-rgb),.25);
 }
@@ -1611,7 +1611,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 /* ---------- Message actions ---------- */
 .msg-actions{display:flex; align-items:center; gap:2px; margin-top:10px; opacity:0; transition:opacity 150ms ease;}
 .msg:hover .msg-actions,
-.msg.assistant .msg-actions:focus-within{opacity:1;}
+.msg:focus-within .msg-actions{opacity:1;}
 .msg-actions.always-visible{opacity:1;}
 .messages > .msg:not(:last-child) .regenerate-btn,
 .messages > .msg:not(:last-child) .continue-reply-btn,
@@ -1705,6 +1705,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .clarification-card .clarify-btn:hover:not(:disabled){
   background:var(--accent);
   border-color:var(--accent);
+  color:var(--on-accent);
 }
 .clarification-card .clarify-btn:disabled{
   opacity:0.55;
@@ -2012,7 +2013,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 
 .citation-item:hover {
-  background: var(--accent-soft);
+  background: var(--bg-hover);
 }
 
 .citation-badge {
@@ -2238,7 +2239,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .pill-control b{color:var(--text-primary); font-weight:600;}
 .toggle-pill{cursor:pointer; user-select:none;}
 .toggle-pill.active{
-  background:rgba(var(--accent-rgb),.14); border-color:var(--accent); color:var(--accent);
+  background:rgba(var(--accent-rgb),.14); border-color:var(--accent); color:var(--accent-soft);
 }
 /* Settings modal select/input wraps */
 .select-wrap select,
