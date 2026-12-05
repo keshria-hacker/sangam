@@ -1339,6 +1339,11 @@ async def chat_stream(  # noqa: PLR0912
                         tc["status"] = "completed"
                         if meta.get("error") or meta.get("is_error") is True:
                             tc["error"] = meta.get("error") or True
+                            # SG-0378 (D-CR-7): the provider layer marks a
+                            # failed read-only call retryable; copy the flag
+                            # so the saved reply offers the Retry button.
+                            if meta.get("retryable") is True:
+                                tc["retryable"] = True
                         elif tc["name"] == "generate_image" and len(tool_images) < TOOL_IMAGE_LIMIT:
                             result = meta.get("data")
                             media_id = result.get("media_id") if isinstance(result, dict) else None

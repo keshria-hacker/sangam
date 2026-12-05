@@ -41,6 +41,18 @@ class CompareIn(BaseModel):
         return models
 
 
+class CompareStreamIn(CompareIn):
+    """Stream payload for one-model retries of a failed leg (SG-0388, D-CR-13).
+
+    The non-streaming /compare keeps CompareIn (min 2): a comparison needs
+    at least two models. A retry of one failed leg is not a new comparison,
+    so the stream endpoint accepts a single model; the per-model framing
+    already handles any number of models.
+    """
+
+    models: list[str] = Field(min_length=1, max_length=4)
+
+
 @router.post("/compare")
 async def compare_models(
     payload: CompareIn,
@@ -84,7 +96,7 @@ async def compare_models(
 
 @router.post("/compare/stream")
 async def compare_models_stream(
-    payload: CompareIn,
+    payload: CompareStreamIn,
     user=Depends(get_current_user),
 ):
     """Stream parallel model comparison: per-model chunks as SSE."""

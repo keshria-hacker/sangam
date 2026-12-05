@@ -56,88 +56,12 @@ export async function renderMediaTab(bodyEl) {
 
   // SG-0010: a media job keeps running server-side after its POST
   // returns 202, so the tab must keep warning about it until the job
-  // reaches a terminal state. Poll the created job and clear the
-  // pending marker only then (succeeded / failed). A job paused for
-  // approval stays pending: it still needs the user. If the poll
-  // cannot see a job status at all (e.g. a fixture list response),
-  // treat that as terminal so the marker cannot stick forever.
-  // Closing the tab never cancels the job: closeTabs() only stops
-  // jobs-store jobs, and media jobs are deliberately not registered
-  // there — the confirm says "leave submitted server requests
-  // running", which is exactly what happens.
-  const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed']);
-  // SG-0033: announce a job outcome once, in the tab's persistent
-  // live region and as a global toast, so a screen-reader user hears
-  // the completion without watching the list. Announced only from
-  // watchJob — never from loadJobs, which also runs on Refresh and
-  // initial load. The text always names the job id and status so a
-  // repeated announcement is not suppressed as identical.
-  function announceJobOutcome(jobId, kind, jobStatus, error) {
-    const label = kind ? `${kind} job ${jobId}` : `Job ${jobId}`;
-    let text;
-    let type;
-    let title;
-    if (jobStatus === 'succeeded') {
-      text = `${label} succeeded.`;
-      type = 'success';
-      title = 'Media job finished';
-    } else if (jobStatus === 'failed') {
-      text = error ? `${label} failed: ${error}` : `${label} failed.`;
-      type = 'error';
-      title = 'Media job failed';
-    } else if (jobStatus === 'awaiting_approval') {
-      text = `${label} is awaiting approval.`;
-      type = 'info';
-      title = 'Media job awaiting approval';
-    } else {
-      return;
-    }
-    status.textContent = text;
-    showToast({ type, title, message: text });
-  }
-
-  function watchJob(jobId) {
-    let approvalAnnounced = false;
-    const timer = setInterval(async () => {
-      if (!bodyEl.isConnected) { clearInterval(timer); return; }
-      try {
-        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
-        if (!data || typeof data.status !== 'string') {
-          // Cannot see a job status at all (e.g. a fixture list
-          // response): treat as terminal so the marker cannot stick
-          // forever. Nothing to announce without a status.
-          clearInterval(timer);
-          if (bodyEl.isConnected) {
-            bodyEl.removeAttribute('data-workspace-pending-action');
-            loadJobs(bodyEl);
-          }
-          return;
-        }
-        if (data.status === 'awaiting_approval' && !approvalAnnounced) {
-          // Paused for approval: not terminal — keep polling — but
-          // announce once and re-render so the paused state is
-          // visible in the list.
-          approvalAnnounced = true;
-          if (bodyEl.isConnected) {
-            announceJobOutcome(jobId, data.kind, data.status, data.error);
-            loadJobs(bodyEl);
-          }
-          return;
-        }
-        if (TERMINAL_JOB_STATUSES.has(data.status)) {
-          clearInterval(timer);
-          if (bodyEl.isConnected) {
-            announceJobOutcome(jobId, data.kind, data.status, data.error);
-            bodyEl.removeAttribute('data-workspace-pending-action');
-            loadJobs(bodyEl);
-          }
-        }
-      } catch {
-        // Transient poll failure: keep watching; the marker stays
-        // until a later poll proves the job finished.
-      }
-    }, 2000);
-  }
+  // reaches a terminal state (watchJob, module scope, polls until
+  // then). A job paused for approval stays pending: it still needs
+  // the user. Closing the tab never cancels the job: closeTabs()
+  // only stops jobs-store jobs, and media jobs are deliberately not
+  // registered there — the confirm says "leave submitted server
+  // requests running", which is exactly what happens.
 
   create.addEventListener('click', async () => {
     if (create.disabled) return;
@@ -166,7 +90,7 @@ export async function renderMediaTab(bodyEl) {
       status.textContent = `Job ${data.id} created (${data.status}).`;
       showToast({ type: 'success', title: 'Media job created' });
       loadJobs(bodyEl);
-      if (createdJobId) watchJob(createdJobId);
+      if (createdJobId) watchJob(bodyEl, status, createdJobId);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
     } finally {
@@ -179,6 +103,83 @@ export async function renderMediaTab(bodyEl) {
   });
 
   loadJobs(bodyEl);
+}
+
+const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed']);
+
+// SG-0033: announce a job outcome once, in the tab's persistent
+// live region and as a global toast, so a screen-reader user hears
+// the completion without watching the list. Announced only from
+// watchJob — never from loadJobs, which also runs on Refresh and
+// initial load. The text always names the job id and status so a
+// repeated announcement is not suppressed as identical.
+function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
+  const label = kind ? `${kind} job ${jobId}` : `Job ${jobId}`;
+  let text;
+  let type;
+  let title;
+  if (jobStatus === 'succeeded') {
+    text = `${label} succeeded.`;
+    type = 'success';
+    title = 'Media job finished';
+  } else if (jobStatus === 'failed') {
+    text = error ? `${label} failed: ${error}` : `${label} failed.`;
+    type = 'error';
+    title = 'Media job failed';
+  } else if (jobStatus === 'awaiting_approval') {
+    text = `${label} is awaiting approval.`;
+    type = 'info';
+    title = 'Media job awaiting approval';
+  } else {
+    return;
+  }
+  if (statusEl) statusEl.textContent = text;
+  showToast({ type, title, message: text });
+}
+
+// SG-0010 (see renderMediaTab): poll a job until a terminal state,
+// announcing the outcome and clearing the pending marker then.
+function watchJob(bodyEl, statusEl, jobId) {
+  let approvalAnnounced = false;
+  const timer = setInterval(async () => {
+    if (!bodyEl.isConnected) { clearInterval(timer); return; }
+    try {
+      const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+      if (!data || typeof data.status !== 'string') {
+        // Cannot see a job status at all (e.g. a fixture list
+        // response): treat as terminal so the marker cannot stick
+        // forever. Nothing to announce without a status.
+        clearInterval(timer);
+        if (bodyEl.isConnected) {
+          bodyEl.removeAttribute('data-workspace-pending-action');
+          loadJobs(bodyEl);
+        }
+        return;
+      }
+      if (data.status === 'awaiting_approval' && !approvalAnnounced) {
+        // Paused for approval: not terminal — keep polling — but
+        // announce once and re-render so the paused state is
+        // visible in the list.
+        approvalAnnounced = true;
+        if (bodyEl.isConnected) {
+          announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);
+          loadJobs(bodyEl);
+        }
+        return;
+      }
+      if (TERMINAL_JOB_STATUSES.has(data.status)) {
+        clearInterval(timer);
+        if (bodyEl.isConnected) {
+          announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);
+          bodyEl.removeAttribute('data-workspace-pending-action');
+          loadJobs(bodyEl);
+        }
+      }
+    } catch {
+      // Transient poll failure: keep watching; the marker stays
+      // until a later poll proves the job finished.
+    }
+  }, 2000);
 }
 
 async function loadJobs(bodyEl) {
@@ -214,11 +215,39 @@ async function loadJobs(bodyEl) {
       if (j.status === 'succeeded' && r.url) resultHtml = `<br><audio controls src="${escapeHtml(r.url)}"></audio>`;
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" style="max-width:240px">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
+      if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
       return `<div class="kn-mem" data-job-id="${escapeHtml(j.id)}"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}${resultHtml}</span>
+        ${['failed', 'cancelled'].includes(j.status)
+          ? `<button class="btn-secondary mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Retry</button>` : ''}
         <button class="btn-secondary mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div>`;
     }).join('');
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
       btn.addEventListener('click', () => loadJobs(bodyEl));
+    });
+    // SG-0379 (D-CR-11): a failed or cancelled job can start a fresh
+    // attempt with the same kind + input; the original row stays as
+    // the record. The retried job is watched like a fresh create.
+    box.querySelectorAll('.mj-retry-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        bodyEl.setAttribute('data-workspace-pending-action', '');
+        try {
+          const data = await (await apiPost(`/media-jobs/${encodeURIComponent(btn.dataset.jobId)}/retry`, {})).json();
+          if (!bodyEl.isConnected) return;
+          showToast({ type: 'success', title: `Media job retried — new job ${data.id}` });
+          await loadJobs(bodyEl);
+          if (data.id) watchJob(bodyEl, bodyEl.querySelector('#mjCreateStatus'), data.id);
+          else bodyEl.removeAttribute('data-workspace-pending-action');
+        } catch (err) {
+          if (bodyEl.isConnected) {
+            showToast({ type: 'error', title: 'Could not retry the media job', message: err?.message || String(err) });
+            bodyEl.removeAttribute('data-workspace-pending-action');
+          }
+        } finally {
+          btn.disabled = false;
+        }
+      });
     });
     restoreListFocus(bodyEl, box);
   } catch {

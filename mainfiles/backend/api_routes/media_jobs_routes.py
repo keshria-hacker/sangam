@@ -476,3 +476,35 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
     except Exception:  # noqa: BLE001 — mirror is best-effort
         pass
     return {**_job_out(job), "cancel_requested": True}
+
+
+@router.post("/media-jobs/{job_id}/retry", status_code=202)
+async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Start a fresh attempt of a failed or cancelled media job (SG-0379, D-CR-11).
+
+    The original row stays as the failed/cancelled record — never mutated,
+    never deleted. The retry is a new job with the same kind+input, run by
+    the same background worker as a fresh create. Another account gets 404;
+    a job that is not failed or cancelled gets 409.
+    """
+    job = await db.get(MediaJob, job_id)
+    if not job or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Media job not found")
+    if job.status not in ("failed", "cancelled"):
+        raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot retry")
+    retry = MediaJob(
+        id=f"mj-{uuid.uuid4().hex[:12]}",
+        user_id=user.id,
+        kind=job.kind,
+        input_json=job.input_json,
+    )
+    db.add(retry)
+    await db.commit()
+    await db.refresh(retry)
+    # Framework background tasks (not a bare create_task): Starlette
+    # runs these after the response, and they reliably execute under
+    # TestClient as well as uvicorn — the same scheduling as create.
+    background_tasks.add_task(_execute_media_job, retry.id, user.id)
+    return _job_out(retry)

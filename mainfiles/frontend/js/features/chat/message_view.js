@@ -250,8 +250,11 @@ export function showReasoningInNode(node, text, opts = {}) {
 /**
  * Show or update a tool call section inside an assistant message node.
  * Tool calls are rendered as collapsible blocks with function name and arguments.
+ * `source` ({chatId, messageId}) is the saved reply the call belongs to; only
+ * rendered (finalized) nodes carry one — a live streaming node has no saved
+ * message to address yet, so it never offers the retry.
  */
-export function showToolCallInNode(node, toolCall) {
+export function showToolCallInNode(node, toolCall, source = null) {
   let container = node.querySelector(".msg-tool-calls");
   if (!container) {
     container = document.createElement("div");
@@ -300,6 +303,53 @@ export function showToolCallInNode(node, toolCall) {
   status.classList.toggle('running', label === 'Running…');
   status.classList.toggle('complete', label === 'Completed');
   status.classList.toggle('error', label === 'Failed');
+  // SG-0378 (D-CR-9): a failed call to a known, enabled, read-only tool
+  // offers a manual retry that re-runs just that tool and shows the fresh
+  // result in place. The button needs a saved message to address, so it
+  // only appears when the caller passed a source; mutating tools never
+  // carry retryable (D-CR-6) and the endpoint enforces the same gate.
+  const retryable = Boolean(toolCall.error) && toolCall.retryable === true
+    && typeof source?.chatId === 'string' && source.chatId
+    && typeof source?.messageId === 'string' && source.messageId;
+  let retryBtn = toolEl.querySelector('.tool-call-retry-btn');
+  if (!retryable) {
+    retryBtn?.remove();
+    return;
+  }
+  if (!retryBtn) {
+    retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'btn-secondary btn-sm tool-call-retry-btn';
+    retryBtn.textContent = 'Retry';
+    retryBtn.setAttribute('aria-label', `Retry ${toolCall.name || 'tool'} call`);
+    toolEl.querySelector('details').appendChild(retryBtn);
+    retryBtn.addEventListener('click', async () => {
+      if (retryBtn.disabled) return;
+      retryBtn.disabled = true;
+      const finish = startChatAction(retryBtn);
+      try {
+        const updated = await (await apiPost(
+          `/chats/${encodeURIComponent(source.chatId)}/messages/${encodeURIComponent(source.messageId)}`
+          + `/tool-calls/${encodeURIComponent(toolCall.id)}/retry`, {},
+        )).json();
+        const next = updated?.tool_call;
+        if (!next || typeof next !== 'object') throw new Error('The retry did not return a tool result.');
+        Object.assign(toolCall, next);
+        // Object.assign copies keys but never removes them: a
+        // successful retry returns no `error`, so drop the stale
+        // failure here or the status would stay "Failed" (and the
+        // Retry button with it) after a 200.
+        if (next.error == null) delete toolCall.error;
+        showToolCallInNode(node, toolCall, source);
+        showToast({ type: 'success', title: 'Tool call retried' });
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not retry the tool call', message: error?.message || String(error) });
+      } finally {
+        retryBtn.disabled = false;
+        finish();
+      }
+    });
+  }
 }
 
 
@@ -1039,7 +1089,8 @@ function buildMessageNode(msg, {
         </div>
       </div>
     </div>`; // Copy button
-  reloadToolCalls.forEach((tool) => showToolCallInNode(node, tool));
+  reloadToolCalls.forEach((tool) => showToolCallInNode(node, tool,
+    validId(chatId) && validId(msg.id) ? { chatId, messageId: msg.id } : null));
   reloadCitations.forEach((citation) => showCitationInNode(node, citation));
   reloadArtifacts.forEach((artifact, index) => {
     if (artifact && typeof artifact === 'object') {

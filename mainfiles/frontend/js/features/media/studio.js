@@ -231,7 +231,29 @@ export async function renderStudioSection(container) {
         ${j.status === 'awaiting_approval'
           ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
           : ''}
+        ${['failed', 'cancelled'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}">Retry job</button>`
+          : ''}
       </div>`).join('');
+      jobs.querySelectorAll('[data-retry-job]').forEach((b) => {
+        const id = b.dataset.retryJob;
+        b.disabled = activeRequests.has(id);
+        b.addEventListener('click', () => submit(b, async () => {
+          try {
+            const data = await (await apiPost(`/media-jobs/${encodeURIComponent(id)}/retry`, {})).json();
+            if (!container.isConnected) return;
+            showToast({ type: 'success', title: `Pipeline job retried — new job ${data.id}` });
+            // SG-0010: the retried job keeps running — watch it until
+            // a terminal state, as after create.
+            if (data.id && !watchedJobs.has(data.id)) {
+              watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id);
+            }
+            await loadJobs();
+          } catch (err) {
+            if (container.isConnected) showToast({ type: 'error', title: 'Retry failed', message: err?.message || String(err) });
+          }
+        }, id));
+      });
       jobs.querySelectorAll('[data-approve]').forEach((b) => {
         const id = b.dataset.approve;
         b.disabled = activeRequests.has(id);

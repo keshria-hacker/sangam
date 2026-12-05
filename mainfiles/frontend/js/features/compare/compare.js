@@ -60,6 +60,9 @@ export async function renderCompareTab(bodyEl) {
 
   const selected = [];
   let abort = null;
+  // SG-0388 (D-CR-13): one in-flight per-model retry at a time; a new
+  // main run aborts it (runCompare below).
+  let retryAbort = null;
   let catalogLoading = false;
   let catalogError = false;
   let catalogIncomplete = false;
@@ -178,6 +181,9 @@ export async function renderCompareTab(bodyEl) {
 
   async function runCompare() {
     if (abort || runBtn.disabled) return;
+    // A new main run cancels any in-flight per-model retry.
+    retryAbort?.abort();
+    retryAbort = null;
     const prompt = promptEl.value.trim();
     const models = selected.filter(Boolean);
     const submittedRun = signature();
@@ -220,6 +226,113 @@ export async function renderCompareTab(bodyEl) {
     syncControls();
     const outputs = new Map(models.map((m) => [m, '']));
     const cardFor = (m) => resultsEl.querySelector(`[data-model="${CSS.escape(m)}"]`);
+
+    // SG-0388 (D-CR-13): shared outcome state for the main run and
+    // for a per-model retry — vote affordances appear when at least
+    // two models succeeded, and the status line counts successful
+    // models. The vote listener is wired once per card: a retry
+    // re-runs this helper, and wiring it twice would double-vote.
+    function syncOutcomes() {
+      if (!root.isConnected) return;
+      if (successful.size >= 2) {
+        voteNote.hidden = false;
+        for (const model of successful) {
+          const card = cardFor(model);
+          if (!card) continue;
+          const winner = card.querySelector('[data-winner]');
+          const loser = models.find((other) => other !== model && successful.has(other));
+          winner.setAttribute('aria-label', `Pick winner · ${names.get(model) || model} over ${names.get(loser) || loser}`);
+          if (!winner.dataset.voteWired) {
+            winner.dataset.voteWired = '1';
+            winner.addEventListener('click', () => vote(model));
+          }
+          card.querySelector('[data-foot]').classList.remove('hidden');
+        }
+      }
+      statusEl.textContent = `${successful.size} of ${models.length} models returned a reply.`;
+      if (successful.size === models.length) submitted = submittedRun;
+    }
+
+    // SG-0388 (D-CR-13): a failed leg shows its error plus a Retry
+    // button. The retry re-runs only that model with the same prompt
+    // and 500-token cap; the other legs' replies are kept.
+    function showModelFailure(model, errorText) {
+      const card = cardFor(model);
+      if (!card) return;
+      card.querySelector('[data-status]').textContent = 'Failed';
+      const text = card.querySelector('[data-body]');
+      const error = document.createElement('p');
+      error.className = 'team-error';
+      error.textContent = errorText || 'The model did not return a reply.';
+      text.append(error);
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm cmp-retry-btn';
+      retry.textContent = 'Retry';
+      retry.setAttribute('aria-label', `Retry ${names.get(model) || model}`);
+      retry.addEventListener('click', () => retryModel(model));
+      text.append(retry);
+    }
+
+    // SG-0388 (D-CR-13): re-run one failed leg. The stream endpoint
+    // accepts a single model for a retry (CompareStreamIn); the other
+    // legs are untouched. A new main run aborts an in-flight retry
+    // (runCompare aborts retryAbort), and a retry that finds its card
+    // gone — a newer run rebuilt the grid — stops without touching
+    // the DOM. No new job row: the comparison already has one; the
+    // retry is a leg re-run, not a new comparison.
+    async function retryModel(model) {
+      const card = cardFor(model);
+      if (!card || retryAbort || abort) return;
+      retryAbort = new AbortController();
+      const signal = retryAbort.signal;
+      const state = card.querySelector('[data-status]');
+      const text = card.querySelector('[data-body]');
+      state.textContent = 'Retrying…';
+      text.replaceChildren();
+      outputs.set(model, '');
+      successful.delete(model);
+      statusEl.textContent = `Retrying ${names.get(model) || model}…`;
+      try {
+        const res = await apiFetch('/compare/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, models: [model], max_tokens: 500 }),
+          signal,
+        });
+        for await (const { event, data } of parseSSE(res.body)) {
+          if (signal.aborted || !root.isConnected || !card.isConnected) { retryAbort.abort(); break; }
+          if (event === 'error') throw new Error(data || 'Comparison stream failed.');
+          if (!data) continue;
+          const frame = JSON.parse(data);
+          if (frame.type === 'compare_done') break;
+          if (frame.model !== model) continue;
+          if (frame.type === 'model_start') {
+            state.textContent = 'Streaming…';
+          } else if (frame.type === 'model_chunk') {
+            outputs.set(model, outputs.get(model) + (frame.text || ''));
+            text.textContent = outputs.get(model);
+          } else if (frame.type === 'model_done' || frame.type === 'model_error') {
+            const output = outputs.get(model);
+            if (frame.type === 'model_done' && output.trim()) {
+              successful.add(model);
+              state.textContent = `Done (${frame.elapsed_s}s)`;
+              renderRichMarkdown(text, output);
+            } else {
+              showModelFailure(model, frame.error);
+            }
+          }
+        }
+      } catch (err) {
+        if (!signal.aborted && card.isConnected) {
+          state.textContent = 'Failed';
+          statusEl.textContent = `Retry failed. ${err?.message || String(err)}`;
+        }
+      } finally {
+        if (retryAbort?.signal === signal) retryAbort = null;
+        if (root.isConnected) { syncOutcomes(); syncDraft(); }
+      }
+    }
 
     const vote = async (winner) => {
       const loser = models.find((model) => model !== winner && successful.has(model));
@@ -286,11 +399,7 @@ export async function renderCompareTab(bodyEl) {
             state.textContent = `Done (${frame.elapsed_s}s)`;
             renderRichMarkdown(text, output);
           } else {
-            state.textContent = 'Failed';
-            const error = document.createElement('p');
-            error.className = 'team-error';
-            error.textContent = frame.error || 'The model did not return a reply.';
-            text.append(error);
+            showModelFailure(frame.model, frame.error);
           }
         }
       }
@@ -303,22 +412,10 @@ export async function renderCompareTab(bodyEl) {
         const card = cardFor(model);
         if (card) card.querySelector('[data-status]').textContent = request.signal.aborted ? 'Stopped' : 'Interrupted';
       }
-      if (!request.signal.aborted && completed && successful.size >= 2 && root.isConnected) {
-        voteNote.hidden = false;
-        for (const model of successful) {
-          const card = cardFor(model);
-          const winner = card.querySelector('[data-winner]');
-          const loser = models.find((other) => other !== model && successful.has(other));
-          winner.setAttribute('aria-label', `Pick winner · ${names.get(model) || model} over ${names.get(loser) || loser}`);
-          winner.addEventListener('click', () => vote(model));
-          card.querySelector('[data-foot]').classList.remove('hidden');
-        }
-      }
-      if (!request.signal.aborted && completed && successful.size === models.length) submitted = submittedRun;
       if (root.isConnected) {
         if (request.signal.aborted) statusEl.textContent = 'Comparison stopped. Your prompt is available.';
         else if (!completed) statusEl.textContent = failure ? `Comparison failed. ${failure}` : 'Comparison ended before receiving all results.';
-        else statusEl.textContent = `${successful.size} of ${models.length} models returned a reply.`;
+        else syncOutcomes();
         syncDraft();
       }
       finishJob(job, request.signal.aborted ? 'stopped' : completed && successful.size ? 'done' : 'failed');

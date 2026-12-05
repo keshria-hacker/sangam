@@ -9,6 +9,7 @@ Add --code-document-only to run the fenced-code Documents interaction.
 Add --auto-search-only to run the automatic web-search check.
 Add --design-preview-only to check live Design previews and downloads.
 Add --perf-only to measure the generation indicator and TTFT with the mock provider.
+Add --continue-retry-only to run the continue/retry cluster (SG-0369/0378/0379/0388).
 No .env, user database, uploads, runtime settings or credentials are copied.
 Artifacts are retained in ignored test-results/app-smoke for diagnosis.
 The isolated application snapshot and its database use native temporary storage.
@@ -479,6 +480,212 @@ def verify_chat_auto_web_search(page):
     expect(reply).to_contain_text('Explain photosynthesis in smoke', timeout=10000)
     expect(reply.locator('.chat-auto-search')).to_have_count(0)
     print('PASS: plain question does not auto-search and carries no auto-search note', flush=True)
+
+
+def verify_continue_retry_cluster(page, backend_url, db_path=None):
+    """SG-0369/0378/0379/0388: continue and retry across reloads and surfaces.
+
+    - SG-0369: an interrupted Chat reply (first turn and later turn)
+      survives a reload with the opt-in draft-recovery preference and
+      continues from the partial reply.
+    - SG-0378: a failed read-only tool call saved in a reply offers a
+      Retry button that re-runs just the tool and shows the result.
+    - SG-0379: a failed media job offers Retry, which starts a new job
+      with the same kind while the original stays failed.
+    - SG-0388: a failed Compare leg offers Retry, which re-runs only
+      that model and restores the vote affordances.
+    """
+    composer = page.locator('#messageInput')
+    # The model catalog loads asynchronously after login; a send
+    # before it resolves is silently dropped ("Model required"), so
+    # wait for the mock model to be selected first (same wait the
+    # auto-search check uses).
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+
+    # --- SG-0369: interrupted first turn survives a reload ----------
+    page.locator('#tabAdd').click()
+    recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
+    expect(recovery).to_have_attribute('aria-checked', 'false')
+    recovery.click()
+    expect(recovery).to_have_attribute('aria-checked', 'true')
+    composer.fill('Interrupt this smoke reply')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+    # SG-0429: Stop aborts the in-flight stream request itself (the
+    # server-side fixture stalls this stream for 30s after the first
+    # chunk), not merely hides the button.
+    with page.expect_event('requestfailed') as aborted:
+        page.locator('#stopBtn').click()
+    assert aborted.value.url.endswith('/api/chat/stream'), aborted.value.url
+    expect(page.get_by_role('button', name='Continue reply')).to_be_visible()
+    page.wait_for_function(
+        "() => Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:') "
+        "&& sessionStorage.getItem(key).includes('Interrupt this smoke reply'))")
+    page.reload()
+    expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+    expect(page.locator('#messages .msg.user')).to_contain_text('Interrupt this smoke reply')
+    expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+    continue_reply = page.get_by_role('button', name='Continue reply')
+    expect(continue_reply).to_be_visible()
+    with page.expect_request('**/api/chat/stream') as continuation:
+        continue_reply.click()
+    request = continuation.value.post_data_json
+    assert request['chat_id'] is None and request['resume_prefix'].startswith('Smoke test reply')
+    assert request['messages'] == [{'role': 'user', 'content': 'Interrupt this smoke reply'}]
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(continue_reply).to_have_count(0)
+    print('PASS: an interrupted first-turn reply survives reload and continues from the partial reply', flush=True)
+
+    # --- SG-0369: interrupted later turn survives a reload ----------
+    saved_chat_id = page.evaluate("async () => (await import('/js/core/state.js')).getActiveChatId()")
+    assert saved_chat_id, 'the continued first turn should have saved its conversation'
+    composer.fill('Interrupt this smoke reply')
+    page.locator('#sendBtn').click()
+    # Wait for the second turn's own reply node first: the completed
+    # first turn already contains 'Smoke test reply', so waiting for
+    # that text alone resolves instantly against the stale node and
+    # Stop can land before this turn's first chunk (no partial, no
+    # Continue button). The typing node is an .assistant-response, so
+    # the count reaches 2 when this turn starts rendering.
+    expect(page.locator('#messages .assistant-response')).to_have_count(2)
+    expect(page.locator('#messages .assistant-response').last).to_contain_text('Smoke test reply')
+    with page.expect_event('requestfailed') as aborted_later:
+        page.locator('#stopBtn').click()
+    assert aborted_later.value.url.endswith('/api/chat/stream'), aborted_later.value.url
+    expect(page.get_by_role('button', name='Continue reply')).to_be_visible()
+    page.reload()
+    expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+    page.locator(f'#chatHistory [data-chat-id="{saved_chat_id}"]').click()
+    expect(page.locator('#messages .msg.user').last).to_contain_text('Interrupt this smoke reply')
+    later_continue = page.get_by_role('button', name='Continue reply')
+    expect(later_continue).to_be_visible()
+    with page.expect_request('**/api/chat/stream') as later_request:
+        later_continue.click()
+    later_body = later_request.value.post_data_json
+    assert later_body['chat_id'] == saved_chat_id
+    assert later_body['resume_prefix'].startswith('Smoke test reply')
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(later_continue).to_have_count(0)
+    print('PASS: an interrupted later-turn reply survives reload and continues in its saved conversation', flush=True)
+
+    # --- SG-0378: retry a failed saved tool call ---------------------
+    if db_path is None:
+        print('SKIP: Chat tool-retry browser check needs the isolated database path.', flush=True)
+    else:
+        # Seeded directly in the database (the design-ownership pattern):
+        # a saved assistant reply with one failed read-only tool call.
+        # IDs must be 12 lowercase hex chars — the message renderer only
+        # passes a retry source for valid ids.
+        import sqlite3
+
+        tool_chat_id = 'c0ffee123456'
+        tool_message_id = 'deadbeef0001'
+        tool_call = {
+            'id': 'call-1', 'name': 'calculate_arithmetic',
+            'arguments': json.dumps({'expression': '1+1'}),
+            'result': '', 'status': 'completed',
+            'error': 'Fixture tool failure', 'retryable': True,
+        }
+        with sqlite3.connect(str(db_path), timeout=30) as connection:
+            user_id = connection.execute(
+                "SELECT id FROM users WHERE username = 'smokeuser'").fetchone()[0]
+            connection.execute(
+                'INSERT INTO chats (id, title, model, owner_id, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                (tool_chat_id, 'Continue-retry tool fixture', 'mock::smoke-test', user_id,
+                 '2026-12-05T00:00:00+00:00', '2026-12-05T00:00:00+00:00'))
+            connection.execute(
+                'INSERT INTO messages (id, chat_id, role, content, tool_calls_json, created_at) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                (tool_message_id, tool_chat_id, 'assistant',
+                 'The calculation failed in the fixture.', json.dumps([tool_call]),
+                 '2026-12-05T00:00:00+00:00'))
+            connection.commit()
+        page.reload()
+        expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+        page.locator(f'#chatHistory [data-chat-id="{tool_chat_id}"]').click()
+        tool_call_block = page.locator('.tool-call', has_text='calculate_arithmetic')
+        expect(tool_call_block.locator('.tool-call-status')).to_have_text('Failed')
+        retry_tool = tool_call_block.get_by_role('button', name='Retry calculate_arithmetic call')
+        expect(retry_tool).to_be_visible()
+        retry_tool.click()
+        expect(tool_call_block.locator('.tool-call-status')).to_have_text('Completed')
+        expect(tool_call_block.locator('.tool-call-result')).to_contain_text('exact_result')
+        expect(retry_tool).to_have_count(0)
+        print('PASS: a failed read-only tool call retries in place and shows its result', flush=True)
+
+    # --- SG-0379: retry a failed media job ---------------------------
+    page.evaluate('''async () => {
+        const {openToolTab} = await import('/js/features/tabs/tabs.js');
+        openToolTab('create.media');
+    }''')
+    media = page.locator('[id="tabbody-feat-create.media"]')
+    expect(media.get_by_role('heading', name='Media jobs')).to_be_visible()
+    media.get_by_role('combobox', name='Media job kind').select_option('image')
+    media.get_by_role('textbox', name='Media job input').fill('Smoke retry image')
+    media.get_by_role('button', name='Create job').click()
+    jobs = media.locator('#mjList')
+    # The smoke backend has no image engine (IMAGE_GEN_ENGINE=none),
+    # so the job fails deterministically; assert the failure, not just
+    # the row, so a future engine that succeeds fails loudly here.
+    expect(jobs.locator('.kn-mem', has_text='image')).to_contain_text('failed', timeout=30000)
+    failed_row = jobs.locator('.kn-mem', has_text='failed').first
+    original_id = failed_row.get_attribute('data-job-id')
+    assert original_id, 'the failed media job should carry its id'
+    retry_media = failed_row.get_by_role('button', name=re.compile('^Retry image job'))
+    retry_media.click()
+    expect(jobs.locator('.kn-mem', has_text='image')).to_have_count(2, timeout=30000)
+    # data-job-id is also on the row's Retry/Refresh buttons, so scope
+    # the original-row assertion to the row itself.
+    expect(jobs.locator(f'.kn-mem[data-job-id="{original_id}"]')).to_contain_text('failed')
+    print('PASS: a failed media job retries as a new job while the original stays failed', flush=True)
+
+    # --- SG-0388: retry one failed Compare leg -----------------------
+    # The Media tab is active, so the Chat composer is hidden — go
+    # back to Chat before issuing the /compare slash command.
+    page.locator('#mainTab').click()
+    expect(page.locator('#messageInput')).to_be_visible()
+    compare_models_route = '**/api/models'
+    page.route(compare_models_route, lambda route: route.fulfill(json=[
+        {'id': 'mock::first', 'name': 'Comparison first model', 'provider_label': 'Mock'},
+        {'id': 'mock::second', 'name': 'Comparison second model', 'provider_label': 'Mock'},
+    ]))
+    page.locator('#messageInput').fill('/compare')
+    page.locator('#messageInput').press('Enter')
+    compare = page.locator('.compare-tab')
+    expect(compare.get_by_role('combobox', name='Comparison model 2')).to_be_visible()
+    compare.get_by_role('textbox', name='Compare prompt').fill('Retry one failed leg in smoke')
+    compare_stream_route = '**/api/compare/stream'
+    canned = ''.join(f'data: {json.dumps(frame)}\n\n' for frame in [
+        {'type': 'compare_start', 'models': ['mock::first', 'mock::second']},
+        {'type': 'model_start', 'model': 'mock::first'},
+        {'type': 'model_chunk', 'model': 'mock::first', 'text': 'Fixture reply from mock::first'},
+        {'type': 'model_done', 'model': 'mock::first', 'elapsed_s': 0.1},
+        {'type': 'model_start', 'model': 'mock::second'},
+        {'type': 'model_error', 'model': 'mock::second', 'error': 'Fixture second-model failure'},
+        {'type': 'compare_done'},
+    ])
+    page.route(compare_stream_route,
+               lambda route: route.fulfill(content_type='text/event-stream', body=canned))
+    compare.get_by_role('button', name='Compare', exact=True).click()
+    first_card = compare.locator('[data-model="mock::first"]')
+    second_card = compare.locator('[data-model="mock::second"]')
+    expect(first_card).to_contain_text('Fixture reply from mock::first')
+    expect(second_card.locator('[data-status]')).to_have_text('Failed')
+    expect(second_card).to_contain_text('Fixture second-model failure')
+    expect(compare.locator('#cmpStatus')).to_have_text('1 of 2 models returned a reply.')
+    expect(compare.get_by_role('button', name='Pick winner')).to_have_count(0)
+    page.unroute(compare_stream_route)
+    retry_second = second_card.get_by_role('button', name='Retry Comparison second model')
+    with page.expect_request(compare_stream_route) as retry_request:
+        retry_second.click()
+    assert retry_request.value.post_data_json['models'] == ['mock::second']
+    expect(second_card.locator('[data-status]')).to_have_text(re.compile(r'^Done'))
+    expect(second_card).to_contain_text('Fixture reply from mock::second')
+    expect(compare.locator('#cmpStatus')).to_have_text('2 of 2 models returned a reply.')
+    expect(compare.get_by_role('button', name='Pick winner')).to_have_count(2)
+    page.unroute(compare_models_route)
+    print('PASS: a failed Compare leg retries on its own and restores the vote', flush=True)
 
 
 def verify_hosted_media_replies(page):
@@ -1090,7 +1297,7 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
                 media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
-                code_completeness_only=False, file_links_only=False, db_path=None):
+                code_completeness_only=False, file_links_only=False, continue_retry_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -1121,7 +1328,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.route('**/*', route_local_only)
             pending_models = []
             focused = visual or code_only or media_only or share_only or design_only or perf_only or auto_search_only \
-                or code_completeness_only or file_links_only
+                or code_completeness_only or file_links_only or continue_retry_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -1174,6 +1381,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if file_links_only:
                 verify_file_links(page)
+                assert not page_errors, page_errors
+                return
+            if continue_retry_only:
+                verify_continue_retry_cluster(page, backend_url, db_path=db_path)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -5403,6 +5614,7 @@ def main():
     mode.add_argument('--auto-search-only', action='store_true')
     mode.add_argument('--code-completeness-only', action='store_true')
     mode.add_argument('--file-links-only', action='store_true')
+    mode.add_argument('--continue-retry-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -5674,10 +5886,11 @@ def main():
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
                                     design_only=args.design_preview_only, perf_only=args.perf_only, auto_search_only=args.auto_search_only,
-                                    code_completeness_only=args.code_completeness_only, file_links_only=args.file_links_only, db_path=snapshot / 'smoke.db')
+                                    code_completeness_only=args.code_completeness_only, file_links_only=args.file_links_only,
+                                    continue_retry_only=args.continue_retry_only, db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
                                      or args.chat_share_only or args.design_preview_only or args.perf_only or args.auto_search_only
-                                     or args.code_completeness_only or args.file_links_only)
+                                     or args.code_completeness_only or args.file_links_only or args.continue_retry_only)
                     if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:
