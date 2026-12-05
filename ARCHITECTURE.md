@@ -245,11 +245,14 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `models_routes.py` | Model catalogue (`/models`, `/models/{provider}`) |
 | `chat_stream_routes.py` | The streaming pipeline (`/chat/stream`) |
 | `code_agent_routes.py` | Agent execution (`/agent/run` SSE, `/agent/approve`) + code agent (`/code-agent/*`) |
-| `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) |
+| `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) + per-assistant knowledge sources (`/agents/{id}/knowledge-sources`, SG-0720: caller-owned files/projects/notebooks only, excerpts prepended to the run's system prompt) |
 | `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
 | `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`) |
 | `artifacts_routes.py` | Typed artifacts CRUD (`/artifacts`) + versions |
-| `automations_routes.py` | Scheduled tasks (`/automations`) |
+| `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (`/automations/{id}/briefings`, SG-0724: deterministic monitored-updates digest delivered as a chat + delivery row, no model call) |
+| `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
+| `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
+| `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) |
 | `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) |
 | `voice_routes.py` | Voice TTS/STT (`/voice/*`) |
 | `image_routes.py` | Image generation (`/image/*`) |
@@ -1243,14 +1246,17 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/files/{id}/download` | Yes | Download the original bytes of an owned upload |
 | DELETE | `/api/files/{id}` | Yes | Delete an owned upload and its search chunks. Incomplete cleanup after a deletion commits returns `file_cleanup_pending`. The delete also detaches the deleter's own notebook sources backed by the file: `kind="file"` sources (`ref` is the file id) and, since the Phase 1 follow-up, `kind="url"` sources (`file_id` is the file id); a second account's sources are never touched. |
 | POST | `/api/files/{id}/claim` | Yes | Claim a legacy (ownerless) upload for the signed-in account. Returns the owner and whether the row was legacy. A row already owned by another account returns 403 and its owner is never changed; the claim is recorded in the audit log (`file.claim`) as well as on the row. After the claim the row is visible, previewable, downloadable (when original bytes exist) and deletable only by the claimer. |
-| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account |
+| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account, or projects shared with them (`?shared=true`, P1 workspace-features, SG-0732) |
 | POST | `/api/projects` | Yes | Create a project with optional Chat instructions, memory, default model and model-tool setting |
 | POST | `/api/projects/import` | Yes | Restore a version 1 or 2 snapshot into a new project. A conversation whose provenance says legacy, or names another account as owner, imports ownerless (visible to the project owner, never silently re-owned); a legacy v2 UploadedFile source restores ownerless, while a legacy Artifact/Notebook/NotebookSource is dropped with a warning count (`dropped_sources`) and an audit row (`project.import`); snapshots without provenance import importer-owned, as before |
-| GET | `/api/projects/{id}` | Yes | Read project settings and linked sources |
+| GET | `/api/projects/{id}` | Yes | Read project settings and linked sources (owner or member; members see their role, P1 workspace-features, SG-0732) |
 | GET | `/api/projects/{id}/search` | Yes | Search project conversations, files, saved documents, notes and webpages |
 | GET | `/api/projects/{id}/export` | Yes | Download a project transcript and source manifest, optionally with saved source text, memory, source settings and the project plan. Each exported conversation carries ownership provenance (legacy flag + opaque owner id); v2 sources carry a legacy flag (files from the row owner, documents/notes/webpages are owner-filtered so never legacy) |
-| PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision |
+| PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision (editor members may change name/instructions/default_model only, P1 workspace-features, SG-0732) |
 | PUT | `/api/projects/{id}/archive` | Yes | Archive or restore a project and keep its sources |
+| GET | `/api/projects/{id}/members` | Yes | List a project's members (owner + members, P1 workspace-features, SG-0732) |
+| POST | `/api/projects/{id}/members` | Yes | Grant an account access to a project by username, as viewer or editor (owner only, P1 workspace-features, SG-0732) |
+| DELETE | `/api/projects/{id}/members/{user_id}` | Yes | Revoke a member's access; a member may remove themselves (P1 workspace-features, SG-0732) |
 | GET | `/api/projects/{id}/deletion-review` | Yes | Review project deletion counts and the current review revision |
 | DELETE | `/api/projects/{id}` | Yes | Confirm reviewed deletion, revoke project shares and retain conversations privately |
 | PUT | `/api/projects/{id}/source-settings/{kind}/{source_id}` | Yes | Set priority and trust for a linked source |
@@ -1408,6 +1414,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/agents/{id}` | Yes | Update agent |
 | DELETE | `/api/agents/{id}` | Yes | Delete agent |
 | POST | `/api/agents/{id}/run` | Yes | Run agent (SSE) |
+| GET | `/api/agents/{id}/knowledge-sources` | Yes | List a custom agent's attached knowledge sources (P1 workspace-features, SG-0720) |
+| POST | `/api/agents/{id}/knowledge-sources` | Yes | Attach a caller-owned file, project, or notebook to a custom agent (P1 workspace-features, SG-0720); idempotent re-attach returns the existing row |
+| DELETE | `/api/agents/{id}/knowledge-sources/{source_id}` | Yes | Detach a knowledge source from a custom agent (P1 workspace-features, SG-0720) |
 | GET | `/api/teams` | Yes | List agent teams |
 | POST | `/api/teams/run` | Yes | Run team (fan-out/fan-in) |
 | POST | `/api/teams/run/stream` | Yes | Stream team run (SSE per specialist, Phase 6.4a) |
@@ -1439,6 +1448,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/automations/{id}` | Yes | Update automation |
 | DELETE | `/api/automations/{id}` | Yes | Delete automation |
 | POST | `/api/automations/{id}/run` | Yes | Run now |
+| GET | `/api/automations/{id}/briefings` | Yes | List delivered briefings for a briefing automation (P1 workspace-features, SG-0724) |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis returns synthesis null + error, never a stitched fallback |
@@ -1453,6 +1463,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/evals/tasks/{id}/run` | Yes | Run an approved task against 1–4 models and store deterministic scores (409 unless approved) |
 | GET | `/api/evals/tasks/{id}/results` | Yes | Scored runs for one evaluation task |
 | GET | `/api/evals/results` | Yes | Per-model eval pass rate / average score (P1 routing-cost-eval, SG-0718) |
+| GET | `/api/prompts` | Yes | List the caller's saved prompts, with `?q=` search and `?category=` filter (P1 workspace-features, SG-0722) |
+| POST | `/api/prompts` | Yes | Save a prompt to the caller's personal prompt library (P1 workspace-features, SG-0722) |
+| GET | `/api/prompts/{id}` | Yes | Get a saved prompt (P1 workspace-features, SG-0722) |
+| PUT | `/api/prompts/{id}` | Yes | Update a saved prompt (P1 workspace-features, SG-0722) |
+| DELETE | `/api/prompts/{id}` | Yes | Delete a saved prompt (P1 workspace-features, SG-0722) |
+| POST | `/api/prompts/{id}/use` | Yes | Record one "Use in chat" insertion and return the prompt body (P1 workspace-features, SG-0722) |
+| GET | `/api/suggestions` | Yes | Proactive cross-task suggestions for the caller: workflow runs needing attention, unapproved eval tasks, open tasks (P1 workspace-features, SG-0733) |
 | POST | `/api/arena/vote` | Yes | Record an account's Arena vote and accept an optional retry key |
 | GET | `/api/arena/leaderboard` | Yes | Win rates by model |
 | POST | `/api/voice/tts` | Yes | Text-to-speech |
@@ -1960,6 +1977,8 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 ### Automations
 - `backend/automations.py`: Scheduler (hourly/daily/weekly/cron)
 - `Automation` model, `/api/automations` CRUD
+- Briefing action (SG-0724): a `briefing` automation delivers a deterministic monitored-updates digest (open tasks, workflow runs needing attention, new files, new chats since the last run) as a `Briefing: <name>` chat + a `BriefingDelivery` row; a model-written narrative summary would need a live provider and is out of scope
+- Proactive suggestions (SG-0733): `backend/suggestions.py` computes `GET /suggestions` read-only from the caller's own state (workflow runs failed/paused/awaiting_input/interrupted, unapproved eval tasks, started-but-unfinished tasks); the Home "Suggested next steps" section renders it with client-side dismissal
 
 ### Frontend Module Validation
 - `scripts/check_frontend_modules.mjs`: Validates ES module imports/exports via V8

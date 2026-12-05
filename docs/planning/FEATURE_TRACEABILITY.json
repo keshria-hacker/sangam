@@ -13278,16 +13278,19 @@
   "feature_id": "SG-0720",
   "feature_name": "Custom assistants: Create named assistants with their own instructions, knowledge sources, and enabled tools.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/models.py",
+   "mainfiles/backend/api_routes/agents_routes.py",
    "mainfiles/frontend/js/features/agents/hub.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/test_workspace_features_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Custom agents can store instructions and tool policy. Per-assistant knowledge coverage remains incomplete.",
+  "decision": "Implemented 2026-12-05 (D-WF2-2/D-WF2-3/D-WF2-4): custom agents gain per-assistant knowledge sources — CustomAgentKnowledgeSource join table (agent_id, user_id, kind file|project|notebook, ref; unique per agent/kind/ref); GET/POST/DELETE /agents/{id}/knowledge-sources, owner-scoped (another account's agent is a 404, an inaccessible source is a 422, re-attach is idempotent 200); only caller-owned sources can be attached (legacy-visible files are NOT attachable — the RAG owner-or-linked rule is a retrieval rule, not an attachment rule); agent_knowledge_context() resolves attached sources to bounded excerpts (8000 chars total, 2000 per source; ownership re-checked at build time, missing sources skipped) and run_custom_agent prepends them as an 'Assistant knowledge' block; the Hub editor gains a Knowledge sources section. A live agent run with knowledge stays BLOCKED (needs a live model).",
   "acceptance": "Custom assistants: Create named assistants with their own instructions, knowledge sources, and enabled tools.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: 6 tests in tests/test_workspace_features_cluster.py (test_agent_knowledge_attach_list_detach, test_agent_knowledge_other_account_agent_404, test_agent_knowledge_other_account_source_422, test_agent_knowledge_context_scoped, test_agent_knowledge_deleted_source_skipped, test_agent_run_includes_knowledge); tests/e2e/verify_workspace_tabs.py --only verify_agents_knowledge_sources (attach + detach in the Hub UI). Non-vacuous: 24/26 cluster tests fail on the stashed baseline (2 pin pre-existing 404 behaviour); the browser check fails with hub.js stashed. Full isolated suite reconciled in quarters + integration files: 2,840 passed / 108 skipped / 3 failed (Q1 938/1/2, Q2 523/0/0, Q3 829/106/1, Q4 508/1/0, integration 42/0/0; the 3 failures are the known pre-existing split-run artifacts — test_api.py provider-key deletion tests, 54/54 standalone — and the known test_db_hot_paths_query_profile timing flake, 1/1 standalone; 2,840 + 3 = 2,843 = baseline 2,817 + 26 new tests; tests/manual/test_chat_manual.py excluded — a manual reproduction script that errors at collection identically standalone)."
   ],
   "commits": []
  },
@@ -13312,16 +13315,20 @@
   "feature_id": "SG-0722",
   "feature_name": "Prompt library: Save, categorize, search, and reuse prompts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/models.py",
+   "mainfiles/backend/api_routes/prompts_routes.py",
    "mainfiles/frontend/js/features/library/library.js",
-   "tests/e2e/verify_app_smoke.py"
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "tests/test_workspace_features_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Prompt templates are browsable and editable in Chat. A complete personal prompt manager is pending.",
+  "decision": "Implemented 2026-12-05 (D-WF2-5/D-WF2-6): a personal prompt library — SavedPrompt (user_id, title, body, category default 'general', tags, use_count); POST/GET /prompts (?q= matches title/body/tags, ?category= exact), GET/PUT/DELETE /prompts/{id}, POST /prompts/{id}/use (increments use_count, returns the body); owner-scoped everywhere (another account's prompt is a 404), 422 on empty/overlong title/body. Surfaces: 'Save as prompt' in the user-message More menu (always available; title = first line, <=40 chars) and a 'My prompts' section in the Library (search, category filter, Use in chat / Copy / Edit / Delete, New-prompt form). The static PROMPT_TEMPLATES stay as starter templates.",
   "acceptance": "Prompt library: Save, categorize, search, and reuse prompts.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: 5 tests in tests/test_workspace_features_cluster.py (test_prompt_create_list_search_category, test_prompt_use_increments, test_prompt_update_delete, test_prompt_other_account_404, test_prompt_validation); tests/e2e/verify_workspace_tabs.py --only verify_prompt_library (search, create, category filter, Use in chat, delete, Save as prompt). Non-vacuous: 24/26 cluster tests fail on the stashed baseline (2 pin pre-existing 404 behaviour); the browser check fails with library.js/message_view.js stashed. Full isolated suite reconciled in quarters + integration files: 2,840 passed / 108 skipped / 3 failed (Q1 938/1/2, Q2 523/0/0, Q3 829/106/1, Q4 508/1/0, integration 42/0/0; the 3 failures are the known pre-existing split-run artifacts — test_api.py provider-key deletion tests, 54/54 standalone — and the known test_db_hot_paths_query_profile timing flake, 1/1 standalone; 2,840 + 3 = 2,843 = baseline 2,817 + 26 new tests; tests/manual/test_chat_manual.py excluded — a manual reproduction script that errors at collection identically standalone)."
   ],
   "commits": []
  },
@@ -13346,16 +13353,20 @@
   "feature_id": "SG-0724",
   "feature_name": "Scheduled briefings: Deliver user-configured summaries or monitored updates on a schedule.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/automations.py",
-   "tests/test_phase5.py"
+   "mainfiles/backend/models.py",
+   "mainfiles/backend/api_routes/automations_routes.py",
+   "mainfiles/frontend/js/features/automations/ui.js",
+   "tests/test_workspace_features_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Scheduled runs are supported. An end-user briefing delivery surface remains open.",
+  "decision": "Implemented 2026-12-05 (D-WF2-7/D-WF2-8/D-WF2-9): scheduled briefings — a new Automation action 'briefing' with config {include: subset of [tasks, workflows, files, chats]} (workspace-wide digest in v1, no per-project scoping); each run delivers a deterministic monitored-updates digest (no model call) since the last run — open tasks, workflow runs needing attention, new files, new chats — as a 'Briefing: <name>' chat with an assistant message plus a BriefingDelivery row; GET /automations/{id}/briefings lists deliveries (owner-scoped). The Automations form gains the Briefing action with include checkboxes and briefing cards gain a Deliveries list. A model-written narrative summary stays BLOCKED (needs a live provider).",
   "acceptance": "Scheduled briefings: Deliver user-configured summaries or monitored updates on a schedule.",
   "tests": [
-   "Evidence in test_phase5.py."
+   "2026-12-05: 4 tests in tests/test_workspace_features_cluster.py (test_briefing_run_delivers_digest, test_briefing_second_run_reports_no_new_activity, test_briefing_include_subset_and_validation, test_briefing_other_account_404); tests/e2e/verify_workspace_tabs.py --only verify_scheduled_briefings (deliveries list, Run now, Briefing form with include checkboxes). Non-vacuous: 24/26 cluster tests fail on the stashed baseline (2 pin pre-existing 404 behaviour); the browser check fails with automations/ui.js stashed. Full isolated suite reconciled in quarters + integration files: 2,840 passed / 108 skipped / 3 failed (Q1 938/1/2, Q2 523/0/0, Q3 829/106/1, Q4 508/1/0, integration 42/0/0; the 3 failures are the known pre-existing split-run artifacts — test_api.py provider-key deletion tests, 54/54 standalone — and the known test_db_hot_paths_query_profile timing flake, 1/1 standalone; 2,840 + 3 = 2,843 = baseline 2,817 + 26 new tests; tests/manual/test_chat_manual.py excluded — a manual reproduction script that errors at collection identically standalone)."
   ],
   "commits": []
  },
@@ -13493,19 +13504,19 @@
   "feature_id": "SG-0732",
   "feature_name": "Collaboration: Share selected projects and artifacts with explicit access controls.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/artifacts_routes.py",
-   "mainfiles/backend/contracts.py",
-   "mainfiles/frontend/js/features/runs/runs.js",
-   "tests/test_phase1_runs_artifacts.py",
+   "mainfiles/backend/models.py",
+   "mainfiles/backend/api_routes/projects_routes.py",
+   "mainfiles/frontend/js/features/knowledge/projects.js",
+   "tests/test_workspace_features_cluster.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Artifact owners can create a 15-minute link to a specific saved revision. Users can export a project snapshot and publish a reviewed, expiring transcript from a conversation in their project. Live project membership and recipient-specific collaboration remain open.",
+  "decision": "Implemented 2026-12-05 (D-WF2-10/D-WF2-11/D-WF2-12/D-WF2-13): live project membership — ProjectMember (project_id, user_id, role viewer|editor, granted_by; PK (project_id, user_id)); the owner stays the single owner (membership grants access, never ownership; no re-owning, no admin role, revocation checked per request). Viewer = GET project/search/export; editor = viewer + PUT /projects/{id} restricted to name/instructions/default_model (any other field -> 403); all other writes stay owner-only. Members are added by username (unknown -> 404, owner/self -> 409, duplicate -> 409); GET /projects?shared=1 lists projects shared with the caller (role + shared_by owner username — an explicit grant, not a leak); a member may remove themselves (leave). RAG visibility is NOT widened for members (rag_visible_to unchanged). Signed links, snapshot export and transcript publish are unchanged. Fix found by the neighbour run: update_project now refreshes the project after taking the write lock, so the concurrent-revision 409 still fires (the membership pre-load had made the revision check read stale state).",
   "acceptance": "Collaboration: Share selected projects and artifacts with explicit access controls.",
   "tests": [
-   "2026-11-15: API checks verify signed-link expiry, revision pinning and deletion. Chromium verifies disclosure, link creation and keyboard focus."
+   "2026-12-05: 6 tests in tests/test_workspace_features_cluster.py (test_member_add_list_get, test_member_non_member_404, test_member_viewer_cannot_edit_editor_can_edit_name_only, test_member_add_errors, test_member_shared_list, test_member_revoke_and_leave); tests/e2e/verify_workspace_tabs.py --only verify_project_members (share by username, revoke, shared filter). The neighbour regression test_clarification.py::test_project_settings_revision_serializes_concurrent_edits failed in the combined run (batch-caused: the membership pre-load defeated the write lock) and passes standalone after the refresh fix, 27/27 with the cluster file in two repeat runs. Non-vacuous: 24/26 cluster tests fail on the stashed baseline (2 pin pre-existing 404 behaviour); the browser check fails with projects.js stashed. Full isolated suite reconciled in quarters + integration files: 2,840 passed / 108 skipped / 3 failed (Q1 938/1/2, Q2 523/0/0, Q3 829/106/1, Q4 508/1/0, integration 42/0/0; the 3 failures are the known pre-existing split-run artifacts — test_api.py provider-key deletion tests, 54/54 standalone — and the known test_db_hot_paths_query_profile timing flake, 1/1 standalone; 2,840 + 3 = 2,843 = baseline 2,817 + 26 new tests; tests/manual/test_chat_manual.py excluded — a manual reproduction script that errors at collection identically standalone)."
   ],
   "commits": []
  },
@@ -13513,16 +13524,19 @@
   "feature_id": "SG-0733",
   "feature_name": "Proactive suggestions: Suggest next steps or identify unfinished tasks without interrupting the user unnecessarily.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_app_smoke.py"
+   "mainfiles/backend/suggestions.py",
+   "mainfiles/backend/api_routes/suggestions_routes.py",
+   "mainfiles/frontend/js/features/home/home.js",
+   "tests/test_workspace_features_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Chat suggestions and several next-step empty states exist. Proactive cross-task suggestions remain open.",
+  "decision": "Implemented 2026-12-05 (D-WF2-14/D-WF2-15): proactive suggestions — GET /suggestions is a read-only computed view over the caller's own state only: workflow runs failed/paused/awaiting_input/interrupted (workflow_attention), eval tasks with approved=False (eval_awaiting_approval — the suggestion points at the approve gate, it never approves), tasks todo/in_progress/in_review/blocked (task_open); cap 10, kinds ordered workflow > eval > task, most-recent-first within a kind; no model call, no new writes. Home gains a 'Suggested next steps' section (after 'Continue where you left off', before 'Suggested starts') with client-side dismissal (localStorage; a status change changes the item id so it re-surfaces). No server-side dismissal table.",
   "acceptance": "Proactive suggestions: Suggest next steps or identify unfinished tasks without interrupting the user unnecessarily.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: 5 tests in tests/test_workspace_features_cluster.py (test_suggestions_workflow_attention, test_suggestions_open_task, test_suggestions_eval_awaiting_approval, test_suggestions_other_account_isolation, test_suggestions_order_and_empty); tests/e2e/verify_workspace_tabs.py --only verify_proactive_suggestions (order, dismiss + localStorage, Open does not crash). Non-vacuous: 24/26 cluster tests fail on the stashed baseline (2 pin pre-existing 404 behaviour); the browser check fails with home.js stashed. Full isolated suite reconciled in quarters + integration files: 2,840 passed / 108 skipped / 3 failed (Q1 938/1/2, Q2 523/0/0, Q3 829/106/1, Q4 508/1/0, integration 42/0/0; the 3 failures are the known pre-existing split-run artifacts — test_api.py provider-key deletion tests, 54/54 standalone — and the known test_db_hot_paths_query_profile timing flake, 1/1 standalone; 2,840 + 3 = 2,843 = baseline 2,817 + 26 new tests; tests/manual/test_chat_manual.py excluded — a manual reproduction script that errors at collection identically standalone)."
   ],
   "commits": []
  }
