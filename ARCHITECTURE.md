@@ -33,7 +33,7 @@
 - Web search augmentation (DuckDuckGo out of the box, Tavily/Brave optional)
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
-- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging
+- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours) — test-time only, no production output gate
 - Paper / Ink theme system (light / dark / system) — monochrome design tokens
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
@@ -737,7 +737,7 @@ Processing pipeline (implemented in `api_routes/chat_stream_routes.py`; in order
 2. **Web search** (optional) — live results injected as a system message
 3. **Chat resolution** — find existing or create new `Chat` record
 4. **File context** — RAG retrieval over attached files, folded into the latest user message
-5. **Response Intelligence** — intent/style analysis → system-prompt guidance; user's stored preferences override detected style
+5. **Response Intelligence** — intent/style analysis → system-prompt guidance (including the output-quality behaviours: assumption checks, error detection/reconsideration, debugging diagnosis-first, behaviour-preserving refactoring, minimal edits, implementation summaries, preservation, separated explanation/code, verified-vs-inference, and content-driven layout selection — comparison requests get a comparison-table structure); user's stored preferences override detected style. A fixture-only output eval harness (`response_intelligence/output_eval.py`) pins these behaviours with good/degraded fixture replies; it runs in tests only and never gates a live reply
 6. **Clarification gate** — ambiguous short requests short-circuit into a `clarification_request` event with interpretation options (no provider call)
 7. **Cross-session memory** — relevant past-chat summaries injected as context
 8. **Safe context truncation** — token budgeting before provider routing

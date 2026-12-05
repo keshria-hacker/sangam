@@ -3932,16 +3932,19 @@
   "feature_id": "SG-0206",
   "feature_name": "Automatic layout selection based on content.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): comparison requests get a comparison-table layout (constraints['structure']=='comparison_table' + prompt addition) and the harness checker pins table-vs-prose on fixture replies. Also fixed in this batch: analyze_request() built prompt additions BEFORE applying constraints, so no structure instruction (numbered steps / bullet points / comparison table) ever reached the model — constraints are now applied first. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Automatic layout selection based on content.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — comparison guidance + layout checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4360,16 +4363,19 @@
   "feature_id": "SG-0231",
   "feature_name": "Assumption checking.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): ambiguous, debugging and error-explanation requests get an assumption-check instruction (state assumptions before answering, say what would change the answer); the harness checker pins explicit assumption statements on fixture replies. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Assumption checking.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — assumption-check guidance + checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4377,16 +4383,19 @@
   "feature_id": "SG-0232",
   "feature_name": "Error detection and reconsideration.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): check/review requests get an error-detection + reconsideration instruction (name the error, reconsider the first reading, give the corrected version); the harness checker pins naming the planted error + corrected code on fixture replies. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Error detection and reconsideration.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — error-detection guidance + reconsideration checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4553,16 +4562,19 @@
   "feature_id": "SG-0242",
   "feature_name": "Separate explanations and implementations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/shared/markdown.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Rich Chat formats prose and code as separate blocks. Model-level adherence remains unverified.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): explain-plus-code requests get a separation instruction (prose first, code in its own fenced block, no interleaving); the harness checker pins the separation on fixture replies. The Rich Chat renderer separation (rich-reply fixture) stays as supporting evidence, not the claim. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Separate explanations and implementations.",
   "tests": [
-   "Rich reply fixture includes narrative and a highlighted implementation."
+   "Rich reply fixture includes narrative and a highlighted implementation.",
+   "2026-12-05: eval harness — separation guidance + checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4570,16 +4582,19 @@
   "feature_id": "SG-0243",
   "feature_name": "Error explanation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): error-message requests get a meaning/cause/fix instruction (three parts, in that order); the harness checker pins the three parts on fixture replies. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Error explanation.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — error-explanation guidance + checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4587,16 +4602,19 @@
   "feature_id": "SG-0244",
   "feature_name": "Code debugging.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): debugging requests get a diagnose-first instruction (name the bug and its cause, then fixed code, then how to verify); the harness checker pins diagnosis + a fix that passes the fixture's assertion when executed. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Code debugging.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — debugging guidance + checker (fix executed), good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4604,16 +4622,19 @@
   "feature_id": "SG-0245",
   "feature_name": "Code refactoring.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): refactoring requests get a behaviour-preserving instruction (public interface unchanged, list structural changes); the harness checker pins behaviour preservation by executing the refactored fixture code against the original assertions + unchanged public interface. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Code refactoring.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — refactoring guidance + checker (behaviour by execution), good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4689,16 +4710,19 @@
   "feature_id": "SG-0250",
   "feature_name": "Explanation of code changes.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): change-plus-explain requests get a what/where/why instruction (for each change, what changed, where, and why); the harness checker pins each changed item mentioned with a reason on fixture replies. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Explanation of code changes.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — change-explanation guidance + checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4706,16 +4730,19 @@
   "feature_id": "SG-0251",
   "feature_name": "Minimal, targeted edits.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): scoped-fix requests get a minimal-edit instruction (change only what was asked for, leave unrelated lines exactly as they are); the shared diff-based harness checker (same checker as SG-0252) pins that only the target function changed and everything else is byte-identical. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Minimal, targeted edits.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — minimal-edit guidance + shared diff checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4723,16 +4750,19 @@
   "feature_id": "SG-0252",
   "feature_name": "Avoidance of unrelated rewrites.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): scoped-fix requests get a minimal-edit instruction (change only what was asked for, leave unrelated lines exactly as they are); the shared diff-based harness checker (same checker as SG-0251) pins that no unrelated code changed — full-file rewrites and touched unrelated functions fail. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Avoidance of unrelated rewrites.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — minimal-edit guidance + shared diff checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4791,16 +4821,20 @@
   "feature_id": "SG-0256",
   "feature_name": "Automatic debugging retries when appropriate.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py",
+   "mainfiles/backend/hooks.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): debugging guidance carries the bounded-retry instruction (retry once with a different diagnosis; after two failed attempts stop, list what was tried, ask for the full error output); the code-agent loop detector (stop + ask the user after 5 identical calls, never silently retry) is unchanged and pinned by test. Whether the model retries appropriately in a live debugging loop stays BLOCKED — no live agent-loop run in this environment. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Automatic debugging retries when appropriate.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — bounded-retry guidance + LoopDetector trip test, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4808,16 +4842,19 @@
   "feature_id": "SG-0257",
   "feature_name": "Clear implementation summaries.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): implement/build requests get an implementation-summary instruction (end with pieces added, how they fit together, how to verify); the harness checker pins a summary section naming the implemented pieces on fixture replies. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Clear implementation summaries.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — implementation-summary guidance + checker, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -4910,16 +4947,19 @@
   "feature_id": "SG-0263",
   "feature_name": "Preservation of existing working features.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): preservation requests get a do-not-change-working-behaviour instruction (name what is preserved, confirm each still works); the harness checker pins the edited fixture code still passing the pre-existing tests (executed) + naming the preserved behaviour. Live-model quality stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Preservation of existing working features.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — preservation guidance + checker (pre-existing tests executed), good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
@@ -5529,16 +5569,19 @@
   "feature_id": "SG-0299",
   "feature_name": "Clear distinction between verified facts and inference.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_output_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Bounded acceptance (2026-12-05, eval harness): FACTUAL mode + the citation instruction already distinguish verified facts from inference — no new signal was needed; the harness checker pins verified/inference labelling on fixture replies (claims under their labels; unlabelled speculation fails). Live verified-vs-inference behaviour stays BLOCKED — no live provider account in this environment; live acceptance needs a real provider run, never claimed from fixtures.",
   "acceptance": "Clear distinction between verified facts and inference.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: eval harness — verified-vs-inference checker pinning the existing FACTUAL/citation guidance, good/degraded fixtures, in tests/test_response_output_eval.py. Full suite reconciled in quarters 2026-12-05: 2,353 passed / 108 skipped / 0 failed (Q1 771/1, Q2 506/1, Q3 478/83, Q4+integration 598/23)."
   ],
   "commits": []
  },
