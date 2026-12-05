@@ -197,7 +197,7 @@
   "feature_id": "SG-0010",
   "feature_name": "Confirm closing tabs with unsaved work or running actions.",
   "priority": "P0",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up",
    "docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up",
@@ -206,10 +206,13 @@
    "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
    "mainfiles/frontend/js/features/chat/message_view.js",
    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
+   "tests/test_ui_polish2_cluster.py",
+   "mainfiles/frontend/js/features/knowledge/knowledge.js",
+   "mainfiles/frontend/js/features/teams/teams.js"
   ],
   "dependencies": [],
-  "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA, Security forms and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. A Media tab now warns while its job runs after submit, and workflow runs warn while their run request is in flight. 2026-12-05 P0 cluster A: the Media Studio pipeline now also warns after submit — its tab keeps data-workspace-pending-action until the pipeline job reaches a terminal state (awaiting-approval stays pending; confirming the close never cancels the job). Still open: owner-scoping for debate jobs and Ollama pulls (backend change), and frontend callers for Knowledge crawls, Engineering chain runs and Teams debates (no UI exists to warn from).",
+  "decision": "Tab close checks drafts, client jobs and submitted server requests within the closing workspace, including Chat saves, Projects, Notebooks, Dev & QA, Security forms and supported memory actions. The confirmation distinguishes stopped actions from submitted requests that may continue. A Media tab now warns while its job runs after submit, and workflow runs warn while their run request is in flight. 2026-12-05 P0 cluster A: the Media Studio pipeline now also warns after submit — its tab keeps data-workspace-pending-action until the pipeline job reaches a terminal state (awaiting-approval stays pending; confirming the close never cancels the job). 2026-12-05 UI-polish batch (D-UIP2-1): closed. Debate jobs and Ollama pulls are owner-scoped server-side (user_id recorded at creation; other accounts get 404 on job/report/pull GET; pull dedup is per-owner) — tests/test_ui_polish2_cluster.py 4 passed, non-vacuous on stashed baseline (3 failed / 1 passed). Frontend callers now exist for Knowledge crawls (approval-gated form, POST /knowledge/crawl, pending marker + jobs.js job) and Teams debates (personas from /skills/personas, POST /teams/debate/run, polling, pending marker + jobs.js job), and the Engineering advance close warning is proven by browser check (pending marker + per-card status line in engineering.js). No live-model slice: debate execution needs a live provider; checks use routed fixtures.",
   "acceptance": "Confirm closing tabs with unsaved work or running actions.",
   "tests": [
    "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed",
@@ -228,7 +231,8 @@
    "2026-11-29: A Projects tab warns before closing with a file, title or snapshot draft, and changing projects requires discarding that project's staged inputs.",
    "2026-12-03: Chromium verified a Media tab warns while its job runs after submit, keeps the tab on cancel, and closes once the job finishes; and a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes. Backend checks proved a media job survives after submit and is readable only by its owner (404 for another account), a workflow run completes and persists after submit, and the Teams debate stop control ends a running debate with a partial transcript and no synthesis.",
    "2026-12-05: Chromium verified closing a Studio tab warns while its pipeline job runs after submit, keeps the tab on cancel, and closes once the job finishes (verify_studio_pipeline_job_close)",
-   "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
+   "2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)",
+   "2026-12-05: tests/test_ui_polish2_cluster.py 4 passed (test_debate_job_owner_scoped, test_debate_unknown_job_404, test_ollama_pull_owner_scoped, test_ollama_pull_dedup_per_owner; non-vacuous 3 failed / 1 passed on stashed baseline) + verify_engineering_advance_close, verify_knowledge_crawl_close, verify_teams_debate_close in tests/e2e/verify_workspace_tabs.py (all exit 0, each non-vacuous on stashed feature file)"
   ],
   "commits": []
  },
@@ -3179,16 +3183,19 @@
   "feature_id": "SG-0161",
   "feature_name": "Include a UI usability audit to prevent confusing navigation and duplicated actions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "docs/planning/UI_USABILITY_AUDIT_2026-12-05.md",
+   "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Current Chromium checks cover common widths and usability paths. An automated image comparison baseline is open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-2): closed. Recorded usability audit docs/planning/UI_USABILITY_AUDIT_2026-12-05.md: all 23 registered nav destinations enumerated and confirmed opening (verify_all_registered_tabs_open), no duplicated nav destinations (verify_no_duplicate_nav_destinations), duplicated-actions survey with one fix (Save aria-label renamed 'Save as Markdown file' to disambiguate from 'Save as document') and the rest accepted with reasons. Automated image-comparison baseline: verify_app_smoke.py --visual-only 9/9 PASS at 0.00% after a reviewed regeneration (light-desktop 1.02% diff was pre-existing D-UI-11 accent drift, proven 1.03% without this batch's files).",
   "acceptance": "Include a UI usability audit to prevent confusing navigation and duplicated actions.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "Evidence in verify_workspace_tabs.py.",
+   "2026-12-05: docs/planning/UI_USABILITY_AUDIT_2026-12-05.md; verify_all_registered_tabs_open + verify_no_duplicate_nav_destinations fresh PASS; tests/e2e/verify_app_smoke.py --visual-only 9/9 PASS at 0.00% after reviewed baseline regeneration (test-results/dec05-uip2-visual2.log)"
   ],
   "commits": []
  },
@@ -4428,16 +4435,20 @@
   "feature_id": "SG-0233",
   "feature_name": "Concise visible progress updates.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/shared/runlog.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/features/code-agent/code-agent.js",
+   "mainfiles/frontend/js/features/work/engineering.js",
+   "docs/planning/UI_USABILITY_AUDIT_2026-12-05.md"
   ],
   "dependencies": [],
-  "decision": "Chat and agent workflows display visible phases and live run updates. Consistent progress across all tools remains open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-3): closed. Progress audit table over 12 surfaces in docs/planning/UI_USABILITY_AUDIT_2026-12-05.md; gaps fixed: Code Agent concise phase line (data-ca-phase role=status, per-SSE-step) and Engineering advance visible status line (per-card role=status 'Advancing to {stage}...' while the advance POST runs); all other surfaces cited with existing concise progress. Verified by verify_code_agent_phase_line and verify_engineering_advance_close (both non-vacuous on stashed code-agent.js/engineering.js).",
   "acceptance": "Concise visible progress updates.",
   "tests": [
-   "Workspace fixtures exercise completed, interrupted and failed agent streams."
+   "Workspace fixtures exercise completed, interrupted and failed agent streams.",
+   "2026-12-05: verify_code_agent_phase_line + verify_engineering_advance_close in tests/e2e/verify_workspace_tabs.py (exit 0, non-vacuous on stashed code-agent.js/engineering.js); progress audit table in docs/planning/UI_USABILITY_AUDIT_2026-12-05.md"
   ],
   "commits": []
  },
@@ -4840,16 +4851,18 @@
   "feature_id": "SG-0255",
   "feature_name": "Inspection of terminal output and error logs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/code-agent/code-agent.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/frontend/js/shared/terminal.js"
   ],
   "dependencies": [],
-  "decision": "Code surfaces execution logs and errors. A full terminal viewer remains open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-4): closed. Full terminal viewer in mainfiles/frontend/js/shared/terminal.js (createTerminalViewer): scrollable log region, per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; wired into Code Agent as .ca-terminal fed by tool_result/error steps. Verified by verify_code_terminal_viewer (non-vacuous: fails with code-agent.js stashed and with terminal.js moved aside).",
   "acceptance": "Inspection of terminal output and error logs.",
   "tests": [
-   "Smoke opens Code and verifies editor persistence."
+   "Smoke opens Code and verifies editor persistence.",
+   "2026-12-05: verify_code_terminal_viewer in tests/e2e/verify_workspace_tabs.py (exit 0, non-vacuous: fails with code-agent.js stashed and with terminal.js moved aside); mainfiles/frontend/js/shared/terminal.js"
   ],
   "commits": []
  },
@@ -4898,16 +4911,18 @@
   "feature_id": "SG-0258",
   "feature_name": "Commands separated from code.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "docs/planning/UI_USABILITY_AUDIT_2026-12-05.md"
   ],
   "dependencies": [],
-  "decision": "Output, tools and code occupy separate regions in tested views. Consistent transitions and action parity remain open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-5): closed. Separation audit table (Chat / Code Agent / Runs centre / Research) in docs/planning/UI_USABILITY_AUDIT_2026-12-05.md; task input, run log and terminal are distinct regions in the Code tab and code/tool-call/prose are distinct elements in chat messages. Verified by verify_command_code_separation.",
   "acceptance": "Commands separated from code.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "Evidence in verify_workspace_tabs.py.",
+   "2026-12-05: verify_command_code_separation in tests/e2e/verify_workspace_tabs.py (exit 0); separation audit table in docs/planning/UI_USABILITY_AUDIT_2026-12-05.md"
   ],
   "commits": []
  },
@@ -4915,16 +4930,18 @@
   "feature_id": "SG-0259",
   "feature_name": "Clean terminal-output formatting.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/shared/terminal.js"
   ],
   "dependencies": [],
-  "decision": "Output, tools and code occupy separate regions in tested views. Consistent transitions and action parity remain open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-5): closed. Formatting acceptance proven by verify_code_terminal_viewer: long lines wrap with no horizontal overflow, ANSI/control characters stripped and never rendered as markup, error lines visually distinct (.term-err), output scrollable.",
   "acceptance": "Clean terminal-output formatting.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "Evidence in verify_workspace_tabs.py.",
+   "2026-12-05: verify_code_terminal_viewer in tests/e2e/verify_workspace_tabs.py (exit 0): long lines wrap, no horizontal overflow, ANSI/control stripped, error lines distinct, output scrollable"
   ],
   "commits": []
  },
@@ -6944,16 +6961,18 @@
   "feature_id": "SG-0372",
   "feature_name": "Thumbs-up feedback.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/test_api.py"
+   "tests/test_api.py",
+   "tests/test_message_feedback.py"
   ],
   "dependencies": [],
-  "decision": "Thumbs-up controls and persistence exist. Dedicated UI acceptance remains open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-6): closed. Dedicated thumbs-up UI acceptance is the existing verify_chat_feedback_matrix: click up on six persisted response types posts {\"value\": \"up\"}, renders active with aria-pressed, toggles off, and saved feedback \"up\" renders active on load. Backend persistence proven by tests/test_message_feedback.py.",
   "acceptance": "Thumbs-up feedback.",
   "tests": [
-   "Evidence in test_api.py. Partial local coverage."
+   "Evidence in test_api.py. Partial local coverage.",
+   "2026-12-05: verify_chat_feedback_matrix in tests/e2e/verify_workspace_tabs.py (exit 0): thumbs-up click/toggle-off/saved-renders-active across six persisted response types; tests/test_message_feedback.py for backend persistence"
   ],
   "commits": []
  },
@@ -6961,16 +6980,18 @@
   "feature_id": "SG-0373",
   "feature_name": "Thumbs-down feedback.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/test_api.py"
+   "tests/test_api.py",
+   "tests/test_message_feedback.py"
   ],
   "dependencies": [],
-  "decision": "Thumbs-down controls and persistence exist. Dedicated UI acceptance remains open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-6): closed. New verify_feedback_thumbs_down: click down posts {\"value\": \"down\"}, renders active with aria-pressed, toggles off, and saved feedback \"down\" renders active on load; non-vacuous (fails when the feedback POST is forced to 'up'). Backend persistence proven by tests/test_message_feedback.py.",
   "acceptance": "Thumbs-down feedback.",
   "tests": [
-   "Evidence in test_api.py. Partial local coverage."
+   "Evidence in test_api.py. Partial local coverage.",
+   "2026-12-05: verify_feedback_thumbs_down in tests/e2e/verify_workspace_tabs.py (exit 0, non-vacuous on a forced-value mutation); tests/test_message_feedback.py for backend persistence"
   ],
   "commits": []
  },
@@ -7125,16 +7146,18 @@
   "feature_id": "SG-0382",
   "feature_name": "Clear feedback and action states.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/frontend/js/features/work/engineering.js"
   ],
   "dependencies": [],
-  "decision": "Copy, errors and progress have status feedback. Full feedback-state acceptance remains open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-7): closed. Full feedback-state acceptance in verify_feedback_states_matrix: copy success -> 'Message copied' success toast; copy failure -> error toast; feedback click -> 'Thanks!' toast; failed action -> error toast + inline error (Engineering advance failure); in-progress -> visible role=status + disabled controls; toast dismiss removes the toast; success/error/info toasts are visually distinct types. Non-vacuous (fails on a copy-toast mutation and with engineering.js stashed).",
   "acceptance": "Clear feedback and action states.",
   "tests": [
-   "Evidence in verify_app_smoke.py. Partial local coverage."
+   "Evidence in verify_app_smoke.py. Partial local coverage.",
+   "2026-12-05: verify_feedback_states_matrix in tests/e2e/verify_workspace_tabs.py (exit 0, non-vacuous on copy-toast mutation and engineering.js stash)"
   ],
   "commits": []
  },
@@ -7177,16 +7200,17 @@
   "feature_id": "SG-0385",
   "feature_name": "Consistent actions across supported response types.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Output, tools and code occupy separate regions in tested views. Consistent transitions and action parity remain open.",
+  "decision": "2026-12-05 UI-polish batch (D-UIP2-5): closed. Action parity proven by verify_response_action_parity: the same core actions (Copy message, thumbs up/down) render on every persisted response type (plain, doc artifact, code, citation, tool-call, media) plus type-specific actions where supported (Copy code on code blocks; Retry on failed retryable tool calls; Open/Save on artifacts). Non-vacuous (fails when retryable is forced false).",
   "acceptance": "Consistent actions across supported response types.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "Evidence in verify_workspace_tabs.py.",
+   "2026-12-05: verify_response_action_parity in tests/e2e/verify_workspace_tabs.py (exit 0, non-vacuous on retryable mutation)"
   ],
   "commits": []
  },

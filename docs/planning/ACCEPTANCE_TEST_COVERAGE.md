@@ -21,19 +21,19 @@ this file and `ACCEPTANCE_TEST_COVERAGE.json` are current.
 
 ## Counts (Implemented rows only)
 
-- Implemented rows: 641.
-- With an acceptance test: 624.
-- With an interaction state named: 212.
-- With an error state named: 189.
-- With both states named: 108.
-- With neither state named: 348 — listed below.
-- Without an error state named: 452.
+- Implemented rows: 651.
+- With an acceptance test: 634.
+- With an interaction state named: 218.
+- With an error state named: 194.
+- With both states named: 112.
+- With neither state named: 351 — listed below.
+- Without an error state named: 457.
 
 ## Status
 
 SG-0134 stays Partially implemented: the mapping is defined and counted,
-but 348 Implemented rows name neither an interaction nor an error state in
-their recorded tests, and 452 name no error state. Closing the remainder
+but 351 Implemented rows name neither an interaction nor an error state in
+their recorded tests, and 457 name no error state. Closing the remainder
 is programme-scale work for later theme batches (add the test, or record
 the existing check by name in the row's tests field).
 
@@ -57,7 +57,7 @@ the existing check by name in the row's tests field).
 - SG-0585
 - SG-0596
 
-## Implemented rows with neither state named (348)
+## Implemented rows with neither state named (351)
 
 - SG-0019
 - SG-0020
@@ -139,6 +139,7 @@ the existing check by name in the row's tests field).
 - SG-0241
 - SG-0247
 - SG-0253
+- SG-0258
 - SG-0261
 - SG-0266
 - SG-0267
@@ -196,11 +197,13 @@ the existing check by name in the row's tests field).
 - SG-0368
 - SG-0370
 - SG-0371
+- SG-0373
 - SG-0374
 - SG-0375
 - SG-0377
 - SG-0380
 - SG-0381
+- SG-0382
 - SG-0383
 - SG-0386
 - SG-0387
@@ -408,7 +411,7 @@ the existing check by name in the row's tests field).
 - SG-0723
 - SG-0731
 
-## Implemented rows with no error state named (452)
+## Implemented rows with no error state named (457)
 
 Full list is in `ACCEPTANCE_TEST_COVERAGE.json` (rows with
 `error_state: false` and `observed_status: Implemented`).

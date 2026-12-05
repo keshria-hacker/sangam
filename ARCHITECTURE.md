@@ -146,7 +146,7 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 10 modules (http, markdown, settings_store, i18n, …)
+│   │   │   ├── shared/         # 11 modules (http, markdown, settings_store, i18n, terminal, …)
 │   │   │   └── features/       # 26 feature modules (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
@@ -323,6 +323,7 @@ feature owns its own DOM, state, and logic. 50 modules total (verified by
 | `settings_schema.js` | Typed settings schema (14 categories, 30+ settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
+| `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
 | `focus_trap.js` | Focus trap utility for modals (a11y) |
 | `i18n.js` | `t()` + `setLang()` — English + Hindi UI strings |
 
@@ -1526,7 +1527,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/models/benchmark` | Yes | Timed generation via provider stream; local-only unless allow_remote=true (Batch 7) |
 | GET | `/api/models/benchmarks` | Yes | Stored benchmark results, newest first (Batch 7) |
 | POST | `/api/models/ollama/pull` | Yes | Start an Ollama pull (202 + poll id) (Batch 7) |
-| GET | `/api/models/ollama/pulls/{pull_id}` | Yes | Poll an Ollama pull (Batch 7) |
+| GET | `/api/models/ollama/pulls/{pull_id}` | Yes | Poll an Ollama pull (Batch 7); owner-scoped — 404 for other accounts, active-pull dedup is per-owner (2026-12-05) |
 | DELETE | `/api/models/ollama/{model}` | Yes | Delete an Ollama model (Batch 7) |
 | POST | `/api/quality/lint` | Yes | Offline deterministic grammar/spell/repetition lint, candidate issues only (Batch 7) |
 | GET | `/api/quality/adhd-style` | Yes | Prompt-level ADHD style block; wired into chat behind adhdFriendly (Deep-read Wave-1) |
@@ -1602,10 +1603,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/personas/validate` | Yes | Roster validation report (Deep-read Wave-2) |
 | POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode; splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria |
 | POST | `/api/teams/debate/scenarios` | Yes | Scenario branches: same debate under 1-3 injected variables, stated as assumptions (Batch 13) |
-| GET | `/api/teams/debate/jobs/{job_id}/report` | Yes | Closing report for a finished debate: position ledger, quoted disagreements, what would change it (Batch 13) |
+| GET | `/api/teams/debate/jobs/{job_id}/report` | Yes | Closing report for a finished debate: position ledger, quoted disagreements, what would change it (Batch 13); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/estimate` | Yes | Debate cost estimate before start (Deep-read Wave-2) |
 | POST | `/api/teams/debate/run` | Yes | Start a capped debate job (202 + poll id) (Deep-read Wave-2) |
-| GET | `/api/teams/debate/jobs/{job_id}` | Yes | Debate job status/result (Deep-read Wave-2) |
+| GET | `/api/teams/debate/jobs/{job_id}` | Yes | Debate job status/result (Deep-read Wave-2); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/jobs/{job_id}/stop` | Yes | Hard-stop a running debate job (Deep-read Wave-2) |
 | GET | `/api/teams/hive/agents` | Yes | Hive agent registry (Deep-read Wave-2) |
 | POST | `/api/teams/hive/agents` | Yes | Create a hive agent (Deep-read Wave-2) |
