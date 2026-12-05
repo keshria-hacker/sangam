@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
+from ..goal_models import TASK_STATUSES, Task, _new_id as _new_task_id_base, task_out
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectMember,
     ProjectPlanItem, ProjectSavedReply, UploadedFile, User,
@@ -52,6 +53,16 @@ class ProjectMemberIn(BaseModel):
 
     username: str = Field(min_length=1, max_length=64)
     role: str = Field(default="viewer", max_length=16)
+
+
+class ProjectTaskIn(BaseModel):
+    """SG-0093 (D-WS2-6): a task scoped to a project, on the existing
+    Task model (goal_id stays null — the project endpoints never set it)."""
+
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    status: str = "todo"
+    priority: str = Field(default="medium", max_length=16)
 
 
 # SG-0732 (D-WF2-11): the fields an editor member may change via
@@ -681,6 +692,47 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db), user=
     }, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/projects/{project_id}/tasks")
+async def list_project_tasks(project_id: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """SG-0093 (D-WS2-6): the project's tasks, oldest first.
+
+    Readable by the owner and by members (via _readable_project — the
+    task rows belong to the project owner, so the member reads the
+    owner's tasks for this project, never another account's). Anyone
+    else gets the same 404 as a missing project.
+    """
+    project, role = await _readable_project(db, project_id, user.id)
+    rows = (await db.execute(select(Task).where(
+        Task.project_id == project.id, Task.user_id == project.user_id,
+    ).order_by(Task.created_at, Task.id))).scalars().all()
+    return {"project_id": project.id, "role": role, "tasks": [task_out(r) for r in rows]}
+
+
+@router.post("/projects/{project_id}/tasks", status_code=201)
+async def create_project_task(project_id: str, payload: ProjectTaskIn,
+                              db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """SG-0093 (D-WS2-6): create a task scoped to a project.
+
+    Owner-only via _owned_project (members and other accounts get the
+    non-owner 404, the same answer every owner-only project endpoint
+    gives). The task's user_id is the project owner, so the existing
+    PATCH /tasks/{id} owner check already blocks members from changing
+    it (SG-0732 "all other writes owner-only"). No DELETE endpoint:
+    ``cancelled`` is the lifecycle's end state.
+    """
+    project = await _owned_project(db, project_id, user.id)
+    if payload.status not in TASK_STATUSES:
+        raise HTTPException(status_code=422, detail=f"Unknown task status: {payload.status}")
+    row = Task(id=_new_task_id_base("task"), user_id=user.id, project_id=project.id,
+               title=payload.title.strip(), description=payload.description or "",
+               status=payload.status, priority=payload.priority or "medium")
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return task_out(row)
+
+
 @router.get("/projects/{project_id}/search")
 async def search_project(
     project_id: str,
@@ -895,6 +947,11 @@ async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
     await db.execute(update(Chat).where(Chat.project_id == project.id).values(
         owner_id=user.id, project_id=None, updated_at=Chat.updated_at,
     ))
+    # SG-0093 (D-WS2-6): project tasks survive the project as unscoped
+    # tasks (same transaction) — the task is the owner's work; only the
+    # project link is context. No new stale pointer: project_id is
+    # nulled, never left dangling.
+    await db.execute(update(Task).where(Task.project_id == project.id).values(project_id=None))
     await db.delete(project)
     await db.commit()
 

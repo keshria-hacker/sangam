@@ -100,6 +100,14 @@ export function renderRunsTab(bodyEl) {
         <label>Search run title
           <input type="search" name="query" class="provider-key-input" maxlength="150">
         </label>
+        <label>Task type
+          <select name="kind" class="provider-key-input" aria-label="Filter run history by task type">
+            <option value="">All task types</option>
+            <option value="agent">Agent</option>
+            <option value="code-agent">Code agent</option>
+            <option value="team">Team</option>
+          </select>
+        </label>
         <button type="submit" class="btn-secondary">Search runs</button>
         <button type="reset" class="btn-secondary">Clear search</button>
       </form>
@@ -123,7 +131,7 @@ export function renderRunsTab(bodyEl) {
       </div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
-  const history = { query: '', offset: 0, controller: null, detailController: new AbortController() };
+  const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };
   historyViews.set(bodyEl, history);
   const historyRetry = bodyEl.querySelector('[data-history-retry]');
   historyRetry.addEventListener('click', () => {
@@ -133,11 +141,15 @@ export function renderRunsTab(bodyEl) {
   filter.addEventListener('submit', (event) => {
     event.preventDefault();
     history.query = filter.elements.query.value.trim();
+    // SG-0092 (D-WS2-4): filter history by task type, composing with
+    // the title search — both travel as query params to GET /runs.
+    history.kind = filter.elements.kind.value;
     history.offset = 0;
     void loadHistory(bodyEl);
   });
   filter.addEventListener('reset', () => {
     history.query = '';
+    history.kind = '';
     history.offset = 0;
     void loadHistory(bodyEl);
   });
@@ -519,10 +531,11 @@ async function loadHistory(bodyEl, trigger) {
   state.controller?.abort();
   state.controller = new AbortController();
   const { signal } = state.controller;
-  const { query, offset } = state;
+  const { query, offset, kind } = state;
   const params = new URLSearchParams({ limit: '50' });
   if (offset) params.set('offset', String(offset));
   if (query) params.set('q', query);
+  if (kind) params.set('kind', kind);
   results.setAttribute('aria-busy', 'true');
   status.classList.remove('sr-only');
   status.textContent = 'Loading run history…';

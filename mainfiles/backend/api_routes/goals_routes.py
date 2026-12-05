@@ -10,7 +10,7 @@ this module + goal_models.py are the endpoints + data model).
   PATCH  /goals/{id}                   title/description/status
   POST   /goals/{id}/tasks             create task under a goal
   GET    /goals/{id}/tasks             tasks of a goal
-  GET    /tasks                        open tasks (or all with ?open=false)
+  GET    /tasks                        open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope)
   GET    /tasks/{id}                   one task
   PATCH  /tasks/{id}                   status/priority/work_ref/assignee
 
@@ -216,16 +216,19 @@ async def list_goal_tasks(
 
 @router.get("/tasks")
 async def list_tasks(
-    goal_id: str | None = None, open_only: bool = True,
+    goal_id: str | None = None, project_id: str | None = None,
+    open_only: bool = True,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     if open_only:
-        rows = await open_tasks(db, user.id, goal_id=goal_id)
+        rows = await open_tasks(db, user.id, goal_id=goal_id, project_id=project_id)
     else:
         stmt = select(Task).where(Task.user_id == user.id).order_by(
             desc(Task.created_at), desc(Task.id))
         if goal_id is not None:
             stmt = stmt.where(Task.goal_id == goal_id)
+        if project_id is not None:
+            stmt = stmt.where(Task.project_id == project_id)
         rows = (await db.execute(stmt)).scalars().all()
     return {"tasks": [task_out(r) for r in rows]}
 

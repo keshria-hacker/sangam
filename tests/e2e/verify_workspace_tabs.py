@@ -12397,6 +12397,342 @@ def verify_proactive_suggestions(page, url):
         page.unroute('**/api/**', route_home)
 
 
+def verify_code_file_tree(page, url):
+    # D-WS2-2 (SG-0088): the Code workspace shows a unified file tree —
+    # the caller's uploads and code artifacts in one place, searchable,
+    # with an upload preview on click. Owner-scoping of the sources is
+    # proven by tests/test_workspace_completeness_cluster.py.
+    files = [{'id': 'file-1', 'filename': 'helper.py'},
+             {'id': 'file-2', 'filename': 'notes.md'}]
+    artifacts = [{'id': 'art-1', 'title': 'util.py', 'type': 'code'}]
+    calls = []
+
+    def route_code_files(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        calls.append(raw)
+        if path == '/files':
+            q = re.search(r'(?:^|&)q=([^&]*)', query)
+            rows = list(files)
+            if q:
+                needle = q.group(1).lower()
+                rows = [f for f in rows if needle in f['filename'].lower()]
+            route.fulfill(json={'files': rows, 'has_more': False})
+        elif path == '/files/file-1/preview':
+            route.fulfill(json={'file_id': 'file-1', 'filename': 'helper.py',
+                                'preview': 'def helper():\n    pass\n'})
+        elif path == '/artifacts':
+            route.fulfill(json={'artifacts': list(artifacts), 'pagination': {'total': 1}})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_code_files)
+    try:
+        _open_code_tab(page, url)
+        tree = page.locator('.ca-files')
+        expect(tree.get_by_role('heading', name='Uploads (2)')).to_be_visible()
+        expect(tree.get_by_role('heading', name='Code artifacts (1)')).to_be_visible()
+        expect(tree.get_by_role('button', name='helper.py')).to_be_visible()
+        expect(tree.get_by_role('button', name='notes.md')).to_be_visible()
+        expect(tree.get_by_role('button', name='util.py')).to_be_visible()
+        print('PASS: the Code workspace file tree lists uploads and code artifacts together')
+        # Search narrows the tree (uploads re-queried with ?q=).
+        tree.locator('#caFileSearch').fill('helper')
+        expect(tree.get_by_role('heading', name='Uploads (1)')).to_be_visible()
+        expect(tree.get_by_role('button', name='notes.md')).to_have_count(0)
+        assert any('q=helper' in call for call in calls), calls
+        tree.locator('#caFileSearch').fill('')
+        expect(tree.get_by_role('heading', name='Uploads (2)')).to_be_visible()
+        print('PASS: filtering the file tree narrows uploads and restores them')
+        # Clicking an upload shows its preview inline.
+        tree.get_by_role('button', name='helper.py').click()
+        preview = tree.locator('#caFilePreview')
+        expect(preview).to_contain_text('def helper():')
+        print('PASS: clicking an upload in the file tree shows its preview')
+        # Refresh re-loads the tree from the same endpoints.
+        before = len(calls)
+        tree.get_by_role('button', name='Refresh files').click()
+        expect(tree.get_by_role('heading', name='Uploads (2)')).to_be_visible()
+        assert len(calls) > before, calls
+        print('PASS: refreshing the file tree re-loads uploads and artifacts')
+    finally:
+        page.unroute('**/api/**', route_code_files)
+
+
+def verify_code_edit_diff(page, url):
+    # D-WS2-3 (SG-0088): agent file edits surface their unified diff in
+    # the Code Agent log as a Diff block. The diff payload itself is
+    # proven by tests/test_workspace_completeness_cluster.py.
+    _open_code_tab(page, url)
+    page.locator('#caTask').fill('Rename the helper')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('() => window.codeFixture.length > 0')
+    page.wait_for_function('() => window.codeStream')
+    _sse_enqueue(page, {'kind': 'tool_call', 'tool': 'edit_file', 'content': 'edit_file(notes.txt)'})
+    diff = '--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n'
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'edit_file',
+                        'content': json.dumps({'ok': True, 'path': 'notes.txt', 'diff': diff})})
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'run_command', 'content': '3 passed'})
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'write_file',
+                        'content': json.dumps({'ok': True, 'path': 'new.py'})})
+    _sse_enqueue(page, {'kind': 'done', 'content': 'All green.'})
+    _sse_enqueue(page, {'kind': 'end'})
+    log = page.locator('#caLog')
+    diffs = log.locator('.ca-diff')
+    expect(diffs).to_have_count(1)
+    expect(diffs.first.locator('summary')).to_have_text('Diff: notes.txt')
+    expect(diffs.first.locator('pre')).to_contain_text('-beta')
+    expect(diffs.first.locator('pre')).to_contain_text('+BETA')
+    print('PASS: an agent file edit renders its unified diff in the Code Agent log')
+    page.evaluate('() => window.codeStream.close()')
+
+
+def verify_runs_history_kind_filter(page, url):
+    # D-WS2-4/5 (SG-0092): the Activity centre filters run history by
+    # task type (agent / code-agent / team) via GET /runs?kind=, composing
+    # with the title search and pagination.
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    history_requests = []
+    runs = {
+        '': [{'id': 'run-agent', 'title': 'Agent review', 'kind': 'agent', 'status': 'done',
+              'created_at': '2026-11-16T18:00:00'}],
+        'agent': [{'id': 'run-agent', 'title': 'Agent review', 'kind': 'agent', 'status': 'done',
+                   'created_at': '2026-11-16T18:00:00'}],
+        'team': [{'id': 'run-team', 'title': 'Team review', 'kind': 'team', 'status': 'done',
+                  'created_at': '2026-11-15T18:00:00'}],
+        'code-agent': [{'id': 'run-code', 'title': 'Code fix', 'kind': 'code-agent', 'status': 'done',
+                        'created_at': '2026-11-14T18:00:00'}],
+    }
+
+    def route_history(route):
+        history_requests.append(route.request.url)
+        query = route.request.url.split('?', 1)[1] if '?' in route.request.url else ''
+        kind = (re.search(r'(?:^|&)kind=([^&]*)', query) or [None, ''])[1]
+        q = (re.search(r'(?:^|&)q=([^&]*)', query) or [None, ''])[1]
+        rows = list(runs.get(kind, []))
+        if q:
+            rows = [r for r in rows if q.lower() in r['title'].lower()]
+        route.fulfill(json={'runs': rows, 'pagination': {'total': len(rows)}})
+
+    page.route('**/api/runs/live**', lambda route: route.fulfill(json={'runs': []}))
+    page.route('**/api/runs?*', route_history)
+    page.route('**/api/workflow-runs?*', lambda route: route.fulfill(json={'runs': []}))
+    page.route('**/api/artifacts?*', lambda route: route.fulfill(json={'artifacts': [], 'pagination': {'total': 0}}))
+    page.route('**/api/media-jobs**', lambda route: route.fulfill(json={'jobs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            const original = window.setInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        history = page.locator('#runHistory')
+        expect(history).to_contain_text('Agent review')
+        form = page.locator('[data-history-filter]')
+        form.locator('select[name="kind"]').select_option('team')
+        form.get_by_role('button', name='Search runs').click()
+        expect(history).to_contain_text('Team review')
+        expect(history).not_to_contain_text('Agent review')
+        assert any('kind=team' in req for req in history_requests), history_requests
+        print('PASS: the run history filters by task type (team)')
+        # Kind + title search compose in one request.
+        form.locator('select[name="kind"]').select_option('agent')
+        form.locator('input[name="query"]').fill('Agent')
+        form.get_by_role('button', name='Search runs').click()
+        expect(history).to_contain_text('Agent review')
+        assert any('kind=agent' in req and 'q=Agent' in req for req in history_requests), history_requests
+        print('PASS: the kind filter composes with the title search')
+        # Clearing the filter restores the unfiltered list.
+        form.get_by_role('button', name='Clear search').click()
+        expect(history).to_contain_text('Agent review')
+        assert history_requests[-1].endswith('/runs?limit=50'), history_requests
+        print('PASS: clearing the history filter restores the unfiltered list')
+        page.evaluate('() => window.disposeActivity?.()')
+    finally:
+        page.unroute('**/api/runs/live**')
+        page.unroute('**/api/runs?*')
+        page.unroute('**/api/workflow-runs?*')
+        page.unroute('**/api/artifacts?*')
+        page.unroute('**/api/media-jobs**')
+
+
+def verify_agents_tasks_view(page, url):
+    # D-WS2-4 (SG-0092): the Agents page has a Tasks sub-view — the
+    # caller's tasks with a status filter, per-row status advance via
+    # PATCH /tasks/{id}, and a new-task form creating into a project.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="agentsTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    tasks = [
+        {'id': 'task-1', 'title': 'Write the test', 'status': 'todo', 'priority': 'high',
+         'goal_id': None, 'project_id': 'proj-1'},
+        {'id': 'task-2', 'title': 'Ship it', 'status': 'done', 'priority': 'medium',
+         'goal_id': None, 'project_id': None},
+    ]
+    calls = []
+
+    def route_tasks(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        method = route.request.method
+        if path == '/agents' and method == 'GET':
+            route.fulfill(json=[])
+        elif path == '/models':
+            route.fulfill(json={'models': []})
+        elif path == '/projects':
+            route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
+        elif path == '/tasks' and method == 'GET':
+            route.fulfill(json={'tasks': list(tasks)})
+        elif path == '/tasks/task-1' and method == 'PATCH':
+            body = route.request.post_data_json
+            calls.append(('patch', body))
+            tasks[0]['status'] = body.get('status', tasks[0]['status'])
+            route.fulfill(json=dict(tasks[0]))
+        elif path == '/projects/proj-1/tasks' and method == 'POST':
+            body = route.request.post_data_json
+            calls.append(('create', body))
+            row = {'id': 'task-3', 'title': body.get('title'), 'status': 'todo',
+                   'priority': 'medium', 'goal_id': None, 'project_id': 'proj-1'}
+            tasks.append(row)
+            route.fulfill(status=201, json=row)
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_tasks)
+    try:
+        page.evaluate('''async () => {
+            const {renderAgentsPage} = await import('/js/features/agents/hub.js');
+            await renderAgentsPage(document.querySelector('#agentsTest'));
+        }''')
+        root = page.locator('#agentsTest')
+        root.get_by_role('tab', name='Tasks').click()
+        expect(root.get_by_role('heading', name='Tasks')).to_be_visible()
+        task_list = root.locator('[data-task-list]')
+        expect(task_list).to_contain_text('Write the test')
+        expect(task_list).not_to_contain_text('Ship it')
+        print('PASS: the Agents Tasks view lists the caller’s open tasks')
+        root.locator('[data-task-show]').select_option('done')
+        expect(task_list).to_contain_text('Ship it')
+        expect(task_list).not_to_contain_text('Write the test')
+        root.locator('[data-task-show]').select_option('open')
+        expect(task_list).to_contain_text('Write the test')
+        print('PASS: the Tasks status filter narrows the list')
+        task_list.locator('select[aria-label="Status for Write the test"]').select_option('in_progress')
+        expect(page.locator('#toastContainer')).to_contain_text('Task in progress')
+        assert ('patch', {'status': 'in_progress'}) in calls, calls
+        expect(task_list).to_contain_text('in_progress')
+        print('PASS: advancing a task status PATCHes the task and re-renders it')
+        root.locator('[data-task-title]').fill('New project task')
+        root.locator('[data-task-project]').select_option('proj-1')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/tasks')):
+            root.locator('[data-task-create]').get_by_role('button', name='Add task').click()
+        expect(task_list).to_contain_text('New project task')
+        assert ('create', {'title': 'New project task'}) in calls, calls
+        print('PASS: the Tasks view creates a task into the selected project')
+    finally:
+        page.unroute('**/api/**', route_tasks)
+
+
+def verify_project_tasks_knowledge(page, url):
+    # D-WS2-7/8 (SG-0093): the Projects workspace shows a unified
+    # Knowledge list (chats, files, documents, notes, webpages in one
+    # place) and a project Tasks section (list + create + status advance
+    # for the owner; read-only for members). Task scoping is proven by
+    # tests/test_workspace_completeness_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="projTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    project_tasks = [{'id': 'task-1', 'title': 'Draft the spec', 'status': 'todo', 'priority': 'high'}]
+    calls = []
+    role = 'owner'
+
+    def project_payload():
+        return {
+            'id': 'proj-1', 'name': 'Alpha', 'instructions': '', 'default_model': '',
+            'allow_model_tools': True, 'memory': '', 'use_conversation_memory': False,
+            'archive_retention_days': None, 'settings_revision': 'rev-1', 'role': role,
+            'chats': [{'id': 'chat-1', 'title': 'Kickoff chat'}],
+            'files': [{'id': 'file-1', 'filename': 'brief.md'}],
+            'documents': [{'id': 'doc-1', 'title': 'Spec doc'}],
+            'notes': [{'id': 'note-1', 'title': 'Meeting note', 'notebook_id': 'nb-1', 'notebook': 'Notes'}],
+            'webpages': [{'id': 'page-1', 'url': 'https://example.com/spec', 'file_id': 'file-1'}],
+            'source_settings': {},
+        }
+
+    def route_projects(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        method = route.request.method
+        if path == '/projects' and method == 'GET':
+            route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
+        elif path == '/projects/proj-1' and method == 'GET':
+            route.fulfill(json=project_payload())
+        elif path == '/projects/proj-1/tasks' and method == 'GET':
+            route.fulfill(json={'project_id': 'proj-1', 'role': role, 'tasks': list(project_tasks)})
+        elif path == '/projects/proj-1/tasks' and method == 'POST':
+            body = route.request.post_data_json
+            calls.append(('create', body))
+            row = {'id': f"task-{len(project_tasks) + 1}", 'title': body.get('title'),
+                   'status': 'todo', 'priority': 'medium'}
+            project_tasks.append(row)
+            route.fulfill(status=201, json=row)
+        elif path == '/projects/proj-1/plan' and method == 'GET':
+            route.fulfill(json={'items': [], 'done': 0, 'total': 0})
+        elif path == '/tasks/task-1' and method == 'PATCH':
+            body = route.request.post_data_json
+            calls.append(('patch', body))
+            project_tasks[0]['status'] = body.get('status', project_tasks[0]['status'])
+            route.fulfill(json=dict(project_tasks[0]))
+        elif path == '/chats':
+            route.fulfill(json=[])
+        elif path == '/files':
+            route.fulfill(json={'files': [], 'has_more': False})
+        elif path == '/artifacts':
+            route.fulfill(json={'artifacts': [], 'pagination': {'total': 0}})
+        elif path == '/projects/proj-1/note-options':
+            route.fulfill(json={'notes': [], 'has_more': False})
+        elif path == '/projects/proj-1/webpage-options':
+            route.fulfill(json={'webpages': [], 'has_more': False})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_projects)
+    try:
+        page.evaluate('''async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            await renderProjectsWorkspace(document.querySelector('#projTest'));
+        }''')
+        root = page.locator('#projTest')
+        root.locator('select').first.select_option('proj-1')
+        knowledge = root.locator('[data-project-knowledge]')
+        for title in ('Kickoff chat', 'brief.md', 'Spec doc', 'Meeting note', 'https://example.com/spec'):
+            expect(knowledge.get_by_role('button', name=title, exact=True)).to_be_visible()
+        for kind in ('chat', 'file', 'document', 'note', 'webpage'):
+            expect(knowledge.locator('.lib-kind', has_text=kind)).to_have_count(1)
+        print('PASS: the Projects Knowledge section lists all five kinds in one place')
+        tasks_section = root.locator('[data-project-tasks]')
+        expect(tasks_section).to_contain_text('Draft the spec')
+        expect(tasks_section.locator('[data-task-create]')).to_be_visible()
+        tasks_section.locator('[data-task-create] input').fill('Review the draft')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/tasks')):
+            tasks_section.locator('[data-task-create]').get_by_role('button', name='Add task').click()
+        expect(tasks_section).to_contain_text('Review the draft')
+        assert ('create', {'title': 'Review the draft'}) in calls, calls
+        print('PASS: the owner creates a project task from the Projects workspace')
+        tasks_section.locator('select[aria-label="Status for Draft the spec"]').select_option('in_progress')
+        expect(tasks_section).to_contain_text('in_progress')
+        assert ('patch', {'status': 'in_progress'}) in calls, calls
+        print('PASS: the owner advances a project task status from the Projects workspace')
+    finally:
+        page.unroute('**/api/**', route_projects)
+
+
 def _load_markdown_libs(page):
     # Same pinned vendor libs verify_rich_chat_replies uses: without
     # marked/DOMPurify, renderMarkdown falls back to escaped plain
@@ -13182,6 +13518,11 @@ def main():
             verify_scheduled_briefings(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_members(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_proactive_suggestions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_file_tree(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_edit_diff(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_runs_history_kind_filter(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agents_tasks_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_tasks_knowledge(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_about_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')

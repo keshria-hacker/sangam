@@ -67,6 +67,11 @@ class Task(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(64), index=True)
     goal_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("goals.id"), nullable=True, default=None)
+    # SG-0093 (D-WS2-6): optional project scope — a task can belong to
+    # a project instead of (or as well as) a goal. Nullable: existing
+    # goal tasks and goal-less tasks stay unscoped. A deleted project
+    # nulls this link (delete_project); the task itself survives.
+    project_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("projects.id"), nullable=True, default=None)
     parent_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("tasks.id"), nullable=True, default=None)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
@@ -91,7 +96,8 @@ def goal_out(row: Goal) -> dict:
 
 def task_out(row: Task) -> dict:
     return {
-        "id": row.id, "goal_id": row.goal_id, "parent_id": row.parent_id,
+        "id": row.id, "goal_id": row.goal_id, "project_id": row.project_id,
+        "parent_id": row.parent_id,
         "title": row.title, "description": row.description,
         "status": row.status, "status_version": row.status_version,
         "priority": row.priority, "assignee_team": row.assignee_team,
@@ -148,14 +154,17 @@ async def goal_tree(db: AsyncSession, user_id: str, goal_id: str) -> dict | None
     return out
 
 
-async def open_tasks(db: AsyncSession, user_id: str, goal_id: str | None = None) -> list[Task]:
+async def open_tasks(db: AsyncSession, user_id: str, goal_id: str | None = None,
+                     project_id: str | None = None) -> list[Task]:
     """Tasks that remain open (not done/cancelled), optionally
-    scoped to one goal — the "what needs me" list for the Work tab."""
+    scoped to one goal or one project — the "what needs me" list for the Work tab."""
     stmt = select(Task).where(
         Task.user_id == user_id,
         Task.status.notin_(("done", "cancelled")),
     ).order_by(desc(Task.created_at), desc(Task.id))
     if goal_id is not None:
         stmt = stmt.where(Task.goal_id == goal_id)
+    if project_id is not None:
+        stmt = stmt.where(Task.project_id == project_id)
     rows = (await db.execute(stmt)).scalars().all()
     return list(rows)

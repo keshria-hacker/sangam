@@ -252,7 +252,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (`/automations/{id}/briefings`, SG-0724: deterministic monitored-updates digest delivered as a chat + delivery row, no model call) |
 | `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
 | `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
-| `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) |
+| `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) + project tasks (`/projects/{id}/tasks`, SG-0093: owner-only create, members read; delete detaches tasks) |
 | `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) |
 | `voice_routes.py` | Voice TTS/STT (`/voice/*`) |
 | `image_routes.py` | Image generation (`/image/*`) |
@@ -1258,6 +1258,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision (editor members may change name/instructions/default_model only, P1 workspace-features, SG-0732) |
 | PUT | `/api/projects/{id}/archive` | Yes | Archive or restore a project and keep its sources |
 | GET | `/api/projects/{id}/members` | Yes | List a project's members (owner + members, P1 workspace-features, SG-0732) |
+| GET | `/api/projects/{id}/tasks` | Yes | List a project's tasks (owner + members; tasks belong to the project owner, P1 workspace-completeness, SG-0093) |
+| POST | `/api/projects/{id}/tasks` | Yes | Create a task scoped to a project (owner only; non-owners get the 404, P1 workspace-completeness, SG-0093) |
 | POST | `/api/projects/{id}/members` | Yes | Grant an account access to a project by username, as viewer or editor (owner only, P1 workspace-features, SG-0732) |
 | DELETE | `/api/projects/{id}/members/{user_id}` | Yes | Revoke a member's access; a member may remove themselves (P1 workspace-features, SG-0732) |
 | GET | `/api/projects/{id}/deletion-review` | Yes | Review project deletion counts and the current review revision |
@@ -1593,7 +1595,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PATCH | `/api/goals/{goal_id}` | Yes | Update goal title/description/status (Deep-read Wave-2) |
 | GET | `/api/goals/{goal_id}/tasks` | Yes | Tasks of a goal (Deep-read Wave-2) |
 | POST | `/api/goals/{goal_id}/tasks` | Yes | Create a task under a goal (Deep-read Wave-2) |
-| GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false) (Deep-read Wave-2) |
+| GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093) (Deep-read Wave-2) |
 | GET | `/api/tasks/{task_id}` | Yes | One task (Deep-read Wave-2) |
 | PATCH | `/api/tasks/{task_id}` | Yes | Update task status/priority/work_ref/assignee (Deep-read Wave-2) |
 | POST | `/api/knowledge/crawl` | Yes | BFS deep crawl; requires approved:true, RunStore-mirrored (Deep-read Wave-2) |

@@ -555,6 +555,7 @@ function openRunPanel(bodyEl, target) {
 
 const AGENT_SUBVIEWS = [
   { id: 'agents',    label: 'Agents',    icon: 'fa-robot' },
+  { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
   { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
   { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },
   { id: 'runs',      label: 'Runs',      icon: 'fa-clock-rotate-left' },
@@ -592,6 +593,8 @@ async function renderAgentSubview(container, id) {
   try {
     if (id === 'agents') {
       await renderAgentHub(container);
+    } else if (id === 'tasks') {
+      await renderTasksView(container);
     } else if (id === 'teams') {
       const { renderTeamsTab } = await import('../teams/teams.js');
       if (!container.isConnected) return;
@@ -620,6 +623,164 @@ async function renderAgentSubview(container, id) {
   } finally {
     container.setAttribute('aria-busy', 'false');
   }
+}
+
+// --- Tasks sub-view (SG-0092, D-WS2-4) ---
+//
+// The "Tasks" half of the Agents/Tasks workspace: the caller's own
+// tasks across goals and projects (GET /tasks), with a per-row status
+// advance (PATCH /tasks/{id}) and a new-task form that creates into a
+// project (POST /projects/{id}/tasks, SG-0093). Nothing here runs an
+// agent; live-agent execution stays BLOCKED (needs a live model).
+
+const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
+
+async function renderTasksView(container) {
+  container.innerHTML = `
+    <div class="hub-tasks">
+      <h3 class="sp-section-title"><i class="fa-solid fa-list-check"></i> Tasks</h3>
+      <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
+      <form class="lib-prompt-controls" data-task-filter>
+        <label>Show
+          <select class="provider-key-input" data-task-show aria-label="Which tasks to show">
+            <option value="open">Open tasks</option>
+            <option value="all">All tasks</option>
+            <option value="todo">To do</option>
+            <option value="in_progress">In progress</option>
+            <option value="in_review">In review</option>
+            <option value="blocked">Blocked</option>
+            <option value="done">Done</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-task-refresh>Refresh</button>
+      </form>
+      <form class="lib-prompt-controls" data-task-create>
+        <label>New task
+          <input type="text" class="provider-key-input" data-task-title maxlength="200" required placeholder="Task title" aria-label="New task title">
+        </label>
+        <label>Project
+          <select class="provider-key-input" data-task-project aria-label="Project for the new task"></select>
+        </label>
+        <button type="submit" class="btn-secondary btn-sm">Add task</button>
+      </form>
+      <p class="settings-hint" data-task-status role="status">Loading tasks…</p>
+      <ul data-task-list></ul>
+    </div>`;
+  const statusEl = container.querySelector('[data-task-status]');
+  const list = container.querySelector('[data-task-list]');
+  const showSel = container.querySelector('[data-task-show]');
+  const createForm = container.querySelector('[data-task-create]');
+  const titleInput = container.querySelector('[data-task-title]');
+  const projectSel = container.querySelector('[data-task-project]');
+  let tasks = [];
+  let request = 0;
+
+  function visibleTasks() {
+    const show = showSel.value;
+    if (show === 'all') return tasks;
+    if (show === 'open') return tasks.filter((t) => !['done', 'cancelled'].includes(t.status));
+    return tasks.filter((t) => t.status === show);
+  }
+
+  function render() {
+    const rows = visibleTasks();
+    if (!rows.length) {
+      list.innerHTML = '<li><p class="settings-hint">No tasks match this filter.</p></li>';
+      return;
+    }
+    list.replaceChildren(...rows.map((task) => {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = task.title;
+      const badge = document.createElement('span');
+      badge.className = 'lib-kind';
+      badge.textContent = task.status;
+      const priority = document.createElement('span');
+      priority.className = 'settings-hint';
+      priority.textContent = task.priority || '';
+      const select = document.createElement('select');
+      select.className = 'provider-key-input';
+      select.setAttribute('aria-label', `Status for ${task.title}`);
+      select.replaceChildren(...TASK_STATUSES.map((s) => new Option(s, s)));
+      select.value = task.status;
+      select.addEventListener('change', async () => {
+        const next = select.value;
+        const previous = task.status;
+        select.disabled = true;
+        try {
+          const updated = await (await apiFetch(`/tasks/${encodeURIComponent(task.id)}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: next }),
+          })).json();
+          task.status = updated.status;
+          badge.textContent = updated.status;
+          showToast({ type: 'success', title: `Task ${updated.status.replaceAll('_', ' ')}` });
+          render();
+        } catch (err) {
+          select.value = previous;
+          showToast({ type: 'error', title: 'Could not update task', message: err?.message });
+        } finally {
+          select.disabled = false;
+        }
+      });
+      item.append(title, ' ', badge, ' ', priority, ' ', select);
+      return item;
+    }));
+  }
+
+  async function loadTasks() {
+    const current = ++request;
+    statusEl.textContent = 'Loading tasks…';
+    try {
+      const data = await (await apiFetch('/tasks?open_only=false')).json();
+      if (current !== request || !container.isConnected) return;
+      tasks = data.tasks || [];
+      statusEl.textContent = tasks.length ? '' : 'No tasks yet. Add one to a project below, or create a goal task from the Work tab.';
+      render();
+    } catch (err) {
+      if (current === request && container.isConnected) statusEl.textContent = `Could not load tasks: ${err?.message || err}`;
+    }
+  }
+
+  async function loadProjects() {
+    try {
+      const data = await (await apiFetch('/projects')).json();
+      const projects = data.projects || [];
+      projectSel.replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
+      createForm.querySelector('button[type="submit"]').disabled = !projects.length;
+      if (!projects.length) statusEl.textContent = 'Create a project first to add tasks here.';
+    } catch {
+      projectSel.replaceChildren(new Option('Could not load projects', ''));
+      createForm.querySelector('button[type="submit"]').disabled = true;
+    }
+  }
+
+  showSel.addEventListener('change', render);
+  container.querySelector('[data-task-refresh]')?.addEventListener('click', loadTasks);
+  createForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const title = titleInput.value.trim();
+    const projectId = projectSel.value;
+    if (!title || !projectId) return;
+    const button = createForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await apiFetch(`/projects/${encodeURIComponent(projectId)}/tasks`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      titleInput.value = '';
+      showToast({ type: 'success', title: 'Task added' });
+      await loadTasks();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not add task', message: err?.message });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  await loadProjects();
+  await loadTasks();
 }
 
 /** Runs sub-view: no duplicate list — Activity (Work > Activity) is the
