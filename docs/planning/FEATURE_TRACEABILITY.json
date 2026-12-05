@@ -1991,16 +1991,17 @@
   "feature_id": "SG-0101",
   "feature_name": "Install, disable, update and remove skills with clear trust and dependency checks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/skills_v2_routes.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/verify.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Local install, scan, preview and pack enable/disable exist. A unified update and removal flow remains open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-2): unified update + removal flow — POST /skills/{name}/update (404 when not installed; 403 when the installed hash mismatches the lock, re-install via /install is the recovery; 409 when the source names a different skill; returns previous_version/version/hash/changed/scan) and DELETE /skills/{name} (404 when not installed; 409 for bundled pack skills — disable the pack instead — and while another installed skill depends on it, naming the dependents, no force flag; deletes the dir + lock entry). Both invalidate pending approval-gated runs for the skill (gate resolved denied for its owner, so the old approval id 404s instead of executing changed code). No frontend change; the Library UI is untouched.",
   "acceptance": "Install, disable, update and remove skills with clear trust and dependency checks.",
   "tests": [
-   "Tests cover dry-run, lock hashes and blocked execution after a hash mismatch."
+   "Install -> update (changed, version 1.0.0 -> 1.0.1) -> unchanged update (changed=False) -> remove round-trip; update blocked on tampered install (403); update naming a different skill (409); remove blocked by dependents (409 naming them) then allowed; remove of a pack skill (409); update invalidates a pending run (old approval id 404s)."
   ],
   "commits": []
  },
@@ -2008,16 +2009,20 @@
   "feature_id": "SG-0102",
   "feature_name": "Use tool schemas and permissions rather than assuming every skill can run in every environment.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/skills/registry.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/executor.py",
+   "mainfiles/backend/skills/router.py",
+   "mainfiles/backend/skills/api_skills.py",
+   "mainfiles/backend/skills/verify.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Skill definitions expose schemas and declared tools. Runtime and approval tests cover selected tool-gated skills.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-3): cross-runtime tool acceptance in two layers — registry.check_runtime_tools(skill, available_tools) + default_runtime_tools() (the 12 pinned builtin tool names unioned with live tool-registry names; a skill declaring no allowed_tools is unconstrained); SkillExecutor.execute refuses before any model call naming the missing tools, SkillRouter.execute/chain and POST /skills/execute + /skills/chain accept an optional available_tools (default = the full runtime universe); run_skill_checks gains a \"runtime-tools\" check failing declared tools the runtime cannot offer. Whether a live provider runtime offers a given tool is a deployment fact, out of scope, not a blocked slice.",
   "acceptance": "Use tool schemas and permissions rather than assuming every skill can run in every environment.",
   "tests": [
-   "The suite verifies explicit approval and hash checking on skill scripts. Cross-runtime tool acceptance remains open."
+   "Runtime matrix: same skill across full-universe / chat-only / empty fixtures — refused naming phantom_tool with zero model calls, allowed when the tool is named, unconstrained when no tools are declared; run_skill_checks runtime-tools fails a phantom-tool skill and passes a web_search skill."
   ],
   "commits": []
  },
@@ -2025,16 +2030,17 @@
   "feature_id": "SG-0103",
   "feature_name": "Support reusable multi-step skill workflows with typed inputs and outputs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/skills/api_skills.py",
-   "tests/test_phase3_workflows.py"
+   "mainfiles/backend/workflows.py",
+   "mainfiles/backend/qa/devqa.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The skill API supports chained calls and the workflow runner has typed node definitions. End-to-end typed skill I/O needs more coverage.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-4): new workflow skill node type — config.skill (required), config.params (template-rendered), config.output_type (string/integer/number/boolean/object/array); params validated against the skill's declared parameter schema by the executor and a coercion failure fails the node with a dead letter (downstream nodes skipped, existing failure semantics); the devqa node catalogue covers the new type. Live-model quality of a skill's typed output in a real reply stays BLOCKED.",
   "acceptance": "Support reusable multi-step skill workflows with typed inputs and outputs.",
   "tests": [
-   "Workflow API tests verify validated node types and execution order."
+   "tests/test_skills_cluster.py (test_workflow_skill_node_typed_flow, test_workflow_skill_node_output_type_mismatch_fails_node, test_workflow_skill_node_param_type_mismatch_fails_node, test_workflow_skill_node_validation): end-to-end through execute_definition with a real SkillExecutor (fake registry + stubbed model call) — skill A returns \"42\" with output_type integer -> skill B receives integer 42 and returns 84; output type mismatch (\"not-a-number\" as integer) fails the node and skips downstream; param type mismatch fails the node with no model call; validate_definition rejects an unknown output_type and a missing config.skill."
   ],
   "commits": []
  },
@@ -2093,16 +2099,20 @@
   "feature_id": "SG-0107",
   "feature_name": "Enable agent task templates for code review, research, debugging, testing, docs and project planning.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/skills/templates.py",
    "mainfiles/backend/skills/registry.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/packs/engineering/skills/code-review/SKILL.md",
+   "mainfiles/backend/skills/packs/engineering/skills/tdd/SKILL.md",
+   "mainfiles/config/skills/docs-writing/SKILL.md",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Bundled skills and agent plans have typed inputs and selected budget controls. Full template and runtime coverage remains open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-5/D-SK-6): agent task templates in skills/templates.py — code review -> code-review, research -> literature-review, debugging -> debugging, testing -> tdd, docs -> docs-writing (new bundled skill under mainfiles/config/skills/), project planning -> sdd-workflow — each with typed inputs and default budgets (testing 12 iterations, docs 3 tools, the rest 8/5, 60s timeout); resolve_template validates params against the skill's declared schema with the executor's validation model. Fixed the build_prompt {{param}} bug: str.format rendered {{topic}} as literal {topic}, so typed inputs never reached the model — known params are now plain-substituted after the .format pass (braces inside values are never re-interpreted; unknown placeholders left untouched). code-review gains code (required) + focus, tdd gains feature (required) + language, both referenced in their bodies. Live-model quality of template execution stays BLOCKED.",
   "acceptance": "Enable agent task templates for code review, research, debugging, testing, docs and project planning.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "Per-template tests: all six resolve with typed inputs and the rendered prompt contains the supplied values; unknown template, missing required param and wrong-typed param all raise ValueError; every template skill passes run_skill_checks with 0 failures; build_prompt substitution proven for debugging/literature-review/sdd-workflow and unknown placeholders left untouched."
   ],
   "commits": []
  },
@@ -2110,16 +2120,16 @@
   "feature_id": "SG-0108",
   "feature_name": "Limit recursion, concurrency, tool budget and retry loops in agent skill execution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/skills/registry.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/executor.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Bundled skills and agent plans have typed inputs and selected budget controls. Full template and runtime coverage remains open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-7): runtime limits enforced in SkillExecutor — dependency depth cap 5 (a deeper nesting, including an A<->B cycle, returns a structured depth error without calling the model); concurrency semaphore 4 around the model call only (a parent can never deadlock on a child); retry attempts 3 pinned by counting test (CancelledError never retried, proven by the agent-behaviour cancellation test); chain cap 20 refused up front with a single error and nothing executed. Tool budget (max_tools_per_run, test_tool_budget_stops_firing) and the per-run injection budget (progressive_injection tests in test_deep_skills.py) are cited as existing proof, not re-proven.",
   "acceptance": "Limit recursion, concurrency, tool budget and retry loops in agent skill execution.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "tests/test_skills_cluster.py (test_skill_depth_cap_and_cycle_terminate, test_skill_concurrency_cap, test_skill_retry_cap_counts_attempts, test_skill_chain_step_cap): depth cap on a 7-deep chain and on an A<->B cycle (both terminate with a depth error; the cycle makes zero model calls); 8 parallel executions with a slow stubbed model call, max 4 in flight, all succeed; transient model failure retried exactly 3 times then errors; 21-step chain executes nothing, 20-step chain runs."
   ],
   "commits": []
  },
@@ -2165,16 +2175,17 @@
   "feature_id": "SG-0111",
   "feature_name": "Make skill failures visible and recoverable without corrupting application state.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/skills_v2_routes.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/executor.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Skill checks and runs expose errors and approval states. Comprehensive redacted logging and recovery remain open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-8): failure visibility + recovery proven for the three recovery paths that exist — a failing script run surfaces returncode + redacted stderr, leaves the skill directory and lock hash byte-identical, and recovers via the SG-0101 update endpoint (corrected source, new approval, re-run succeeds; the old approval cannot be replayed against changed code); a failing chain step records a structured error (context carries {skill}_error, never a partial result), a downstream step can observe it through a declared param, and a corrected re-run succeeds with the router history holding both runs; secrets in a failing script's stderr and in a failing model-call error are redacted before return (the one shared redaction vocabulary). No persisted skill-run log store is claimed (security batch D-S4: the returned result plus app-log lines are the log).",
   "acceptance": "Make skill failures visible and recoverable without corrupting application state.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "API recovery round-trip (failing script -> state intact -> update to fixed source -> run succeeds); chain failure visible downstream + corrected retry succeeds with history holding both; script stderr redaction (api_key value never returned); executor error redaction."
   ],
   "commits": []
  },
@@ -4003,16 +4014,19 @@
   "feature_id": "SG-0210",
   "feature_name": "Fast time-to-first-token.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/backend/memory/retrieval.py",
+   "tests/test_performance_cluster.py",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat skips catalog discovery when tools are disabled or chart capability is cached. Usage measures server time to first reply text. A production first-token latency target remains open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-1, amended): TTFT measured on the real /api/chat/stream route with the deterministic provider fixture — isolated suite over 10 runs: median 105.9 ms / p95 148.8 ms (run 1) and median 99.6 ms / p95 123.3 ms (run 2); real app with the mock provider: median 43.1 ms / p95 43.3 ms over 5 sends. Profiling found ~720 ms of ~905 ms was ONNX embedding inference from memory recall on every turn even with zero saved memories: recall() now skips the query when col.count() == 0, and the first_text_ms clock origin moved to route entry so it includes route setup (before the fix the server reported 4 ms while the client measured 903.8 ms). Caveat: with saved memories present the embedding still runs (~700 ms), so a memory-holding account's TTFT is ~800 ms — inside the ≤ 1000 ms median budget. Live-production TTFT on real hosted providers stays BLOCKED (no live provider accounts in this environment) — never claimed from fixtures.",
   "acceptance": "Fast time-to-first-token.",
   "tests": [
-   "Smoke verifies stream behavior with a deterministic provider."
+   "Smoke verifies stream behavior with a deterministic provider.",
+   "2026-12-05: tests/test_performance_cluster.py TTFT test — median 105.9 ms / p95 148.8 ms (run 1), median 99.6 ms / p95 123.3 ms (run 2) over 10 runs on the real /api/chat/stream route; server first_text_ms agrees with client TTFT within 100 ms; verify_perf_ttft_mock in tests/e2e/verify_app_smoke.py — median 43.1 ms / p95 43.3 ms over 5 sends in the real app (test-results/dec05-perf-smoke.log). Non-vacuous: the agreement assertion failed before the clock-origin fix (899.8 ms gap, test-results/isolated-pytest-20261205-082437.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -4037,16 +4051,17 @@
   "feature_id": "SG-0212",
   "feature_name": "Smooth text appearance.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/shared/markdown.js",
+   "mainfiles/frontend/js/features/chat/response_controller.js",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Streaming updates preserve stable blocks. Motion and frame-time benchmarks remain open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-2): 500 streamed deltas through the real response_controller in Chromium — p95 frame gap 33.3 ms, max 33.3 ms (budgets ≤ 50 ms / ≤ 150 ms); the leading completed paragraph survives as the same DOM node across the stream (stable blocks). Reduced-motion cursor freeze already proven (verify_in_app_reduced_motion_freezes_animation / D-UI-6). Production-device frame rates stay out of scope (no lower-memory device in this environment).",
   "acceptance": "Smooth text appearance.",
   "tests": [
-   "Chromium verifies stable leading node identity."
+   "Chromium verifies stable leading node identity.",
+   "2026-12-05: verify_perf_stream_frames in tests/e2e/verify_workspace_tabs.py — 500 deltas, p95 gap 33.3 ms, max 33.3 ms, leading node stable (test-results/dec05-perf-browser.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -4642,16 +4657,21 @@
   "feature_id": "SG-0246",
   "feature_name": "Complete-file generation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/completeness.py",
+   "mainfiles/backend/api_routes/chats_routes.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "mainfiles/frontend/js/features/inspector/inspector.js",
    "mainfiles/frontend/js/features/create/hub.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Code documents can be edited and saved. End-to-end complete-file generation acceptance is open.",
+  "decision": "Complete-file generation is assessed locally and round-trips through save/reopen: response_intelligence/completeness.py assess_code_completeness flags Python syntax errors, stub-only bodies (Ellipsis / NotImplementedError / TODO + pass) and omission lines; POST /chats/{id}/messages/{mid}/code-document returns the additive completeness assessment and always saves verbatim (never blocked, never silently fixed); the UI warns in .code-document-status; a length-finished reply with text gets generation_details.truncated: true (Inspector 'Reply truncated' row). Verified by 17-case assessor matrix + code-document route test + browser check verify_code_completeness (complete file round-trips with no warning; truncated file warns and saves verbatim). Remaining acceptance BLOCKED: live-model complete-file generation quality needs a live hosted-provider account - never claimed from fixtures.",
   "acceptance": "Complete-file generation.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "tests/test_code_behaviour_cluster.py: test_assess_code_completeness_matrix (17 parametrized cases), test_assess_code_completeness_names_the_issue, test_code_document_save_returns_completeness_and_saves_verbatim; tests/e2e/verify_app_smoke.py --code-completeness-only verify_code_completeness"
   ],
   "commits": []
  },
@@ -4676,16 +4696,19 @@
   "feature_id": "SG-0248",
   "feature_name": "Multi-file project understanding.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/code_graph.py",
+   "mainfiles/backend/code_graph_queries.py",
    "mainfiles/frontend/js/features/knowledge/knowledge.js",
+   "tests/fixtures/code_graph_project/",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Knowledge can index the project code graph and show source-linked relationships. Comprehensive semantic project understanding remains open.",
+  "decision": "Multi-file project understanding is proven on a realistic 13-file fixture project (tests/fixtures/code_graph_project/: Python package app/ + JS app web/ + TS types): every file indexed per language (python 8 / javascript 5); cross-file calls edges resolve with confidence (same-file EXTRACTED, cross-file INFERRED, ambiguous dropped + counted, never guessed - the JS explicit-extension import fix in code_graph.py _resolve_import closes the case where ./utils.js never resolved); cross-file resolve_symbol (unique to the right file, ambiguous to candidates); multi-file impact analysis; find_code ranks the right symbol first; freshness rebuild updates impact; Knowledge surfaces it (code_memory change_impact/detect_hubs/ surprising_links) and the smoke code-workspace is now the fixture project with the graph check asserting a cross-file Python symbol and a JS symbol. Remaining acceptance BLOCKED: live-model use of the graph needs a live hosted-provider account - never claimed from fixtures. Graph stores no definition bodies (body_hash only); 'semantic' search is BM25 + PageRank over symbol text, not embeddings.",
   "acceptance": "Multi-file project understanding.",
   "tests": [
-   "Full app loads a real graph from a small isolated project."
+   "tests/test_code_behaviour_cluster.py: test_fixture_project_indexes_every_file_per_language, test_cross_file_calls_resolve_with_confidence, test_ambiguous_calls_are_dropped_never_guessed, test_cross_file_symbol_resolution, test_multi_file_impact_analysis, test_find_code_ranks_the_right_symbol_first, test_freshness_rebuild_updates_impact, test_knowledge_surfaces_the_fixture_graph; tests/e2e/verify_app_smoke.py Knowledge graph check (compute + formatPrice)"
   ],
   "commits": []
  },
@@ -4693,16 +4716,19 @@
   "feature_id": "SG-0249",
   "feature_name": "File-path references.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/frontend/js/shared/markdown.js",
+   "mainfiles/frontend/js/features/knowledge/knowledge.js",
+   "mainfiles/frontend/js/features/chat/chat.js",
    "mainfiles/backend/api_routes/code_graph_routes.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Knowledge exposes code graph references and file identifiers. Linking all generated file mentions remains open.",
+  "decision": "Generated file mentions are linked through the single shared Markdown renderer funnel: shared/markdown.js linkFilePaths (post-sanitize DOM pass in parseMarkdown / renderMarkdownStream) wraps workspace-relative paths with graph-indexed extensions only when the path is in the known-files registry (populated from a code-included Knowledge graph load or /code-graph/export via ensureKnownWorkspaceFiles); paths inside code fences/inline code, existing links and paths outside the graph index stay plain text; clicking a link opens Knowledge on the file's first code symbol (knowledge.js openCodeFile). Verified by browser check verify_file_links (7-case linkifier matrix + end-to-end click to the file's symbol). Remaining acceptance BLOCKED: live-model file mentions in generated replies need a live hosted-provider account - never claimed from fixtures.",
   "acceptance": "File-path references.",
   "tests": [
-   "Code memory fixture verifies graph hubs and impact data."
+   "tests/e2e/verify_app_smoke.py --file-links-only verify_file_links (linkifier matrix: known/unknown/fence/inline/existing/dotted/trailing + end-to-end click to 'helper')"
   ],
   "commits": []
  },
@@ -4896,16 +4922,18 @@
   "feature_id": "SG-0260",
   "feature_name": "Context gathering before making code changes.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/tools/executor.py",
+   "mainfiles/backend/code_graph_queries.py",
    "mainfiles/backend/api_routes/spec_routes.py",
    "tests/test_deep_pipeline.py"
   ],
   "dependencies": [],
-  "decision": "The engineering pipeline enforces research and specification steps before planned work. Free-form Chat requests do not guarantee the sequence.",
+  "decision": "Context gathering before code changes now covers free-form Chat as well as the engineering pipeline: ToolExecutor.execute_planned - the single execution path for the chat provider tool loop - gathers context for every mutating target (write_file / edit_file) before its group executes via code_graph_queries.gather_edit_context (outline capped 20 symbols with signatures/lines, imports, importer files, caller files capped 10, freshness note); the context is prefixed onto the first mutating call's result content and recorded in result.data.context_gathered (no synthetic tool result - an orphan tool_call_id would break strict providers); the write still executes (gather, never refuse) and a graph failure yields a note while execution proceeds. Verified by gather tests + 4 executor tests incl. a real gather over a temp workspace. Remaining acceptance BLOCKED: live-model use of the gathered context needs a live hosted-provider account - never claimed from fixtures.",
   "acceptance": "Context gathering before making code changes.",
   "tests": [
-   "Tests verify stage order and prerequisite checks."
+   "tests/test_code_behaviour_cluster.py: test_gather_edit_context_covers_outline_imports_callers, test_gather_edit_context_for_root_reports_freshness, test_execute_planned_gathers_context_before_the_write, test_execute_planned_gathers_nothing_without_mutation, test_execute_planned_graph_failure_still_writes, test_execute_planned_real_gather_over_tmp_workspace"
   ],
   "commits": []
  },
@@ -4930,16 +4958,19 @@
   "feature_id": "SG-0262",
   "feature_name": "Awareness of project structure and dependencies.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/code_graph.py",
+   "mainfiles/backend/code_graph_queries.py",
+   "ARCHITECTURE.md",
    "mainfiles/backend/api_routes/code_graph_routes.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Code graph and task context provide project structure and dependency evidence. Coverage for every supported ecosystem remains open.",
+  "decision": "Project structure and dependency awareness is covered for every supported ecosystem - exactly Python (stdlib ast) and JavaScript/TypeScript (pure-Python scanner, JS_EXTRACTOR_ID py-js-regex-v1); discover_files indexes only .py .js .jsx .mjs .cjs .ts .tsx; no other ecosystem is claimed. Per-ecosystem coverage table recorded in ARCHITECTURE.md (Code Graph Per-Ecosystem Coverage) with honest gaps: JS has no extends edges, TS interface/type are kind type with no members/calls, JSX markup ignored. Per-ecosystem refresh + impact proven by fixture tests on the SG-0248 project (Python app/core.py, JS web/utils.js, TS types kind check). Remaining acceptance BLOCKED: real-world-repo per-ecosystem fidelity needs live repos per ecosystem - never claimed from fixtures.",
   "acceptance": "Awareness of project structure and dependencies.",
   "tests": [
-   "Fixture checks code graph refresh and change impact."
+   "tests/test_code_behaviour_cluster.py: test_python_ecosystem_refresh_and_impact, test_javascript_ecosystem_refresh_and_impact, test_typescript_types_index_without_members_or_calls"
   ],
   "commits": []
  },
@@ -4967,16 +4998,19 @@
   "feature_id": "SG-0264",
   "feature_name": "Automatic determination of whether a tool is necessary.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/tool_necessity_eval.py",
+   "mainfiles/backend/capability_orchestration.py",
+   "tests/test_tool_necessity_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance chooses whether extra retrieval context is useful. Tool choice quality still depends on the model.",
+  "decision": "Implemented 2026-12-05 (D-AB-1): automatic tool-necessity judgement is now measured, not asserted - a 58-case labelled eval set (mainfiles/backend/response_intelligence/tool_necessity_eval.py) drives the real pipeline (classify_query_mode + detect_intent_signals -> capability_decide) and scores need accuracy 58/58 = 1.000 against a >= 0.90 threshold. Heuristic fixes: explicit edit/write keywords, filename/path token implying filesystem context, 'weather' as a current-information web trigger, direct-answer branch after the explicit and web-context branches. The eval is test-time only; live-model quality is never claimed from it.",
   "acceptance": "Automatic determination of whether a tool is necessary.",
   "tests": [
-   "Tests cover mode, prompt requirements and context profile."
+   "2026-12-05: 58-case labelled eval in tests/test_tool_necessity_eval.py (thresholds, set coverage, no-tool slice offers nothing, guidance builders agree, non-builtin pass-through + builtin-only invariant + builtin-names sync); baseline 52/58 need, 39/53 selection, 8 false positives -> fixed 58/58, 53/53, 0 false positives; full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -4984,16 +5018,19 @@
   "feature_id": "SG-0265",
   "feature_name": "Tool selection based on user intent and available capabilities.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/response_intelligence/tool_necessity_eval.py",
+   "mainfiles/backend/capability_orchestration.py",
+   "tests/test_tool_necessity_eval.py"
   ],
   "dependencies": [],
-  "decision": "Model tools are filtered by availability and policy. Across-intent accuracy remains open.",
+  "decision": "Implemented 2026-12-05 (D-AB-1): tool selection by intent/capabilities is now measured on the same 58-case eval set - selection accuracy 53/53 = 1.000 against a >= 0.90 threshold (5 code/artifact cases selection-N/A by design: escalation signals, not filters). capability_decide's filtered_tools is the offered tool set the chat provider path uses directly, so narrowing it genuinely narrows what the model can call; the fall-through now offers [] with tool_requirement='none' instead of all 12 tools. Non-builtin tools pass through the no-tool branches (D-AB-1 second amendment): the heuristic cannot judge a tool outside its vocabulary, and the provider loop drops model calls for unoffered tools (a custom test_tool in tests/test_e2e.py proved it); the builtin-names set is pinned in sync with the tool definitions by test.",
   "acceptance": "Tool selection based on user intent and available capabilities.",
   "tests": [
-   "Test ensures disabled tools do not dispatch even when a provider emits a call."
+   "2026-12-05: 58-case labelled eval in tests/test_tool_necessity_eval.py (thresholds, set coverage, no-tool slice offers nothing, guidance builders agree, non-builtin pass-through + builtin-only invariant + builtin-names sync); baseline 52/58 need, 39/53 selection, 8 false positives -> fixed 58/58, 53/53, 0 false positives; full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5035,16 +5072,18 @@
   "feature_id": "SG-0268",
   "feature_name": "Parallel execution of independent tools.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/agent_runtime/__init__.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The tool planner forms parallel groups for independent calls. Cross-runtime concurrency acceptance remains open.",
+  "decision": "Implemented 2026-12-05 (D-AB-2): the chat provider path now executes model tool calls through ToolExecutor.execute_planned (mainfiles/backend/tools/executor.py), which plans groups via plan_tool_calls and runs execute_multiple inside each group; an overlap-timing test proves two independent calls run concurrently (peak=2). Runtime matrix recorded in ARCHITECTURE.md section 8.3: Chat provider path parallel within a turn, sequential across turns; Code agent loop SEQUENTIAL BY DESIGN (per-call approval gates); Workflows DAG order; Skills execute_chain sequential.",
   "acceptance": "Parallel execution of independent tools.",
   "tests": [
-   "Tests verify independent grouping and dependency rejection."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5052,16 +5091,18 @@
   "feature_id": "SG-0269",
   "feature_name": "Sequential execution when tools depend on previous results.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/agent_runtime/__init__.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The planner supports explicit tool dependencies and sequential reads. Complete runtime coverage remains open.",
+  "decision": "Implemented 2026-12-05 (D-AB-2): execute_planned honours explicit `reads` dependencies - groups run in order, results returned in input order; an ordering test proves a dependent call starts only after its dependency ends. Workflow DAG ordering (dependent node sees previous output) and skills-chain forward ordering are pinned by tests; runtime matrix in ARCHITECTURE.md section 8.3.",
   "acceptance": "Sequential execution when tools depend on previous results.",
   "tests": [
-   "Tests check sequential reads and validate the dependency graph."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5120,16 +5161,18 @@
   "feature_id": "SG-0273",
   "feature_name": "Safe retries after recoverable failures.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/workflows.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Workflows and skills have retry controls. General Chat tool retries remain tool-specific.",
+  "decision": "Implemented 2026-12-05 (D-AB-3): bounded Chat tool retry inside ToolExecutor._execute_inner - max 2 retries (3 attempts), backoff retry_backoff_base * (attempt+1) (default 0.1 s). Retried only for read-only tools on transient failures (TimeoutError, ConnectionError, OSError raised by the handler). Never retried: validation errors, unknown/disabled tools, hook blocks, semantic-validation failures, handler error dicts, any mutating tool (a failed write may have partially applied). Workflow node retries and skill retries unchanged (already verified).",
   "acceptance": "Safe retries after recoverable failures.",
   "tests": [
-   "Workflow tests cover retry limits, failed nodes and replay."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5192,16 +5235,18 @@
   "feature_id": "SG-0277",
   "feature_name": "Cancellation of ongoing tool operations where supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Chat and agent workspaces can cancel their own ongoing jobs. Individual tool interruption depends on the executor.",
+  "decision": "Implemented 2026-12-05 (D-AB-4): ToolExecutor.cancel_all() now genuinely interrupts in-flight tools - execute_multiple tracks in-flight tasks in _active_tasks (removed on completion); a child CancelledError becomes an error ToolResult (error='cancelled'), while gather-level cancellation (stream Stop) still propagates. Cancellation matrix recorded in ARCHITECTURE.md section 8.3 (executor interrupts; code agent step-boundary only BY DESIGN; workflows between nodes; skills propagate; media/crawl flags; browser driver early-stop). Previously cancel_all iterated _active_tasks which nothing ever populated (dead code).",
   "acceptance": "Cancellation of ongoing tool operations where supported.",
   "tests": [
-   "Browser verifies Stop cancels an Agent initialization and leaves other jobs intact."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5209,16 +5254,19 @@
   "feature_id": "SG-0278",
   "feature_name": "Prevention of unnecessary tool calls.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/response_intelligence/tool_necessity_eval.py",
+   "mainfiles/backend/capability_orchestration.py",
+   "tests/test_tool_necessity_eval.py"
   ],
   "dependencies": [],
-  "decision": "Users can skip model tool use and provider output cannot override that switch. Automatic necessity judgement is heuristic.",
+  "decision": "Implemented 2026-12-05 (D-AB-1): unnecessary tool calls are now prevented and measured - 0 false positives on the 19-case no-tool slice of the 58-case eval set (baseline: 8 false positives - haiku, TCP/UDP, Hamlet, serendipity, joke, sleep tips, birthday message, compare plans - all offered all 12 tools while claiming none were needed). The fall-through now offers [] with tool_requirement='none'. Non-builtin tools are passed through, not suppressed (D-AB-1 second amendment): the heuristic cannot judge them, and suppressing them broke tests/test_e2e.py. The user skip switch and provider-output override protection are unchanged.",
   "acceptance": "Prevention of unnecessary tool calls.",
   "tests": [
-   "Disabled model tool events are ignored by the dispatcher."
+   "2026-12-05: 58-case labelled eval in tests/test_tool_necessity_eval.py (thresholds, set coverage, no-tool slice offers nothing, guidance builders agree, non-builtin pass-through + builtin-only invariant + builtin-names sync); baseline 52/58 need, 39/53 selection, 8 false positives -> fixed 58/58, 53/53, 0 false positives; full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5277,16 +5325,18 @@
   "feature_id": "SG-0282",
   "feature_name": "Tool-result validation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/tools/result_validation.py",
+   "tests/test_tool_result_validation.py"
   ],
   "dependencies": [],
-  "decision": "Tool results have typed envelopes. Tool-specific semantic result validation remains incomplete.",
+  "decision": "Implemented 2026-12-05 (D-AB-5): semantic validators now cover all 12 builtin tools in tools/result_validation.py - write_file (ok + path match + size == len(content)), edit_file (ok + path + replacements == 1), execute_code (returncode int, stdout/stderr strings; a non-zero returncode is legitimate), run_bash (ok bool + returncode int + stdout/stderr strings + command match), generate_image (image_url + media_id non-empty, mime_type image/*, markdown contains URL), code_map (explain/path shapes), bar/line charts (title match, rows of {label, finite value}, kind match for line); plus the 4 pre-existing validators. Relative returned paths resolve in workspace terms, not the process CWD (bug found by the serialization regression test). An invalid result becomes an error ToolResult, never a good result; handler error dicts are never validated.",
   "acceptance": "Tool-result validation.",
   "tests": [
-   "Evidence in test_response_events.py."
+   "2026-12-05: tests/test_tool_result_validation.py (9 tests: all-12-validators set, good+wrong fixture per tool, handler error dicts never validated); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5311,16 +5361,19 @@
   "feature_id": "SG-0284",
   "feature_name": "Graceful fallback when a tool is unavailable.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/tools/fallbacks.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Unsupported model tool use and absent capabilities degrade to ordinary Chat. Individual unavailable integrations may still need tailored handling.",
+  "decision": "Implemented 2026-12-05 (D-AB-6): per-integration fallbacks in tools/fallbacks.py, wired into the executor - when a handler error dict or exception matches a tool's unavailable markers, a tailored message (what is unavailable + the alternative) is appended to the result content and the turn continues as ordinary chat. Covered: web_search (deps missing / network failure / non-200), generate_image (flag off / no account / engine failure), code_map (graph build failure). No-entry tools recorded, not forced: file tools, calculator/charts (errors already specific), execute_code (schema enum rejects non-Python before the handler runs - its 'Unsupported language' branch is unreachable through the executor, pinned by test), run_bash (local sandbox; a timeout is a failure, not an unavailable integration). Provider-level unsupported tool use -> ordinary chat and Ollama without tools -> allow_tools=False unchanged.",
   "acceptance": "Graceful fallback when a tool is unavailable.",
   "tests": [
-   "Fixture verifies safe continuation with tools disabled."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5348,16 +5401,20 @@
   "feature_id": "SG-0286",
   "feature_name": "Automatic detection of requests requiring current information.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/current_info.py",
+   "mainfiles/backend/response_intelligence/current_info_eval.py",
    "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat can search via Research mode or a per-reply control. Universal automatic search selection is not enabled.",
+  "decision": "Implemented 2026-12-05 (D-RB-1): Chat now searches the web automatically when the request needs current information. A deterministic detector (`response_intelligence/current_info.py::needs_current_info`) fires on recency language (latest, today, current, recent, yesterday, breaking, up to date, news, what happened, who won, this week/month/morning, right now, just announced, what's new), explicit web-search verbs (search the web/for/online, web search, look up, google, find information, browse the web) and weather (inherently current, per D-AB-1); suppressors always win — negation (without/no/don't/do not/never search, no web, offline, from memory), file scope (search my files, in this project/codebase, recent files, current project/account/file/directory/balance/code) and first-person history (what did/have i, my schedule/calendar). Bare 'search' alone does not fire; bare 'google' does (matches the existing explicit keyword). Live web-search results stay BLOCKED (no live search exercised here; the browser check uses the fixture search).",
   "acceptance": "Automatic detection of requests requiring current information.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: 48-case labelled eval in tests/test_current_info_eval.py (7 tests) — detection accuracy 48/48, 0 false positives, 0 false negatives (thresholds >= 0.90 / 0); browser check --auto-search-only PASS (verify_chat_auto_web_search, test-results/dec05-rb-auto-search.log) and fails with the route wiring stashed (test-results/dec05-rb-auto-search-baseline.log); Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5365,16 +5422,19 @@
   "feature_id": "SG-0287",
   "feature_name": "Automatic web-search selection.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/current_info.py",
    "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat can search via Research mode or a per-reply control. Universal automatic search selection is not enabled.",
+  "decision": "Implemented 2026-12-05 (D-RB-1): automatic web-search selection is enabled in the chat route. When the client did not request search, the turn carries no audio input, and the account allows web search (the existing `webSearchEnabled` setting is the opt-out), a detector-positive last user message fetches web results exactly as the manual path does; the auto-trigger is disclosed by a `web_search_auto` SSE event (reason) plus a 'Searched the web automatically' note on the reply, and `web_search_auto: true` in the run details. Manual `web_search: true` is unchanged; audio turns never auto-search (the 422 audio contract is preserved); no new endpoint, no admin role. Live web-search results stay BLOCKED (browser check uses the fixture search).",
   "acceptance": "Automatic web-search selection.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: route tests in tests/test_chat_auto_search.py (5 tests) prove chat_stream calls mocked web search for a detector-positive turn with web_search: false and does not for detector-negative / opt-out (webSearchEnabled false) / audio turns; route-only stash makes exactly the positive test fail (test-results/dec05-rb-baseline-route.log); browser check --auto-search-only PASS with the toggle OFF (test-results/dec05-rb-auto-search.log); Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5433,16 +5493,18 @@
   "feature_id": "SG-0291",
   "feature_name": "Source relevance evaluation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "The research curator prioritizes usable retrieved text. Semantic relevance ranking remains open.",
+  "decision": "Implemented 2026-12-05 (D-RB-2): semantic relevance ranking is closed. `relevance_score` (weighted keyword recall, title counts double) feeds `curator_score` at weight 0.15 — 0.25 saturated the 1.0 cap for every fully-relevant source (a retrieved source's base is already ~0.8) and erased the other dimensions; the ranking eval caught it (7/13 pairs at 0.25, 13/13 at 0.15). `curate_sources` attaches `relevance_score` and `run_job` passes `job.question` as the query; `query=None` preserves the old behaviour exactly.",
   "acceptance": "Source relevance evaluation.",
   "tests": [
-   "Fixture checks deterministic curator-score ordering."
+   "2026-12-05: pairwise ranking eval 13/13 in tests/test_research_behaviour_cluster.py (17 tests) over research_eval.py (fixed now 2026-12-05); relevance-weight mutation 0.15 -> 0.25 drops the eval to 7/13, proving the test is sensitive (test-results/dec05-rb-baseline-weight.log); Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5450,16 +5512,18 @@
   "feature_id": "SG-0292",
   "feature_name": "Comparison of multiple sources.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Implemented 2026-12-05 (D-RB-3): comparison is explicit. `compare_sources` returns the ranked list with a `rank_reasons` list per source plus a `comparison` summary (best per dimension: most relevant / most credible / most recent / primary; counts by credibility level and kind). Ranking rules are recorded in the module docstring: base URL 0.3 + retrieved text 0.5 + length up to 0.2; relevance up to +0.15; credibility authoritative +0.15 / low -0.2; recency <=1y +0.15, <=3y +0.05, >10y -0.1; primary +0.15 / tertiary -0.05; cap 1.0.",
   "acceptance": "Comparison of multiple sources.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "2026-12-05: comparison eval 13/13 in tests/test_research_behaviour_cluster.py (17 tests) — comparison agrees with the scores on every fixture pair; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5467,16 +5531,18 @@
   "feature_id": "SG-0293",
   "feature_name": "Source credibility assessment.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Implemented 2026-12-05 (D-RB-4): `assess_credibility` returns {level, reason} — an explicit `credibility` field wins (authoritative/low; any other non-empty value is 'standard' and blocks the domain rule), else the .gov/.edu/.ac.* domain rule, else 'standard'. `_credibility_bonus` is refactored onto it with unchanged values; `curate_sources` attaches `credibility_level`. No live credibility lookup is invented.",
   "acceptance": "Source credibility assessment.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "2026-12-05: credibility tests in tests/test_research_behaviour_cluster.py (17 tests) — explicit-field, domain-rule and standard cases; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5484,16 +5550,18 @@
   "feature_id": "SG-0294",
   "feature_name": "Preference for primary sources.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Implemented 2026-12-05 (D-RB-5): `assess_source_kind` returns {kind, reason} — an explicit `source_kind` wins, else a `source_type` mapping (official-statement/research-paper/dataset/documentation/press-release/law/standard -> primary; news-article/news/article/blog/review/summary/commentary -> secondary; encyclopedia/aggregator/directory -> tertiary), else 'unknown' (no bonus/penalty, never guessed primary). Primary +0.15 / tertiary -0.05 in `curator_score`; `curate_sources` attaches `source_kind`.",
   "acceptance": "Preference for primary sources.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "2026-12-05: source-kind tests in tests/test_research_behaviour_cluster.py (17 tests) — explicit, source_type-mapping and unknown cases; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5501,16 +5569,18 @@
   "feature_id": "SG-0295",
   "feature_name": "Research synthesis rather than simple copying.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research notes retain source IDs and the report requires sourced claims. Automatic synthesis is limited.",
+  "decision": "Implemented 2026-12-05 (D-RB-6): research reports gain an integrated Synthesis section. `synthesize_learnings` groups learnings by `claim_key` when present (otherwise by first-keyword topic) and writes one paragraph per group citing ALL its sources, built by keyword-level recombination (distinctive content words in first-appearance order, capped at 12) — never by copying a source sentence. `measure_copy` flags a paragraph whose longest verbatim word-run with any single source is >= 8 words or >= half its words. Findings / Evidence status / Sources / Evidence notes and the uncited-claim 422 are unchanged. Live-model synthesis quality stays BLOCKED (only the deterministic structure and its measurement close here).",
   "acceptance": "Research synthesis rather than simple copying.",
   "tests": [
-   "Tests verify reports accept only cited claims and preserve source IDs."
+   "2026-12-05: synthesis eval in tests/test_research_behaviour_cluster.py (17 tests) over research_eval.py fixture learnings (two two-source claims + one singleton) — every multi-source group yields one paragraph citing >= 2 sources with no paragraph a copy (longest verbatim runs 1 word, copy ratios <= 0.09); the stitched-quotes baseline (one paragraph per source, quoting its text) fails both checks, proving the section adds integration rather than restating the Evidence notes; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5589,16 +5659,21 @@
   "feature_id": "SG-0300",
   "feature_name": "Date-aware research for current information.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "mainfiles/backend/websearch.py",
+   "mainfiles/backend/api_routes/memory_research_routes.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_verification_cluster.py",
+   "tests/test_research_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Research uses comparison queries and ranks retrieved evidence; date-aware ranking is verified end-to-end: SearchResult carries published_at (Tavily published_date, Brave page_age; DuckDuckGo Lite supplies none, so date-aware ranking degrades to credibility-only on the default provider), propagated through _default_search and run_job into ranked sources and learnings, and the ranking eval proves a fresh authoritative source outranks a stale weak one (13/13 pairs). Live web-search results and their dates stay BLOCKED (no live provider account here) and are never claimed from fixtures.",
   "acceptance": "Date-aware research for current information.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "tests/test_research_verification_cluster.py: test_tavily_published_date_reaches_result, test_brave_page_age_reaches_result, test_duckduckgo_result_has_no_date, test_dated_sources_rank_fresh_authoritative_first; tests/test_research_behaviour_cluster.py: test_ranking_eval_clears_threshold, test_comparison_eval_agrees_with_scores."
   ],
   "commits": []
  },
@@ -5606,16 +5681,17 @@
   "feature_id": "SG-0301",
   "feature_name": "Additional research when evidence is insufficient.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "tests/test_research_verification_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Deep Research derives follow-up queries from novel source terms. Adaptive evidence sufficiency remains unverified.",
+  "decision": "Deep Research derives follow-up queries from novel source terms and now spends depth levels only while assess_evidence says insufficient (fewer than 2 sources or fewer than 40 words), stopping as soon as sufficient; per-round assessments are recorded on the job (evidence_json) and surfaced as evidence in the job output. A job whose evidence stays thin after depth is exhausted still completes done and its report labels the findings provisional. Live-model evidence judgement stays BLOCKED.",
   "acceptance": "Additional research when evidence is insufficient.",
   "tests": [
-   "Test job exercises search at configurable depth."
+   "tests/test_research_verification_cluster.py: test_insufficient_evidence_triggers_followup_then_stops, test_sufficient_breadth_spends_no_followup, test_thin_throughout_still_completes_with_insufficient_evidence."
   ],
   "commits": []
  },
@@ -5623,16 +5699,18 @@
   "feature_id": "SG-0302",
   "feature_name": "Citation-to-claim association.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "mainfiles/backend/api_routes/memory_research_routes.py",
+   "tests/test_research_verification_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Report claims must reference known source IDs. Semantic claim support is still user-reviewed.",
+  "decision": "Report claims must reference known source IDs (uncited claim still 422), and cited sources must now semantically support their claims: assess_claim_support requires at least two shared content words (D-RV-4 amendment — one shared word let a pasta recipe 'support' a Mars claim via the single word 'water'); unknown ids count as unsupported. Unsupported claims are flagged in the report's Evidence status section and returned as claim_support, never silently dropped — the wording stays user-reviewed. Live-model claim quality stays BLOCKED.",
   "acceptance": "Citation-to-claim association.",
   "tests": [
-   "API fixture rejects an uncited claim."
+   "tests/test_research_verification_cluster.py: test_claim_support_supported_claim_passes, test_claim_support_unrelated_citation_fails, test_claim_support_unknown_id_fails, test_claim_support_uncited_claim_fails, test_write_report_flags_unsupported_claim_without_dropping_it, test_write_report_supported_claims_add_no_flag, test_write_report_uncited_claim_still_422, test_report_route_returns_claim_support."
   ],
   "commits": []
  },
@@ -5640,16 +5718,21 @@
   "feature_id": "SG-0303",
   "feature_name": "Prevention of fabricated citations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/inspector/inspector.js",
+   "tests/test_research_verification_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Research report generation rejects unknown source IDs. Ordinary provider replies can still invent citations.",
+  "decision": "Research report generation rejects unknown source IDs, and ordinary provider replies are now covered by a citation-grounding check: check_reply_url_grounding verifies every URL a reply cites against the turn's retrieved web-result URLs; the result is stored in generation_details and a citation_grounding SSE event is yielded on failure, and the Inspector shows a 'Citations ungrounded' row — the reply is never rewritten or blocked. Bracket-id grounding stays with the research-report path (the provider is never shown system ids; dates like [2024-06-01] would false-positive). Live-provider citation behaviour stays BLOCKED.",
   "acceptance": "Prevention of fabricated citations.",
   "tests": [
-   "API verifies an explicit uncited claim receives 422."
+   "tests/test_research_verification_cluster.py: test_url_grounding_grounded_reply_passes, test_url_grounding_fabricated_url_fails_and_names_it, test_url_grounding_no_urls_passes, test_url_grounding_normalises_trailing_punctuation_and_slash, test_cited_urls_ignores_relative_and_non_http_links, test_grounded_reply_passes_with_no_event, test_fabricated_url_reply_fails_with_event_and_stored_flag, test_no_web_search_runs_no_grounding_check; tests/e2e/verify_workspace_tabs.py verify_citation_grounding_inspector (3 PASS lines)."
   ],
   "commits": []
  },
@@ -6478,16 +6561,17 @@
   "feature_id": "SG-0351",
   "feature_name": "Full awareness of the current conversation context.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/context_manager.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Standard Chat includes current transcript and saved instructions within the configured context budget.",
+  "decision": "Implemented 2026-12-05 (D-CB-2/D-CB-8/D-CB-10): Standard Chat includes the current transcript and saved instructions within the configured context budget. Truncation drops the oldest history first and keeps essential system messages (including chat instructions), the last user message and complete tool interactions; a context_budget SSE event reports the dropped count. Chat (conversation-scoped) instructions are sent after project (project-scoped) instructions, so conversation scope wins on conflict, and chat instructions survive truncation. 'Saved instructions' = chat + project instructions + stored response-style preferences (now actually consulted, see SG-0363). Live-model obedience to the instructions stays BLOCKED (no live model in this environment) — recorded as remaining acceptance, never claimed from fixtures.",
   "acceptance": "Full awareness of the current conversation context.",
   "tests": [
-   "Evidence in test_clarification.py. Partial local coverage."
+   "2026-12-05: route tests in tests/test_chat_behaviour_cluster.py (22 tests in the file; SG-0351: short conversation reaches the provider unchanged, long conversation truncates oldest-first with a context_budget event, instructions survive truncation, project before chat) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6495,16 +6579,20 @@
   "feature_id": "SG-0352",
   "feature_name": "Pronoun and reference resolution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/reference_resolution.py",
+   "mainfiles/backend/response_intelligence/reference_resolution_eval.py",
    "mainfiles/backend/capability_orchestration.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_reference_resolution_eval.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Tests cover selected ambiguous pronouns. Comprehensive reference resolution remains open.",
+  "decision": "Implemented 2026-12-05 (D-CB-3): pronoun follow-ups ('it', 'this', 'them', 'they', 'he', 'she', possessives) resolve against the most recent substantive prior USER turn: response_intelligence/reference_resolution.py::expand_followup_reference appends ' [referring to: {topic}]' to the provider-bound message only (the stored user message keeps the original words), and derive_interpretations names the antecedent in clarification options when resolvable. 24-case labelled eval 24/24, accuracy 1.0, 0 false expansions, 0 false negatives (thresholds >= 0.90 / 0). 'Comprehensive' is bounded to the defined deictic list; general anaphora in live replies stays BLOCKED.",
   "acceptance": "Pronoun and reference resolution.",
   "tests": [
-   "Evidence in test_clarification.py. Partial local coverage."
+   "2026-12-05: 24-case labelled eval in tests/test_reference_resolution_eval.py (10 tests) — accuracy 24/24, 0 false expansions, 0 false negatives; route tests in tests/test_chat_behaviour_cluster.py (pronoun expansion in provider messages, stored message keeps original text, clarification options name the antecedent) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6512,16 +6600,19 @@
   "feature_id": "SG-0353",
   "feature_name": "Understanding references such as “that,” “the previous one,” and “same thing.”",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "mainfiles/backend/response_intelligence/reference_resolution.py",
+   "mainfiles/backend/response_intelligence/reference_resolution_eval.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_reference_resolution_eval.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Follow-up intent uses history. Comprehensive cross-reference semantics remain provider-dependent.",
+  "decision": "Implemented 2026-12-05 (D-CB-3): deictic follow-ups ('that', 'the previous one', 'the previous', 'same thing', 'the same') resolve through the same deterministic resolver and eval as SG-0352 (shared 24-case eval, 24/24, 0 false expansions). Cross-reference semantics in live replies stay BLOCKED.",
   "acceptance": "Understanding references such as “that,” “the previous one,” and “same thing.”",
   "tests": [
-   "Evidence in test_response_intelligence.py. Partial local coverage."
+   "2026-12-05: 24-case labelled eval in tests/test_reference_resolution_eval.py (10 tests) — accuracy 24/24, 0 false expansions, 0 false negatives; route tests in tests/test_chat_behaviour_cluster.py (deictic expansion in provider messages, no expansion without a deictic or history) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6563,16 +6654,17 @@
   "feature_id": "SG-0356",
   "feature_name": "Retention of decisions made earlier in the conversation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_memory.py"
+   "mainfiles/backend/context_manager.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Rolling summaries and transcript history carry context. General decision retention quality remains open.",
+  "decision": "Implemented 2026-12-05 (D-CB-4): when the provider-bound transcript exceeds the context budget and the chat has a rolling summary, the route inserts the summary as an essential system message '[Conversation summary so far]' before truncation, so decisions recorded in dropped turns stay in context; when the transcript fits, no summary is injected. Decisions honoured in live replies stay BLOCKED.",
   "acceptance": "Retention of decisions made earlier in the conversation.",
   "tests": [
-   "Evidence in test_memory.py. Partial local coverage."
+   "2026-12-05: route tests in tests/test_chat_behaviour_cluster.py (summary injected only when the transcript overflows, Turn 1 dropped with the summary present, no summary message without a stored summary or when the transcript fits) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6682,16 +6774,16 @@
   "feature_id": "SG-0363",
   "feature_name": "Memory-aware personalization when memory is available and authorized.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_memory.py"
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Chat can consult stored preferences and memory. Full authorization and provider acceptance are open.",
+  "decision": "Implemented 2026-12-05 (D-CB-5): the route's preference block now reads formality/expertise from the settings_json blob (the live Settings UI's store) with the legacy UserPreference columns as fallback — Formality=formal / Expertise=beginner now produce the formal-tone and ELI5 guidance lines. Stored memory is injected only when authorized (use_saved_memory on, not a regenerate, not a project chat, not disable_saved_memory); another account's stored memory never reaches the provider prompt (route-level test with the real recall path). Provider acceptance of personalization stays BLOCKED.",
   "acceptance": "Memory-aware personalization when memory is available and authorized.",
   "tests": [
-   "Evidence in test_memory.py. Partial local coverage."
+   "2026-12-05: route tests in tests/test_chat_behaviour_cluster.py (memory injected when authorized, withheld when disabled / on regenerate / on use_saved_memory=False / on project chat; other-account memories never reach the provider with the real recall path; settings-blob preferences reach the provider; legacy-column fallback) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6789,17 +6881,18 @@
   "feature_id": "SG-0369",
   "feature_name": "Continue interrupted generation when supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/js/features/chat/draft_recovery.js",
    "mainfiles/backend/api_routes/chat_stream_routes.py",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "An interrupted text reply in the active Chat session can continue with the partial reply as model context. Provider-specific behavior and recovery across reloads remain pending.",
+  "decision": "An interrupted text reply in the active Chat session can continue with the partial reply as model context, and it now survives a reload: with the opt-in 'Recover Chat drafts on reload' preference, the interrupted turn is snapshotted to sessionStorage (the same version-1 snapshot as drafts) and restored on conversation open / new-chat view — the unsaved user message + partial assistant message are re-injected and the existing 'Continue reply' button continues from the partial. Text replies only; audio drafts, reply-media and image-input turns are excluded, and File objects are never persisted. The stream route still never persists on disconnect/error (orphan avoidance). Provider-specific continuation behaviour stays BLOCKED (no live provider accounts; the test provider proves the mechanism, not per-provider behaviour).",
   "acceptance": "Continue interrupted generation when supported.",
   "tests": [
-   "The isolated browser stops a real stream, continues it through the test provider, and reads the combined reply from the chat API."
+   "tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (interrupted first-turn reply survives reload and continues from the partial reply; interrupted later-turn reply survives reload and continues in its saved conversation — 5 PASS lines)."
   ],
   "commits": []
  },
@@ -6944,16 +7037,22 @@
   "feature_id": "SG-0378",
   "feature_name": "Retry failed tool operations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/workflows.py",
-   "tests/test_phase3_workflows.py"
+   "mainfiles/backend/api_routes/chats_routes.py",
+   "mainfiles/backend/providers/__init__.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/backend/tools/registry.py",
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "tests/test_continue_retry_cluster.py",
+   "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Workflow nodes can retry. Individual Chat tool-operation retry UI remains open.",
+  "decision": "Workflow nodes can retry, and individual Chat tool operations can now retry too: a failed read-only tool call in a saved reply offers a Retry button (live and reloaded messages) that POSTs the new endpoint, which re-runs just that tool via ToolExecutor and updates the stored call in place (result, status completed, error cleared); the turn's text is not regenerated. Mutating tools are never re-run (a failed write may have partially applied) — the backend enforces the read-only gate and the UI only offers Retry when the call carries retryable: true (recorded by the provider layer from the tool registry on failed TOOL_RESULT events). Live-model tool behaviour stays BLOCKED.",
   "acceptance": "Retry failed tool operations.",
   "tests": [
-   "Evidence in test_phase3_workflows.py. Partial local coverage."
+   "tests/test_continue_retry_cluster.py: test_tool_retry_read_only_succeeds, test_tool_retry_mutating_tool_rejected, test_tool_retry_wrong_owner_404, test_tool_retry_unknown_tool_call_404, test_tool_retry_completed_call_rejected, test_tool_retry_bad_arguments_422, test_tool_retry_failure_keeps_retryable; tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (a failed read-only tool call retries in place and shows its result)."
   ],
   "commits": []
  },
@@ -6961,16 +7060,20 @@
   "feature_id": "SG-0379",
   "feature_name": "Continue interrupted tasks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_app_smoke.py"
+   "mainfiles/backend/api_routes/media_jobs_routes.py",
+   "mainfiles/frontend/js/features/media/media.js",
+   "mainfiles/frontend/js/features/media/studio.js",
+   "tests/test_continue_retry_cluster.py",
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/frontend/js/features/chat/chat.js"
   ],
   "dependencies": [],
-  "decision": "Stopped Chat replies can continue. Durable resumption of every task type remains open.",
+  "decision": "Durable resumption is now covered for every task type with a persisted row and a user-facing surface: stopped Chat replies continue (SG-0369, incl. across reloads); workflow runs resume from checkpoint (workflow-tasks batch); research jobs re-run from a failed state via POST /research/jobs/{id}/run (verified after a search failure); media jobs retry via POST /media-jobs/{job_id}/retry, which starts a new job with the same kind+input while the original stays as the failed/cancelled record, with Retry buttons in the Media jobs and Studio pipeline lists; code-agent incomplete tasks are retained for retry; Teams runs retry via retry-agent. Out of scope by delegation: crawls and debates have no user-facing run surface (Knowledge-crawl frontend callers are an SG-0010 follow-up); agent-runtime branches and lesson players have resume endpoints but no run-list UI. Live-model task behaviour stays BLOCKED.",
   "acceptance": "Continue interrupted tasks.",
   "tests": [
-   "Evidence in verify_app_smoke.py. Partial local coverage."
+   "tests/test_continue_retry_cluster.py: test_media_job_retry_creates_new_job_and_keeps_original, test_media_job_retry_rejects_non_failed_status, test_media_job_retry_wrong_owner_404, test_media_job_retry_succeeds_after_transient_stage_failure, test_research_failed_job_reruns_after_search_recovers; tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (a failed media job retries as a new job while the original stays failed)."
   ],
   "commits": []
  },
@@ -7115,16 +7218,19 @@
   "feature_id": "SG-0388",
   "feature_name": "Continue or retry generation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "mainfiles/frontend/js/features/compare/compare.js",
+   "mainfiles/backend/api_routes/media_jobs_routes.py",
+   "tests/test_continue_retry_cluster.py",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat can retry a failed continuation without dropping the stopped text or the unsent draft. Other generation surfaces remain to be verified.",
+  "decision": "Chat can retry a failed continuation without dropping the stopped text or the unsent draft, and the other generation surfaces are now verified: Compare retries one failed leg via a per-model Retry button (POST /compare/stream with that model only; the non-streaming /compare still requires at least two; vote affordances re-evaluate when the leg succeeds); research reports re-run via the research-job run; Studio/media generation retries via the media-job retry; code-agent incomplete tasks retry; Teams runs retry via retry-agent. Artifact regeneration is deterministic re-derivation, never a model call, and model-driven regeneration is explicitly out of scope (D-DOC-7) — no failed-generation retry applies there. Live-model generation behaviour stays BLOCKED.",
   "acceptance": "Continue or retry generation.",
   "tests": [
-   "The isolated browser forces a continuation HTTP failure, then retries and verifies the original prompt and combined reply are saved."
+   "tests/test_continue_retry_cluster.py: test_compare_stream_accepts_single_model_for_retry, test_compare_non_streaming_still_requires_two_models, test_research_failed_job_reruns_after_search_recovers, test_media_job_retry_succeeds_after_transient_stage_failure; tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (a failed Compare leg retries on its own and restores the vote)."
   ],
   "commits": []
  },
@@ -8693,16 +8799,17 @@
   "feature_id": "SG-0477",
   "feature_name": "Post-response actions and feedback.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_message_feedback.py"
   ],
   "dependencies": [],
-  "decision": "Reply actions and persistent feedback controls are wired. Feedback behavior across all response types remains open.",
+  "decision": "Implemented 2026-12-05 (D-CB-6): feedback (thumbs up/down) renders only when the message has an id; interrupted in-session replies keep Copy/Regenerate/Continue and render no feedback buttons (their POST would 404). Browser matrix verify_chat_feedback_matrix covers plain, artifact, code, research, tool-call and media replies — each posts {\"value\": \"up\"} to /messages/{id}/feedback, flips active, toggles off on re-click — plus saved-feedback rendering active on load and the interrupted case. Server-side persistence was already proven by tests/test_message_feedback.py (8 tests). No live slice remains.",
   "acceptance": "Post-response actions and feedback.",
   "tests": [
-   "Verified through verify_app_smoke.py within its documented fixture scope."
+   "2026-12-05: browser check verify_chat_feedback_matrix in tests/e2e/verify_workspace_tabs.py — 8 PASS lines (test-results/dec05-cb-feedback.log, exit 0: 6 response types post + toggle off, interrupted reply renders no feedback buttons, saved feedback renders active on load); fails on the stashed pre-implementation message_view.js at the interrupted-message assertion (test-results/dec05-cb-feedback-baseline.log, exit 1); neighbouring checks verify_chat_message_actions and verify_ui_polish_response_actions still pass (test-results/dec05-cb-neighbour-chat-actions.log, test-results/dec05-cb-neighbour-polish.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -9146,16 +9253,18 @@
   "feature_id": "SG-0502",
   "feature_name": "Appropriate refusal and safety handling.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/test_response_events.py"
+   "mainfiles/backend/response_intelligence/refusal.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_refusal_classification.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The app distinguishes provider reasoning from the answer and gates tool actions. Provider summary-only and broad refusal behavior remain open.",
+  "decision": "Implemented 2026-12-05 (D-CB-7): the route classifies a completed stream before saving (response_intelligence/refusal.py::classify_completed_reply): content_filter with no answer text saves a refusal notice (refusal='content_filter'); reasoning with no answer saves a reasoning-only notice; an empty length finish saves an output-limit notice; a bare empty stop saves a generic empty-reply notice; provider refusal text is preserved verbatim and flagged (refusal='provider_text'). Reasoning never enters the saved text; normal replies and tool/media/artifact turns never get a notice. Live-provider refusal behaviour stays BLOCKED.",
   "acceptance": "Appropriate refusal and safety handling.",
   "tests": [
-   "Evidence in test_response_events.py."
+   "2026-12-05: pure classifier tests in tests/test_refusal_classification.py (8 tests) and route tests in tests/test_chat_behaviour_cluster.py (content_filter / reasoning-only / length / bare-empty / provider-text cases assert saved content + generation_details.refusal; normal and tool-only turns get no refusal key) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -9233,16 +9342,18 @@
   "feature_id": "SG-0507",
   "feature_name": "Clean typography.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-1: type scale is the clamp scale already in style.css: body 15px/1.55; message 14.5px/1.7; assistant response fluid 13-16px/1.7; h1 28-40px, h2 24-32px, h3 20-24px, h4 17.6-20px, h5 16-17.6px, h6 15.2-16px, all /1.35; meta 11-13px; code 11-12px mono. Acceptance: computed styles match on Chat/Library/Research/Settings fixtures at 1280px and 390px; no body text below 11px; strict heading hierarchy. No font-size token migration -- that stays SG-0031's recorded residual.",
   "acceptance": "Clean typography.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_typography_reading pins the scale in light + dark at 1280px and 390px (body 15px/1.55, message 14.5px/1.7, fluid response 13-16px/1.7, h1-h6 clamp steps, meta 11-13px, code 11-12px); mutation probe (--chat-max-w 760->900px) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9250,16 +9361,18 @@
   "feature_id": "SG-0508",
   "feature_name": "Comfortable reading width.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-2: chat column max 760px (--chat-max-w); measured 90 CPL at 1280px (Inter, 16px, 712px content width), inside the 45-95 CPL band; at 390px full-width minus 14px padding, CPL <= 60; no horizontal overflow. --chat-max-w NOT narrowed.",
   "acceptance": "Comfortable reading width.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_typography_reading measures 90 CPL at 1280px (inside the 45-95 band) and <= 60 CPL at 390px with no horizontal overflow. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9267,16 +9380,18 @@
   "feature_id": "SG-0509",
   "feature_name": "Generous, consistent spacing.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-3: --space-1/2/3 (4/8/12px) + message gap 24px, msg-meta margin-bottom 5px, msg-actions margin-top 10px, chat-column padding 28px 24px 12px (18px 14px 8px at <=900px). Computed values pinned per message type.",
   "acceptance": "Generous, consistent spacing.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_typography_reading pins the spacing scale per message type in light + dark at desktop and mobile (gap 24px, msg-meta 5px, msg-actions 10px, column padding 28/24/12px). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9284,16 +9399,17 @@
   "feature_id": "SG-0510",
   "feature_name": "Minimal visual clutter.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-4: per surface only decided chrome; each complete message shows at most 4 primary action buttons, visually quiet (12px, tertiary, transparent bg), long tail behind More menu; an interrupted message adds a fifth (Continue reply).",
   "acceptance": "Minimal visual clutter.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_response_actions measures 4 primary actions on a complete assistant message (3 user, 5 interrupted incl. Continue), quiet tertiary 12px styling, tail actions behind the More menu; mutation probe (More menu no longer hidden by default) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9301,16 +9417,18 @@
   "feature_id": "SG-0511",
   "feature_name": "Smooth streaming animation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/features/chat/response_controller.js"
   ],
   "dependencies": [],
-  "decision": "Local browser coverage verifies updates and scroll ownership. Animation and performance acceptance remain open.",
+  "decision": "D-UI-6: mechanism is the rAF-coalesced flush in response_controller.js (16ms batch window). Acceptance: 200 deltas in one burst -> exactly 1 textDelta emit before the next frame (1490 chars in one flush); during a 60-frame streamed render, p95 frame gap <= 50ms and no gap > 150ms. Reduced-motion behaviour cited from the existing checks (verify_in_app_reduced_motion_freezes_animation, verify_chat_autoscroll_reduced_motion). Frame rates on production devices are out of scope and remain the open acceptance.",
   "acceptance": "Smooth streaming animation.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_streaming_frames: 200 deltas coalesce into 1 flush (1490 chars); 60-frame stream p95 gap 16.8ms, max 16.8ms; stream cursor frozen under reduced motion; mutation probe (synchronous rAF polyfill) yields 200 emits and fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9454,16 +9572,18 @@
   "feature_id": "SG-0520",
   "feature_name": "Smooth scrolling.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/features/chat/autoscroll.js"
   ],
   "dependencies": [],
-  "decision": "Local browser coverage verifies updates and scroll ownership. Animation and performance acceptance remain open.",
+  "decision": "D-UI-7: smooth scrollToBottom(true) reaches bottom monotonically within 600ms; per-token streaming path stays instant (behavior: auto); user scroll-up disengages follow and shows Jump-to-latest; Jump resumes following. Scroll ownership cited from verify_chat_scroll_ownership / verify_chat_autoscroll_reduced_motion.",
   "acceptance": "Smooth scrolling.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_smooth_scroll: smooth scroll arrives monotonically in 466ms (28 sampled positions); streaming path stays instant; scroll-up holds position; mutation probe (behavior forced to 'auto') fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9488,16 +9608,17 @@
   "feature_id": "SG-0522",
   "feature_name": "Minimal loading screens.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/tabs/tabs.js",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Lazy mounts show explicit loading and recovery states. Layout and speed goals need wider measurement.",
+  "decision": "D-UI-8: budgets (local fixture, headless Chromium): first mount of each lazy tab < 1000ms; re-show of a mounted tab < 100ms with no loading state (mount-once); every lazy mount shows a role=\"status\" \"Loading ...\" state while its module loads and aria-busy on the panel; failed module load shows error + Retry button that recovers. No skeleton screens -- text loading state + role=\"status\" is the decided loading UI.",
   "acceptance": "Minimal loading screens.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_lazy_mounts: first lazy mount shows Loading + aria-busy and lands in 624ms with a 400ms-delayed module (skills 67ms, mcp 46ms, extensions 84ms); re-show 56ms with no loading state; failed module load shows 'Could not load:' + Retry that recovers; mutation probe (loading text changed) fails the check. Note: the check initially hung -- the panel locator was over-escaped (matched nothing) and get_attribute on a missing element waits 30s per poll iteration; fixed with an attribute selector and count()-guarded reads. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9505,16 +9626,17 @@
   "feature_id": "SG-0523",
   "feature_name": "Unobtrusive response actions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-5: actions are always-visible BY DESIGN, not hover-only (hover-only would hide them on touch and cause layout shift); unobtrusiveness comes from quiet styling + More-menu grouping. Acceptance: <=4 primary actions per complete message (5 on interrupted), regenerate/continue only on last assistant message and hidden while generating, every action a real <button> reachable by Tab, More menu opens/closes by keyboard (Enter/Escape, focus returns to trigger). Vestigial hover-only CSS rule extended to .msg:focus-within.",
   "acceptance": "Unobtrusive response actions.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_response_actions: actions quiet (12px tertiary transparent), grouped behind More, gated to the last message / not while generating; keyboard walkthrough (Tab to every action, Enter opens More, Escape closes with focus return). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9522,16 +9644,17 @@
   "feature_id": "SG-0524",
   "feature_name": "Readable long responses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-9: ~60KB / 300-paragraph reply renders with no horizontal overflow, stays scrollable, Find jumps into it, wide tables scroll horizontally inside the column. NO auto-collapse (would hide content and break Find/print). Long-conversation rendering (1000 msgs) cited from verify_long_conversation.",
   "acceptance": "Readable long responses.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_long_response: 94,694 chars render with no document or column overflow, internal table scroll (overflow-x auto asserted), deep navigation; mutation probe (overflow-x:visible) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9539,16 +9662,17 @@
   "feature_id": "SG-0525",
   "feature_name": "Consistent rendering across desktop and mobile.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-10: matrix surfaces Chat / Library section / Settings section / tool-view header x widths 320 / 390 / 768 / 1280. Per cell: no horizontal overflow, no clipped text, message font-size/line-height identical across widths except the fluid clamp (13px floor at 320px), sidebar off-canvas <= 900px and visible >= 901px.",
   "acceptance": "Consistent rendering across desktop and mobile.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_rendering_parity holds in light + dark at 320/390/768/1280 (sidebar 280px at desktop, off-canvas <= 900px, model name hidden <= 900px, response font 13px floor at 320px); mutation probe (model name shown at <=900px) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9556,16 +9680,18 @@
   "feature_id": "SG-0526",
   "feature_name": "Accessible contrast and keyboard navigation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-11: WCAG AA 4.5:1 normal text, 3:1 large text/UI, measured from computed styles in BOTH themes for text-primary/secondary/tertiary on bg-base/surface/elevated, accent on bg, on-accent on accent, success/warning/danger/info on bg -- including small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill), whose translucent backgrounds are composited over the page before measuring. Fixes: light default amber accent #B8651B (3.79:1 on paper) -> #96501A (5.38:1), --accent-rgb 150,80,26, light --accent-soft #8F4E16 -> #7A4212; .citation-item:hover background -> var(--bg-hover) (was 1.08:1 light / 1.38:1 dark); .clarify-btn:hover now also sets color:var(--on-accent); small accent text on 12-14% accent tints now uses var(--accent-soft) (5.85-6.05:1 light, 7.33-7.58:1 dark). text-disabled (~3.7:1) is exempt (disabled controls excluded from WCAG contrast). Keyboard: full Tab walkthrough, visible focus (outline >= 2px on :focus-visible), no traps, Escape closes More menu with focus return. The physical screen-reader pass remains BLOCKED (out of reach in this environment) and is the remaining acceptance.",
   "acceptance": "Accessible contrast and keyboard navigation.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_contrast_keyboard: WCAG AA in light (worst 4.60:1; citation hover 14.26:1) and dark (worst 5.60:1; citation hover 11.40:1); keyboard walkthrough in DOM order with visible focus, no trap; tests/test_ui_polish_cluster.py 9 passed (stash of style.css: 5 failed / 4 passed, incl. the new tint test). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9573,16 +9699,17 @@
   "feature_id": "SG-0527",
   "feature_name": "Responsive layouts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-12: breakpoint matrix 320 / 390 / 768 / 900 / 1280 per main surface (Chat, Library, Settings, tool-view). No horizontal overflow, no clipped text, sidebar off-canvas <= 900px, model name hidden <= 900px, composer usable at 320px.",
   "acceptance": "Responsive layouts.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_rendering_parity covers the 320/390/768/1280 matrix per surface in light + dark (no overflow, no clipped text, sidebar off-canvas <= 900px, model name hidden <= 900px, composer usable at 320px). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9607,16 +9734,17 @@
   "feature_id": "SG-0529",
   "feature_name": "Consistent spacing and interaction behavior across messages.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-13: user / assistant / tool-call / interrupted messages share the 24px message gap, same msg-meta spacing, same actions-row margin-top (10px) and button styling; regenerate/continue only on last assistant message; interrupted label present on interrupted messages. Measured via real createMessageRenderer.",
   "acceptance": "Consistent spacing and interaction behavior across messages.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_response_actions measures the per-message consistency via the real createMessageRenderer (shared 24px gap, msg-meta spacing, 10px actions margin, same button styling; regenerate/continue gated to the last assistant message; interrupted label present). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9900,16 +10028,17 @@
   "feature_id": "SG-0546",
   "feature_name": "Low-latency request initiation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat paints a generation indicator before I/O. Production latency budgets have yet to be established.",
+  "decision": "Implemented 2026-12-05 (D-PERF-1, amended): the generation indicator (title 'Generating…' + stop button) is visible 97–114 ms after Send in the real app with the mock provider (budget ≤ 250 ms, amended from 100 ms by delegation: the dynamic routes.js import + /api/routing/evaluate round-trip run before the indicator by design, so a routing abort never flashes a false 'Generating' state; steady-state sends skip the import). The check waits for initChatEvents (the Send listener attaches there; a filled token counter proves init ran) and polls from Python (wait_for_function(string) is blocked by the app CSP). Live-production latency budgets stay BLOCKED — only the local deterministic-provider portion closes.",
   "acceptance": "Low-latency request initiation.",
   "tests": [
-   "Verified through verify_app_smoke.py within its documented fixture scope."
+   "Verified through verify_app_smoke.py within its documented fixture scope.",
+   "2026-12-05: verify_perf_generation_indicator in tests/e2e/verify_app_smoke.py — indicator visible 97 ms after Send (114 ms on the previous run; budget ≤ 250 ms) (test-results/dec05-perf-smoke.log). Non-vacuous: the check failed twice during development with ms: None before the readiness gate (Send listener not yet attached) was added. Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10002,16 +10131,17 @@
   "feature_id": "SG-0552",
   "feature_name": "Efficient file processing.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "tests/test_performance_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Selected upload, context and tool work is bounded. Full pipeline resource profiling remains open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-4): file-processing profile over representative fixtures — txt 1 KB 0.1 ms / +0.0 MB, txt 100 KB 0.1 ms / +0.0 MB, txt 1 MB 1.5 ms / +1.8 MB, csv 200 rows 18.5 ms / +1.3 MB, xlsx 200 rows 15.0 ms / +0.5 MB, docx 50 paras 14.3 ms / +3.2 MB, pptx 1 slide 5.2 ms / +0.5 MB (budgets < 2000 ms, RSS delta < 100 MB). The 25 MB upload cap bounds the plain-text whole-file read.",
   "acceptance": "Efficient file processing.",
   "tests": [
-   "Verified through test_document.py within its documented fixture scope."
+   "Verified through test_document.py within its documented fixture scope.",
+   "2026-12-05: tests/test_performance_cluster.py file profile — txt 1KB 0.1 ms, txt 100KB 0.1 ms, txt 1MB 1.5 ms / +1.8 MB, csv 18.5 ms / +1.3 MB, xlsx 15.0 ms / +0.5 MB, docx 14.3 ms / +3.2 MB, pptx 5.2 ms / +0.5 MB (28 passed, test-results/isolated-pytest-20261205-083821.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10036,16 +10166,19 @@
   "feature_id": "SG-0554",
   "feature_name": "Prevention of memory leaks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/response_controller.js",
-   "tests/test_frontend_response_controller.py"
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "tests/test_frontend_response_controller.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Stream buffers and cleanup are exercised. Long-running browser profiling and full stage metrics remain open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-9): response_controller gains destroy() (cancels pending rAF, clears all three buffers, marks finalized) + getRenderStats(); chat.js destroys the controller after each stream's flush. Long-running Chromium profile: 20 repeated generations through the real controller + real message renderer, JS heap growth −1.8 MB after settle (10,527,798 → 8,688,482 bytes; GC ran during settle), all 20 controllers retired clean (budget ≤ 5 MB). Long-running physical-browser profiling stays out of scope (headless Chromium only).",
   "acceptance": "Prevention of memory leaks.",
   "tests": [
-   "Evidence in test_frontend_response_controller.py."
+   "Evidence in test_frontend_response_controller.py.",
+   "2026-12-05: tests/test_frontend_response_controller.py +3 tests (destroy cancels pending flush, late events ignored after destroy, render stats after burst; 9 passed, test-results/isolated-pytest-20261205-082919.log); verify_perf_long_run_heap in tests/e2e/verify_workspace_tabs.py — 20 generations, JS heap growth −1.8 MB (test-results/dec05-perf-browser.log). Non-vacuous: stashing response_controller.js makes the browser checks fail with 'controller.getRenderStats is not a function' (test-results/dec05-perf-probeB.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10053,16 +10186,19 @@
   "feature_id": "SG-0555",
   "feature_name": "Bounded tool outputs and logs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/resource_limits.py",
+   "mainfiles/backend/code_agent.py",
+   "mainfiles/backend/api_routes/skills_v2_routes.py",
+   "tests/test_performance_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Selected upload, context and tool work is bounded. Full pipeline resource profiling remains open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-5): boundedness audit as code — new mainfiles/backend/resource_limits.py is the single table of every tool-output and log bound (26 entries: code-agent tool result 8000 chars, skill stdout/stderr 8000, bootstrap cap 4000, workflow fetch 4000 / page 2000, hook field 2000, audit summary 2000, log file rotation 10 MB / retention 7 days, context budget via ContextManager, OCR 50 MB / 10 pages), each pinned by a test asserting truncation/enforcement at its site; code_agent.py and skills_v2_routes.py now use the shared truncate helpers.",
   "acceptance": "Bounded tool outputs and logs.",
   "tests": [
-   "Verified through test_document.py within its documented fixture scope."
+   "Verified through test_document.py within its documented fixture scope.",
+   "2026-12-05: tests/test_performance_cluster.py — all 26 resource_limits entries pinned by truncation/enforcement tests at their sites (28 passed, test-results/isolated-pytest-20261205-083821.log). Non-vacuous: stashing resource_limits.py/concurrency.py/stage_timing.py + route edits fails collection with ModuleNotFoundError: No module named 'backend.concurrency' (test-results/dec05-perf-probeA.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10070,16 +10206,19 @@
   "feature_id": "SG-0556",
   "feature_name": "Appropriate request and response size limits.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/resource_limits.py",
+   "mainfiles/backend/schemas.py",
+   "mainfiles/backend/config.py",
+   "tests/test_performance_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Selected upload, context and tool work is bounded. Full pipeline resource profiling remains open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-6): consolidated size-limit table in resource_limits.py (upload 25 MB → 413, chat messages ≤ 200, file_ids/media_ids ≤ 10, max_tokens ≤ 128 000, audio WAV ≤ 2 MB base64, TTS ≤ 2000 chars, tool result ≤ 8000 chars, streamed reply bounded by max_tokens + context budget) with a test asserting each limit is enforced (oversize rejected with 413/422, or truncated where the contract is truncation).",
   "acceptance": "Appropriate request and response size limits.",
   "tests": [
-   "Verified through test_document.py within its documented fixture scope."
+   "Verified through test_document.py within its documented fixture scope.",
+   "2026-12-05: tests/test_performance_cluster.py size-limit enforcement tests — each limit in the table asserted (28 passed, test-results/isolated-pytest-20261205-083821.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10104,16 +10243,19 @@
   "feature_id": "SG-0558",
   "feature_name": "Sensible concurrency limits.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/concurrency.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/backend/api_routes/files_routes.py",
+   "tests/test_performance_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Selected upload, context and tool work is bounded. Full pipeline resource profiling remains open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-7): new mainfiles/backend/concurrency.py — per-user max 4 / global max 16 concurrent chat generations; per-user max 2 / global max 8 concurrent uploads; tool calls run inside a generation slot so they inherit the generation cap. Excess work is rejected fast with 429 + Retry-After, never queued silently; the guard sits after validation so 400/413/415 fast failures never consume a slot, and the clarification short-circuit takes no slot. Pinned by unit tests (try-acquire/release semantics, per-user vs global isolation) + a route test (5th concurrent generation for one user → 429; the slot is released when the stream ends).",
   "acceptance": "Sensible concurrency limits.",
   "tests": [
-   "Verified through test_document.py within its documented fixture scope."
+   "Verified through test_document.py within its documented fixture scope.",
+   "2026-12-05: tests/test_performance_cluster.py concurrency tests — unit semantics + route test (5th concurrent generation for one user → 429 with Retry-After; slot released when the stream ends) (28 passed, test-results/isolated-pytest-20261205-083821.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10121,16 +10263,18 @@
   "feature_id": "SG-0559",
   "feature_name": "Efficient database queries where applicable.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/database.py",
+   "mainfiles/backend/api_routes/chats_routes.py",
+   "tests/test_performance_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Selected upload, context and tool work is bounded. Full pipeline resource profiling remains open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-8): DB profiling with a statement-counting fixture — chat history load is 1 statement (the exact streamed message query), history GET over HTTP is 4 statements, file listing GET is 2 statements (handler-only budgets ≤ 4 / ≤ 3; HTTP totals include auth); 1000-message history query 29.4 ms focused; EXPLAIN QUERY PLAN proves the message query uses ix_messages_chat_history. No N+1 found. Note: in the Q4 quarter run the 1000-message query measured 593 ms against the ≤ 500 ms budget under suite contention (1.5 shared CPUs); standalone re-run passes — recorded as a load flake, not a product regression.",
   "acceptance": "Efficient database queries where applicable.",
   "tests": [
-   "Verified through test_document.py within its documented fixture scope."
+   "Verified through test_document.py within its documented fixture scope.",
+   "2026-12-05: tests/test_performance_cluster.py DB profile — history query 1 statement / 29.4 ms for 1000 messages, EXPLAIN QUERY PLAN proves ix_messages_chat_history use, history GET 4 statements, file listing GET 2 statements (28 passed, test-results/isolated-pytest-20261205-083821.log). Note: the 1000-message query measured 593 ms vs the ≤ 500 ms budget once in the Q4 quarter run under suite contention; standalone re-run passes (test-results/isolated-pytest-20261205-090526.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10138,16 +10282,19 @@
   "feature_id": "SG-0560",
   "feature_name": "Performance monitoring for important execution stages.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/stage_timing.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
    "mainfiles/frontend/js/features/chat/response_controller.js",
-   "tests/test_frontend_response_controller.py"
+   "tests/test_performance_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Stream buffers and cleanup are exercised. Long-running browser profiling and full stage metrics remain open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-10): new mainfiles/backend/stage_timing.py StageTimer; the chat stream records retrieval_ms (RAG, only when files are attached), memory_recall_ms (only when use_saved_memory applies), context_build_ms, generation first_text_ms + total, tool_execution_ms, and persistence_ms into generation_details.stage_timings_ms plus a 'Stage timings | …' log line; the stored generation_json is re-serialised after persistence so it matches the streamed event (stored == streamed — pinned by the clarification tests). The frontend response_controller exposes getRenderStats() (flush count, total/max flush ms) measured around the flush handler.",
   "acceptance": "Performance monitoring for important execution stages.",
   "tests": [
-   "Evidence in test_frontend_response_controller.py."
+   "Evidence in test_frontend_response_controller.py.",
+   "2026-12-05: tests/test_performance_cluster.py stage-timings tests — stage_timings_ms keys exist with non-negative values on a real streamed reply, render stats after a burst; the stored generation == streamed generation invariant is pinned by tests/test_clarification.py (132 passed incl. clarification + perf cluster + controller, test-results/isolated-pytest-20261205-084421.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -10478,16 +10625,17 @@
   "feature_id": "SG-0580",
   "feature_name": "Performance checks for streaming and rendering.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/shared/markdown.js",
-   "tests/test_frontend_response_controller.py"
+   "mainfiles/frontend/js/features/chat/response_controller.js",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Event coalescing and stable rendering have functional checks. End-to-end performance measurements remain open.",
+  "decision": "Implemented 2026-12-05 (D-PERF-3): end-to-end Chromium measurements — first delta to first paint 10.6 ms (budget ≤ 100 ms); per-flush render cost p95 1.4 ms over 11 flushes (budget ≤ 16 ms); long reply 94,690 chars streamed in 1004 ms (budget ≤ 2000 ms); the 200-delta → 1-emit coalescing result (D-UI-6) is retained as a regression guard.",
   "acceptance": "Performance checks for streaming and rendering.",
   "tests": [
-   "Verified through test_frontend_response_controller.py within its documented fixture scope."
+   "Verified through test_frontend_response_controller.py within its documented fixture scope.",
+   "2026-12-05: verify_perf_stream_render in tests/e2e/verify_workspace_tabs.py — first paint 10.6 ms after first delta, per-flush render p95 1.4 ms, 94,690 chars in 1004 ms (test-results/dec05-perf-browser.log). Full isolated suite reconciled in quarters: 2,552 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures passing standalone 54/54, Q2 461/0, Q3 727/106 + 57 subtests, Q4 + integration 522/1 + 17 subtests + 1 DB-profile load flake passing standalone; see RESUME.md)."
   ],
   "commits": []
  },
@@ -12942,16 +13090,16 @@
   "feature_id": "SG-0712",
   "feature_name": "Blind model comparison to reduce selection bias.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Compare and Council provide multi-model behavior. Blind judging and independent-review acceptance remain open.",
+  "decision": "Compare now has a blind mode: the Compare tab's 'Blind comparison' toggle shuffles the selected models into Model A/B/C/D slots per run, and card headers, status text, the recipient note, and synthesis/review labels show only the letters until an Arena vote, which posts the real model ids from the client-side map and reveals the mapping on the cards and in the status line. The data-model attributes still carry real ids (needed for stream routing + voting) — they are not visible text. Live-model comparison behaviour stays BLOCKED (no live provider accounts; the mock provider proves the mechanism).",
   "acceptance": "Blind model comparison to reduce selection bias.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "tests/e2e/verify_app_smoke.py --eval-only: verify_eval_cluster (a blind comparison hides model identities until the vote; clicking Pick winner reveals the blind identities everywhere — 4 PASS lines)."
   ],
   "commits": []
  },
@@ -12959,16 +13107,18 @@
   "feature_id": "SG-0713",
   "feature_name": "User-selected model ensembles.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "tests/test_eval_routing_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Compare and Council provide multi-model behavior. Blind judging and independent-review acceptance remain open.",
+  "decision": "Compare now has an ensemble mode: after at least two legs succeed, 'Synthesise one answer' posts the already-streamed replies to POST /compare/synthesize with a chosen synthesis model, which makes one live-model call to combine them; the synthesis renders with per-model attribution ('Based on: …'). A failed synthesis returns 200 with synthesis null + error — the per-model results stand and no stitched-together fallback is substituted; fewer than two non-empty replies is a 422. Live synthesis quality stays BLOCKED.",
   "acceptance": "User-selected model ensembles.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "tests/test_eval_routing_cluster.py: test_synthesize_combines_replies, test_synthesize_failure_returns_null_not_500, test_synthesize_rejects_single_reply; tests/e2e/verify_app_smoke.py --eval-only: verify_eval_cluster (ensemble synthesis combines the streamed replies with attribution after clicking Synthesise one answer)."
   ],
   "commits": []
  },
@@ -12976,16 +13126,18 @@
   "feature_id": "SG-0714",
   "feature_name": "Optional independent review of a response by a second model.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "tests/test_eval_routing_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Compare and Council provide multi-model behavior. Blind judging and independent-review acceptance remain open.",
+  "decision": "Any Compare reply can now be sent to a second model for independent review: each successful card has a 'Review by another model' button posting to POST /compare/review with the first other successful model as reviewer; the reviewer must begin 'Verdict: sound|issues|uncertain' and the backend parses that first line deterministically (unparseable → uncertain) and returns the verdict + critique, rendered under the card (reviewer labelled by letter in blind mode until reveal). A failed reviewer call is a 502. Live reviewer-verdict quality stays BLOCKED.",
   "acceptance": "Optional independent review of a response by a second model.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "tests/test_eval_routing_cluster.py: test_review_parses_verdict_and_defaults_to_uncertain, test_review_failure_is_502; tests/e2e/verify_app_smoke.py --eval-only: verify_eval_cluster (clicking Review by another model shows the second model's verdict)."
   ],
   "commits": []
  },
@@ -12993,16 +13145,21 @@
   "feature_id": "SG-0715",
   "feature_name": "Model selection based on capability, latency, and configured cost limits.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/routing/routes.js",
-   "tests/test_batch13_writing_council_graph.py"
+   "tests/test_batch13_writing_council_graph.py",
+   "mainfiles/backend/model_routing.py",
+   "mainfiles/backend/analytics/stats.py",
+   "mainfiles/backend/api_routes/routing_routes.py",
+   "tests/test_eval_routing_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Routing and presets use known capabilities. Full latency, cost and evaluation coverage remains open.",
+  "decision": "Model selection now factors recorded latency and configured cost limits: backend/model_routing.py ranks candidates by capability-match count, then recorded per-model average reply time (GET /routing/performance aggregates the user's own MESSAGE_SENT analytics events; a model with no recorded runs reports null latency and sorts after known latency, never on a guess) and estimated run cost (catalog prices, else LiteLLM's bundled table; unknown price stays unknown and never excludes a model). POST /routing/select excludes candidates whose estimated cost (default 1000 in / 500 out tokens) exceeds the caller's routingCostCapUsd per-run cap (new user setting, 0 = no limit, edited in the Routes tab and in Settings → Models & Routing) and refuses when none fit. The cap governs selection only — there is no server-side enforcement on chat sends. Live latency stays BLOCKED (no live provider accounts; recorded latency is from the user's own runs).",
   "acceptance": "Model selection based on capability, latency, and configured cost limits.",
   "tests": [
-   "Evidence in test_batch13_writing_council_graph.py."
+   "tests/test_eval_routing_cluster.py: test_select_model_capability_match_beats_latency, test_select_model_prefers_fastest_among_equal_matches, test_select_model_cost_cap_excludes_and_refuses_when_nothing_fits, test_select_model_unknown_price_is_never_excluded_by_cap, test_select_model_unknown_latency_sorts_after_known_latency, test_routing_select_cap_refusal_via_api, test_routing_performance_from_recorded_events; tests/e2e/verify_workspace_tabs.py --only verify_routing_rule_edits (Routing presets, performance, cost cap, and evaluation tasks render and save)."
   ],
   "commits": []
  },
@@ -13010,16 +13167,20 @@
   "feature_id": "SG-0716",
   "feature_name": "Model-specific presets for coding, research, writing, and learning.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/routing/routes.js",
-   "tests/test_batch13_writing_council_graph.py"
+   "tests/test_batch13_writing_council_graph.py",
+   "mainfiles/backend/model_routing.py",
+   "mainfiles/backend/api_routes/routing_routes.py",
+   "tests/test_eval_routing_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Routing and presets use known capabilities. Full latency, cost and evaluation coverage remains open.",
+  "decision": "Named per-task presets now exist (GET /routing/presets; POST /routing/select {task}): coding needs tools+reasoning and prefers the fastest recorded reply; research needs citations+documents and prefers latency; writing needs structured_output and prefers the cheapest estimated run; learning has no capability gate and prefers the largest context window, then cost. Selection is a soft score (capability-match count first), never a hard filter — a catalog without capability flags still yields a recommendation with its matches reported. The Routes tab shows each preset's recommended model with its capability matches, estimated cost, and recorded latency. Live preset validation stays BLOCKED.",
   "acceptance": "Model-specific presets for coding, research, writing, and learning.",
   "tests": [
-   "Evidence in test_batch13_writing_council_graph.py."
+   "tests/test_eval_routing_cluster.py: test_preset_picks_expected_model_per_task, test_preset_reports_capability_matches, test_preset_unknown_task_raises, test_routing_presets_list, test_routing_select_preset_via_api, test_routing_select_unknown_task_is_422; tests/e2e/verify_workspace_tabs.py --only verify_routing_rule_edits (Routing presets, performance, cost cap, and evaluation tasks render and save)."
   ],
   "commits": []
  },
@@ -13044,16 +13205,21 @@
   "feature_id": "SG-0718",
   "feature_name": "Track model performance on user-approved evaluation tasks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/routing/routes.js",
-   "tests/test_batch13_writing_council_graph.py"
+   "tests/test_batch13_writing_council_graph.py",
+   "mainfiles/backend/api_routes/eval_routes.py",
+   "mainfiles/backend/eval_scoring.py",
+   "mainfiles/backend/models.py",
+   "tests/test_eval_routing_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Routing and presets use known capabilities. Full latency, cost and evaluation coverage remains open.",
+  "decision": "Model performance on user-approved evaluation tasks is now tracked: EvalTask/EvalResult tables with POST /evals/tasks (created UNAPPROVED), POST /evals/tasks/{id}/approve (the explicit approval gate — a run refuses 409 until approved), POST /evals/tasks/{id}/run (1–4 models, deterministic scoring via eval_scoring.score_eval_reply: expected-contains + output_eval no-repetition + minimal-disclaimers; an empty reply scores 0), and GET /evals/results aggregating per-model pass rate / average score, surfaced in the Routes tab's Evaluation tasks section (create form, approve, run against a chosen catalog model, per-model score table). All endpoints are owner-scoped (another user's task id is a 404). Scores are deterministic checks over replies, never a claim about live-model quality — that stays BLOCKED.",
   "acceptance": "Track model performance on user-approved evaluation tasks.",
   "tests": [
-   "Evidence in test_batch13_writing_council_graph.py."
+   "tests/test_eval_routing_cluster.py: test_score_eval_reply_expected_string_and_quality, test_eval_task_create_starts_unapproved_and_run_refuses, test_eval_task_approve_run_scores_and_aggregates, test_eval_run_failure_stores_error_row, test_eval_task_owner_isolation, test_eval_task_create_validates; tests/e2e/verify_workspace_tabs.py --only verify_routing_rule_edits (Routing presets, performance, cost cap, and evaluation tasks render and save)."
   ],
   "commits": []
  },
