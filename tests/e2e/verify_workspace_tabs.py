@@ -6713,6 +6713,114 @@ def verify_markdown_images_streaming(page, url):
         page.unroute('**/tracker.example/**')
 
 
+def verify_markdown_external_links(page, url):
+    # SG-0094 third-party URLs (D-OWN2-2): the shared renderer retargets
+    # external links in rendered Markdown to a new tab, so clicking one
+    # never navigates the app tab away from Chat. Same-origin links,
+    # #fragment links and mailto: links are untouched; an author-set
+    # target on an external link is forced to _blank (the renderer is
+    # the enforcement point — model output is an untrusted author).
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksTest"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    # Context-level routes: the popup the link opens is a different page
+    # in the same context, so page-level routes would not intercept it.
+    page.context.route('**/example.com/**', lambda route: route.fulfill(
+        status=200, body='<title>External</title><h1>External page</h1>', content_type='text/html'))
+    page.context.route('**/tracker.example/**', lambda route: route.fulfill(
+        status=200, body='<title>External</title><h1>External page</h1>', content_type='text/html'))
+    try:
+        page.evaluate('''async (fixture) => {
+            const {parseMarkdown, renderMarkdownStream} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdLinksTest');
+            host.innerHTML = parseMarkdown(fixture.markdown);
+            window.__mdLinksStreamSame = renderMarkdownStream(fixture.markdown) === parseMarkdown(fixture.markdown);
+        }''', {'markdown': '\n\n'.join([
+            '[External guide](https://example.com/guide)',
+            '[Plain http](http://example.com/plain)',
+            '[Protocol-relative](//tracker.example/proto)',
+            '[Same-origin file](/api/files/abcdef123456/download)',
+            '[Jump](#section)',
+            '[Write us](mailto:someone@example.com)',
+            '<a href="https://example.com/raw" target="_self">Raw self</a>',
+        ])})
+        host = page.locator('#mdLinksTest')
+        external = page.get_by_role('link', name='External guide')
+        expect(external).to_have_attribute('target', '_blank')
+        expect(external).to_have_attribute('rel', 'noopener noreferrer')
+        plain = page.get_by_role('link', name='Plain http')
+        expect(plain).to_have_attribute('target', '_blank')
+        expect(plain).to_have_attribute('rel', 'noopener noreferrer')
+        proto = page.get_by_role('link', name='Protocol-relative')
+        expect(proto).to_have_attribute('target', '_blank')
+        expect(proto).to_have_attribute('rel', 'noopener noreferrer')
+        raw = page.get_by_role('link', name='Raw self')
+        expect(raw).to_have_attribute('target', '_blank')
+        expect(raw).to_have_attribute('rel', 'noopener noreferrer')
+        # Same-origin, fragment and mailto links keep their default
+        # behaviour: no target is added to any of them.
+        for name in ('Same-origin file', 'Jump', 'Write us'):
+            expect(page.get_by_role('link', name=name)).not_to_have_attribute('target', '_blank')
+            expect(page.get_by_role('link', name=name)).not_to_have_attribute('target', '_self')
+        assert page.evaluate('window.__mdLinksStreamSame') is True
+        print('PASS: Markdown external links open in a new tab with noopener noreferrer; same-origin, fragment and mailto links are untouched')
+        # Clicking an external link opens a popup and leaves the app page
+        # exactly where it was — Chat is not replaced.
+        page_url = page.url
+        with page.expect_popup(timeout=5000) as popup_info:
+            external.click()
+        popup = popup_info.value
+        expect(popup).to_have_url('https://example.com/guide')
+        expect(popup.locator('h1')).to_have_text('External page')
+        expect(page).to_have_url(page_url)
+        expect(host.locator('a')).to_have_count(7)
+        print('PASS: Clicking a Markdown external link opens a popup while the app page stays on Chat')
+    finally:
+        page.context.unroute('**/example.com/**')
+        page.context.unroute('**/tracker.example/**')
+
+
+def verify_markdown_external_links_streaming(page, url):
+    # SG-0094 third-party URLs (D-OWN2-2), streaming path:
+    # updateStreamMarkdown retargets external links exactly like the final
+    # render, and a further streamed update keeps the retarget.
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksStream"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    page.evaluate('''async () => {
+        const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+        const host = document.getElementById('mdLinksStream');
+        updateStreamMarkdown(host, 'See [External guide](https://example.com/guide) for details.', true);
+        updateStreamMarkdown(host, 'See [External guide](https://example.com/guide) for details.\\n\\nStill streaming', true);
+    }''')
+    host = page.locator('#mdLinksStream')
+    link = page.get_by_role('link', name='External guide')
+    expect(link).to_have_attribute('target', '_blank')
+    expect(link).to_have_attribute('rel', 'noopener noreferrer')
+    expect(host).to_contain_text('Still streaming')
+    page.evaluate('''async () => {
+        const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+        const host = document.getElementById('mdLinksStream');
+        updateStreamMarkdown(host, 'See [External guide](https://example.com/guide) for details.\\n\\nStill streaming\\n\\nMore text', true);
+    }''')
+    expect(link).to_have_attribute('target', '_blank')
+    expect(link).to_have_attribute('rel', 'noopener noreferrer')
+    expect(host).to_contain_text('More text')
+    print('PASS: Streaming Markdown retargets external links and keeps the retarget across re-renders')
+
+
 def verify_stream_frame_measurements(page, url):
     page.goto(url)
     page.set_content('<main id="reply"><p>Visible reply</p></main>')
@@ -13464,6 +13572,8 @@ def main():
             verify_chat_comparison_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_markdown_images(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_markdown_images_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_external_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_external_links_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_reply_cap_disclosed(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')

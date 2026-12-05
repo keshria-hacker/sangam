@@ -243,11 +243,12 @@ export function parseMarkdown(markdown) {
 
   // Sanitize HTML to prevent XSS, then classify every rendered image
   // (auto-load, click-to-load, or text marker — see gateMarkdownImages),
-  // then link known workspace file paths (SG-0249).
-  return linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
+  // then link known workspace file paths (SG-0249), then retarget
+  // third-party links to a new tab (SG-0094, D-OWN2-2).
+  return openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
-  })));
+  }))));
 }
 
 /**
@@ -267,12 +268,14 @@ export function renderMarkdownStream(markdown) {
 
   // Sanitize HTML to prevent XSS (more permissive for streaming), then
   // classify every rendered image exactly as parseMarkdown does, then
-  // link known workspace file paths (SG-0249).
-  return linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
+  // link known workspace file paths (SG-0249), then retarget third-party
+  // links to a new tab (SG-0094, D-OWN2-2) — the same chain, so the
+  // streaming renderer cannot drift from the final renderer.
+  return openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
     KEEP_CONTENT: true,
-  })));
+  }))));
 }
 
 // ---------------------------------------------------------------------------
@@ -500,6 +503,56 @@ export function gateMarkdownImages(html) {
     button.textContent =
       `Load image: ${markdownImageAltOrFallback(labelAlt)} from ${markdownImageSourceLabel(src)}`;
     img.replaceWith(button);
+  }
+  return template.innerHTML;
+}
+
+// ---------------------------------------------------------------------------
+// SG-0094 Third-party links (D-OWN2-2, decided 2026-12-06 by delegation).
+//
+// Marked's default link renderer emits <a href="..."> with no target, so
+// clicking a third-party link in a rendered reply navigates the whole app
+// tab away to that site — replacing Chat, exactly what SG-0094 forbids.
+// (The citation links in message_view.js already carry target="_blank";
+// the Markdown body links did not, and no global click handler intercepts
+// them.) This post-sanitise DOM pass — the same pattern as
+// gateMarkdownImages, applied identically in parseMarkdown and
+// renderMarkdownStream so final and streaming renders cannot drift —
+// retargets only external links: an <a> whose href is http(s) and whose
+// origin differs from location.origin always gets target="_blank" plus
+// rel="noopener noreferrer" (rel tokens merged when already present).
+// The target is forced, not honoured when the author set one: the
+// renderer is the enforcement point and model output / imported
+// artifacts are untrusted authors, so an author-set target="_self" on
+// an external link would still replace Chat. Same-origin links,
+// #fragment links (including footnotes) and non-http(s) schemes
+// (mailto:, and javascript:/file: which DOMPurify already strips) are
+// untouched: they are Sangam's own URL space, in-page anchors, or
+// non-navigations — not third-party URLs. Client-side only: no fetch,
+// no leak (noopener + noreferrer), no per-caller trust flag — the
+// renderer cannot know the author (the SG-0086 reasoning). Research
+// (plain <pre>) and Notebook notes (escaped text) have no Markdown
+// link path and are untouched.
+export function openExternalMarkdownLinks(html) {
+  if (typeof document === 'undefined') return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const link of template.content.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    if (!href) continue;
+    let url;
+    try {
+      url = new URL(href, location.href);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+    if (url.origin === location.origin) continue;
+    link.setAttribute('target', '_blank');
+    const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+    rel.add('noopener');
+    rel.add('noreferrer');
+    link.setAttribute('rel', [...rel].join(' '));
   }
   return template.innerHTML;
 }
