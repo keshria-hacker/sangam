@@ -41,7 +41,7 @@ function readSnapshot() {
         }
       }
     }
-    return { drafts, workspaces };
+    return { drafts, workspaces, interrupted: validInterrupted(saved.interrupted) };
   } catch {
     return null;
   }
@@ -59,9 +59,10 @@ export function getDraftRecoveryPreference() {
   return { available: Boolean(storageKey), enabled };
 }
 
-function writeSnapshot({ drafts, workspaces }) {
+function writeSnapshot({ drafts, workspaces, interrupted }) {
   const entries = [...workspaces].map(([tabId, saved]) => [tabId, saved.chatId, saved.drafts]);
-  const snapshot = JSON.stringify({ version: 1, drafts, ...(entries.length ? { workspaces: entries } : {}) });
+  const snapshot = JSON.stringify({ version: 1, drafts, ...(entries.length ? { workspaces: entries } : {}),
+    ...(interrupted?.length ? { interrupted } : {}) });
   if (snapshot.length > MAX_STORAGE_LENGTH) return false;
   try {
     sessionStorage.setItem(storageKey, snapshot);
@@ -69,6 +70,103 @@ function writeSnapshot({ drafts, workspaces }) {
   } catch {
     return false;
   }
+}
+
+// SG-0369 (D-CR-2/D-CR-3): an interrupted Chat reply that can continue
+// after a reload. One entry per chat ([chatId|null, snapshot]), stored in
+// the same version-1 snapshot, under the same opt-in preference, as the
+// composer drafts — interrupted text is the same class of unfinished user
+// content. `baseLength` is the number of messages in the transcript
+// before the unsaved turn, so a restore can tell a later saved turn
+// superseded the snapshot. The recovery is the serialisable subset of
+// the runGeneration recovery options only — no File objects, no model
+// object (the model is re-resolved by id on restore), never a
+// regeneration (an interrupted regeneration is not restored: the original
+// reply is still saved, so the user just regenerates again).
+const INTERRUPTED_PARTIAL_MAX = 100_000;
+const RECOVERY_STRING_ARRAY = ['fileIds', 'mediaIds'];
+
+export function serialiseInterruptedRecovery(recovery) {
+  if (!recovery || typeof recovery !== 'object' || Array.isArray(recovery)) return null;
+  const clean = {};
+  if (typeof recovery.content === 'string' && recovery.content.length > 0) clean.content = recovery.content;
+  for (const key of RECOVERY_STRING_ARRAY) {
+    if (Array.isArray(recovery[key]) && recovery[key].every((item) => typeof item === 'string')) clean[key] = [...recovery[key]];
+  }
+  if (recovery.toolNames === null || (Array.isArray(recovery.toolNames)
+      && recovery.toolNames.every((item) => typeof item === 'string'))) clean.toolNames = recovery.toolNames;
+  if (typeof recovery.webSearch === 'boolean') clean.webSearch = recovery.webSearch;
+  if (typeof recovery.taskMode === 'string') clean.taskMode = recovery.taskMode;
+  if (typeof recovery.allowTools === 'boolean') clean.allowTools = recovery.allowTools;
+  if (typeof recovery.requireImageInput === 'boolean') clean.requireImageInput = recovery.requireImageInput;
+  if (typeof recovery.retryAttemptId === 'string') clean.retryAttemptId = recovery.retryAttemptId;
+  if (recovery.source && typeof recovery.source === 'object' && !Array.isArray(recovery.source)
+      && typeof recovery.source.project_id === 'string' && typeof recovery.source.kind === 'string'
+      && typeof recovery.source.id === 'string') {
+    clean.source = { project_id: recovery.source.project_id, kind: recovery.source.kind, id: recovery.source.id };
+  }
+  return clean;
+}
+
+function validInterrupted(entries) {
+  if (!Array.isArray(entries) || entries.length > MAX_DRAFTS) return [];
+  const valid = [];
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue;
+    const [chatId, snapshot] = entry;
+    if (chatId !== null && !(typeof chatId === 'string' && CHAT_ID.test(chatId))) continue;
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) continue;
+    if (typeof snapshot.prompt !== 'string' || !snapshot.prompt
+        || typeof snapshot.partial !== 'string' || snapshot.partial.length > INTERRUPTED_PARTIAL_MAX
+        || typeof snapshot.modelId !== 'string' || !snapshot.modelId
+        || !Number.isSafeInteger(snapshot.baseLength) || snapshot.baseLength < 0) continue;
+    // tabId scopes a no-chat (first-turn) snapshot to the view that was
+    // interrupted ('main' for the pinned Chat tab, chat-workspace-N for a
+    // Chat tab); a saved chat is identified by its chat id alone.
+    const tabId = snapshot.tabId === undefined ? null : snapshot.tabId;
+    if (tabId !== null && tabId !== 'main' && !(typeof tabId === 'string' && WORKSPACE_ID.test(tabId))) continue;
+    const recovery = serialiseInterruptedRecovery(snapshot.recovery);
+    if (!recovery || typeof recovery.content !== 'string') continue;
+    valid.push([chatId, { prompt: snapshot.prompt, partial: snapshot.partial,
+      modelId: snapshot.modelId, baseLength: snapshot.baseLength, recovery, tabId }]);
+  }
+  return valid;
+}
+
+// Entries are keyed by chat id; a no-chat entry is additionally keyed by
+// the tab that was interrupted, so two Chat views can each hold an
+// interrupted first turn.
+function interruptedKeyMatches([id, snapshot], chatId, tabId) {
+  return id === chatId && (chatId !== null || snapshot.tabId === tabId);
+}
+
+export function saveInterruptedReply(chatId, snapshot) {
+  if (!enabled || storageKey === null) return false;
+  if (chatId !== null && !(typeof chatId === 'string' && CHAT_ID.test(chatId))) return false;
+  const saved = readSnapshot();
+  if (!saved) return false;
+  const [clean] = validInterrupted([[chatId, snapshot]]);
+  if (!clean) return false;
+  saved.interrupted = [...saved.interrupted.filter(
+    (entry) => !interruptedKeyMatches(entry, chatId, clean[1].tabId)), clean];
+  return writeSnapshot(saved);
+}
+
+export function readInterruptedReply(chatId, tabId = null) {
+  if (!enabled) return null;
+  const saved = readSnapshot();
+  if (!saved) return null;
+  // A saved chat is identified by its chat id alone; a no-chat snapshot
+  // only restores into the view that was interrupted.
+  return saved.interrupted.find((entry) => interruptedKeyMatches(entry, chatId, tabId))?.[1] || null;
+}
+
+export function clearInterruptedReply(chatId, tabId = null) {
+  if (!enabled) return false;
+  const saved = readSnapshot();
+  if (!saved || !saved.interrupted.some((entry) => interruptedKeyMatches(entry, chatId, tabId))) return false;
+  saved.interrupted = saved.interrupted.filter((entry) => !interruptedKeyMatches(entry, chatId, tabId));
+  return writeSnapshot(saved);
 }
 
 export function saveRecoverableDrafts(drafts, workspace = null) {

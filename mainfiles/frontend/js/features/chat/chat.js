@@ -5,9 +5,10 @@
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
-import { renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
+import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
-import { getDraftRecoveryPreference, readWorkspaceDrafts, saveRecoverableDrafts } from './draft_recovery.js';
+import { getDraftRecoveryPreference, readInterruptedReply, readWorkspaceDrafts, saveInterruptedReply,
+  clearInterruptedReply, saveRecoverableDrafts, serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
@@ -239,6 +240,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function openConversation(chatId, load = beginChatHistoryLoad(), { preserveModel = false } = {}) {
     if (getChatHistoryLoad() !== load) return;
+    // SG-0249: populate the file-link registry (once per page
+    // session, fire-and-forget) so generated file mentions in this
+    // chat's replies render as links; streaming re-renders pick
+    // links up as tokens arrive.
+    ensureKnownWorkspaceFiles();
     releaseInlineChatAudio(findRoot());
     showFailedTurn(null);
     rememberConversationScroll();
@@ -268,6 +274,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     switchComposerDraft(chatId);
     if (elements.findBtn) elements.findBtn.disabled = true;
     setActiveChatId(chatId);
+    // SG-0369: opening a saved conversation abandons any unsaved
+    // first-turn interruption in this tab (in-session parity: the
+    // in-memory interrupted state is dropped on the view switch).
+    clearInterruptedReply(null, tabId);
     setMessages([]);
     setLastUserText('');
     if (isPinned) {
@@ -295,6 +305,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       setLastUserText(chat.messages.findLast((message) => message.role === 'user')?.content || '');
       renderMessages();
       load.status = 'ready';
+      // SG-0369: a snapshot for this chat restores its interrupted turn
+      // (unsaved user prompt + partial reply) with a Continue button.
+      recoverInterruptedReply(chatId);
       displayedChatId = chatId;
       updateTokenCounter();
       if (elements.findBtn) elements.findBtn.disabled = false;
@@ -1144,6 +1157,88 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     else syncWorkspaceDraft();
   }
 
+  // SG-0369 (D-CR-2/D-CR-3/D-CR-4): persist an interrupted reply so it can
+  // continue after a reload. The snapshot lives in the same opt-in
+  // sessionStorage snapshot as the composer drafts (draft_recovery.js);
+  // the backend deliberately never saves interrupted turns (orphan
+  // avoidance), so this is the recovery path. Text replies only: image
+  // input cannot be replayed after reload (local File objects are gone),
+  // audio drafts and reply-media turns are already excluded from
+  // continueResponse, and interrupted regenerations are not snapshotted
+  // (the original reply is still saved — Regenerate remains available).
+  // A snapshot is valid only while its turn is still the latest unsaved
+  // turn: `baseLength` is the index of the snapshot's user message in
+  // the transcript, and a restore requires the loaded history to end
+  // exactly there (a later saved turn supersedes it).
+  function snapshotInterruptedState() {
+    const messages = getMessages();
+    const latest = messages.at(-1);
+    if (!latest) return false;
+    const recovery = interruptedReplies.get(latest);
+    if (!recovery || recovery.regenerate === true || recovery.requireImageInput === true
+        || recovery.audioDraft !== undefined || recovery.replyMedia) return false;
+    const clean = serialiseInterruptedRecovery(recovery);
+    if (!clean || !recovery.model?.id) return false;
+    let promptIndex = -1;
+    let partial = '';
+    if (latest.role === 'assistant' && latest.interrupted && typeof latest.content === 'string'
+        && latest.content.trim()) {
+      promptIndex = messages.length - 2;
+      partial = latest.content;
+    } else if (latest.role === 'user') {
+      promptIndex = messages.length - 1;
+    } else return false;
+    if (promptIndex < 0 || messages[promptIndex]?.role !== 'user') return false;
+    return saveInterruptedReply(getActiveChatId(), {
+      prompt: clean.content, partial, modelId: recovery.model.id, baseLength: promptIndex, recovery: clean,
+      tabId,
+    });
+  }
+
+  function recoverInterruptedReply(chatId) {
+    if (getIsGenerating() || getChatHistoryLoad().status !== 'ready') return false;
+    if (getActiveChatId() !== chatId) return false;
+    const entry = readInterruptedReply(chatId, tabId);
+    if (!entry) return false;
+    const messages = getMessages();
+    // Already restored in this view: the transcript already ends with
+    // this interrupted turn.
+    const last = messages.at(-1);
+    if (last?.role === 'assistant' && last.interrupted && last.content === entry.partial
+        && messages.at(-2)?.role === 'user' && messages.at(-2)?.content === entry.prompt) return true;
+    if (last?.role === 'user' && last.content === entry.prompt && interruptedReplies.has(last)) return true;
+    // A later turn was saved since the interrupt (or the history
+    // changed): the snapshot is stale — drop it, never duplicate.
+    if (messages.length !== entry.baseLength) {
+      clearInterruptedReply(chatId, tabId);
+      return false;
+    }
+    const model = getModels().find((item) => item.id === entry.modelId);
+    const recovery = { ...entry.recovery, model: model || undefined };
+    const userMsg = {
+      role: 'user', content: entry.prompt, created_at: new Date().toISOString(),
+      file_ids: entry.recovery.fileIds || [], media_ids: entry.recovery.mediaIds || [],
+      webSearch: entry.recovery.webSearch, allowTools: entry.recovery.allowTools,
+      toolNames: entry.recovery.toolNames,
+    };
+    const restored = [userMsg];
+    if (entry.partial) {
+      const asstMsg = {
+        id: null, role: 'assistant', content: entry.partial, model: entry.modelId,
+        created_at: new Date().toISOString(), interrupted: true, incompleteStream: true,
+      };
+      interruptedReplies.set(asstMsg, recovery);
+      restored.push(asstMsg);
+    } else {
+      interruptedReplies.set(userMsg, recovery);
+    }
+    setMessages([...messages, ...restored]);
+    setLastUserText(entry.prompt);
+    renderMessages();
+    scrollToBottom(true);
+    return true;
+  }
+
   const scheduleDraftSnapshot = debounce(snapshotComposerDrafts, 250);
 
   function warnUnsavedComposer(event) {
@@ -1927,7 +2022,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (isStale() || controller.signal.aborted) {
       if (jobId) finishJob(jobId, 'stopped');
       const latest = getMessages().at(-1);
-      if (!isStale() && latest?.role === 'user') interruptedReplies.set(latest, recoveryOptions);
+      if (!isStale() && latest?.role === 'user') {
+        interruptedReplies.set(latest, recoveryOptions);
+        snapshotInterruptedState();
+      }
       if (getAbortController() === controller) {
         setIsGenerating(false);
         setAbortController(null);
@@ -2045,6 +2143,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // as a one-tap chip on the finalized reply. Null when the turn needs
     // no escalation.
     let pendingSuggestion = null;
+    // SG-0286/SG-0287: the route-level `web_search_auto` SSE event for
+    // this turn (reason string), rendered as a small note on the
+    // finalized reply so the user sees the search was automatic.
+    // Null when the turn did not auto-search.
+    let pendingAutoSearch = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2132,6 +2235,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           tc.result = event.content ?? '';
           tc.error = Boolean(event.metadata?.is_error || event.metadata?.error);
           tc.status = 'completed';
+          // SG-0378 (D-CR-7): the provider layer marks a failed read-only
+          // call retryable; keep the flag on the live call so the
+          // completed render offers the Retry button in-session.
+          if (tc.error && event.metadata?.retryable === true) tc.retryable = true;
           if (!saved) toolCalls.push(tc);
           showToolCallInNode(typingNode, tc);
         },
@@ -2251,6 +2358,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           } catch { /* Ignore a malformed optional suggestion. */ }
           continue;
         }
+        if (event === 'web_search_auto') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && parsed.auto) pendingAutoSearch = typeof parsed.reason === 'string' ? parsed.reason : 'current information requested';
+          } catch { /* Ignore a malformed optional auto-search notice. */ }
+          continue;
+        }
         if (event === 'context_budget') {
           const { removed_messages, estimated_input_tokens, input_budget } = JSON.parse(data);
           const omitted = removed_messages > 0 ? `${removed_messages} conversation ${removed_messages === 1 ? 'message was' : 'messages were'} omitted. ` : '';
@@ -2322,6 +2436,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     try {
       if (aborted || streamError) responseController?.flush();
       if (!isStale()) streamMetrics?.report(responseController, aborted);
+      // SG-0554: retire the controller now the stream is done — a
+      // superseded or aborted controller must not emit into a dead view
+      // or hold buffered text past its lifetime. destroy() is idempotent
+      // and leaves the sequence/terminal getters readable for the report.
+      responseController?.destroy();
       if (!isStale() && replySaved && retryAttemptId && retryAttemptId === failedTurnView?.attempt.id) showFailedTurn(null);
       const streamInterrupted = ['missing_response_event', 'incomplete_response'].includes(streamError?.code);
       if (replyMedia && aborted && !replySaved) collected = '';
@@ -2350,6 +2469,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         typingNode.remove();
         if (userMessage?.role === 'user' && !previousReply && getMessages().at(-1) === userMessage) {
           interruptedReplies.set(userMessage, recoveryOptions);
+          snapshotInterruptedState();
         }
         elements.errorState?.classList.remove('hidden');
         const providerLabel = info.label || model.provider || 'Provider';
@@ -2429,10 +2549,22 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           ? generation.duration_ms / 1000 : elapsedMs / 1000;
         const finalMsg = { id: interrupted ? null : responseMessageId, role: 'assistant', content: collected, model: model.id, created_at: new Date().toISOString(), response_time: replySeconds, tool_calls: toolCalls, citations: citations, artifacts: artifacts, media: savedMedia };
         if (generation) finalMsg.generation = generation;
-        if (interrupted) interruptedReplies.set(finalMsg, recoveryOptions);
+        if (interrupted) {
+          interruptedReplies.set(finalMsg, recoveryOptions);
+        } else {
+          // A turn completed in this chat supersedes any interrupted
+          // snapshot for it — the snapshot's turn is no longer the
+          // latest unsaved turn.
+          clearInterruptedReply(genChatId, tabId);
+        }
         finalMsg.interrupted = interrupted;
         finalMsg.incompleteStream = canRecoverPrefix;
         setMessages([...(previousReply ? getMessages().slice(0, -1) : getMessages()), finalMsg]);
+        // SG-0369: snapshot AFTER setMessages — snapshotInterruptedState
+        // reads the interrupted reply back from the message list, so
+        // snapshotting before this line found only the user message
+        // (never registered) and silently saved nothing.
+        if (interrupted) snapshotInterruptedState();
         if (!interrupted) {
           setThinkingPhase(typingNode, 'done', elapsedSec);
           await new Promise((r) => setTimeout(r, 600));
@@ -2455,6 +2587,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingSuggestion && !interrupted) {
             appendSuggestionChip(finalNode, pendingSuggestion, userMessage?.content || '');
           }
+          if (pendingAutoSearch && !interrupted) {
+            appendAutoSearchNote(finalNode, pendingAutoSearch);
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2464,7 +2599,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       } else if (aborted || !sawFirstToken) {
         // Aborted before any token
         const latest = getMessages().at(-1);
-        if (aborted && latest?.role === 'user') interruptedReplies.set(latest, recoveryOptions);
+        if (aborted && latest?.role === 'user') {
+          interruptedReplies.set(latest, recoveryOptions);
+          snapshotInterruptedState();
+        }
         typingNode.remove();
         showToast({ type: 'info', title: 'Generation stopped' });
       }
@@ -2555,6 +2693,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       });
     }
     row.append(button);
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Auto-search notice (SG-0286/SG-0287): a plain note, not a chip —
+   * the search already happened, so there is nothing to tap. It
+   * tells the user why the reply is grounded in web results.
+   */
+  function appendAutoSearchNote(node, reason) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-auto-search')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-auto-search';
+    row.textContent = `Searched the web automatically — ${reason}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }
@@ -2774,6 +2927,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     projectSource = undefined;
     if (!preserveDraft) replyMediaChoice = undefined;
     resetChatState();
+    // SG-0369: starting a new chat abandons any unsaved first-turn
+    // interruption in this tab (in-session parity: the in-memory
+    // interrupted state is dropped on the view reset).
+    clearInterruptedReply(null, tabId);
     knownHistoryRevision = undefined;
     knownProjectContext = undefined;
     clearHistoryConflictAction();
@@ -2900,6 +3057,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (getActiveChatId() === null && !elements.messageInput?.value && !getAttachedFiles().length) {
           restoreComposerDraft(null);
         }
+        // SG-0369: a first-turn interruption in the new-chat view
+        // restores its prompt + partial reply with a Continue button.
+        if (getActiveChatId() === null) recoverInterruptedReply(null);
       }, { signal });
     }
     if (elements.modelPicker) {
@@ -3137,7 +3297,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
     handleSend, regenerate, runGeneration, scrollToBottom,
     autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
-    initChatEvents, openConversation, dispose, toggleWebSearch, recoverWorkspaceDrafts,
+    initChatEvents, openConversation, dispose, toggleWebSearch, recoverWorkspaceDrafts, recoverInterruptedReply,
     attachStudioImage,
     focusMessage,
   };
@@ -3169,6 +3329,10 @@ export function mountChatWorkspace(container, {
   workspace.initChatEvents({ openingConversation: Boolean(chatId) });
   if (chatId) workspace.openConversation(chatId, undefined, { preserveModel: Boolean(modelId) });
   if (restoreDrafts) workspace.recoverWorkspaceDrafts();
+  // SG-0369: a first-turn interruption in the new-chat view restores its
+  // prompt + partial reply with a Continue button. Saved chats restore
+  // inside openConversation above.
+  if (!chatId) workspace.recoverInterruptedReply(null);
   return {
     regenerate: workspace.regenerate,
     getActiveChatId: state.getActiveChatId,

@@ -58,7 +58,7 @@ class ToolRegistry:
     def is_enabled(self, name: str) -> bool:
         """Check if a tool is enabled."""
         return name in self._enabled and name in self._tools
-    
+
     def list_all(self) -> list[str]:
         """List all registered tool names."""
         return list(self._tools.keys())
@@ -71,6 +71,20 @@ class ToolRegistry:
         """Clear all tools."""
         self._tools.clear()
         self._enabled.clear()
+
+
+def is_tool_retryable(name: str | None) -> bool:
+    """Whether a failed call to ``name`` may be retried manually from Chat (SG-0378, D-CR-6/D-CR-7).
+
+    The gate is the same as the executor's bounded automatic retries
+    (D-AB-3, SG-0273): the tool must be known, enabled, and read-only.
+    Mutating tools are never retryable — a failed write may have
+    partially applied, and a retry could apply it twice.
+    """
+    if not name:
+        return False
+    definition = registry.get(name)
+    return definition is not None and bool(definition.read_only) and registry.is_enabled(name)
 
 
 # Global registry instance

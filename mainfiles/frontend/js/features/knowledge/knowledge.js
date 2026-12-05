@@ -9,6 +9,7 @@
  *   5. Memory browser
  */
 import { apiFetch } from '../../shared/http.js';
+import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
 import { downloadBlob, downloadText } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
@@ -335,6 +336,18 @@ async function loadGraph(bodyEl) {
     if (!isCurrent()) return;
     state.graphData = data;
     state.selectedNode = (data.nodes || []).find((node) => node.id === state.selectedNode?.id) || null;
+    // SG-0249: a code-included graph load is the file list the
+    // Markdown renderer links against — no extra fetch.
+    if (state.includeCode) {
+      const files = new Set();
+      for (const node of data.nodes || []) {
+        if (node.type === 'code' && typeof node.id === 'string'
+          && node.id.startsWith('code:') && node.id.includes('#')) {
+          files.add(node.id.slice(5).split('#')[0]);
+        }
+      }
+      setKnownWorkspaceFiles(files);
+    }
     renderStats(bodyEl);
     layoutAndRender(bodyEl);
     renderDetail(bodyEl);
@@ -346,6 +359,49 @@ async function loadGraph(bodyEl) {
   } finally {
     if (isCurrent()) svg.setAttribute('aria-busy', 'false');
   }
+}
+
+// SG-0249: open a workspace file from a Markdown file link.
+// Selects the file's first code-graph symbol (the file's code-graph
+// presence) and shows its detail panel. The caller opens the
+// Knowledge tab first (openToolTab('knowledge')); this function
+// ensures code inclusion, loads the graph when it is still empty,
+// and reports a file with no symbols instead of guessing.
+export async function openCodeFile(path) {
+  let bodyEl = null;
+  for (let i = 0; i < 40 && !bodyEl; i++) {
+    bodyEl = document.getElementById('tabbody-tool-knowledge');
+    if (bodyEl && knowledgeStates.has(bodyEl)) break;
+    bodyEl = null;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (!bodyEl) return false;
+  const state = knowledgeStates.get(bodyEl);
+  if (!state.includeCode) {
+    state.includeCode = true;
+    const checkbox = bodyEl.querySelector('#knIncludeCode');
+    if (checkbox) checkbox.checked = true;
+    await loadGraph(bodyEl);
+  } else if (!(state.graphData.nodes || []).length) {
+    await loadGraph(bodyEl);
+  }
+  const prefix = `code:${path}#`;
+  const node = (state.graphData.nodes || []).find(
+    (n) => typeof n.id === 'string' && n.id.startsWith(prefix));
+  if (!node) {
+    showToast({ type: 'info', title: `No code symbols found in ${path}.` });
+    return false;
+  }
+  state.selectedNode = node;
+  state.selectedVia = 'file-link';
+  renderDetail(bodyEl);
+  layoutAndRender(bodyEl);
+  const heading = bodyEl.querySelector('#knDetail h4');
+  if (heading) {
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }
+  return true;
 }
 
 function renderStats(bodyEl) {

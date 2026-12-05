@@ -24,6 +24,13 @@ class SearchResult:
     title: str
     url: str
     snippet: str
+    # SG-0300 (D-RV-2): publication date when the provider supplies
+    # one (Tavily ``published_date``; Brave ``page_age``). DuckDuckGo
+    # Lite supplies none, so it stays None and date-aware ranking
+    # degrades to credibility-only for those results — a dateless
+    # source earns no recency bonus and no penalty (see
+    # ``_recency_bonus`` in research/deep_research.py).
+    published_at: str | None = None
 
     def to_context(self) -> str:
         return f"- {self.title} ({self.url}): {self.snippet}"
@@ -174,6 +181,7 @@ async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
             title=item.get("title", url),
             url=url,
             snippet=(item.get("content") or "")[:400],
+            published_at=item.get("published_date") or None,
         ))
     if not results:
         raise RuntimeError("Web search returned no results for this query.")
@@ -205,6 +213,11 @@ async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
             title=item.get("title", url),
             url=url,
             snippet=(item.get("description") or "")[:400],
+            # SG-0300 (D-RV-2): Brave's page_age is passed through
+            # as-is; _recency_bonus only credits ISO-parseable dates
+            # and returns 0.0 otherwise, so a human-readable age
+            # ("3 days ago") is inert rather than a crash.
+            published_at=item.get("page_age") or None,
         ))
     if not results:
         raise RuntimeError("Web search returned no results for this query.")

@@ -26,6 +26,9 @@ RESUME.md before implementing):
   that breaks its fixture tests FAILS the checker.
 - Test-time only. No production path calls these checkers; no reply is
   gated, rewritten, or flagged in production by this batch.
+  (One exception, recorded in RESUME.md D-RV-5: SG-0303's
+  ``check_reply_url_grounding`` IS called by the chat route — as a
+  flag in ``generation_details``, never as a gate or rewrite.)
 """
 from __future__ import annotations
 
@@ -813,6 +816,75 @@ def check_citation_accuracy(reply: str, sources: list[dict]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# SG-0303 — reply URL grounding: ordinary provider replies must cite
+# only URLs the turn actually retrieved (D-RV-5)
+# ---------------------------------------------------------------------------
+
+_URL_TOKEN = re.compile(r"https?://[^\s<>\")\]]+")
+
+
+def _normalise_url(url: str) -> str:
+    """Compare URLs the way a reader would: trailing punctuation
+    (.,;:!?)]}'"") and one trailing slash are not part of the
+    address, and the scheme + host are case-insensitive. The path
+    stays case-sensitive."""
+    url = (url or "").strip().rstrip(".,;:!?)]}'\"")
+    if url.endswith("/"):
+        url = url[:-1]
+    scheme, _, rest = url.partition("://")
+    host, sep, path = rest.partition("/")
+    return f"{scheme.lower()}://{host.lower()}{sep}{path}"
+
+
+def cited_urls(reply: str) -> list[str]:
+    """URLs cited in a reply, in first-appearance order, deduplicated.
+    Relative links and non-http(s) schemes are not citations — the
+    prompt asks the provider to cite retrieved URLs, so only absolute
+    http(s) URLs count."""
+    seen: list[str] = []
+    for token in _URL_TOKEN.findall(reply or ""):
+        url = _normalise_url(token)
+        if url and url not in seen:
+            seen.append(url)
+    return seen
+
+
+def check_reply_url_grounding(reply: str, known_urls: list[str]) -> dict[str, Any]:
+    """Pass iff every URL the reply cites is one this turn retrieved.
+
+    A reply citing no URLs passes — this checker guards against
+    invented citations, it does not demand a citation on every reply
+    (same contract as check_citation_grounding). Bracket ids are
+    deliberately NOT checked here: the provider is never shown
+    system ids, and hyphenated bracket tokens in free text are
+    ambiguous (a date like [2024-06-01] would false-positive) — see
+    D-RV-5. The result carries ``unknown_urls`` alongside the
+    standard {check, passed, note} so the caller can name them.
+    """
+    known = {_normalise_url(u) for u in (known_urls or []) if u}
+    cited = cited_urls(reply)
+    unknown = sorted(set(cited) - known)
+    if unknown:
+        result = _result(
+            "reply_url_grounding",
+            False,
+            "Reply cites URLs this turn did not retrieve: "
+            + ", ".join(unknown) + ".",
+        )
+        result["unknown_urls"] = unknown
+        return result
+    result = _result(
+        "reply_url_grounding",
+        True,
+        "Every cited URL is one this turn retrieved."
+        if cited
+        else "Reply cites no URLs.",
+    )
+    result["unknown_urls"] = []
+    return result
+
+
+# ---------------------------------------------------------------------------
 # SG-0489 — uncertainty communication
 # ---------------------------------------------------------------------------
 
@@ -1145,6 +1217,10 @@ __all__ = [
     # Live-model quality is never claimed from these.
     "check_citation_grounding",
     "check_citation_accuracy",
+    # Research-verification cluster (SG-0303): the one checker a
+    # production path calls — as a flag, never a gate (D-RV-5).
+    "check_reply_url_grounding",
+    "cited_urls",
     "check_uncertainty_communication",
     "check_facts_vs_recommendations",
     "check_minimal_disclaimers",

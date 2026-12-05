@@ -1,4 +1,4 @@
-"""Semantic validation of tool results (SG-0493).
+"""Semantic validation of tool results (SG-0493, SG-0282).
 
 Envelope typing (``response_events.py`` / ``tools/schemas.py``) checks
 the *shape* of a tool result, not whether it is semantically valid:
@@ -12,9 +12,21 @@ invalid result into an error ToolResult instead of surfacing it.
 Only tools with a validator listed in ``VALIDATORS`` are checked;
 every other tool passes through unchanged. A handler error dict
 (``{"error": ...}``) is never validated — it is already an error.
+
+Validated tools (SG-0282: all 12 builtin tools) —
+``calculate_arithmetic`` (recomputed), ``web_search`` (completeness +
+query relevance), ``read_file`` / ``list_files`` (path match),
+``write_file`` (path + size), ``edit_file`` (path + one replacement),
+``execute_code`` / ``run_bash`` (typed stdout/stderr/returncode,
+command match for bash), ``generate_image`` (URL/id/mime/markdown),
+``code_map`` (explain/path shapes), ``create_bar_chart`` /
+``create_line_chart`` (title + typed rows, kind for line). A non-zero
+returncode is a legitimate result, never invalid: the code ran and
+failed, and the failure is the answer.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -94,8 +106,13 @@ def _path_matches(requested: Any, returned: Any) -> bool:
     requested_path = Path(requested.strip())
     if not requested_path.is_absolute():
         requested_path = (settings.WORKSPACE_ROOT / requested_path).resolve()
+    returned_path = Path(returned.strip())
+    if not returned_path.is_absolute():
+        # A handler may echo the request verbatim (workspace-relative);
+        # resolve it in the same workspace terms as the request.
+        returned_path = (settings.WORKSPACE_ROOT / returned_path).resolve()
     try:
-        return Path(returned.strip()).resolve() == requested_path
+        return returned_path.resolve() == requested_path.resolve()
     except (OSError, RuntimeError):
         return False
 
@@ -126,11 +143,158 @@ def _validate_list_files(arguments: dict, result: dict) -> tuple[bool, str | Non
     return True, None
 
 
+def _validate_write_file(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """The write must have succeeded at the requested path, with the
+    size the caller wrote."""
+    if result.get("ok") is not True:
+        return False, "write_file result does not report success"
+    if not _path_matches(arguments.get("path"), result.get("path")):
+        return False, "write_file result is for a different path"
+    content = arguments.get("content")
+    if not isinstance(content, str):
+        return False, "write_file call has no text content to verify"
+    if result.get("size") != len(content):
+        return False, "write_file result size does not match the written content"
+    return True, None
+
+
+def _validate_edit_file(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """The edit must have replaced exactly one occurrence at the
+    requested path."""
+    if result.get("ok") is not True:
+        return False, "edit_file result does not report success"
+    if not _path_matches(arguments.get("path"), result.get("path")):
+        return False, "edit_file result is for a different path"
+    if result.get("replacements") != 1:
+        return False, "edit_file result did not replace exactly one occurrence"
+    return True, None
+
+
+def _validate_execute_code(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """stdout/stderr must be strings and returncode an int. A non-zero
+    returncode is legitimate (the code ran and failed) — only the
+    types are validated, never the outcome."""
+    if not isinstance(result.get("stdout"), str):
+        return False, "execute_code result has no stdout text"
+    if not isinstance(result.get("stderr"), str):
+        return False, "execute_code result has no stderr text"
+    if type(result.get("returncode")) is not int:
+        return False, "execute_code result has no integer returncode"
+    return True, None
+
+
+def _validate_run_bash(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """Typed stdout/stderr/returncode, and the result must be for the
+    command that was requested."""
+    if not isinstance(result.get("ok"), bool):
+        return False, "run_bash result has no boolean ok flag"
+    if type(result.get("returncode")) is not int:
+        return False, "run_bash result has no integer returncode"
+    if not isinstance(result.get("stdout"), str):
+        return False, "run_bash result has no stdout text"
+    if not isinstance(result.get("stderr"), str):
+        return False, "run_bash result has no stderr text"
+    if result.get("command") != arguments.get("command"):
+        return False, "run_bash result is for a different command"
+    return True, None
+
+
+def _validate_generate_image(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """The image URL, media id and mime type must be present, and the
+    markdown must embed the returned URL."""
+    url = result.get("image_url")
+    if not isinstance(url, str) or not url.strip():
+        return False, "generate_image result has no image URL"
+    if not isinstance(result.get("media_id"), str) or not result["media_id"].strip():
+        return False, "generate_image result has no media id"
+    mime_type = result.get("mime_type")
+    if not isinstance(mime_type, str) or not mime_type.startswith("image/"):
+        return False, "generate_image result has no image mime type"
+    markdown = result.get("markdown")
+    if not isinstance(markdown, str) or url not in markdown:
+        return False, "generate_image markdown does not embed the image URL"
+    return True, None
+
+
+def _validate_code_map(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """explain: the symbol plus consistent caller/callee lists.
+    path: a list of symbols with hops == len(path) - 1, or an empty
+    path carrying the no-path message."""
+    query = arguments.get("query")
+    if query == "explain":
+        if not isinstance(result.get("symbol"), str) or not result["symbol"]:
+            return False, "code_map explain result has no symbol"
+        for key in ("called_by", "calls"):
+            if not isinstance(result.get(key), list):
+                return False, f"code_map explain result has no {key} list"
+        if result.get("call_count") != len(result["called_by"]):
+            return False, "code_map explain call_count does not match called_by"
+        if result.get("call_out_count") != len(result["calls"]):
+            return False, "code_map explain call_out_count does not match calls"
+        return True, None
+    if query == "path":
+        path = result.get("path")
+        if not isinstance(path, list) or not all(isinstance(s, str) for s in path):
+            return False, "code_map path result has no symbol path"
+        if path:
+            if result.get("hops") != len(path) - 1:
+                return False, "code_map path hops do not match the path length"
+        elif not isinstance(result.get("message"), str) or not result["message"]:
+            return False, "code_map empty path carries no message"
+        return True, None
+    return False, "code_map call has no recognised query to verify"
+
+
+def _validate_chart_rows(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    """Shared chart-row check: the result must be for the requested
+    title, with rows of {label, value} — non-empty labels and finite
+    numbers."""
+    if arguments.get("title") is not None and result.get("title") != arguments.get("title"):
+        return False, "chart result is for a different title"
+    title = result.get("title")
+    if not isinstance(title, str) or not title.strip():
+        return False, "chart result has no title"
+    rows = result.get("rows")
+    if not isinstance(rows, list) or not rows:
+        return False, "chart result has no rows"
+    for row in rows:
+        if not isinstance(row, dict):
+            return False, "chart row is not an object"
+        label = row.get("label")
+        if not isinstance(label, str) or not 1 <= len(label.strip()) <= 80:
+            return False, "chart row has no usable label"
+        value = row.get("value")
+        if type(value) not in (int, float) or not math.isfinite(value):
+            return False, "chart row has no finite numeric value"
+    return True, None
+
+
+def _validate_bar_chart(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    return _validate_chart_rows(arguments, result)
+
+
+def _validate_line_chart(arguments: dict, result: dict) -> tuple[bool, str | None]:
+    ok, reason = _validate_chart_rows(arguments, result)
+    if not ok:
+        return ok, reason
+    if result.get("kind") != "line":
+        return False, "line chart result is not marked as a line chart"
+    return True, None
+
+
 VALIDATORS: dict[str, Any] = {
     "calculate_arithmetic": _validate_calculator,
     "web_search": _validate_web_search,
     "read_file": _validate_read_file,
     "list_files": _validate_list_files,
+    "write_file": _validate_write_file,
+    "edit_file": _validate_edit_file,
+    "execute_code": _validate_execute_code,
+    "run_bash": _validate_run_bash,
+    "generate_image": _validate_generate_image,
+    "code_map": _validate_code_map,
+    "create_bar_chart": _validate_bar_chart,
+    "create_line_chart": _validate_line_chart,
 }
 
 

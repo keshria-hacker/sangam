@@ -351,7 +351,7 @@ a{color:var(--accent);}
 .ds-frame{display:block; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
 
 /* ---------- Agent mode ---------- */
-.msg-agent-badge{display:inline-flex; align-items:center; gap:4px; font-size:10px; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:2px 8px; border-radius:999px; margin-left:8px;}
+.msg-agent-badge{display:inline-flex; align-items:center; gap:4px; font-size:10px; font-weight:600; color:var(--accent-soft); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:2px 8px; border-radius:999px; margin-left:8px;}
 /* Think mode */
 .reasoning-unsupported{opacity:.45;}
 .reasoning-unsupported #reasoningBtn{cursor:not-allowed;}
@@ -871,6 +871,7 @@ a.sidebar-footer-btn{text-decoration:none; cursor:pointer;}
 server auto-selected for the Code path or the artifact workspace. */
 .chat-suggestion{display:flex; flex-wrap:wrap; gap:6px; margin-block-start:6px;}
 .chat-suggestion-btn{border-color:var(--accent); color:var(--accent);}
+.chat-auto-search{font-size:12px; color:var(--text-secondary); margin-block-start:6px;}
 .chat-attachment-view{display:grid; gap:12px; padding:16px; align-content:start; min-inline-size:0;}
 .chat-attachment-view h2{font-size:1rem; margin:0; overflow-wrap:anywhere;}
 .chat-attachment-view [role="status"]{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
@@ -943,7 +944,7 @@ server auto-selected for the Code path or the artifact workspace. */
 
 .model-selector-btn .reasoning-effort{
   display:inline-flex; align-items:center; gap:3px; margin-left:4px;
-  font-size:10px; font-weight:600; color:var(--accent);
+  font-size:10px; font-weight:600; color:var(--accent-soft);
   padding:1px 6px; border-radius:999px;
   background:rgba(var(--accent-rgb),.12); border:1px solid rgba(var(--accent-rgb),.25);
 }
@@ -2239,7 +2240,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .pill-control b{color:var(--text-primary); font-weight:600;}
 .toggle-pill{cursor:pointer; user-select:none;}
 .toggle-pill.active{
-  background:rgba(var(--accent-rgb),.14); border-color:var(--accent); color:var(--accent);
+  background:rgba(var(--accent-rgb),.14); border-color:var(--accent); color:var(--accent-soft);
 }
 /* Settings modal select/input wraps */
 .select-wrap select,

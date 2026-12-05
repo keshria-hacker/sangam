@@ -17,6 +17,21 @@
  * - Handles ARTIFACT_START, ARTIFACT_DELTA, ARTIFACT_END
  * - Handles REASONING_START, REASONING_DELTA, REASONING_END
  * - Handles MEDIA_START, MEDIA_DELTA, MEDIA_END (streamed image/audio attachments)
+ *
+ * SG-0554 / SG-0560 (D-PERF-9/10): lifecycle + render-stage measurement.
+ * - destroy() cancels any pending rAF flush, clears all three buffers and
+ *   marks the controller finalized, so a discarded controller (aborted
+ *   generation, superseded reply, chat switch) cannot emit into a dead
+ *   view or hold buffered text past its lifetime. Before destroy() the
+ *   only cleanup was flush(), which left the scheduled rAF callback
+ *   alive to fire once more.
+ * - getRenderStats() reports flush count + total/max flush-handler time
+ *   (ms) and pending buffer sizes. It is the always-on local counterpart
+ *   of the opt-in analytics path (features/analytics/stream_metrics.js,
+ *   which reports render_updates / slow_render_updates / delayed_frames
+ *   to /analytics/chat-stream only when analyticsOptIn is on): no
+ *   network, no consent gate, readable by chat.js, tests and browser
+ *   checks at any time.
  */
 
 export const RESPONSE_EVENT_TYPES = Object.freeze({
@@ -74,6 +89,17 @@ function cancelRaf(id) {
 }
 
 /**
+ * Cross-platform high-resolution clock (ms). performance.now() in
+ * browsers, Date.now() where performance is unavailable (Node tests).
+ */
+function now() {
+  if (typeof performance !== "undefined" && typeof performance.now === "function") {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+/**
  * Create a response controller with stream buffering and scheduled rendering.
  *
  * @param {Object} handlers - Callback handlers for canonical events
@@ -109,10 +135,50 @@ export function createResponseController(handlers = {}, options = {}) {
   let currentToolId = null;
   let currentMediaKind = null;
   let finalized = false; // true after flush() called on terminal/abort
+  let destroyed = false; // true after destroy(): no further events/flushes
+
+  // SG-0560 render-stage stats: every flush (scheduled or forced) times
+  // its handler work (emit + onFlush) so the render cost of a stream is
+  // measurable without a profiler.
+  let flushCount = 0;
+  let totalFlushMs = 0;
+  let maxFlushMs = 0;
+  // SG-0554: ids of rAF callbacks still pending, so destroy()/flush()
+  // can cancel them instead of letting them fire into a dead controller.
+  const pendingRafIds = new Set();
 
   function emit(name, payload) {
     const handler = handlers[name];
     if (typeof handler === "function") handler(payload);
+  }
+
+  /** Time one flush's handler work and fold it into the render stats. */
+  function timedFlush(work) {
+    const startedAt = now();
+    work();
+    const elapsed = now() - startedAt;
+    flushCount += 1;
+    totalFlushMs += elapsed;
+    if (elapsed > maxFlushMs) maxFlushMs = elapsed;
+  }
+
+  /** Schedule `callback` via rAF and track its id until it runs. */
+  function scheduleRaf(callback) {
+    const id = raf(() => {
+      pendingRafIds.delete(id);
+      callback();
+    });
+    pendingRafIds.add(id);
+    return id;
+  }
+
+  /** Cancel every still-pending scheduled flush (no-op when none). */
+  function cancelPendingFlushes() {
+    for (const id of pendingRafIds) cancelRaf(id);
+    pendingRafIds.clear();
+    textBufferScheduled = false;
+    reasoningBufferScheduled = false;
+    toolInputBufferScheduled = false;
   }
 
   /**
@@ -122,36 +188,42 @@ export function createResponseController(handlers = {}, options = {}) {
   function scheduleTextFlush() {
     if (textBufferScheduled) return;
     textBufferScheduled = true;
-    raf(() => {
+    scheduleRaf(() => {
       textBufferScheduled = false;
-      if (textBuffer.length > 0) {
-        emit("textDelta", textBuffer);
-        textBuffer = "";
-      }
-      onFlush("text");
+      timedFlush(() => {
+        if (textBuffer.length > 0) {
+          emit("textDelta", textBuffer);
+          textBuffer = "";
+        }
+        onFlush("text");
+      });
     });
   }
 
   function scheduleReasoningFlush() {
     if (reasoningBufferScheduled) return;
     reasoningBufferScheduled = true;
-    raf(() => {
+    scheduleRaf(() => {
       reasoningBufferScheduled = false;
-      if (reasoningBuffer.length > 0) {
-        emit("reasoningDelta", reasoningBuffer);
-        reasoningBuffer = "";
-      }
-      onFlush("reasoning");
+      timedFlush(() => {
+        if (reasoningBuffer.length > 0) {
+          emit("reasoningDelta", reasoningBuffer);
+          reasoningBuffer = "";
+        }
+        onFlush("reasoning");
+      });
     });
   }
 
   function scheduleToolInputFlush() {
     if (toolInputBufferScheduled) return;
     toolInputBufferScheduled = true;
-    raf(() => {
+    scheduleRaf(() => {
       toolInputBufferScheduled = false;
-      flushToolInput();
-      onFlush("tool_input");
+      timedFlush(() => {
+        flushToolInput();
+        onFlush("tool_input");
+      });
     });
   }
 
@@ -170,28 +242,64 @@ export function createResponseController(handlers = {}, options = {}) {
   /**
    * Force-flush any pending buffers immediately (bypasses rAF).
    * Called on message_end, error, or abort to ensure final content renders.
+   * Cancels any still-scheduled rAF flush first, so the same content is
+   * never emitted twice and onFlush fires exactly once for this flush.
+   * No-op after destroy().
    */
   function flush() {
-    if (textBufferScheduled) {
-      textBufferScheduled = false;
-    }
-    if (textBuffer.length > 0) {
-      emit("textDelta", textBuffer);
-      textBuffer = "";
-    }
-    if (reasoningBufferScheduled) {
-      reasoningBufferScheduled = false;
-    }
-    if (reasoningBuffer.length > 0) {
-      emit("reasoningDelta", reasoningBuffer);
-      reasoningBuffer = "";
-    }
-    if (toolInputBufferScheduled) {
-      toolInputBufferScheduled = false;
-    }
-    flushToolInput();
-    onFlush("forced");
+    if (destroyed) return;
+    cancelPendingFlushes();
+    timedFlush(() => {
+      if (textBuffer.length > 0) {
+        emit("textDelta", textBuffer);
+        textBuffer = "";
+      }
+      if (reasoningBuffer.length > 0) {
+        emit("reasoningDelta", reasoningBuffer);
+        reasoningBuffer = "";
+      }
+      flushToolInput();
+      onFlush("forced");
+    });
     finalized = true;
+  }
+
+  /**
+   * SG-0554: retire this controller. Cancels any pending rAF flush,
+   * drops all buffered (never-rendered) text, and marks the controller
+   * finalized so late events are ignored. Call it when a generation is
+   * aborted, superseded by a newer generation, or its chat is closed —
+   * a discarded controller must not emit into a dead view or hold
+   * buffered text past its lifetime. Idempotent; flush() after destroy()
+   * is a no-op.
+   */
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    cancelPendingFlushes();
+    textBuffer = "";
+    reasoningBuffer = "";
+    toolInputBuffer = "";
+    replaceToolInput = false;
+    finalized = true;
+  }
+
+  /**
+   * SG-0560: render-stage measurements for this stream. Flush times
+   * are the handler cost of each flush (emit + onFlush), rounded to
+   * 0.1 ms; pending sizes are the not-yet-flushed buffer lengths.
+   */
+  function getRenderStats() {
+    const round1 = (value) => Math.round(value * 10) / 10;
+    return {
+      flushCount,
+      totalFlushMs: round1(totalFlushMs),
+      maxFlushMs: round1(maxFlushMs),
+      pendingTextChars: textBuffer.length,
+      pendingReasoningChars: reasoningBuffer.length,
+      pendingToolInputChars: toolInputBuffer.length,
+      destroyed,
+    };
   }
 
   function handleCanonical(rawData) {
@@ -463,11 +571,16 @@ export function createResponseController(handlers = {}, options = {}) {
 
   return {
     handleSSE(frame) {
+      if (destroyed) return;
       if (frame.event === "response_event") handleCanonical(frame.data);
       else handleLegacy(frame);
     },
     // Exposed for callers that need to force-flush on abort/cancel
     flush,
+    // SG-0554: retire the controller (cancels pending rAF, clears buffers)
+    destroy,
+    // SG-0560: flush count + total/max flush-handler ms + pending sizes
+    getRenderStats,
     get sawCanonical() { return sawCanonical; },
     get sawNumberedEvent() { return lastSequence >= 0; },
     get missingEventCount() { return missingEventCount; },

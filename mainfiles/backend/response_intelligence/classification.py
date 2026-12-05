@@ -27,6 +27,44 @@ CODE_KEYWORDS = {
 }
 
 
+# Filename/path token (D-AB-1, SG-0264/0265/0278): a name with a
+# known text/code extension ("notes.txt", "main.py", "src/config.py").
+# Lets the router see a file the user named even when no file word is
+# present ("Show me the contents of notes.txt"). URLs are stripped
+# first so "example.com/page.html" is not mistaken for a workspace
+# file; bare extension-less paths ("src/app") are deliberately not
+# detected — the user can name the file with its extension or use a
+# file word ("folder", "project") instead.
+_FILENAME_EXTENSIONS = (
+    "py", "pyw", "js", "jsx", "ts", "tsx", "json", "yaml", "yml", "toml",
+    "md", "markdown", "txt", "rst", "csv", "html", "htm", "css", "scss",
+    "sql", "sh", "bash", "java", "c", "h", "cpp", "hpp", "go", "rs", "rb",
+    "php", "xml", "ini", "cfg", "conf", "log",
+)
+_FILENAME_TOKEN_RE = re.compile(
+    r"\b[\w./-]+\.(?:" + "|".join(_FILENAME_EXTENSIONS) + r")\b")
+_URL_RE = re.compile(r"https?://\S+|www\.\S+")
+# "Edit main.py ..." / "Update config.py ..." — an edit/update/modify
+# verb directly before a filename is an explicit edit request (the
+# most natural phrasing; "Edit the file main.py" is covered by the
+# explicit keywords in capability_orchestration.py). No bare "edit "
+# keyword: "Edit my essay" is an artifact request, not a file edit.
+_EDIT_FILENAME_RE = re.compile(
+    r"\b(?:edit|update|modify)\s+(?:the\s+)?[\w./-]+\.(?:"
+    + "|".join(_FILENAME_EXTENSIONS) + r")\b")
+
+
+def has_filename_token(text: str) -> bool:
+    """True when the text names a workspace file by its filename."""
+    cleaned = _URL_RE.sub(" ", text or "")
+    return bool(_FILENAME_TOKEN_RE.search(cleaned))
+
+
+def is_explicit_edit_request(text: str) -> bool:
+    """True for "Edit main.py ..." / "Update config.py ..." phrasings."""
+    return bool(_EDIT_FILENAME_RE.search(text or ""))
+
+
 def classify_query_mode(
     user_message: str,
     conversation_history: list[dict] | None = None,
@@ -831,8 +869,15 @@ def _detect_capability_hint(msg_lower: str, signals: IntentSignal) -> str:
         # But only if not just explaining
         if not signals.wants_direct_answer and not signals.technical_depth == "low":
             return "file"
+    # D-AB-1: a named file is a concrete referent, stronger than a bare
+    # word like "project" — "Show me the contents of notes.txt" names
+    # its file even though no file word is present. No direct-answer
+    # guard here: offering read_file for "What does config.py do?" is
+    # helpful, not a false positive.
+    if has_filename_token(msg_lower):
+        return "file"
     # Research context
-    if any(word in msg_lower for word in ["news", "latest", "current", "today", "recent", "up to date", "who won", "what happened"]):
+    if any(word in msg_lower for word in ["news", "latest", "current", "today", "recent", "up to date", "who won", "what happened", "weather"]):
         return "web"
     return "none"
 

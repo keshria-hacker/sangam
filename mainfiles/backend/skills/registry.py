@@ -70,6 +70,53 @@ def check_skill_call(caller_id: str, target: Any) -> tuple[bool, str]:
 
 
 # ---------------------------------------------------------------------------
+# Cross-runtime tool acceptance (SG-0102, D-SK-3).
+# ---------------------------------------------------------------------------
+# A skill's ``allowed_tools`` names tools the runtime must actually
+# offer. ``default_runtime_tools()`` is the full universe this
+# runtime offers: the 12 builtin tool names pinned in
+# ``capability_orchestration.BUILTIN_TOOL_NAMES`` (kept in sync with
+# ``tools/builtin.py`` by the agent-behaviour drift test) unioned
+# with the live tool-registry names (so custom/skill tools count).
+# A per-call ``available_tools`` narrows the universe (e.g. the chat
+# runtime offers only its own tool set). A skill declaring no
+# ``allowed_tools`` is unconstrained.
+def default_runtime_tools() -> set[str]:
+    """Tool names the current runtime offers (full universe)."""
+    tools: set[str] = set()
+    try:
+        from ..capability_orchestration import BUILTIN_TOOL_NAMES
+
+        tools |= set(BUILTIN_TOOL_NAMES)
+    except Exception:  # noqa: BLE001 — fall back to the live registry
+        pass
+    try:
+        from ..tools.registry import registry as _tool_registry
+
+        tools |= set(_tool_registry.list_all())
+    except Exception:  # noqa: BLE001 — builtin names above are enough
+        pass
+    return tools
+
+
+def check_runtime_tools(skill: Any, available_tools: Any | None = None) -> tuple[bool, list[str]]:
+    """Check a skill's declared tools against a runtime's tool set.
+
+    Returns (ok, missing): ``ok`` is True when every tool in the
+    skill's ``allowed_tools`` is offered (or the skill declares
+    none); ``missing`` lists the declared-but-unoffered tools in
+    declaration order. ``available_tools=None`` means the full
+    runtime universe (``default_runtime_tools()``).
+    """
+    declared = [str(t) for t in (_any_field(skill, "allowed_tools", []) or [])]
+    if not declared:
+        return True, []
+    available = default_runtime_tools() if available_tools is None else {str(t) for t in available_tools}
+    missing = [t for t in declared if t not in available]
+    return (not missing), missing
+
+
+# ---------------------------------------------------------------------------
 # Progressive disclosure (anthropics-skills) + per-run injection budget.
 # ---------------------------------------------------------------------------
 # Total chars of skill material a single agent-loop run may inject.
@@ -366,7 +413,19 @@ class SkillRegistry:
         missing = [parameter.name for parameter in skill.parameters if parameter.required and not values.get(parameter.name)]
         if missing:
             raise ValueError(f"Missing required parameters: {', '.join(missing)}")
-        return skill.prompt_template.format(**values)
+        # SG-0107 (D-SK-5): skill bodies write placeholders as
+        # ``{{name}}`` (debugging, literature-review, sdd-workflow).
+        # ``str.format`` turns ``{{name}}`` into the literal ``{name}``
+        # — so before this fix the typed inputs never reached the
+        # model. Substitute ``{name}`` for each KNOWN parameter after
+        # the ``.format`` pass (plain ``str.replace``, so braces inside
+        # a value can never be re-interpreted as format fields);
+        # unknown ``{name}`` placeholders are left untouched.
+        rendered = skill.prompt_template.format(**values)
+        for name, value in values.items():
+            rendered = rendered.replace(
+                "{" + name + "}", "" if value is None else str(value))
+        return rendered
 
     def resolve(self, skill_id: str) -> list[SkillDefinition]:
         visited: set[str] = set()

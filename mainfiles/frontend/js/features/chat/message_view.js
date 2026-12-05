@@ -70,7 +70,14 @@ function addCodeDocumentActions(response, chatId, messageId) {
           const result = await (await apiPost(path, payload)).json();
           if (!validArtifactId(result.id)) throw new Error('The server did not return a document.');
           artifactId = result.id;
-          status.textContent = '';
+          // SG-0246 (D-CODE-2): an incomplete file is saved verbatim
+          // and the warning names the first issue — never blocked,
+          // never silently fixed.
+          const completeness = result.completeness;
+          status.textContent = (completeness && completeness.complete === false
+            && Array.isArray(completeness.issues) && completeness.issues.length)
+            ? `This code looks incomplete: ${completeness.issues[0]} — saved as-is.`
+            : '';
         }
         if (!button.getClientRects().length || getActiveTabId() !== originatingTab) return;
         const tabId = openArtifactWorkspace(artifactId);
@@ -243,8 +250,11 @@ export function showReasoningInNode(node, text, opts = {}) {
 /**
  * Show or update a tool call section inside an assistant message node.
  * Tool calls are rendered as collapsible blocks with function name and arguments.
+ * `source` ({chatId, messageId}) is the saved reply the call belongs to; only
+ * rendered (finalized) nodes carry one — a live streaming node has no saved
+ * message to address yet, so it never offers the retry.
  */
-export function showToolCallInNode(node, toolCall) {
+export function showToolCallInNode(node, toolCall, source = null) {
   let container = node.querySelector(".msg-tool-calls");
   if (!container) {
     container = document.createElement("div");
@@ -293,6 +303,53 @@ export function showToolCallInNode(node, toolCall) {
   status.classList.toggle('running', label === 'Running…');
   status.classList.toggle('complete', label === 'Completed');
   status.classList.toggle('error', label === 'Failed');
+  // SG-0378 (D-CR-9): a failed call to a known, enabled, read-only tool
+  // offers a manual retry that re-runs just that tool and shows the fresh
+  // result in place. The button needs a saved message to address, so it
+  // only appears when the caller passed a source; mutating tools never
+  // carry retryable (D-CR-6) and the endpoint enforces the same gate.
+  const retryable = Boolean(toolCall.error) && toolCall.retryable === true
+    && typeof source?.chatId === 'string' && source.chatId
+    && typeof source?.messageId === 'string' && source.messageId;
+  let retryBtn = toolEl.querySelector('.tool-call-retry-btn');
+  if (!retryable) {
+    retryBtn?.remove();
+    return;
+  }
+  if (!retryBtn) {
+    retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'btn-secondary btn-sm tool-call-retry-btn';
+    retryBtn.textContent = 'Retry';
+    retryBtn.setAttribute('aria-label', `Retry ${toolCall.name || 'tool'} call`);
+    toolEl.querySelector('details').appendChild(retryBtn);
+    retryBtn.addEventListener('click', async () => {
+      if (retryBtn.disabled) return;
+      retryBtn.disabled = true;
+      const finish = startChatAction(retryBtn);
+      try {
+        const updated = await (await apiPost(
+          `/chats/${encodeURIComponent(source.chatId)}/messages/${encodeURIComponent(source.messageId)}`
+          + `/tool-calls/${encodeURIComponent(toolCall.id)}/retry`, {},
+        )).json();
+        const next = updated?.tool_call;
+        if (!next || typeof next !== 'object') throw new Error('The retry did not return a tool result.');
+        Object.assign(toolCall, next);
+        // Object.assign copies keys but never removes them: a
+        // successful retry returns no `error`, so drop the stale
+        // failure here or the status would stay "Failed" (and the
+        // Retry button with it) after a 200.
+        if (next.error == null) delete toolCall.error;
+        showToolCallInNode(node, toolCall, source);
+        showToast({ type: 'success', title: 'Tool call retried' });
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not retry the tool call', message: error?.message || String(error) });
+      } finally {
+        retryBtn.disabled = false;
+        finish();
+      }
+    });
+  }
 }
 
 
@@ -1027,12 +1084,13 @@ function buildMessageNode(msg, {
         <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
         ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
-        <button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
-        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>
+        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
+        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
       </div>
     </div>`; // Copy button
-  reloadToolCalls.forEach((tool) => showToolCallInNode(node, tool));
+  reloadToolCalls.forEach((tool) => showToolCallInNode(node, tool,
+    validId(chatId) && validId(msg.id) ? { chatId, messageId: msg.id } : null));
   reloadCitations.forEach((citation) => showCitationInNode(node, citation));
   reloadArtifacts.forEach((artifact, index) => {
     if (artifact && typeof artifact === 'object') {

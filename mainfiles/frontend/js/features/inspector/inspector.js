@@ -99,6 +99,23 @@ function generationRows(details) {
       style: 'currency', currency: 'USD', maximumFractionDigits: 6,
     })]);
   }
+  // SG-0246 (D-CODE-2): a length-finished reply WITH text is partial,
+  // not a refusal — the flag is set in generation_details; the row
+  // appears only when set.
+  if (details.truncated === true) {
+    rows.push(['Reply truncated', 'Yes — the provider stopped at its output limit; the reply may be incomplete']);
+  }
+  // SG-0303 (D-RV-5): a reply that cites URLs this turn did not
+  // retrieve — the flag is set in generation_details; the row appears
+  // only when the check failed, never on ordinary replies.
+  if (details.citation_grounding && details.citation_grounding.passed === false) {
+    const unknown = Array.isArray(details.citation_grounding.unknown_urls)
+      ? details.citation_grounding.unknown_urls.join(', ') : '';
+    rows.push(['Citations ungrounded',
+      unknown
+        ? `Yes — the reply cites URLs this turn did not retrieve: ${unknown}`
+        : 'Yes — the reply cites URLs this turn did not retrieve']);
+  }
   return rows.filter(([, value]) => value !== undefined).map(([label, value]) => messageRow(label, value)).join('');
 }
 

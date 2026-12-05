@@ -45,6 +45,17 @@ class ToolValidationError(ToolExecutionError):
     pass
 
 
+# Failures worth one bounded retry (D-AB-3, SG-0273): a timeout or a
+# transport/disk error from a read-only handler is transient — the
+# call may succeed on a second attempt. Anything else (bad
+# arguments, unknown/disabled tools, hook blocks, semantic-validation
+# failures, handler error dicts, non-transient exceptions) is fatal
+# and is never retried. Mutating tools are never retried either: a
+# failed write may have partially applied, and a retry could apply it
+# twice — the read_only gate in _execute_with_retries enforces that.
+RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError)
+
+
 class ToolExecutor:
     def __init__(
         self,
@@ -52,6 +63,8 @@ class ToolExecutor:
         default_timeout: float = 30.0,
         max_result_size: int = 100000,
         hooks: Any = None,
+        max_retries: int = 2,
+        retry_backoff_base: float = 0.1,
     ):
         self.registry = tool_registry or registry
         self.default_timeout = default_timeout
@@ -60,6 +73,12 @@ class ToolExecutor:
         # HookRegistry from ..hooks, or None for the legacy behaviour.
         self.hooks = hooks
         self._mutation_locks: dict[str, asyncio.Lock] = {}
+        # D-AB-3: bounded safe retries (SG-0273). max_retries is the
+        # number of RETRIES after the first attempt (2 retries = 3
+        # attempts); retry_backoff_base scales the sleep between
+        # attempts (attempt * base seconds). Tests inject base 0.
+        self.max_retries = max_retries
+        self.retry_backoff_base = retry_backoff_base
 
     def _mutation_lock(self, tool_name: str, arguments: dict) -> asyncio.Lock | None:
         if tool_name not in _MUTATING_FILE_TOOLS:
@@ -151,18 +170,22 @@ class ToolExecutor:
             )
 
         try:
-            lock = self._mutation_lock(tool_call.name, tool_call.arguments)
-            if lock is not None:
-                async with lock:
-                    result = await self._execute_with_timeout(
-                        tool_def.handler, tool_call.arguments)
-            else:
-                result = await self._execute_with_timeout(tool_def.handler, tool_call.arguments)
+            result = await self._execute_with_retries(tool_def, tool_call)
             duration = time.time() - start_time
             logger.info(f"Tool '{tool_call.name}' executed in {duration:.2f}s")
 
             # Check if handler returned an error dict
             is_handler_error = isinstance(result, dict) and "error" in result
+
+            # SG-0284: a failed integration gets its tailored fallback
+            # message appended (D-AB-6) so the model can relay it and
+            # the turn continues as ordinary chat.
+            fallback = None
+            if is_handler_error:
+                from .fallbacks import fallback_message
+
+                fallback = fallback_message(
+                    tool_call.name, str(result.get("error") or ""))
 
             # SG-0493: semantic validation — a well-shaped result can
             # still be wrong (a calculator result that does not match
@@ -185,6 +208,8 @@ class ToolExecutor:
                     )
 
             content = str(result)
+            if fallback:
+                content += f"\n{fallback}"
             if len(content) > self.max_result_size:
                 content = content[:self.max_result_size] + f"\n... [truncated, {len(content) - self.max_result_size} chars omitted]"
 
@@ -216,21 +241,173 @@ class ToolExecutor:
         except Exception as e:
             duration = time.time() - start_time
             logger.error(f"Tool '{tool_call.name}' failed after {duration:.2f}s: {e}")
+            # SG-0284: a failed integration gets its tailored fallback
+            # message appended (D-AB-6); anything else keeps the plain
+            # error (no marker matched).
+            from .fallbacks import fallback_message
+
+            content = f"Error: Tool execution failed - {str(e)}"
+            fallback = fallback_message(tool_call.name, str(e), exc=e)
+            if fallback:
+                content += f"\n{fallback}"
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Tool execution failed - {str(e)}",
+                content=content,
                 error=str(e),
                 is_error=True,
             )
 
+    async def _execute_with_retries(self, tool_def, tool_call: ToolCall):
+        """Run the handler with bounded safe retries (D-AB-3, SG-0273).
+
+        Retries only a transient failure (``RETRYABLE_EXCEPTIONS``)
+        from a read-only tool, at most ``max_retries`` times with
+        ``retry_backoff_base * attempt`` seconds between attempts.
+        A mutating tool, a fatal exception, or an exhausted budget
+        raises the last failure to the caller's error handling. A
+        handler error dict is not an exception and is never retried.
+        ``asyncio.CancelledError`` is a BaseException, so it is never
+        caught here and always propagates (cancellation, SG-0277).
+        """
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                lock = self._mutation_lock(tool_call.name, tool_call.arguments)
+                if lock is not None:
+                    async with lock:
+                        return await self._execute_with_timeout(
+                            tool_def.handler, tool_call.arguments)
+                return await self._execute_with_timeout(
+                    tool_def.handler, tool_call.arguments)
+            except RETRYABLE_EXCEPTIONS as exc:
+                if not tool_def.read_only or attempts > self.max_retries:
+                    raise
+                logger.warning(
+                    f"Tool '{tool_call.name}' transient failure "
+                    f"(attempt {attempts}/{self.max_retries + 1}): {exc}; retrying")
+                await asyncio.sleep(self.retry_backoff_base * attempts)
+
+    async def execute_planned(self, tool_calls) -> list[ToolResult]:
+        """Execute calls honouring declared dependencies (D-AB-2,
+        SG-0268/SG-0269).
+
+        Accepts ``ToolCall`` objects or dicts with optional ``reads``
+        (ids of calls whose results this call needs). Groups come from
+        ``plan_tool_calls``: groups run in order, calls inside one
+        group run concurrently via ``execute_multiple``. Results return
+        in input order. A call with no ``reads`` lands in the first
+        group, so the model path (which declares none) behaves exactly
+        as ``execute_multiple`` did — the planner is now the execution
+        mechanism, not just a planning endpoint.
+        """
+        from ..agent_runtime.loop import plan_tool_calls
+
+        calls: list[ToolCall] = []
+        planned: list[dict] = []
+        for raw in tool_calls or []:
+            if isinstance(raw, ToolCall):
+                call = raw
+                reads: list[str] = []
+            else:
+                call = ToolCall(
+                    id=str(raw.get("id", "")),
+                    name=str(raw.get("name", "")),
+                    arguments=dict(raw.get("args") or raw.get("arguments") or {}),
+                )
+                reads = [str(r) for r in (raw.get("reads") or [])]
+            calls.append(call)
+            planned.append({"id": call.id, "name": call.name,
+                            "args": dict(call.arguments), "reads": reads})
+        groups = plan_tool_calls(planned)
+        by_id = {c.id: c for c in calls}
+        results_by_id: dict[str, ToolResult] = {}
+        # D-CODE-5 (SG-0260): context gathering before code changes.
+        # Before the first group containing a mutating file call
+        # executes, gather the targets' graph context (outline,
+        # imports, callers) and prefix it onto the first mutating
+        # result, so the model sees it in the same tool message and
+        # the persisted tool_calls_json carries it. The gate gathers,
+        # never refuses; a graph failure degrades to a note and the
+        # group still runs. No synthetic tool result is emitted: an
+        # orphan tool_call_id would break strict providers.
+        context_attached = False
+        for group in groups:
+            pending_context = None
+            if not context_attached and any(
+                    by_id[c.id].name in _MUTATING_FILE_TOOLS for c in group):
+                targets = [by_id[c.id].arguments.get("path")
+                           for c in group
+                           if by_id[c.id].name in _MUTATING_FILE_TOOLS
+                           and isinstance(by_id[c.id].arguments.get("path"), str)]
+                try:
+                    from ..code_graph_queries import (
+                        format_edit_context,
+                        gather_edit_context_for_root,
+                    )
+                    pending_context = gather_edit_context_for_root(None, targets)
+                    pending_context_text = format_edit_context(pending_context)
+                except Exception as exc:  # noqa: BLE001 — never fatal
+                    logger.warning("edit-context gathering failed: %s", exc)
+                    pending_context = {
+                        "files": {}, "fresh": False,
+                        "note": (f"Context gathering failed ({exc}); "
+                                 "proceeding without it.")}
+                    pending_context_text = (
+                        "Context gathered before this edit (code graph):\n"
+                        f"- Context gathering failed ({exc}); proceeding without it.")
+                context_attached = True
+            group_results = await self.execute_multiple(
+                [by_id[c.id] for c in group])
+            if pending_context is not None:
+                for result in group_results:
+                    if result.name in _MUTATING_FILE_TOOLS:
+                        result.content = (
+                            pending_context_text + "\n\n" + result.content)
+                        data = dict(result.data) if isinstance(result.data, dict) else {}
+                        data["context_gathered"] = pending_context
+                        result.data = data
+                        break
+                pending_context = None
+            for result in group_results:
+                results_by_id[result.tool_call_id] = result
+        return [results_by_id[c.id] for c in calls]
+
     async def execute_multiple(self, tool_calls):
+        # D-AB-4 (SG-0277): track in-flight tasks so cancel_all()
+        # genuinely interrupts them. Tasks are removed on completion
+        # (or on cancellation of the gather) — the registry never
+        # holds a finished task.
         tasks = [asyncio.create_task(self.execute(tc)) for tc in tool_calls]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for tc, task in zip(tool_calls, tasks):
+            self._active_tasks[tc.id] = task
+        try:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            for tc in tool_calls:
+                self._active_tasks.pop(tc.id, None)
 
         final_results = []
         for i, result in enumerate(results):
-            if isinstance(result, Exception):
+            if isinstance(result, asyncio.CancelledError):
+                # D-AB-4 (SG-0277): a child cancelled via cancel_all()
+                # becomes an error ToolResult, never a raw exception in
+                # the results list — the provider loop reads
+                # .tool_call_id/.content off every result, and a raw
+                # CancelledError there would crash the turn instead of
+                # reporting the cancellation. (When the gather itself
+                # is cancelled — e.g. the stream task dying on Stop —
+                # gather raises and the cancellation still propagates.)
+                tc = tool_calls[i]
+                final_results.append(ToolResult(
+                    tool_call_id=tc.id,
+                    name=tc.name,
+                    content="Error: Tool execution was cancelled",
+                    error="cancelled",
+                    is_error=True,
+                ))
+            elif isinstance(result, Exception):
                 tc = tool_calls[i]
                 final_results.append(ToolResult(
                     tool_call_id=tc.id,

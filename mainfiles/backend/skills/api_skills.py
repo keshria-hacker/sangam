@@ -21,10 +21,13 @@ class SkillExecuteRequest(BaseModel):
     skill_id: str
     params: dict = {}
     stream: bool = False
+    # SG-0102: tools this runtime offers; None = the full runtime universe.
+    available_tools: list[str] | None = None
 
 
 class SkillChainRequest(BaseModel):
     chain: list[dict]
+    available_tools: list[str] | None = None
 
 
 @router.get("")
@@ -67,7 +70,8 @@ async def list_categories():
 async def execute_skill(r: SkillExecuteRequest):
     """Execute a single skill with the given parameters."""
     rt = get_router()
-    ex = await rt.execute(r.skill_id, r.params, r.stream)
+    ex = await rt.execute(r.skill_id, r.params, r.stream,
+                          available_tools=r.available_tools)
     if ex.error:
         raise HTTPException(500, ex.error)
     return {
@@ -82,7 +86,7 @@ async def execute_skill(r: SkillExecuteRequest):
 async def chain_skills(r: SkillChainRequest):
     """Execute a chain of skills sequentially."""
     rt = get_router()
-    results = await rt.chain(r.chain)
+    results = await rt.chain(r.chain, available_tools=r.available_tools)
     return {
         "results": [
             {
