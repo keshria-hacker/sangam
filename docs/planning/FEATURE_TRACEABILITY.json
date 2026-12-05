@@ -6881,17 +6881,18 @@
   "feature_id": "SG-0369",
   "feature_name": "Continue interrupted generation when supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/js/features/chat/draft_recovery.js",
    "mainfiles/backend/api_routes/chat_stream_routes.py",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "An interrupted text reply in the active Chat session can continue with the partial reply as model context. Provider-specific behavior and recovery across reloads remain pending.",
+  "decision": "An interrupted text reply in the active Chat session can continue with the partial reply as model context, and it now survives a reload: with the opt-in 'Recover Chat drafts on reload' preference, the interrupted turn is snapshotted to sessionStorage (the same version-1 snapshot as drafts) and restored on conversation open / new-chat view — the unsaved user message + partial assistant message are re-injected and the existing 'Continue reply' button continues from the partial. Text replies only; audio drafts, reply-media and image-input turns are excluded, and File objects are never persisted. The stream route still never persists on disconnect/error (orphan avoidance). Provider-specific continuation behaviour stays BLOCKED (no live provider accounts; the test provider proves the mechanism, not per-provider behaviour).",
   "acceptance": "Continue interrupted generation when supported.",
   "tests": [
-   "The isolated browser stops a real stream, continues it through the test provider, and reads the combined reply from the chat API."
+   "tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (interrupted first-turn reply survives reload and continues from the partial reply; interrupted later-turn reply survives reload and continues in its saved conversation — 5 PASS lines)."
   ],
   "commits": []
  },
@@ -7036,16 +7037,22 @@
   "feature_id": "SG-0378",
   "feature_name": "Retry failed tool operations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/workflows.py",
-   "tests/test_phase3_workflows.py"
+   "mainfiles/backend/api_routes/chats_routes.py",
+   "mainfiles/backend/providers/__init__.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/backend/tools/registry.py",
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "tests/test_continue_retry_cluster.py",
+   "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Workflow nodes can retry. Individual Chat tool-operation retry UI remains open.",
+  "decision": "Workflow nodes can retry, and individual Chat tool operations can now retry too: a failed read-only tool call in a saved reply offers a Retry button (live and reloaded messages) that POSTs the new endpoint, which re-runs just that tool via ToolExecutor and updates the stored call in place (result, status completed, error cleared); the turn's text is not regenerated. Mutating tools are never re-run (a failed write may have partially applied) — the backend enforces the read-only gate and the UI only offers Retry when the call carries retryable: true (recorded by the provider layer from the tool registry on failed TOOL_RESULT events). Live-model tool behaviour stays BLOCKED.",
   "acceptance": "Retry failed tool operations.",
   "tests": [
-   "Evidence in test_phase3_workflows.py. Partial local coverage."
+   "tests/test_continue_retry_cluster.py: test_tool_retry_read_only_succeeds, test_tool_retry_mutating_tool_rejected, test_tool_retry_wrong_owner_404, test_tool_retry_unknown_tool_call_404, test_tool_retry_completed_call_rejected, test_tool_retry_bad_arguments_422, test_tool_retry_failure_keeps_retryable; tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (a failed read-only tool call retries in place and shows its result)."
   ],
   "commits": []
  },
@@ -7053,16 +7060,20 @@
   "feature_id": "SG-0379",
   "feature_name": "Continue interrupted tasks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_app_smoke.py"
+   "mainfiles/backend/api_routes/media_jobs_routes.py",
+   "mainfiles/frontend/js/features/media/media.js",
+   "mainfiles/frontend/js/features/media/studio.js",
+   "tests/test_continue_retry_cluster.py",
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/frontend/js/features/chat/chat.js"
   ],
   "dependencies": [],
-  "decision": "Stopped Chat replies can continue. Durable resumption of every task type remains open.",
+  "decision": "Durable resumption is now covered for every task type with a persisted row and a user-facing surface: stopped Chat replies continue (SG-0369, incl. across reloads); workflow runs resume from checkpoint (workflow-tasks batch); research jobs re-run from a failed state via POST /research/jobs/{id}/run (verified after a search failure); media jobs retry via POST /media-jobs/{job_id}/retry, which starts a new job with the same kind+input while the original stays as the failed/cancelled record, with Retry buttons in the Media jobs and Studio pipeline lists; code-agent incomplete tasks are retained for retry; Teams runs retry via retry-agent. Out of scope by delegation: crawls and debates have no user-facing run surface (Knowledge-crawl frontend callers are an SG-0010 follow-up); agent-runtime branches and lesson players have resume endpoints but no run-list UI. Live-model task behaviour stays BLOCKED.",
   "acceptance": "Continue interrupted tasks.",
   "tests": [
-   "Evidence in verify_app_smoke.py. Partial local coverage."
+   "tests/test_continue_retry_cluster.py: test_media_job_retry_creates_new_job_and_keeps_original, test_media_job_retry_rejects_non_failed_status, test_media_job_retry_wrong_owner_404, test_media_job_retry_succeeds_after_transient_stage_failure, test_research_failed_job_reruns_after_search_recovers; tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (a failed media job retries as a new job while the original stays failed)."
   ],
   "commits": []
  },
@@ -7207,16 +7218,19 @@
   "feature_id": "SG-0388",
   "feature_name": "Continue or retry generation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "mainfiles/frontend/js/features/compare/compare.js",
+   "mainfiles/backend/api_routes/media_jobs_routes.py",
+   "tests/test_continue_retry_cluster.py",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat can retry a failed continuation without dropping the stopped text or the unsent draft. Other generation surfaces remain to be verified.",
+  "decision": "Chat can retry a failed continuation without dropping the stopped text or the unsent draft, and the other generation surfaces are now verified: Compare retries one failed leg via a per-model Retry button (POST /compare/stream with that model only; the non-streaming /compare still requires at least two; vote affordances re-evaluate when the leg succeeds); research reports re-run via the research-job run; Studio/media generation retries via the media-job retry; code-agent incomplete tasks retry; Teams runs retry via retry-agent. Artifact regeneration is deterministic re-derivation, never a model call, and model-driven regeneration is explicitly out of scope (D-DOC-7) — no failed-generation retry applies there. Live-model generation behaviour stays BLOCKED.",
   "acceptance": "Continue or retry generation.",
   "tests": [
-   "The isolated browser forces a continuation HTTP failure, then retries and verifies the original prompt and combined reply are saved."
+   "tests/test_continue_retry_cluster.py: test_compare_stream_accepts_single_model_for_retry, test_compare_non_streaming_still_requires_two_models, test_research_failed_job_reruns_after_search_recovers, test_media_job_retry_succeeds_after_transient_stage_failure; tests/e2e/verify_app_smoke.py --continue-retry-only: verify_continue_retry_cluster (a failed Compare leg retries on its own and restores the vote)."
   ],
   "commits": []
  },

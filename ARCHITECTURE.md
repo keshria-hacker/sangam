@@ -1217,6 +1217,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/chats/{id}/messages/{message_id}/artifacts/{position}` | Yes | Save or reopen one generated artifact from the saved reply. Links are private to the account and retain the original revision. |
 | POST | `/api/chats/{id}/messages/{message_id}/document` | Yes | Save a reply once, or reopen the same account's existing Documents artifact |
 | POST | `/api/chats/{id}/messages/{message_id}/code-document` | Yes | Save or reopen the same rendered code selection as a private Documents artifact |
+| POST | `/api/chats/{id}/messages/{message_id}/tool-calls/{tool_call_id}/retry` | Yes | Re-run one failed read-only tool call from a saved reply in place (P1 continue-retry, SG-0378); mutating tools are never re-run, completed calls and bad stored arguments are 422, wrong owner is 404; the turn's text is not regenerated |
 | GET | `/api/chats/{id}/messages/{message_id}/attachments/{attachment_id}` | Yes | Read an uploaded-file preview or stored input or generated media linked to a visible chat message |
 | GET | `/api/chats/{id}/messages/{message_id}/last-failure` | Yes | Read the current account's last failed regeneration of a saved reply |
 | POST | `/api/chats/{id}/branches` | Yes | Create an account-owned conversation from a visible saved message prefix, with an optional edited prompt |
@@ -1328,6 +1329,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/media-jobs/{id}` | Yes | Poll one media job (Phase 4) |
 | POST | `/api/media-jobs/{id}/approve` | Yes | Resume a checkpoint-paused pipeline job; revision cap enforced (Batch 11) |
 | POST | `/api/media-jobs/{id}/cancel` | Yes | Request cooperative cancel of a media job; stops after the current stage/span, keeps partial results, status `cancelled` (P1 resilience, SG-0429) |
+| POST | `/api/media-jobs/{id}/retry` | Yes | Start a fresh attempt of a failed or cancelled media job as a new job with the same kind+input; the original row stays as the record, other statuses are 409, wrong owner is 404 (P1 continue-retry, SG-0379) |
 | POST | `/api/data-analysis/datasets` | Yes | Create an owner-scoped dataset from pasted CSV (≤ 1 MB / 10,000 rows / 50 columns); returns the preview (sample rows, row count, column types, estimated cells, confirm flag) (SG-0706) |
 | GET | `/api/data-analysis/datasets` | Yes | List the signed-in account's datasets |
 | GET | `/api/data-analysis/datasets/{id}` | Yes | One dataset + preview; another account gets 404 |
@@ -1427,7 +1429,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/automations/{id}` | Yes | Delete automation |
 | POST | `/api/automations/{id}/run` | Yes | Run now |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c) |
-| POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE) |
+| POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
 | POST | `/api/routing/evaluate` | Yes | Evaluate routing rules on a message |
 | POST | `/api/arena/vote` | Yes | Record an account's Arena vote and accept an optional retry key |
 | GET | `/api/arena/leaderboard` | Yes | Win rates by model |
