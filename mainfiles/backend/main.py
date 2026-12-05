@@ -45,6 +45,15 @@ logger.add(
     level="DEBUG",
 )
 
+# SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at
+# the logging boundary. The stdlib filter covers every ``logging`` call
+# site; the loguru patcher covers the request-logging middleware above.
+# Both are no-ops for ordinary text and never raise into the log call.
+from .log_redaction import install_redacting_filter, redact_loguru_record
+
+install_redacting_filter()
+logger.configure(patcher=redact_loguru_record)
+
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log every request/response with timing and request ID for traceability."""
@@ -118,12 +127,14 @@ def create_app() -> FastAPI:
     # so the operator lists them explicitly, e.g.:
     #   SANGAM_EXTRA_ORIGINS=http://192.168.1.42:8001,http://192.168.1.42:5500
     # Never a wildcard: CORS is never silently opened to *.
+    # SG-0152: a wildcard in the env var is dropped (not merged) — a
+    # typo'd or malicious env value cannot open CORS to every origin.
     import os as _os
 
     _extra_origins = [
         origin.strip()
         for origin in _os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
-        if origin.strip()
+        if origin.strip() and "*" not in origin
     ]
     _cors_origins = list(dict.fromkeys([*settings.ALLOWED_ORIGINS, *_extra_origins]))
     _csp_connect = " ".join(["'self'", "http://127.0.0.1:8001", "http://localhost:8001", "ws:", *_extra_origins])
@@ -140,14 +151,20 @@ def create_app() -> FastAPI:
         try:
             from .database import AsyncSessionLocal
             from .models import ProviderKey
+            from .provider_keys import delete_provider_key_row, get_legacy_provider_key_row
             async with AsyncSessionLocal() as _s:
-                row = await _s.get(ProviderKey, "omniroute")
+                row = await get_legacy_provider_key_row(_s, "omniroute")
                 if row is not None:
                     _enc = row.api_key_encrypted
-                    await _s.delete(row)
+                    _s.expunge(row)
+                    # Core DELETE: ORM delete cannot delete a legacy row
+                    # whose PK column (user_id) is NULL.
+                    await delete_provider_key_row(_s, "omniroute", None)
                     await _s.flush()
-                    if await _s.get(ProviderKey, "gateway") is None:
-                        _s.add(ProviderKey(provider_id="gateway", api_key_encrypted=_enc))
+                    # Preserve the legacy (ownerless) state: the moved
+                    # key stays unattributed, never guessed-owned.
+                    if await get_legacy_provider_key_row(_s, "gateway") is None:
+                        _s.add(ProviderKey(provider_id="gateway", user_id=None, api_key_encrypted=_enc))
                     await _s.commit()
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"Gateway key migration skipped: {exc}")
@@ -232,6 +249,17 @@ def create_app() -> FastAPI:
         from .workflows import start_workflow_scheduler
 
         _scheduler_task = _asyncio.create_task(start_workflow_scheduler())
+        # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
+        # process died are marked ``interrupted`` with their checkpoint
+        # preserved for resume. Best-effort — startup never fails on it.
+        try:
+            from .workflows import reconcile_interrupted_workflow_runs
+
+            _interrupted = await reconcile_interrupted_workflow_runs()
+            if _interrupted:
+                logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()

@@ -53,6 +53,29 @@ DEFAULT_MAX_PAGES = 20
 OPTIMAL_DEPTH = 3
 USER_AGENT = "Sangam/1.0 (+local-first)"
 
+#: In-process cancel flags for in-flight crawls (SG-0429). Crawls run
+#: awaited inside their POST request, so a cancel arriving on a second
+#: request in the same process flips the flag; ``run_crawl`` checks it
+#: (via the ``should_stop`` callable the route passes) before each
+#: page fetch. The route clears the flag when the crawl finishes.
+#: A flag that arrives after the crawl already finished lingers, but
+#: the job is terminal by then and can never re-run, so a stale entry
+#: is harmless.
+_CANCELLED_CRAWL_JOBS: set[str] = set()
+
+
+def request_crawl_cancel(job_id: str) -> None:
+    """Flag a running crawl for cooperative stop (SG-0429)."""
+    _CANCELLED_CRAWL_JOBS.add(job_id)
+
+
+def is_crawl_cancelled(job_id: str) -> bool:
+    return job_id in _CANCELLED_CRAWL_JOBS
+
+
+def clear_crawl_cancel(job_id: str) -> None:
+    _CANCELLED_CRAWL_JOBS.discard(job_id)
+
 _SKIP_EXTENSIONS = (
     ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".pdf", ".zip",
     ".gz", ".mp4", ".mp3", ".woff", ".woff2", ".ttf", ".css", ".js",
@@ -352,14 +375,19 @@ async def run_crawl(
     fetcher=None,
     indexer=None,
     validate_discovered: bool = True,
+    should_stop=None,
 ) -> dict:
     """BFS deep crawl. ``fetcher(url) -> page dict | None`` defaults
     to ``fetch_page_http``; ``indexer(url, text, parent_url, depth)
     -> file_id | None`` defaults to a no-op (pages are still counted
-    and returned). Returns {seed_url, pages, indexed, errors} where
-    each page carries url/parent_url/depth/file_id/title/chars.
-    Frontier order per level is score-descending, capped by the
-    remaining page budget — the crawl toolkit's top-by-score frontier rule."""
+    and returned). ``should_stop() -> bool`` (SG-0429) is checked
+    before each page fetch: when it first returns True the crawl
+    stops, keeps the pages already fetched, and the summary carries
+    ``cancelled: True``. Returns {seed_url, pages, indexed, errors,
+    cancelled} where each page carries
+    url/parent_url/depth/file_id/title/chars. Frontier order per level
+    is score-descending, capped by the remaining page budget — the
+    crawl toolkit's top-by-score frontier rule."""
     from .ingest_url import validate_url, IngestUrlError
 
     keywords = keywords or []
@@ -377,11 +405,16 @@ async def run_crawl(
     frontier: list[tuple[str, str, int]] = [(seed_url, "", 0)]
     pages: list[dict] = []
     errors: list[str] = []
+    cancelled = False
     while frontier and len(pages) < max_pages:
         level = frontier
         frontier = []
         candidates: list[tuple[float, str, str, int]] = []
         for url, parent_url, depth in level:
+            if should_stop is not None and should_stop():
+                # Cooperative stop (SG-0429): keep fetched pages.
+                cancelled = True
+                break
             if url in visited or len(pages) >= max_pages:
                 continue
             visited.add(url)
@@ -420,9 +453,11 @@ async def run_crawl(
                                 continue
                     candidates.append(
                         (score_url(link, keywords, depth + 1), link, url, depth + 1))
+        if cancelled:
+            break
         candidates.sort(key=lambda c: c[0], reverse=True)
         remaining = max_pages - len(pages)
         frontier = [(link, parent, d) for _, link, parent, d in candidates[:remaining]]
     return {"seed_url": seed_url, "pages": pages,
             "indexed": sum(1 for p in pages if p["file_id"]),
-            "errors": errors}
+            "errors": errors, "cancelled": cancelled}

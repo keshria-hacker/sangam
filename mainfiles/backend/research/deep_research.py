@@ -16,8 +16,15 @@ State machine (mirrored into the Runs centre on completion):
   query counts are capped, queries are deduped, recursion always
   terminates.
 - Curator: sources are scored (retrieved text + URL + snippet
-  length) and ranked — cited, retrieved sources outrank bare
-  search-result stubs.
+  length, plus credibility — an explicit ``credibility`` field or a
+  .gov/.edu/.ac.* domain — and recency from ``published_at``) and
+  ranked — cited, retrieved sources outrank bare search-result stubs.
+- Conflicts / thin evidence (SG-0503): learnings may carry
+  ``claim_key`` + ``stance`` ("supports"/"contradicts");
+  ``detect_conflicts`` flags a claim_key with both stances, and
+  ``assess_evidence`` calls evidence insufficient below 2 sources
+  or 40 words. ``write_report`` adds an "Evidence status" section
+  listing conflicts and the thin-evidence notice automatically.
 - Compression: learnings are trimmed to a word budget, lowest
   curator score first, without dropping citation ids.
 - Report writer ("no evidence, no claim" — the research analogue of
@@ -152,19 +159,76 @@ def default_followups(question: str, learnings: list[dict]) -> list[str]:
 
 # ---------------------------------------------------------------- curator
 
-def curator_score(source: dict) -> float:
+# SG-0494: credibility + recency. An explicit ``credibility`` field on a
+# source wins ("authoritative" / "low"); otherwise the domain decides
+# (.gov / .edu / .ac.* are authoritative). ``published_at`` (ISO date
+# or datetime) earns a recency bonus. No live credibility lookup is
+# invented — these are fields the search/fetch layer supplies, and the
+# bonus sizes are recorded, not tuned to any live corpus.
+_AUTHORITATIVE_SUFFIXES = (".gov", ".edu")
+_AUTHORITATIVE_PARTS = (".ac.",)
+
+
+def _credibility_bonus(source: dict) -> float:
+    credibility = (source.get("credibility") or "").strip().lower()
+    if credibility == "authoritative":
+        return 0.15
+    if credibility == "low":
+        return -0.2
+    if credibility:
+        return 0.0
+    domain = urlparse(source.get("url") or "").netloc.lower()
+    if domain.endswith(_AUTHORITATIVE_SUFFIXES) or any(
+        part in domain for part in _AUTHORITATIVE_PARTS
+    ):
+        return 0.15
+    return 0.0
+
+
+def _recency_bonus(source: dict, now: datetime | None) -> float:
+    published = source.get("published_at")
+    if not published:
+        return 0.0
+    try:
+        if isinstance(published, datetime):
+            when = published
+        else:
+            when = datetime.fromisoformat(str(published).replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    age_days = ((now or _now()) - when).days
+    if age_days < 0:
+        return 0.15  # dated in the future: treat as current, never stale
+    if age_days <= 365:
+        return 0.15
+    if age_days <= 3 * 365:
+        return 0.05
+    if age_days > 10 * 365:
+        return -0.1
+    return 0.0
+
+
+def curator_score(source: dict, now: datetime | None = None) -> float:
     """0.0–1.0. Retrieved full text counts most; a bare search stub
-    (URL + snippet only) scores below any retrieved source."""
+    (URL + snippet only) scores below any retrieved source. On top of
+    the text/URL base, authoritative sources and recent sources score
+    higher, and low-credibility or decade-old sources score lower —
+    so for the same retrieved text, an authoritative recent source
+    outranks a weak stale one."""
     score = 0.0
     if source.get("url"):
         score += 0.3
     if source.get("text"):
         score += 0.5
         score += min(0.2, len(source["text"]) / 5000.0)
-    return round(min(1.0, score), 3)
+    score += _credibility_bonus(source)
+    score += _recency_bonus(source, now)
+    return round(min(1.0, max(0.0, score)), 3)
 
 
-def curate_sources(sources: list[dict]) -> list[dict]:
+def curate_sources(sources: list[dict], now: datetime | None = None) -> list[dict]:
     """Dedupe by URL, score, rank highest first."""
     seen: dict[str, dict] = {}
     for source in sources:
@@ -174,10 +238,61 @@ def curate_sources(sources: list[dict]) -> list[dict]:
             seen[key] = dict(source)
         elif source.get("text") and not seen[key].get("text"):
             seen[key] = dict(source)
-    ranked = sorted(seen.values(), key=curator_score, reverse=True)
+    ranked = sorted(seen.values(), key=lambda s: curator_score(s, now), reverse=True)
     for source in ranked:
-        source["curator_score"] = curator_score(source)
+        source["curator_score"] = curator_score(source, now)
     return ranked
+
+
+# ------------------------------------------------- conflicts + sufficiency
+
+def detect_conflicts(learnings: list[dict]) -> list[dict]:
+    """Flag sources that disagree. A learning may carry ``claim_key``
+    (what the claim is about) and ``stance`` ("supports" /
+    "contradicts"); a claim_key with both stances is a conflict.
+    Learnings without those fields cannot conflict — absence of a
+    stance is not disagreement, it is just unlabelled evidence."""
+    groups: dict[str, dict[str, list[str]]] = {}
+    for item in learnings:
+        key = item.get("claim_key")
+        stance = (item.get("stance") or "").strip().lower()
+        if not key or stance not in ("supports", "contradicts"):
+            continue
+        groups.setdefault(key, {"supports": [], "contradicts": []})
+        groups[key][stance].append(item.get("source_id") or "?")
+    return [
+        {
+            "claim_key": key,
+            "supporting": sides["supports"],
+            "contradicting": sides["contradicts"],
+        }
+        for key, sides in groups.items()
+        if sides["supports"] and sides["contradicts"]
+    ]
+
+
+def assess_evidence(
+    learnings: list[dict], min_sources: int = 2, min_words: int = 40
+) -> dict:
+    """Is there enough retrieved evidence to answer? Insufficient
+    when fewer than ``min_sources`` sources or fewer than
+    ``min_words`` words of evidence text — the thresholds are
+    recorded here, not tuned to any live corpus."""
+    words = sum(len((item.get("text") or "").split()) for item in learnings)
+    sufficient = len(learnings) >= min_sources and words >= min_words
+    return {
+        "sufficient": sufficient,
+        "sources": len(learnings),
+        "words": words,
+        "reason": (
+            "Enough retrieved evidence."
+            if sufficient
+            else (
+                f"Only {len(learnings)} source(s) and {words} word(s) of "
+                f"evidence (need {min_sources} sources, {min_words} words)."
+            )
+        ),
+    }
 
 
 # ------------------------------------------------------------- compression
@@ -225,6 +340,29 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
         for claim in claims:
             cites = ", ".join(f"[{c}]" for c in claim.get("citations") or [])
             lines.append(f"- {claim.get('text', '')} {cites}")
+        lines.append("")
+    # SG-0503: evidence status — computed from the learnings, never
+    # invented. Conflicts are listed so the reader sees both sides;
+    # thin evidence is labelled provisional instead of answered as
+    # though it were solid. A sufficient, uncontested report has no
+    # such section.
+    conflicts = detect_conflicts(learnings)
+    assessment = assess_evidence(learnings)
+    if conflicts or not assessment["sufficient"]:
+        lines.append("## Evidence status")
+        lines.append("")
+        for conflict in conflicts:
+            lines.append(
+                f"- Conflict on {conflict['claim_key']}: sources disagree — "
+                f"[{', '.join(conflict['supporting'])}] support it, "
+                f"[{', '.join(conflict['contradicting'])}] contradict it. "
+                "Both positions are cited below."
+            )
+        if not assessment["sufficient"]:
+            lines.append(
+                f"- Evidence is thin: {assessment['reason']} "
+                "Treat these findings as provisional."
+            )
         lines.append("")
     lines.append("## Sources")
     lines.append("")

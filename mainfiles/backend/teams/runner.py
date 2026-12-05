@@ -45,11 +45,15 @@ class TeamResult:
     specialists: list[AgentResult] = field(default_factory=list)
     elapsed_s: float = 0.0
     error: str | None = None
+    # SG-0139: the model that received the task + specialist outputs.
+    model_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "team_id": self.team_id,
             "task": self.task,
+            "model": self.model_id,
+            "provider": self.model_id.split("::", 1)[0] if self.model_id and "::" in self.model_id else None,
             "synthesis": self.synthesis,
             "specialists": [
                 {
@@ -72,13 +76,15 @@ async def _complete_once(
     db: Any,
     temperature: float,
     max_tokens: int = 2000,
+    user_id: str | None = None,
 ) -> str:
     """Collect a streamed completion into a single string."""
     from ..llm import stream_completion
 
     parts: list[str] = []
     async for chunk in stream_completion(
-        model_id, messages, db, temperature=temperature, max_tokens=max_tokens
+        model_id, messages, db, temperature=temperature, max_tokens=max_tokens,
+        user_id=user_id,
     ):
         text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
         if text:
@@ -91,6 +97,7 @@ async def _run_specialist(
     task: str,
     model_id: str,
     db: Any,
+    user_id: str | None = None,
 ) -> AgentResult:
     started = time.monotonic()
     try:
@@ -102,6 +109,7 @@ async def _run_specialist(
             ],
             db,
             temperature=spec.temperature,
+            user_id=user_id,
         )
         if not output:
             return AgentResult(spec.id, spec.role, error="Empty response", elapsed_s=time.monotonic() - started)
@@ -117,6 +125,7 @@ async def run_team(
     model_id: str,
     db: Any,
     max_tokens: int = 2000,
+    user_id: str | None = None,
 ) -> TeamResult:
     """Run a team: fan-out to specialists, fan-in through the coordinator."""
     from ..config import settings
@@ -135,7 +144,7 @@ async def run_team(
     started = time.monotonic()
     # Fan-out: specialists run concurrently (the teams engine pattern).
     specialist_results = await asyncio.gather(
-        *(_run_specialist(spec, task, model_id, db) for spec in team.specialists)
+        *(_run_specialist(spec, task, model_id, db, user_id=user_id) for spec in team.specialists)
     )
     succeeded = [r for r in specialist_results if r.ok and r.output]
     if not succeeded:
@@ -143,6 +152,7 @@ async def run_team(
             team_id, task, specialists=list(specialist_results),
             elapsed_s=time.monotonic() - started,
             error="All specialists failed.",
+            model_id=model_id,
         )
 
     # Fan-in: coordinator synthesizes.
@@ -162,6 +172,7 @@ async def run_team(
             db,
             temperature=0.5,
             max_tokens=max_tokens,
+            user_id=user_id,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("coordinator failed: %s", exc)
@@ -169,9 +180,11 @@ async def run_team(
             team_id, task, specialists=list(specialist_results),
             elapsed_s=time.monotonic() - started,
             error=f"Coordinator failed: {exc}",
+            model_id=model_id,
         )
     return TeamResult(
         team_id, task, synthesis=synthesis,
         specialists=list(specialist_results),
         elapsed_s=time.monotonic() - started,
+        model_id=model_id,
     )

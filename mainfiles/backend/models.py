@@ -224,6 +224,34 @@ class ChatMediaReference(Base):
         ForeignKey("chat_generated_media.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
+class ChatGeneratedMediaOwnership(Base):
+    """Claimed owner of one chat-generated media blob.
+
+    Legacy migration Phase 2, third category (SG-0094 / SG-0147).
+    ``ChatGeneratedMedia`` has no owner column (and no timestamp),
+    and the binary blob must never be altered, so a claim cannot
+    be recorded on the blob row itself. This table is the claim's
+    ownership record instead — one row per claimed blob, created
+    by ``Base.metadata.create_all`` on startup (the ``DesignProject``
+    precedent), so existing installations gain it with no data
+    migration and no historic blob is rewritten. A blob with no
+    row here is legacy: it stays servable through any referencing
+    chat the requester can see, exactly as before. A blob with a
+    row is servable only by the recorded owner (the attachment
+    serve route checks this table before returning generated
+    bytes). The row is deleted with the blob (FK CASCADE) if the
+    blob is ever pruned as unreferenced.
+    """
+
+    __tablename__ = "chat_generated_media_ownership"
+
+    media_id: Mapped[str] = mapped_column(
+        ForeignKey("chat_generated_media.id", ondelete="CASCADE"), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class ChatReplyFailure(Base):
     """Latest failed replacement the account requested for this saved reply."""
 
@@ -266,10 +294,23 @@ class UploadedFile(Base):
 
 
 class ProviderKey(Base):
-    """API keys added from the Settings UI at runtime. Encrypted at rest."""
+    """API keys added from the Settings UI at runtime. Encrypted at rest.
+
+    Per-account since the provider_keys scoping batch (SG-0094 /
+    SG-0147): ``user_id`` is the owning account, NULL for legacy
+    (pre-scoping) rows, which are unattributed and never resolved —
+    see ``backend/provider_keys.py``. The primary key is
+    ``(provider_id, user_id)`` so each account holds at most one key
+    per provider. SQLite treats NULLs in a composite key as distinct,
+    so the single legacy row per provider is a code-level invariant
+    (``provider_keys.py`` / the PUT route), not a DB constraint.
+    """
     __tablename__ = "provider_keys"
 
     provider_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, nullable=True
+    )
     api_key_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
@@ -521,6 +562,13 @@ class WorkflowRun(Base):
     {status: succeeded|failed|skipped, output, error, attempts}.
     A failed run's failed node entry is its dead letter: the run is
     kept, the error is recorded, and replay re-runs from the input.
+
+    Statuses: pending|running|succeeded|failed|awaiting_input|paused|
+    cancelled|interrupted. ``paused``/``awaiting_input``/``failed``/
+    ``interrupted`` runs are resumable from their checkpoint (resume
+    reuses succeeded nodes, never re-executes them); ``cancelled`` is
+    terminal. ``interrupted`` is written by startup reconciliation
+    for runs left ``running`` when the process died (D-WF-5).
     """
 
     __tablename__ = "workflow_runs"
@@ -528,7 +576,7 @@ class WorkflowRun(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|succeeded|failed
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|succeeded|failed|awaiting_input|paused|cancelled|interrupted
     input_json: Mapped[str] = mapped_column(Text, default="{}")
     output_json: Mapped[str] = mapped_column(Text, default="{}")
     node_results_json: Mapped[str] = mapped_column(Text, default="{}")
@@ -537,6 +585,51 @@ class WorkflowRun(Base):
     replay_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class WorkflowRunEvent(Base):
+    """One lifecycle transition or human decision for a workflow run
+    (D-WF-6, SG-0640 audit trail).
+
+    Events: run.started, run.paused, run.resumed, run.cancelled,
+    run.redirected, run.awaiting_input, run.interrupted,
+    run.succeeded, run.failed. Per-node outcomes are NOT duplicated
+    here — they live in WorkflowRun.node_results_json (persisted
+    incrementally); together the event log + node results are the
+    complete action-and-decision trail, each entry carrying the actor
+    (user_id) and timestamp. Owner-scoped like the run itself.
+    """
+
+    __tablename__ = "workflow_run_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(32), index=True)
+    workflow_id: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    event: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class ToolPermission(Base):
+    """One persisted per-tool permission choice (D-WF-9, SG-0639).
+
+    ``choice`` is one of "ask" | "allow_always" | "deny_always".
+    "Allow once" is deliberately NOT stored: it is the per-call
+    approval decision in the agent loop. Precedence in
+    RiskPolicy.evaluate: blacklist deny > deny_always > allow_always
+    > whitelist > policy default — a stored allow never skips a
+    blacklist denial. One row per (user, tool); setting a choice
+    upserts. Owner-scoped: only the owning account reads/writes it.
+    """
+
+    __tablename__ = "tool_permissions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str] = mapped_column(String(64), index=True)
+    choice: Mapped[str] = mapped_column(String(16), default="ask")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
 class MediaJob(Base):
@@ -554,7 +647,7 @@ class MediaJob(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(32))
-    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|succeeded|failed
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|awaiting_approval|succeeded|failed|cancelled
     input_json: Mapped[str] = mapped_column(Text, default="{}")
     result_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -574,3 +667,52 @@ class ArenaResult(Base):
     loser_model: Mapped[str] = mapped_column(String(200))
     models_compared: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class DataAnalysisDataset(Base):
+    """Owner-scoped dataset for the data-analysis workspace (SG-0701–SG-0710).
+
+    Created from pasted CSV text (bounded: 1 MB / 10,000 rows / 50
+    columns, enforced by the engine). File-backed datasets (pick an
+    owned uploaded CSV) are a recorded follow-up, not stored here.
+    """
+
+    __tablename__ = "data_analysis_datasets"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    csv_text: Mapped[str] = mapped_column(Text)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    row_count: Mapped[int] = mapped_column(default=0)
+    columns_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class DataAnalysisRun(Base):
+    """One stepwise analysis run over a dataset (SG-0701–SG-0710).
+
+    ``spec_json`` is the run spec (ops + optional claim); ``method_json``
+    records method, parameters and assumptions for reproducibility
+    (SG-0707); ``steps_json`` holds per-step status + partial results so
+    the frontend can poll live progress (SG-0710); ``result_json`` holds
+    the full deterministic result once the run is done, and
+    ``result_sha256`` lets a rerun prove it reproduced the same result.
+    Status: running | done | failed.
+    """
+
+    __tablename__ = "data_analysis_runs"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    dataset_id: Mapped[str] = mapped_column(
+        ForeignKey("data_analysis_datasets.id", ondelete="CASCADE"), index=True)
+    spec_json: Mapped[str] = mapped_column(Text, default="{}")
+    method_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    steps_json: Mapped[str] = mapped_column(Text, default="{}")
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))

@@ -118,10 +118,20 @@ async def _add_missing_columns(conn: Any) -> None:
             "cost_budget":
                 "ALTER TABLE custom_agents ADD COLUMN cost_budget FLOAT DEFAULT 0.0",
         },
+        # Provider keys scoping (SG-0094 / SG-0147): per-account keys.
+        # The composite primary key is rebuilt by
+        # _rebuild_provider_keys_pk below; this only adds the column.
+        "provider_keys": {
+            "user_id": "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+        },
         # Deep-read Wave-2: message-evidence persistence + graph hardening.
         # (New tables — goals, pending_pairings, note_link_index — are
         # covered by create_all; only new columns on existing tables
         # need rows here.)
+        "security_runs": {
+            "browser_cancelled":
+                "ALTER TABLE security_runs ADD COLUMN browser_cancelled BOOLEAN NOT NULL DEFAULT 0",
+        },
         "messages": {
             "tool_calls_json":
                 "ALTER TABLE messages ADD COLUMN tool_calls_json TEXT",
@@ -158,6 +168,75 @@ async def _add_missing_columns(conn: Any) -> None:
                     pass
 
 
+async def _rebuild_provider_keys_pk(conn: Any) -> None:
+    """Rebuild ``provider_keys`` with the composite ``(provider_id, user_id)`` PK.
+
+    ``create_all`` only creates the new shape for fresh databases, and
+    ``_add_missing_columns`` can only ADD the ``user_id`` column — it
+    cannot change the old single-column primary key on
+    ``provider_id``. An existing database left with the old PK would
+    reject a second account storing a key for the same provider, so
+    on startup the table is rebuilt (new table, copy rows verbatim —
+    encrypted bytes are never decrypted — swap, drop) when its PK is
+    still the old shape. Idempotent: a table already on the composite
+    PK, or a missing table, is left alone. The table is tiny (one row
+    per account per provider) and the rebuild runs inside the
+    ``init_db`` transaction.
+    """
+    from sqlalchemy import text
+
+    try:
+        info = (await conn.execute(text("PRAGMA table_info(provider_keys)"))).fetchall()
+    except Exception:
+        return
+    # A mocked connection (health-check tests) returns coroutines from
+    # fetchall(); treat any non-iterable result as "cannot inspect".
+    try:
+        info = list(info)
+    except Exception:
+        return
+    if not info:
+        return
+    # PRAGMA table_info rows: (cid, name, type, notnull, dflt_value, pk).
+    pk = {row[1] for row in info if row[5]}
+    if pk == {"provider_id", "user_id"}:
+        return
+    columns = {row[1] for row in info}
+    if "user_id" not in columns:
+        # Normally _add_missing_columns (run just before this in
+        # init_db) adds it; add it here too so the rebuild is
+        # self-sufficient.
+        try:
+            await conn.execute(text(
+                "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) "
+                "REFERENCES users(id) ON DELETE CASCADE"
+            ))
+        except Exception:
+            return
+    try:
+        await conn.execute(text(
+            "CREATE TABLE provider_keys_new ("
+            "provider_id VARCHAR(32) NOT NULL, "
+            "user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE, "
+            "api_key_encrypted BLOB NOT NULL, "
+            "updated_at DATETIME, "
+            "PRIMARY KEY (provider_id, user_id))"
+        ))
+        await conn.execute(text(
+            "INSERT INTO provider_keys_new (provider_id, user_id, api_key_encrypted, updated_at) "
+            "SELECT provider_id, user_id, api_key_encrypted, updated_at FROM provider_keys"
+        ))
+        await conn.execute(text("DROP TABLE provider_keys"))
+        await conn.execute(text("ALTER TABLE provider_keys_new RENAME TO provider_keys"))
+    except Exception:
+        # Best effort: a failed rebuild must not break startup; the
+        # Alembic migration covers alembic-managed databases.
+        try:
+            await conn.execute(text("DROP TABLE IF EXISTS provider_keys_new"))
+        except Exception:
+            pass
+
+
 async def init_db() -> None:
     """Create tables on startup. For anything beyond SQLite-for-a-resume-project,
     replace this with Alembic migrations."""
@@ -166,6 +245,7 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _add_missing_columns(conn)
+        await _rebuild_provider_keys_pk(conn)
         await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
 
 

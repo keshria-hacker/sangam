@@ -102,6 +102,57 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
 )
 
 
+# ---------------------------------------------------------------------------
+# Full permission matrix (D-WF-9, SG-0638).
+#
+# Every registered built-in tool maps to exactly one tier:
+#   "ask"   — sensitive or irreversible: writes files, runs code/shell,
+#             or creates artefacts (generate_image writes a file).
+#   "allow" — read-only or pure compute: no side effect beyond the call.
+#   "deny"  — never granted by tier; denials come from the blacklist
+#             rules above (destructive args), which always win.
+# A drift test pins the matrix keys to the tool registry
+# (``test_permission_matrix.py``): adding a tool without a tier fails.
+# ---------------------------------------------------------------------------
+
+PERMISSION_MATRIX: dict[str, str] = {
+    # Read-only / pure compute — allow.
+    "web_search": "allow",
+    "read_file": "allow",
+    "list_files": "allow",
+    "code_map": "allow",
+    "calculate_arithmetic": "allow",
+    "create_bar_chart": "allow",
+    "create_line_chart": "allow",
+    # Sensitive / irreversible — ask.
+    "write_file": "ask",
+    "edit_file": "ask",
+    "run_bash": "ask",
+    "execute_code": "ask",
+    "generate_image": "ask",
+}
+
+# Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a
+# stored choice — it is the per-call approval decision in the agent
+# loop. Stored choices live in the ToolPermission table.
+TOOL_PERMISSION_CHOICES = ("ask", "allow_always", "deny_always")
+
+
+async def load_tool_choice(db: Any, user_id: str, tool_name: str) -> str | None:
+    """Stored per-tool choice for one account, or None when unset."""
+    from sqlalchemy import select
+
+    from .models import ToolPermission
+
+    row = (await db.execute(
+        select(ToolPermission).where(
+            ToolPermission.user_id == user_id,
+            ToolPermission.tool == tool_name,
+        )
+    )).scalars().first()
+    return row.choice if row is not None else None
+
+
 @dataclass(frozen=True)
 class PolicyDecision:
     """Outcome of evaluating one tool call against the risk tiers."""
@@ -183,7 +234,18 @@ class RiskPolicy:
 
     def evaluate(self, tool_name: str, args: dict[str, Any] | None,
                  approval_policy: str = "default",
-                 require_approval: list[str] | None = None) -> PolicyDecision:
+                 require_approval: list[str] | None = None,
+                 stored_choice: str | None = None) -> PolicyDecision:
+        """Evaluate one tool call. Precedence (D-WF-9):
+
+        blacklist deny > stored deny_always > stored allow_always >
+        stored ask > whitelist allow > policy default (matrix tier
+        under "default": ask-tier tools ask, allow-tier tools allow).
+
+        A stored allow never skips a blacklist denial, and a stored
+        deny wins even under the "automatic" policy. ``stored_choice``
+        is the account's persisted ToolPermission choice (None = unset).
+        """
         args = args or {}
         for rule in self.blacklist:
             if rule.matches(tool_name, args):
@@ -191,6 +253,18 @@ class RiskPolicy:
                     decision="deny", rule_id=rule.rule_id,
                     reason=rule.reason, recovery_hint=rule.recovery_hint,
                 )
+        if stored_choice == "deny_always":
+            return PolicyDecision(
+                decision="deny", rule_id="stored-choice/deny_always",
+                reason=f"Tool {tool_name!r} is denied by your saved permission choice.")
+        if stored_choice == "allow_always":
+            return PolicyDecision(
+                decision="allow", rule_id="stored-choice/allow_always",
+                reason=f"Tool {tool_name!r} is always allowed by your saved permission choice.")
+        if stored_choice == "ask":
+            return PolicyDecision(
+                decision="ask",
+                reason=f"Tool {tool_name!r} requires approval by your saved permission choice.")
         for rule in self.whitelist:
             if rule.matches(tool_name, args):
                 return PolicyDecision(
@@ -205,9 +279,10 @@ class RiskPolicy:
         if policy in ("always_ask", "ask_all", "always"):
             return PolicyDecision(decision="ask",
                                   reason="Always-ask policy: every call asks.")
-        # Default policy: the legacy require_approval semantics.
+        # Default policy: the matrix tier decides; require_approval
+        # (legacy engine argument) narrows it to exactly those tools.
         if require_approval is None:
-            needs_ask = tool_name in DEFAULT_APPROVAL_TOOLS
+            needs_ask = PERMISSION_MATRIX.get(tool_name, "allow") == "ask"
         else:
             needs_ask = tool_name in require_approval
         if needs_ask:

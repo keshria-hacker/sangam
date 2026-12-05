@@ -32,13 +32,29 @@ Categories inventoried (all from the Dec 3 audits):
   timestamp, no chat column — only the ``chat_media_references`` link.
 - ``media_disk`` — ``uploads/media/`` sidecar JSON files (owner optional)
   and media bytes with no sidecar / sidecars with no bytes.
+- ``uploads_disk`` — top-level ``uploads/`` files with no
+  ``uploaded_files`` row at all (2026-12-04, SG-0094/SG-0147,
+  plain-uploads listing gap): orphaned upload bytes, files whose
+  row was deleted out-of-band, hand-copied files. Every one is
+  unknown provenance by construction — no row, no owner, no
+  chain — so ``known`` and ``inferable`` are always 0. A file
+  whose resolved path matches any row's ``stored_path``
+  (absolute as-is, relative resolved against the uploads dir)
+  is that row's bytes and is never counted here, whether the
+  row is owned, legacy, or inferable. Subdirectories are never
+  enumerated: ``media/`` belongs to ``media_disk`` and
+  ``design-systems/`` files are design-system contracts under
+  their own CRUD.
 - ``design_projects`` — ownership rows plus on-disk ``designs/`` dirs
   with no row at all.
 - ``chats`` / ``messages`` — ownerless chats and the messages in them.
 - ``project_links`` — ``project_files`` / ``project_documents`` /
   ``project_saved_replies`` link rows.
-- ``provider_keys`` — global keys with no owner column at all; counted
-  only, out of migration scope (not user content).
+- ``provider_keys`` — per-account since the 2026-12-04 scoping batch
+  (``user_id`` nullable, PK ``(provider_id, user_id)``); owned rows
+  are ``known``, ``user_id`` NULL rows are legacy ``unknown`` and are
+  never resolved. Legacy keys are NOT listed for removal in
+  quarantine (unchanged policy).
 
 Saved memories live in ChromaDB (``conversation_memories`` collection),
 not in this SQLite database, so they are out of scope here and are
@@ -289,6 +305,76 @@ def _inventory_generated_media(conn: sqlite3.Connection) -> dict:
     )
 
 
+def _stored_paths(conn: sqlite3.Connection,
+                  uploads_dir: Path | None) -> set[Path]:
+    """Resolved absolute paths of every ``uploaded_files`` row's bytes.
+
+    ``stored_path`` is absolute for current uploads and may be
+    relative for legacy rows; a relative path is resolved against
+    ``uploads_dir``. ``""``/NULL placeholders have no path and
+    are skipped. Both sides are resolved so ``..`` and symlinks
+    normalise before comparison (mirrored in
+    ``legacy_quarantine._stored_paths`` — the two modules stay
+    independent, so the helper is deliberately duplicated).
+    """
+    paths: set[Path] = set()
+    if not _has_table(conn, "uploaded_files"):
+        return paths
+    for (stored_path,) in conn.execute(
+        "SELECT stored_path FROM uploaded_files "
+        "WHERE stored_path IS NOT NULL AND stored_path != ''"
+    ).fetchall():
+        candidate = Path(stored_path)
+        if not candidate.is_absolute() and uploads_dir is not None:
+            candidate = uploads_dir / candidate
+        try:
+            paths.add(candidate.resolve())
+        except OSError:
+            paths.add(candidate.absolute())
+    return paths
+
+
+def _inventory_uploads_disk(conn: sqlite3.Connection,
+                            uploads_dir: Path | None) -> dict:
+    """Top-level ``uploads/`` files with no ``uploaded_files`` row.
+
+    New category, 2026-12-04 (SG-0094/SG-0147, plain-uploads
+    listing gap): the last unlisted legacy artefact class. Every
+    file counted here is unknown provenance by construction — no
+    row, no owner, no inferable chain — so ``known`` and
+    ``inferable`` are always 0. Mirrors the ``media_disk`` /
+    ``design_projects`` disk-only accounting: the inventory is
+    the migration's source of truth, so a legacy artefact class
+    that exists only on disk belongs in it. ``uploaded_files``
+    stays DB-row-only (its ``missing_disk_files`` covers the
+    converse direction: rows whose bytes are gone).
+    """
+    if uploads_dir is None:
+        return _category(0, 0, 0, 0, files_without_row=0,
+                         notes=["no uploads directory supplied"])
+    if not uploads_dir.is_dir():
+        return _category(0, 0, 0, 0, files_without_row=0,
+                         notes=["uploads directory absent"])
+    stored = _stored_paths(conn, uploads_dir)
+    without_row = 0
+    for entry in sorted(uploads_dir.iterdir()):
+        if not entry.is_file():
+            # Subdirectories (media/, design-systems/) are managed
+            # namespaces, not plain uploads — never enumerated.
+            continue
+        try:
+            resolved = entry.resolve()
+        except OSError:
+            # Unresolvable entry: counted nowhere, never acted on.
+            continue
+        if resolved in stored:
+            # Some row's bytes (owned, legacy, or inferable).
+            continue
+        without_row += 1
+    return _category(without_row, 0, 0, without_row,
+                     files_without_row=without_row)
+
+
 def _inventory_media_disk(uploads_dir: Path | None) -> dict:
     if uploads_dir is None:
         return _category(0, 0, 0, 0, notes=["no uploads directory supplied"])
@@ -389,9 +475,17 @@ def _inventory_provider_keys(conn: sqlite3.Connection) -> dict:
     if not _has_table(conn, "provider_keys"):
         return _category(0, 0, 0, 0, notes=["table provider_keys absent"])
     total = _count(conn, "SELECT COUNT(*) FROM provider_keys")
+    if "user_id" not in _columns(conn, "provider_keys"):
+        # Pre-scoping database: every row is unattributed.
+        return _category(
+            total, 0, 0, total,
+            notes=["provider_keys has no owner column; global keys, out of migration scope"],
+        )
+    known = _count(conn, "SELECT COUNT(*) FROM provider_keys WHERE user_id IS NOT NULL")
     return _category(
-        total, 0, 0, total,
-        notes=["provider_keys has no owner column at all; global keys, out of migration scope"],
+        total, known, 0, total - known,
+        notes=["provider_keys are per-account since the 2026-12-04 scoping batch; "
+               "user_id NULL rows are legacy (unattributed, never resolved)"],
     )
 
 
@@ -419,6 +513,9 @@ def inventory_database(
             "chat_generated_media": _inventory_generated_media(conn),
             "media_disk": _inventory_media_disk(
                 Path(uploads_dir) if uploads_dir else None
+            ),
+            "uploads_disk": _inventory_uploads_disk(
+                conn, Path(uploads_dir) if uploads_dir else None
             ),
             "design_projects": _inventory_designs(
                 conn, Path(designs_dir) if designs_dir else None
@@ -456,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Read-only legacy ownership inventory for a Sangam SQLite database."
     )
     parser.add_argument("db", help="path to the SQLite database file (opened read-only)")
-    parser.add_argument("--uploads-dir", default=None, help="uploads directory (for media_disk)")
+    parser.add_argument("--uploads-dir", default=None, help="uploads directory (for media_disk and uploads_disk)")
     parser.add_argument("--designs-dir", default=None, help="designs directory")
     parser.add_argument("--output", default=None, help="write JSON report to this file")
     args = parser.parse_args(argv)

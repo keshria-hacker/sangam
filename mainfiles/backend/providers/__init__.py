@@ -6,7 +6,6 @@ All external code should import from here, not from individual modules.
 """
 import asyncio
 import json
-import random
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable
 from time import monotonic
@@ -57,12 +56,17 @@ from .model_discovery import (
 )
 from .registry import init_provider_registry, registry
 from .resilience import (
+    CATALOG_FETCH_TIMEOUT_SECONDS,
+    PROVIDER_PROBE_TIMEOUT_SECONDS,
     CircuitBreaker,
     CircuitBreakerRegistry,
     CircuitOpenError,
     CircuitState,
+    _backoff_delay,
     breakers,
+    is_retryable_error,
     retry_async,
+    retry_policy,
 )
 
 # Initialize registry on import
@@ -86,7 +90,7 @@ def get_catalog_model(model_id: str) -> ModelInfo | None:
     return None
 
 
-async def load_openrouter_catalog_model(model_id: str, db: Any) -> ModelInfo | None:
+async def load_openrouter_catalog_model(model_id: str, db: Any, user_id: str | None = None) -> ModelInfo | None:
     """Fetch catalog metadata once when a saved or API-selected model first sends a Chat."""
     if not openrouter_catalog_slug(model_id):
         return None
@@ -94,7 +98,7 @@ async def load_openrouter_catalog_model(model_id: str, db: Any) -> ModelInfo | N
         return model
     if model_id in _openrouter_catalog_cache:
         return None  # The last lookup failed recently.
-    if not (api_key := await resolve_api_key("openrouter", db)):
+    if not (api_key := await resolve_api_key("openrouter", db, user_id=user_id)):
         return None
     revision = _catalog_refresh_revision
     model = await fetch_openrouter_catalog_model(model_id, api_key)
@@ -321,7 +325,7 @@ def _ensure_initialized() -> None:
         _init_done = True
 
 
-async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[ModelInfo]:
+async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None) -> list[ModelInfo]:
     """Return all selectable models from all linked providers."""
     global _catalog_models, _catalog_refresh_revision
     _ensure_initialized()
@@ -329,7 +333,7 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[Mo
     revision = _catalog_refresh_revision
     incomplete = incomplete if incomplete is not None else set()
 
-    linked = await list_linked_providers(db)
+    linked = await list_linked_providers(db, user_id=user_id)
 
     async def _fetch_local() -> list[ModelInfo]:
         try:
@@ -346,7 +350,7 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[Mo
 
             return [mock_model_info()] if mock_enabled() else []
         try:
-            api_key = await resolve_api_key(pid, db)
+            api_key = await resolve_api_key(pid, db, user_id=user_id)
             config = registry.get_config(pid)
             if not api_key or not config:
                 return []
@@ -380,13 +384,13 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[Mo
     return models
 
 
-async def list_provider_status(db: Any) -> list[dict[str, Any]]:
+async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return only providers currently reachable with keys."""
     from .model_discovery import _ollama_reachable
 
     _ensure_initialized()
 
-    keys = await get_db_keys(db)
+    keys = await get_db_keys(db, user_id=user_id)
 
     async def probe(pid: str) -> dict[str, str] | None:
         api_key = keys.get(pid) or get_static_env_key(pid)
@@ -426,7 +430,7 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         url = str(httpx.URL(url).copy_set_param(config.query_key, api_key))
 
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=PROVIDER_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             return True
@@ -434,9 +438,9 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         return False
 
 
-async def default_model_id(db: Any) -> str | None:
+async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
     """Pick first available model (prefers Ollama)."""
-    models = await list_models(db)
+    models = await list_models(db, user_id=user_id)
     return models[0].id if models else None
 
 
@@ -444,24 +448,32 @@ async def _stream_with_resilience(
     provider_id: str,
     stream_factory: Callable[[], AsyncGenerator[Any]],
     *,
-    attempts: int = 3,
+    attempts: int | None = None,
+    policy: str = "chat_stream",
 ) -> AsyncGenerator[Any]:
     """Yield provider stream chunks with circuit-breaker guard + retries.
 
     ``stream_factory`` is a zero-arg callable returning a NEW async generator
     on each call, so a failed attempt can restart the stream from scratch.
     The breaker is guarded once up front (raises :class:`CircuitOpenError`
-    while the circuit is open). A failed attempt is retried only when the
-    error is retryable (per ``normalize_error``) and no chunk has been
-    yielded yet — retrying a partially consumed stream would duplicate
-    content for downstream consumers. ``asyncio.CancelledError`` is never
-    retried.
+    while the circuit is open). Attempts and backoff come from the
+    per-operation table :data:`resilience.RETRY_POLICIES` (SG-0403);
+    ``attempts`` overrides the table (reply-media turns pass 1: media
+    completion is non-idempotent and never auto-retried, D-R3). A failed
+    attempt is retried only when the error is retryable per the shared
+    rule (:func:`resilience.is_retryable_error` — transient failures
+    only, and never a 429 carrying a usable ``Retry-After``, which is
+    surfaced to the user instead) and no chunk has been yielded yet —
+    retrying a partially consumed stream would duplicate content for
+    downstream consumers. ``asyncio.CancelledError`` is never retried.
     """
     breaker = breakers.get(provider_id)
     await breaker.guard()
 
+    max_attempts = attempts if attempts is not None else retry_policy(policy).attempts
+    backoff = retry_policy(policy)
     yielded_any = False
-    for attempt in range(attempts):
+    for attempt in range(max_attempts):
         try:
             async for chunk in stream_factory():
                 yielded_any = True
@@ -478,10 +490,9 @@ async def _stream_with_resilience(
                 await breaker.record_success()
             else:
                 await breaker.record_failure()
-            if yielded_any or attempt >= attempts - 1 or not failure.retryable or failure.retry_after_seconds:
+            if yielded_any or attempt >= max_attempts - 1 or not is_retryable_error(exc, provider_id):
                 raise
-            delay = min(8.0, 0.5 * 2**attempt)
-            await asyncio.sleep(delay + random.uniform(0, 0.25 * delay))
+            await asyncio.sleep(_backoff_delay(attempt, backoff.base_delay, backoff.max_delay))
         else:
             await breaker.record_success()
             return
@@ -494,6 +505,8 @@ async def stream_completion(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
+    *,
+    user_id: str | None = None,
 ) -> AsyncGenerator[str]:
     """Stream completion from the appropriate provider."""
     _ensure_initialized()
@@ -502,7 +515,7 @@ async def stream_completion(
     provider_id, litellm_id = _resolve_model(model_id)
 
     # Get API key
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
 
     # Get provider class
     provider_class = registry.get_provider_class(provider_id)
@@ -592,6 +605,7 @@ async def stream_response_events(
     message_id: str | None = None,
     request_id: str | None = None,
     *,
+    user_id: str | None = None,
     sampling: dict[str, float | int] | None = None,
     allow_tools: bool = True,
     tool_names: list[str] | None = None,
@@ -602,7 +616,7 @@ async def stream_response_events(
     """Stream canonical Sangam response events with tool execution support."""
     _ensure_initialized()
     provider_id, litellm_id = _resolve_model(model_id)
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
     provider_class = registry.get_provider_class(provider_id)
     if not provider_class:
         from .litellm_fallback import LiteLLMProvider
@@ -653,7 +667,7 @@ async def stream_response_events(
             pass
     if model_info is None and needs_tool_discovery:
         # Fallback: full cross-provider listing (slow, but complete).
-        models = await list_models(db)
+        models = await list_models(db, user_id=user_id)
         for m in models:
             if m.id == model_id:
                 model_info = m
@@ -731,6 +745,7 @@ async def stream_response_events(
                 **({"reply_media": reply_media} if reply_media else {}),
             ),
             attempts=1 if reply_media else 3,
+            policy="response_events_stream",
         )
         accumulated_tool_calls = {}
         finish = None

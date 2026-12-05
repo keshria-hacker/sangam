@@ -7,7 +7,7 @@ import { apiFetch, parseSSE } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 
@@ -318,7 +318,7 @@ async function openForm(bodyEl, agent) {
       controls.forEach((control) => { control.disabled = false; });
     }
   });
-  wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
 }
 
 const activeRunPanels = new WeakMap();
@@ -438,7 +438,7 @@ function openRunPanel(bodyEl, target) {
   taskEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); runBtn.click(); }
   });
-  wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
   taskEl.focus();
 }
 

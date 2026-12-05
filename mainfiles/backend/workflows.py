@@ -51,12 +51,36 @@ Guarantees, all unit-tested:
   ``SANGAM_WORKFLOW_SCHEDULER=1``) ticks every 30s and runs due
   enabled workflows. It is off by default so tests never get
   surprise executions.
+* Background execution (D-WF-2, SG-0637): manual runs, replays and
+  resumes return 202 and execute via Starlette BackgroundTasks
+  (``execute_workflow_run_background``); the run row is created
+  before the response, so the run is pollable from any workspace
+  while it executes. Webhook runs stay synchronous.
+* Live status + restart recovery (D-WF-3/D-WF-5, SG-0634/0636):
+  ``on_node_done`` is awaited after every node, and the background
+  executor persists node results + outputs after each node, so the
+  checkpoint is durable mid-run. Startup reconciliation marks runs
+  left ``running`` as ``interrupted``; they resume from checkpoint.
+* Pause / cancel / redirect (D-WF-4, SG-0635): in-process flags
+  (same pattern as media-job cancel, SG-0429) are checked between
+  nodes; a pause or cancel takes effect at the next node boundary
+  and keeps completed outputs. ``resume_workflow_row`` resumes a
+  paused / awaiting_input / failed / interrupted run from its
+  checkpoint — succeeded nodes are reused, never re-executed — and
+  an ``input_patch`` redirects the remaining nodes' input.
+* Audit trail (D-WF-6, SG-0640): every lifecycle transition and
+  human decision is recorded as a ``WorkflowRunEvent`` row (actor +
+  timestamp); per-node outcomes live in ``node_results_json``.
+* Summary (D-WF-8, SG-0645): ``run_summary`` derives
+  completed/failed/skipped/awaiting_input/pending counts from the
+  node results + definition, never stored separately.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import json as _json
 import os
 import re
 import uuid
@@ -234,6 +258,79 @@ def _truthy(text: str) -> bool:
     return text.strip().lower() not in ("", "false", "0", "no", "none", "null")
 
 
+# --- Cross-workspace run controls (D-WF-4, SG-0635) -----------------------
+# In-process flags for running workflow runs, same pattern as media-job
+# cancel (SG-0429): the control endpoint adds the id, the executor
+# checks between nodes and clears the flag when it observes it. A flag
+# that arrives after the run's last check lingers, but the run is
+# terminal by then and a resume creates a NEW run row (new id), so a
+# stale entry can never affect a later run.
+_PAUSED_WORKFLOW_RUNS: set[str] = set()
+_CANCELLED_WORKFLOW_RUNS: set[str] = set()
+
+
+def request_workflow_run_pause(run_id: str) -> None:
+    """Flag a running workflow run for cooperative pause (D-WF-4)."""
+    _PAUSED_WORKFLOW_RUNS.add(run_id)
+
+
+def request_workflow_run_cancel(run_id: str) -> None:
+    """Flag a running/paused workflow run for cooperative stop (D-WF-4)."""
+    _CANCELLED_WORKFLOW_RUNS.add(run_id)
+
+
+def is_workflow_run_pause_requested(run_id: str) -> bool:
+    return run_id in _PAUSED_WORKFLOW_RUNS
+
+
+def is_workflow_run_cancel_requested(run_id: str) -> bool:
+    return run_id in _CANCELLED_WORKFLOW_RUNS
+
+
+def _clear_workflow_run_pause(run_id: str) -> None:
+    _PAUSED_WORKFLOW_RUNS.discard(run_id)
+
+
+def _clear_workflow_run_cancel(run_id: str) -> None:
+    _CANCELLED_WORKFLOW_RUNS.discard(run_id)
+
+
+def clear_workflow_run_controls(run_id: str) -> None:
+    """Drop stale control flags for a run (used on resume/replay)."""
+    _clear_workflow_run_pause(run_id)
+    _clear_workflow_run_cancel(run_id)
+
+
+def run_summary(definition: dict, node_results: dict) -> dict:
+    """Final per-step summary (D-WF-8, SG-0645), derived — never stored.
+
+    Counts every node in the definition: succeeded -> completed,
+    failed, skipped (run_if false / after a failure), awaiting_input
+    (blocked, with its node id + prompt), pending (not yet recorded —
+    unexecuted, or the run was paused/cancelled mid-flight).
+    """
+    node_ids = [n["id"] for n in (definition or {}).get("nodes") or []
+                if isinstance(n, dict) and isinstance(n.get("id"), str)]
+    counts = {"completed": 0, "failed": 0, "skipped": 0,
+              "awaiting_input": 0, "pending": 0}
+    blocked: dict | None = None
+    for nid in node_ids:
+        status = (node_results or {}).get(nid, {}).get("status")
+        if status == "succeeded":
+            counts["completed"] += 1
+        elif status == "failed":
+            counts["failed"] += 1
+        elif status == "skipped":
+            counts["skipped"] += 1
+        elif status == "awaiting_input":
+            counts["awaiting_input"] += 1
+            blocked = {"node_id": nid,
+                       "prompt": (node_results[nid] or {}).get("prompt", "")}
+        else:
+            counts["pending"] += 1
+    return {"total": len(node_ids), **counts, "blocked": blocked}
+
+
 # --- Restricted expression evaluator for the ``code`` node -----------------
 # No imports, no attribute access, no function calls except a small safe
 # set. This is deliberately NOT arbitrary code execution: a workflow run
@@ -352,6 +449,7 @@ async def _run_node(
 
         from .models import UploadedFile
         from .rag import retrieve_hybrid_chunks
+        from .rag_visibility import rag_visible_file_ids
 
         query = render_template(config.get("query", ""), run_input, node_outputs)
         file_ids = config.get("file_ids") or []
@@ -359,9 +457,15 @@ async def _run_node(
             return []
         if db is None:
             raise WorkflowError("retrieve node needs a database session")
-        visible_ids = list(await db.scalars(select(UploadedFile.id).where(
-            UploadedFile.id.in_(file_ids), UploadedFile.visible_to(user_id),
-        )))
+        # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): a
+        # file id in a workflow definition that no longer exists is
+        # left in the definition, not stripped on file delete —
+        # rag_visible_file_ids selects by SQL existence, so dangling
+        # ids silently drop out here and the run degrades to fewer
+        # (or no) chunks instead of crashing or serving stale
+        # content. Rewriting every definition on file delete would
+        # mutate user-authored JSON for no user-visible gain.
+        visible_ids = await rag_visible_file_ids(db, user_id, file_ids)
         chunks = retrieve_hybrid_chunks(query, visible_ids, top_k=int(config.get("top_k", 5))) if visible_ids else []
         return [c.get("citation", {}) for c in chunks]
     if ntype == "memory_save":
@@ -392,13 +496,14 @@ async def _run_node(
 
         prompt = render_template(config.get("prompt", ""), run_input, node_outputs)
         system = render_template(config.get("system", ""), run_input, node_outputs)
-        model = config.get("model") or await default_model_id(db)
+        model = config.get("model") or await default_model_id(db, user_id=user_id)
         if not model:
             raise WorkflowError("llm node: no model configured")
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         parts: list[str] = []
         async for chunk in stream_completion(model, messages, db,
-                                             temperature=float(config.get("temperature", 0.7))):
+                                             temperature=float(config.get("temperature", 0.7)),
+                                             user_id=user_id):
             parts.append(chunk if isinstance(chunk, str) else (getattr(chunk, "text", None) or ""))
         return "".join(parts)
     if ntype == "agent":
@@ -408,8 +513,8 @@ async def _run_node(
         from .teams.runner import run_team
 
         task = render_template(config.get("task", ""), run_input, node_outputs)
-        model = config.get("model") or await default_model_id(db)
-        result = await run_team(config["team"], task, model, db)
+        model = config.get("model") or await default_model_id(db, user_id=user_id)
+        result = await run_team(config["team"], task, model, db, user_id=user_id)
         return {"team": config["team"], "output": result.output if hasattr(result, "output") else str(result)}
     if ntype == "tool":
         from .tools.builtin import code_map_handler, web_search_handler
@@ -561,6 +666,9 @@ async def execute_definition(
     on_node_done=None,
     db: Any = None,
     user_id: str | None = None,
+    resume_outputs: dict | None = None,
+    resume_results: dict | None = None,
+    should_stop=None,
 ) -> tuple[dict, dict, str | None]:
     """Execute a validated definition.
 
@@ -568,15 +676,51 @@ async def execute_definition(
     raise WorkflowError before anything runs; a node failure does
     NOT raise — it returns the error, with node_results recording
     every node's status (failed node + skipped rest = dead letter).
+
+    ``on_node_done`` is called after every node (and awaited when it
+    returns an awaitable) so the caller can persist a live checkpoint
+    (D-WF-3). ``resume_outputs``/``resume_results`` carry the
+    checkpoint of a paused/failed/interrupted run: nodes recorded as
+    ``succeeded`` there are reused without re-executing (D-WF-4);
+    every other node is (re-)evaluated, so a failed node re-runs and
+    ``run_if`` gates are re-checked against the (possibly patched)
+    input. ``should_stop`` is called before each node and returns
+    "pause" | "cancel" | None; a stop takes effect at the next node
+    boundary, marks the remaining nodes ``pending`` (not skipped —
+    they have not run yet and may run on resume), and returns
+    ``paused:<node_id>`` / ``cancelled:<node_id>`` as the error.
     """
+    import inspect as _inspect
+
+    async def _notify(nid: str, result: dict) -> None:
+        if not on_node_done:
+            return
+        outcome = on_node_done(nid, result)
+        if _inspect.isawaitable(outcome):
+            await outcome
+
     order = validate_definition(definition)
     by_id = {n["id"]: n for n in definition["nodes"]}
-    node_outputs: dict[str, Any] = {}
+    node_outputs: dict[str, Any] = dict(resume_outputs or {})
     node_results: dict[str, dict] = {}
     failed = False
     failure_error: str | None = None
     awaiting_node: str | None = None
+    stopped: str | None = None
+    stop_node: str | None = None
     for nid in order:
+        if resume_results and resume_results.get(nid, {}).get("status") == "succeeded":
+            # Checkpoint reuse (D-WF-4): never re-execute a node that
+            # already succeeded — non-idempotent nodes (llm, agent)
+            # must not run twice for one logical run.
+            node_results[nid] = dict(resume_results[nid])
+            node_outputs[nid] = (resume_outputs or {}).get(nid)
+            await _notify(nid, node_results[nid])
+            continue
+        if stopped is not None:
+            node_results[nid] = {"status": "pending", "output": None, "error": None,
+                                 "attempts": 0, "reason": f"{stopped} at {stop_node}"}
+            continue
         if awaiting_node is not None:
             node_results[nid] = {"status": "skipped", "output": None, "error": None,
                                  "attempts": 0, "reason": f"awaiting_input at {awaiting_node}"}
@@ -584,6 +728,16 @@ async def execute_definition(
         if failed:
             node_results[nid] = {"status": "skipped", "output": None, "error": None, "attempts": 0}
             continue
+        if should_stop is not None:
+            action = should_stop()
+            if action in ("pause", "cancel"):
+                stopped = action
+                stop_node = nid
+                failure_error = f"{'paused' if action == 'pause' else 'cancelled'}:{nid}"
+                node_results[nid] = {"status": "pending", "output": None, "error": None,
+                                     "attempts": 0, "reason": f"{action} at {nid}"}
+                await _notify(nid, node_results[nid])
+                continue
         node = by_id[nid]
         # Batch 3: run_if gates a node on a rendered condition (e.g. the
         # output of a condition node: {{nodes.check.branch}} == 'true' is
@@ -593,8 +747,7 @@ async def execute_definition(
             if not _truthy(rendered):
                 node_results[nid] = {"status": "skipped", "output": None,
                                      "error": None, "attempts": 0, "reason": "run_if false"}
-                if on_node_done:
-                    on_node_done(nid, node_results[nid])
+                await _notify(nid, node_results[nid])
                 continue
         retries = node.get("retries", 0)
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
@@ -623,6 +776,7 @@ async def execute_definition(
                 if attempt < retries:
                     await asyncio.sleep(0.05 * (attempt + 1))
         if awaiting_node is not None:
+            await _notify(nid, node_results[nid])
             continue
         if last_error is not None:
             node_results[nid] = {
@@ -634,21 +788,64 @@ async def execute_definition(
         else:
             node_outputs[nid] = output
             node_results[nid] = {"status": "succeeded", "output": output, "error": None, "attempts": attempts}
-        if on_node_done:
-            on_node_done(nid, node_results[nid])
+        await _notify(nid, node_results[nid])
     return node_outputs, node_results, failure_error
+
+
+async def _record_workflow_event(db: Any, run: Any, event: str, detail: str = "") -> None:
+    """Append one audit-trail row (D-WF-6, SG-0640). No commit here —
+    the caller commits, so the event lands atomically with the run
+    state it describes."""
+    from .models import WorkflowRunEvent
+
+    db.add(WorkflowRunEvent(
+        id=f"wfe-{uuid.uuid4().hex[:12]}",
+        run_id=run.id, workflow_id=run.workflow_id, user_id=run.user_id,
+        event=event, detail=(detail or "")[:2000],
+    ))
+
+
+def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> None:
+    """Write the terminal (or paused) state onto a run row.
+
+    ``awaiting_input`` / ``paused`` stay open (``finished_at`` None)
+    so the run can resume from its checkpoint; ``cancelled`` is
+    terminal but keeps completed outputs; anything else is
+    succeeded/failed with ``finished_at`` set.
+    """
+    run.output_json = _json.dumps(outputs)
+    run.node_results_json = _json.dumps(results)
+    if error and error.startswith("awaiting_input:"):
+        run.error = None
+        run.status = "awaiting_input"
+        run.finished_at = None
+    elif error and error.startswith("paused:"):
+        run.error = None
+        run.status = "paused"
+        run.finished_at = None
+    elif error and error.startswith("cancelled:"):
+        run.error = None
+        run.status = "cancelled"
+        run.finished_at = datetime.now(UTC)
+    else:
+        run.error = error
+        run.status = "failed" if error else "succeeded"
+        run.finished_at = datetime.now(UTC)
 
 
 async def run_workflow_row(wf: Any, db: Any, run_input: dict,
                            *, idempotency_key: str | None = None,
-                           replay_of: str | None = None) -> Any:
+                           replay_of: str | None = None,
+                           on_node_done=None, should_stop=None) -> Any:
     """Persist + execute one workflow run (used by routes and scheduler).
 
     Idempotency: if ``idempotency_key`` matches a finished run of the
     same workflow, that run is returned without re-executing.
-    """
-    import json as _json
 
+    Synchronous execution: the caller awaits the whole run. Manual
+    runs, replays and resumes use the background executor instead
+    (D-WF-2); this stays the path for webhooks and the scheduler.
+    """
     from sqlalchemy import select
 
     from .models import WorkflowRun
@@ -676,24 +873,191 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     )
     db.add(run)
     await db.flush()
+    await _record_workflow_event(db, run, "run.started",
+                                 f"Workflow {wf.name} started"
+                                 + (f" (replay of {replay_of})" if replay_of else ""))
     try:
-        outputs, results, error = await execute_definition(definition, run_input, db=db, user_id=wf.user_id)
+        outputs, results, error = await execute_definition(
+            definition, run_input, db=db, user_id=wf.user_id,
+            on_node_done=on_node_done, should_stop=should_stop)
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
-    run.output_json = _json.dumps(outputs)
-    run.node_results_json = _json.dumps(results)
-    if error and error.startswith("awaiting_input:"):
-        # Paused, not failed: the run stays open for resume.
-        run.error = None
-        run.status = "awaiting_input"
-        run.finished_at = None
-    else:
-        run.error = error
-        run.status = "failed" if error else "succeeded"
-        run.finished_at = datetime.now(UTC)
+    _finalize_run(run, outputs, results, error)
+    await _record_workflow_event(
+        db, run,
+        {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
+         "cancelled": "run.cancelled", "failed": "run.failed",
+         "succeeded": "run.succeeded"}[run.status],
+        run.error or "")
     await db.commit()
     await db.refresh(run)
     return run
+
+
+async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
+                                 human_input: dict | None = None,
+                                 input_patch: dict | None = None) -> Any:
+    """Create the run row for a resume (D-WF-4, SG-0635/0643).
+
+    Creates a NEW run row linked via ``replay_of`` (the old row stays
+    as the checkpoint record) with the merged input (original input +
+    submitted ``human_input`` values + ``input_patch`` for a redirect)
+    and the checkpoint's succeeded nodes copied into its
+    ``node_results_json``/``output_json``. Execution is NOT done here:
+    the caller queues ``execute_workflow_run_background``, which
+    reuses those nodes without re-executing them. Raises WorkflowError
+    when the old run is not resumable.
+    """
+    if old_run.status not in ("paused", "awaiting_input", "failed", "interrupted"):
+        raise WorkflowError(f"run is {old_run.status}, not resumable")
+    from .models import WorkflowRun
+
+    merged = _json.loads(old_run.input_json or "{}")
+    if human_input:
+        merged_human = dict(merged.get("human_input") or {})
+        merged_human.update(human_input)
+        merged["human_input"] = merged_human
+    if input_patch:
+        merged.update(input_patch)
+    old_results = _json.loads(old_run.node_results_json or "{}")
+    old_outputs = _json.loads(old_run.output_json or "{}")
+    # Only succeeded nodes are reused; failed / skipped / pending /
+    # awaiting nodes are (re-)evaluated against the merged input.
+    resume_results = {nid: r for nid, r in old_results.items()
+                      if isinstance(r, dict) and r.get("status") == "succeeded"}
+    resume_outputs = {nid: old_outputs[nid] for nid in resume_results if nid in old_outputs}
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id,
+        user_id=wf.user_id,
+        status="running",
+        input_json=_json.dumps(merged),
+        output_json=_json.dumps(resume_outputs),
+        node_results_json=_json.dumps(resume_results),
+        replay_of=old_run.id,
+        started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.flush()
+    await _record_workflow_event(
+        db, run, "run.resumed",
+        f"Resumed from {old_run.id} ({old_run.status}); "
+        f"{len(resume_results)} node(s) reused from checkpoint"
+        + ("; input redirected" if input_patch else ""))
+    clear_workflow_run_controls(old_run.id)
+    await db.commit()
+    await db.refresh(run)
+    return run
+
+
+async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
+    """Background executor (D-WF-2, SG-0637): runs a pre-created run
+    row on its own session, persisting the checkpoint after every
+    node (D-WF-3) and honouring pause/cancel flags between nodes
+    (D-WF-4). Never raises: a failure to load the run is a no-op,
+    and an executor crash is recorded on the run row as a failure.
+    """
+    from sqlalchemy import select
+
+    from .database import AsyncSessionLocal
+    from .models import Workflow, WorkflowRun
+
+    try:
+        async with AsyncSessionLocal() as db:
+            run = await db.get(WorkflowRun, run_id)
+            if run is None or run.user_id != user_id or run.status != "running":
+                return
+            wf = await db.get(Workflow, run.workflow_id)
+            if wf is None:
+                return
+            definition = _json.loads(wf.definition_json or "{}")
+            run_input = _json.loads(run.input_json or "{}")
+            # Resume-from-checkpoint runs carry their checkpoint in the
+            # new row's node_results/output (written by the route when
+            # it creates the resumed run); ordinary runs start empty.
+            resume_results = _json.loads(run.node_results_json or "{}")
+            resume_outputs = _json.loads(run.output_json or "{}")
+            checkpoint_results: dict = dict(resume_results)
+            checkpoint_outputs: dict = dict(resume_outputs)
+            await _record_workflow_event(db, run, "run.started",
+                                         f"Workflow {wf.name} started in background"
+                                         + (f" (replay of {run.replay_of})" if run.replay_of else "")
+                                         + (f"; {len(resume_results)} node(s) reused from checkpoint"
+                                            if resume_results else ""))
+            await db.commit()
+
+            async def _persist(nid: str, result: dict) -> None:
+                checkpoint_results[nid] = result
+                if result.get("status") == "succeeded":
+                    checkpoint_outputs[nid] = result.get("output")
+                run.node_results_json = _json.dumps(checkpoint_results)
+                run.output_json = _json.dumps(checkpoint_outputs)
+                await db.commit()
+
+            def _should_stop() -> str | None:
+                if is_workflow_run_cancel_requested(run_id):
+                    _clear_workflow_run_cancel(run_id)
+                    return "cancel"
+                if is_workflow_run_pause_requested(run_id):
+                    _clear_workflow_run_pause(run_id)
+                    return "pause"
+                return None
+
+            try:
+                outputs, results, error = await execute_definition(
+                    definition, run_input, db=db, user_id=wf.user_id,
+                    on_node_done=_persist, should_stop=_should_stop,
+                    resume_outputs=resume_outputs or None,
+                    resume_results=resume_results or None)
+            except WorkflowError as exc:
+                outputs, results, error = {}, {}, str(exc)
+            except Exception as exc:  # noqa: BLE001 — executor crash is a run failure, never a lost run
+                outputs, results, error = checkpoint_outputs, checkpoint_results, str(exc)[:500]
+            _finalize_run(run, outputs, results, error)
+            await _record_workflow_event(
+                db, run,
+                {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
+                 "cancelled": "run.cancelled", "failed": "run.failed",
+                 "succeeded": "run.succeeded"}[run.status],
+                run.error or "")
+            await db.commit()
+    except Exception:
+        # The executor must never crash the process or the response
+        # that queued it; the run row keeps its last checkpoint and
+        # startup reconciliation (D-WF-5) will mark it interrupted.
+        pass
+
+
+async def reconcile_interrupted_workflow_runs() -> int:
+    """Startup reconciliation (D-WF-5, SG-0636): runs left ``running``
+    when the process died can never still be executing, so mark them
+    ``interrupted`` with a resumable checkpoint instead of letting a
+    stale ``running`` row lie forever. ``paused`` / ``awaiting_input``
+    runs are untouched — their checkpoints are durable. Returns the
+    count reconciled. Best-effort: never raises.
+    """
+    try:
+        from sqlalchemy import select
+
+        from .database import AsyncSessionLocal
+        from .models import WorkflowRun
+
+        async with AsyncSessionLocal() as db:
+            rows = (await db.execute(
+                select(WorkflowRun).where(WorkflowRun.status == "running")
+            )).scalars().all()
+            for run in rows:
+                run.status = "interrupted"
+                run.error = ("Run was interrupted by an application restart; "
+                             "resume from its checkpoint to continue.")
+                run.finished_at = datetime.now(UTC)
+                await _record_workflow_event(
+                    db, run, "run.interrupted",
+                    "Marked interrupted on startup; checkpoint preserved for resume.")
+            await db.commit()
+            return len(rows)
+    except Exception:
+        return 0
 
 
 async def start_workflow_scheduler(app=None) -> None:

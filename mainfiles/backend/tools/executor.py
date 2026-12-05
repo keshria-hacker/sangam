@@ -163,6 +163,27 @@ class ToolExecutor:
 
             # Check if handler returned an error dict
             is_handler_error = isinstance(result, dict) and "error" in result
+
+            # SG-0493: semantic validation — a well-shaped result can
+            # still be wrong (a calculator result that does not match
+            # its expression, a search result unrelated to the query).
+            # An invalid result is an error, never surfaced as good.
+            if not is_handler_error and isinstance(result, dict):
+                from .result_validation import validate_tool_result
+
+                valid, reason = validate_tool_result(
+                    tool_call.name, dict(tool_call.arguments), result
+                )
+                if not valid:
+                    return ToolResult(
+                        tool_call_id=tool_call.id,
+                        name=tool_call.name,
+                        content=f"Error: Tool result failed semantic validation: {reason}",
+                        data=result,
+                        error=f"Semantic validation failed: {reason}",
+                        is_error=True,
+                    )
+
             content = str(result)
             if len(content) > self.max_result_size:
                 content = content[:self.max_result_size] + f"\n... [truncated, {len(content) - self.max_result_size} chars omitted]"

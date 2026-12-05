@@ -47,6 +47,59 @@ def build_system_prompt_additions(guidance: ResponseGuidance) -> list[str]:
     if intent.needs_citations:
         additions.append("Cite sources inline using [source] format. Distinguish between established facts and inferences.")
 
+    # --- Output-quality behaviours (SG-0206/0231/0232/0242-0245/0250-0252/
+    # 0256/0257/0263/0299). Each addition is pinned by a checker in
+    # output_eval.py run over fixture replies; live-model quality is never
+    # claimed from these.
+    if intent.needs_assumption_check:
+        additions.append("State the assumptions you are making (about the environment, versions, or cause) before answering, and say what would change your answer.")
+
+    if intent.needs_error_detection:
+        additions.append("Check the code and logic for errors before answering. If you find an error, name it, reconsider your first reading, and give the corrected version.")
+
+    if intent.needs_error_explanation:
+        additions.append("Explain the error in three parts, in order: what the error means, the most likely cause, and the fix.")
+
+    if intent.needs_debugging:
+        additions.append("Diagnose first: name the bug and its cause before giving fixed code. Then give the corrected code and say how to verify the fix. If the first fix does not resolve the error, try once more with a different diagnosis; after two failed attempts, stop, list what was tried, and ask for the full error output.")
+
+    if intent.needs_refactoring:
+        additions.append("Refactor without changing behaviour. Keep the public interface (function names and signatures) unchanged. End by listing what changed structurally and confirming the behaviour is preserved.")
+
+    if intent.needs_change_explanation:
+        additions.append("For each change, say what changed, where, and why.")
+
+    if intent.needs_minimal_edit:
+        additions.append("Change only what the request asks for. Do not rewrite, reformat, or touch unrelated code. Leave every unrelated line exactly as it is.")
+
+    if intent.needs_implementation_summary:
+        additions.append("End with a short summary of what was implemented: the pieces added, how they fit together, and how to verify it works.")
+
+    if intent.needs_preservation:
+        additions.append("Do not change existing working behaviour. Name the existing features you are preserving and confirm each still works after your change.")
+
+    if intent.needs_separated_explanation:
+        additions.append("Keep explanation and implementation separate: explain first in prose, then give the code in its own fenced block. Do not interleave code inside the explanation or explanation inside the code.")
+
+    # --- Response-quality / chat-behaviour cluster (SG-0488/0489/0495/
+    # 0496/0505). Each addition is pinned by a checker in output_eval.py
+    # run over fixture replies; live-model quality is never claimed
+    # from these.
+    if intent.needs_citation_grounding:
+        additions.append("Cite only sources that were actually retrieved; never invent a citation id. If no source supports a claim, say so instead of citing one.")
+
+    if intent.needs_uncertainty:
+        additions.append("Say plainly what you do not know; hedge only where the evidence is genuinely thin, and answer directly where it is solid.")
+
+    if intent.needs_fact_recommendation_split:
+        additions.append("Separate facts from recommendations: give the facts first under a Facts heading, then your recommendation under a Recommendation heading; do not present advice as fact.")
+
+    if intent.needs_minimal_disclaimers:
+        additions.append("Do not add disclaimers or caveats unless one is genuinely needed for safety; one brief caveat at most.")
+
+    if intent.needs_format_preservation:
+        additions.append("Preserve the requested output format exactly; do not reformat it into prose.")
+
     if intent.prefers_bullet_points:
         additions.append("Use bullet points for lists and key points. Group related items logically.")
 
@@ -77,6 +130,12 @@ def build_system_prompt_additions(guidance: ResponseGuidance) -> list[str]:
                 additions.append("Use numbered step format (1., 2., 3...).")
             elif val == "bullet_points":
                 additions.append("Use bullet point format for structured content.")
+            elif val == "comparison_table":
+                additions.append("Present the comparison as a table: one row per option, columns for the key dimensions, then a one-paragraph recommendation.")
+            elif val == "json":
+                additions.append("Respond in JSON format only: a single valid JSON value, no prose outside it.")
+            elif val == "code_block":
+                additions.append("Give the code in a single fenced code block and keep all explanation outside it.")
         elif key == "include_examples":
             additions.append("Include at least one concrete example per major point.")
         elif key == "cite_sources":
@@ -152,6 +211,17 @@ def format_guidance_for_debug(guidance: ResponseGuidance) -> str:
         f"  technical_depth: {guidance.intent.technical_depth}",
         f"  tone: {guidance.intent.tone}",
         f"  urgency: {guidance.intent.urgency}",
+        f"  needs_assumption_check: {guidance.intent.needs_assumption_check}",
+        f"  needs_error_detection: {guidance.intent.needs_error_detection}",
+        f"  needs_error_explanation: {guidance.intent.needs_error_explanation}",
+        f"  needs_debugging: {guidance.intent.needs_debugging}",
+        f"  needs_refactoring: {guidance.intent.needs_refactoring}",
+        f"  needs_change_explanation: {guidance.intent.needs_change_explanation}",
+        f"  needs_minimal_edit: {guidance.intent.needs_minimal_edit}",
+        f"  needs_implementation_summary: {guidance.intent.needs_implementation_summary}",
+        f"  needs_preservation: {guidance.intent.needs_preservation}",
+        f"  needs_separated_explanation: {guidance.intent.needs_separated_explanation}",
+        f"  needs_comparison: {guidance.intent.needs_comparison}",
         "",
         "Profile:",
         f"  message_count: {guidance.profile.message_count}",

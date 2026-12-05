@@ -145,6 +145,101 @@ class ResponseIntelligenceConfig(BaseModel):
         "quickly", "briefly", "tl;dr", "tldr", "short on time", "hurry", "asap", "fast", "rapid"
     ]
 
+    # --- Output-quality eval harness triggers (SG-0206/0231/0232/0242-0245/
+    # SG-0250-0252/0256/0257/0263/0299) ---
+    # Phrase lists are deliberately specific: bare "error" or "only" would
+    # fire on ordinary questions ("What is an error code?", "only one?").
+    # Generic debugging phrases (not working / broken / keeps failing) fire
+    # only with code context — see classification._has_code_context_signal.
+    ASSUMPTION_TRIGGERS: list[str] = [
+        "assumption", "assumptions", "what are you assuming",
+        "state your assumptions",
+    ]
+    ERROR_DETECTION_TRIGGERS: list[str] = [
+        "is this correct", "is this code correct", "is my code correct",
+        "check this code", "review this code", "find the error",
+        "spot the error", "what's wrong with", "what is wrong with",
+        "is there a bug", "can you check", "does this look right",
+        "find the bug", "is there an error in",
+    ]
+    ERROR_EXPLANATION_TRIGGERS: list[str] = [
+        "explain this error", "explain the error",
+        "what does this error mean", "what does the error mean",
+        "why am i getting this error", "why am i getting",
+        "what caused this error", "what's causing this error",
+        "what is causing this error", "explain this traceback",
+        "what does this traceback mean",
+    ]
+    # Strong debugging triggers: fire on their own.
+    DEBUGGING_TRIGGERS: list[str] = [
+        "debug", "traceback", "fix the bug", "fix this bug",
+        "why is this failing", "why does this fail", "why is it failing",
+        "returns the wrong", "wrong result", "wrong output",
+    ]
+    # Weak debugging triggers: fire only with code context.
+    DEBUGGING_WEAK_TRIGGERS: list[str] = [
+        "not working", "doesn't work", "does not work", "keeps failing",
+        "still fails", "broken",
+    ]
+    REFACTORING_TRIGGERS: list[str] = [
+        "refactor", "clean up this code", "clean up the code",
+        "restructure", "simplify this code", "improve the structure",
+        "make this code cleaner",
+    ]
+    CHANGE_EXPLANATION_TRIGGERS: list[str] = [
+        "explain what you changed", "explain the changes",
+        "what did you change", "explain your changes",
+        "explain what changed", "explain why you changed",
+        "summarize the changes", "summarise the changes",
+    ]
+    MINIMAL_EDIT_TRIGGERS: list[str] = [
+        "change nothing else", "don't change anything else",
+        "do not change anything else", "leave everything else",
+        "leave the rest", "minimal edit", "minimal change",
+        "targeted fix", "only fix", "only change", "just fix",
+        "only the bug",
+    ]
+    PRESERVATION_TRIGGERS: list[str] = [
+        "without breaking", "don't break", "do not break", "preserve",
+        "existing behaviour", "existing behavior", "keep the existing",
+        "without changing existing", "must still work",
+    ]
+    # Implementation-summary triggers: bare "implement" fires on its own;
+    # other creation verbs fire only as "<verb> [a] <code object>" — see
+    # classification._needs_implementation_summary. "Add a timeout to this
+    # working function" must NOT fire (the object is "timeout", not code).
+    IMPLEMENTATION_TRIGGERS: list[str] = ["implement"]
+    IMPLEMENTATION_VERBS: list[str] = ["add", "build", "create", "implement", "write"]
+    IMPLEMENTATION_OBJECTS: list[str] = [
+        "function", "method", "class", "module", "feature", "endpoint",
+        "helper", "script", "component",
+    ]
+    # Comparison triggers for content-driven layout selection (SG-0206).
+    COMPARISON_TRIGGERS: list[str] = [
+        "compare", "comparison", "versus", " vs ", "difference between",
+        "pros and cons", "which is better", "which should i use",
+        "which one should",
+    ]
+
+    # --- Response-quality / chat-behaviour triggers (SG-0488/0489/0495/
+    # 0496/0505) ---
+    # Uncertainty: the user is unsure or asks how confident the answer is.
+    UNCERTAINTY_TRIGGERS: list[str] = [
+        "not sure", "uncertain", "unsure", "might be", "maybe",
+        "i don't know", "i dont know", "how confident", "how sure",
+        "are you sure",
+    ]
+    # Fact/recommendation split: the user asks for advice, not just facts.
+    FACT_RECOMMENDATION_TRIGGERS: list[str] = [
+        "should i", "recommend", "what should", "advice",
+        "best option", "what do you recommend", "which should i",
+    ]
+    # Minimal disclaimers: the user explicitly asks for no caveats.
+    MINIMAL_DISCLAIMER_TRIGGERS: list[str] = [
+        "no disclaimers", "skip the caveats", "no caveats",
+        "just answer", "no hedging", "skip the disclaimer",
+    ]
+
     # --- History Analysis ---
     HISTORY_WINDOW: int = 10
     MIN_HISTORY_FOR_PROFILE: int = 3
@@ -199,4 +294,21 @@ def get_trigger_patterns() -> dict[str, list[str]]:
         "coding": config.CODING_TRIGGERS,
         "instructional": config.INSTRUCTIONAL_TRIGGERS,
         "urgency": config.URGENCY_TRIGGERS,
+        # Output-quality eval harness (SG-0206/0231/0232/0242-0245/0250-0252/
+        # 0256/0257/0263/0299).
+        "assumption": config.ASSUMPTION_TRIGGERS,
+        "error_detection": config.ERROR_DETECTION_TRIGGERS,
+        "error_explanation": config.ERROR_EXPLANATION_TRIGGERS,
+        "debugging": config.DEBUGGING_TRIGGERS,
+        "debugging_weak": config.DEBUGGING_WEAK_TRIGGERS,
+        "refactoring": config.REFACTORING_TRIGGERS,
+        "change_explanation": config.CHANGE_EXPLANATION_TRIGGERS,
+        "minimal_edit": config.MINIMAL_EDIT_TRIGGERS,
+        "preservation": config.PRESERVATION_TRIGGERS,
+        "comparison": config.COMPARISON_TRIGGERS,
+        # Response-quality / chat-behaviour cluster (SG-0488/0489/0495/
+        # 0496/0505).
+        "uncertainty": config.UNCERTAINTY_TRIGGERS,
+        "fact_recommendation": config.FACT_RECOMMENDATION_TRIGGERS,
+        "minimal_disclaimer": config.MINIMAL_DISCLAIMER_TRIGGERS,
     }

@@ -264,6 +264,9 @@ class ResponseEventBuilder:
         return self.event(ResponseEventType.ERROR, finish_reason=FinishReason.ERROR, error=error)
 
 
+#: Secret patterns redacted from error text, log lines and audit summaries
+#: (SG-0543/SG-0582/SG-0365). Keep in sync with ``contracts._SECRET_PATTERNS``:
+#: ``tests/test_security_redaction.py::test_redaction_parity`` fails on drift.
 _SECRET_PATTERNS = [
     re.compile(r"sk-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9-_]{20,}"),
@@ -273,14 +276,63 @@ _SECRET_PATTERNS = [
     re.compile(r"gsk_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-or-v1-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"Bearer\s+[a-zA-Z0-9\-_=]{20,}"),
+    # Vendor token prefixes (SG-0543: the 8-pattern set missed these).
+    re.compile(r"gh[pousr]_[a-zA-Z0-9]{20,}"),
+    re.compile(r"github_pat_[a-zA-Z0-9_]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"xox[baprs]-[a-zA-Z0-9-]{10,}"),
+    re.compile(r"hf_[a-zA-Z0-9]{20,}"),
+    re.compile(r"glpat-[a-zA-Z0-9\-_]{20,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    # Generic credential assignments: keep the key name, drop the value.
+    re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    # JWT-shaped tokens (three base64url segments, long middle segment).
+    re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
 ]
 
 
 def redact_secrets(text: str) -> str:
     out = text or ""
     for pattern in _SECRET_PATTERNS:
-        out = pattern.sub("***REDACTED***", out)
+        out = pattern.sub(
+            lambda m: (m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***",
+            out,
+        )
     return out
+
+
+#: Machine-pattern PII (SG-0148, decision D-S3). Free-form personal names
+#: cannot be pattern-matched and are NOT claimed redacted here; the Doctor
+#: export stays safe by construction (known fields + aggregate counts only).
+_PII_PATTERNS = [
+    # E-mail address.
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    # Phone: optional country code, 7+ digits with separators.
+    re.compile(r"(?<!\d)(?:\+?\d[\s\-.]?)?(?:\(?\d{2,4}\)?[\s\-.]?){2,}\d{3,4}(?!\d)"),
+    # US SSN-like 123-45-6789.
+    re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)"),
+    # Card-like: 15-16 digits, optionally grouped (13-digit millisecond
+    # timestamps are deliberately excluded to avoid redacting timings).
+    re.compile(r"(?<!\d)(?:\d[ -]?){15,16}(?!\d)"),
+    # IPv4 address.
+    re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)"),
+]
+
+
+def redact_pii(text: str) -> str:
+    """Redact machine-pattern PII (e-mail, phone, SSN-like, card-like, IPv4).
+
+    See D-S3: personal names are out of scope for pattern redaction.
+    """
+    out = text or ""
+    for pattern in _PII_PATTERNS:
+        out = pattern.sub("[REDACTED]", out)
+    return out
+
+
+def redact_secrets_and_pii(text: str) -> str:
+    """Redact both secrets and machine-pattern PII (log/audit boundary)."""
+    return redact_pii(redact_secrets(text))
 
 
 def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
@@ -329,6 +381,53 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
 
 _QUOTA_CODES = {"insufficient_quota", "billing_hard_limit_reached", "insufficient_balance"}
 _RATE_CODES = {"rate_limit_exceeded", "rate_limit_error", "resource_exhausted"}
+
+#: Fallback copy of the transient-error-code set for minimal
+#: environments where :mod:`backend.providers.resilience` cannot be
+#: imported. The canonical set is
+#: ``backend.providers.resilience.TRANSIENT_ERROR_CODES``; keep the two
+#: in sync (both are pinned by `tests/test_provider_resilience_contracts.py`).
+_TRANSIENT_ERROR_CODES = frozenset({
+    "overloaded",
+    "server_error",
+    "service_unavailable",
+    "temporarily_unavailable",
+    "internal_error",
+})
+
+
+def _provider_contract(provider: str | None):
+    """Per-provider retry contract from ``resilience.py`` (lazy import).
+
+    Returns ``(contract_or_None, transient_codes)``. The contract is
+    None for unknown providers (the generic rules apply) and when the
+    resilience module cannot be imported at all (standalone/minimal
+    envs) — in that case the shared transient-code set still applies,
+    so the generic 408/code rules hold everywhere.
+    """
+    try:
+        from backend.providers.resilience import (
+            PROVIDER_RETRY_CONTRACTS,
+            TRANSIENT_ERROR_CODES,
+        )
+    except Exception:  # noqa: BLE001 — standalone/minimal envs
+        return None, _TRANSIENT_ERROR_CODES
+    contract = PROVIDER_RETRY_CONTRACTS.get(provider) if provider else None
+    return contract, TRANSIENT_ERROR_CODES
+
+
+def _is_retryable_server_status(status: int | None, contract) -> bool:
+    """Whether an HTTP 5xx status is retryable (SG-0425).
+
+    With a known provider the contract set decides — exotic 5xx such
+    as 501 are NOT retried (they will not fix themselves). Without a
+    known provider the historical generic 5xx range applies.
+    """
+    if status is None:
+        return False
+    if contract is not None:
+        return status in contract.retryable_statuses
+    return 500 <= status <= 599
 
 
 def _retry_after_seconds(response: httpx.Response | None, provider_error: dict) -> int | None:
@@ -380,6 +479,12 @@ def normalize_error(  # noqa: PLR0912
         value.lower() for field in ("code", "type", "status")
         if isinstance(value := provider_error.get(field), str) and len(value) <= 64
     ]
+    # Per-provider retry contract (SG-0425): consulted for
+    # status-based retryability when the provider is known. The
+    # transient-code rule below is generic (a transient code means
+    # transient whatever the vendor).
+    contract, transient_codes = _provider_contract(provider)
+    transient_code = any(code in hint for hint in hints for code in transient_codes)
     supplied_message = provider_error.get("message")
     lower = (supplied_message[:2_000] if isinstance(supplied_message, str) else msg).lower()
     quota_code = next((hint for hint in hints if hint in _QUOTA_CODES), None)
@@ -407,13 +512,19 @@ def normalize_error(  # noqa: PLR0912
             msg += f" Wait at least {retry_after} seconds before retrying."
     elif status == 404 or "model not found" in lower or "does not exist" in lower or "not available" in lower:
         category = Errteamstegory.MODEL_NOT_FOUND
+    elif status == 408:
+        # HTTP 408 Request Timeout is transient by definition (SG-0425):
+        # retryable for every provider, known or unknown.
+        category = Errteamstegory.TIMEOUT
+        retryable = True
+        msg = "The provider request timed out."
     elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or "timeout" in lower or "timed out" in lower:
         category = Errteamstegory.TIMEOUT
         retryable = True
     elif isinstance(exc, httpx.NetworkError) or "connection" in lower or "network" in lower:
         category = Errteamstegory.NETWORK_ERROR
         retryable = True
-    elif status and 500 <= status <= 599:
+    elif status and _is_retryable_server_status(status, contract):
         category = Errteamstegory.PROVIDER_UNAVAILABLE
         retryable = True
     elif "context" in lower and ("length" in lower or "token" in lower):
@@ -424,6 +535,20 @@ def normalize_error(  # noqa: PLR0912
         category = Errteamstegory.STREAM_ERROR
     elif status and 400 <= status <= 499:
         category = Errteamstegory.INVALID_REQUEST
+    if transient_code and category not in {
+        Errteamstegory.AUTHENTICATION_ERROR, Errteamstegory.QUOTA_EXCEEDED,
+        Errteamstegory.MODEL_NOT_FOUND, Errteamstegory.CONTEXT_LENGTH,
+        Errteamstegory.CONTENT_FILTER,
+    }:
+        # A provider transient error code (overloaded / server_error /
+        # ...) is retryable whatever the HTTP status (SG-0425) — except
+        # where a more specific non-retryable category already matched
+        # (auth, quota, model-not-found, context, content filter). The
+        # provider's own code is more truthful than a bare 4xx status,
+        # so an INVALID_REQUEST carrying one becomes PROVIDER_UNAVAILABLE.
+        retryable = True
+        if category in {Errteamstegory.UNKNOWN, Errteamstegory.INVALID_REQUEST}:
+            category = Errteamstegory.PROVIDER_UNAVAILABLE
     return NormalizedError(
         category=category,
         message=msg or "Provider request failed",

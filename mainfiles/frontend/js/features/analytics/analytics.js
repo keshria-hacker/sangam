@@ -128,6 +128,12 @@ async function loadStats(content, status, days, signal) {
       <div class="astat-row"><span>${escapeHtml(t.type.replace(/_/g, ' '))}</span><strong>${countLabel(t.count)}</strong></div>`).join('');
     const models = (stats.top_models || []).map((m) => `
       <div class="astat-row"><span>${escapeHtml(m.model)}</span><strong>${countLabel(m.count)}</strong></div>`).join('');
+    const activityText = stats.per_day.length ? `<details class="create-diagram-text"><summary>Read activity</summary>
+      <table class="cmp-lb">
+        <caption>Activity by day</caption>
+        <thead><tr><th scope="col">Day</th><th scope="col">Requests</th></tr></thead>
+        <tbody>${stats.per_day.map((d) => `<tr><th scope="row">${escapeHtml(d.day)}</th><td>${countLabel(d.count)}</td></tr>`).join('')}</tbody>
+      </table></details>` : '';
     content.innerHTML = `
       <h4>Chat usage</h4>
       ${renderUsage(stats.summary, stats.by_provider || [])}
@@ -136,6 +142,7 @@ async function loadStats(content, status, days, signal) {
       <div class="astat-total"><strong>${countLabel(stats.total_events)}</strong><span>events in ${countLabel(stats.days)} days</span></div>
       <h4>Activity</h4>
       <div class="abar-chart">${bars || '<p class="analytics-empty">No activity yet.</p>'}</div>
+      ${activityText}
       <div class="analytics-cols">
         <div><h4>By type</h4>${types || '<p class="analytics-empty">—</p>'}</div>
         <div><h4>Top models</h4>${models || '<p class="analytics-empty">—</p>'}</div>
@@ -162,9 +169,9 @@ async function loadArena(section, signal) {
     }
     section.innerHTML = `<h4>Arena leaderboard</h4>
       <table class="cmp-lb">
-        <thead><tr><th>Model</th><th>Wins</th><th>Losses</th><th>Win rate</th></tr></thead>
+        <thead><tr><th scope="col">Model</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead>
         <tbody>${board.map((r) => `
-          <tr><td>${escapeHtml(r.model)}</td><td>${r.wins}</td><td>${r.losses}</td>
+          <tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.wins}</td><td>${r.losses}</td>
           <td>${(r.win_rate * 100).toFixed(1)}%</td></tr>`).join('')}
         </tbody>
       </table>

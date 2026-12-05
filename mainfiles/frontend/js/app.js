@@ -14,6 +14,7 @@ import { trapFocus } from './shared/focus_trap.js';
 import { setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 import { renderRail, registerNavHandler } from './core/nav.js';
+import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 import { initInspector } from './features/inspector/inspector.js';
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, toggleSidebarCollapse, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
@@ -179,6 +180,8 @@ async function loadRailFeatures() {
 }
 
 function initGlobalListeners() {
+  // SG-0150: shell-wide offline indicator (see shared/offline.js).
+  initOfflineBanner();
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;

@@ -49,6 +49,7 @@ async def _stream_specialist(
     task: str,
     model_id: str,
     db: Any,
+    user_id: str | None = None,
 ) -> AsyncIterator[dict]:
     """Stream a single specialist's output."""
     from ..llm import stream_completion
@@ -67,6 +68,7 @@ async def _stream_specialist(
             db,
             temperature=spec.temperature,
             max_tokens=2000,
+            user_id=user_id,
         ):
             text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
             if text:
@@ -133,7 +135,7 @@ async def stream_team_run(
 
     async def _producer(spec: AgentSpec):
         try:
-            async for event in _stream_specialist(spec, task, model_id, db):
+            async for event in _stream_specialist(spec, task, model_id, db, user_id=user_id or None):
                 await queues[spec.id].put(event)
                 if event["type"] == "specialist_done":
                     specialist_outputs[spec.id] = event["output"]

@@ -1,0 +1,874 @@
+"""data_analysis.py — deterministic, sandboxed data-analysis engine.
+
+Ninth batch of the 298-partials programme (SG-0701–SG-0710): the
+data-analysis workspace. This module is the pure engine — no FastAPI,
+no database, no I/O — so unit tests can exercise it directly.
+
+Sandboxing decision (D-DA2, recorded in RESUME.md before implementing):
+there is NO arbitrary Python execution here. Two execution paths exist,
+both sandboxed by construction:
+
+* declarative ops from a fixed whitelist (``trim``, ``dedup``,
+  ``drop_empty``, ``fill_missing``, ``normalize_numbers``, ``derive``),
+  executed by pure-stdlib code with no I/O; and
+* a sandboxed expression evaluator: a strict subset of Python
+  expressions parsed with :mod:`ast`. Only literals, column names,
+  arithmetic / comparison / boolean / conditional expressions and calls
+  to ``abs`` / ``min`` / ``max`` / ``round`` are allowed. Attribute
+  access, subscripting, imports, lambdas, comprehensions, assignment
+  and dunder names are all rejected, the AST node count is capped, and
+  evaluation runs with no builtins, no globals and no I/O.
+
+Full arbitrary Python (imports, subprocess, file/network I/O) is out of
+scope: no Docker exists in this environment, so the existing
+``run_isolated_command`` fallback would run user code as a host
+subprocess, which is not a sandbox. That boundary is recorded in the
+SG-0701 decision text; see also SG-0648/SG-0658 (containment
+verification blocked on the same grounds).
+
+Caps: CSV at most 1 MB / 10,000 rows / 50 columns. Every run is
+deterministic — no timestamps, no randomness — so a rerun of the same
+spec over the same dataset bytes produces the identical result hash.
+"""
+from __future__ import annotations
+
+import ast
+import csv
+import hashlib
+import io
+import json
+import math
+import re
+import statistics
+from dataclasses import dataclass, field
+
+MAX_CSV_BYTES = 1_000_000
+MAX_ROWS = 10_000
+MAX_COLUMNS = 50
+PREVIEW_ROWS = 5
+CONFIRM_ROW_THRESHOLD = 5_000
+CONFIRM_CELL_THRESHOLD = 25_000
+MAX_EXPR_NODES = 200
+MAX_CHART_ROWS = 20
+MAX_CHART_VALUE = 1e12
+
+CLEAN_OPS = ("trim", "dedup", "drop_empty", "fill_missing", "normalize_numbers")
+STAT_OPS = ("mean", "median", "min", "max", "sum", "count")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_NUMBER_CLEAN_RE = re.compile(r"^[$€£¥\s,]*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%?)$")
+
+
+class DataAnalysisError(ValueError):
+    """Raised for invalid datasets, specs, or expressions (maps to 422)."""
+
+
+# ---------------------------------------------------------------------------
+# Dataset
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ColumnInfo:
+    name: str
+    kind: str  # "numeric" | "text"
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "kind": self.kind}
+
+
+@dataclass
+class Dataset:
+    columns: list[ColumnInfo] = field(default_factory=list)
+    rows: list[dict[str, float | str | None]] = field(default_factory=list)
+    assumptions: list[str] = field(default_factory=list)
+
+    @property
+    def row_count(self) -> int:
+        return len(self.rows)
+
+    @property
+    def column_names(self) -> list[str]:
+        return [c.name for c in self.columns]
+
+    def column_kind(self, name: str) -> str | None:
+        for column in self.columns:
+            if column.name == name:
+                return column.kind
+        return None
+
+    def numeric_values(self, name: str) -> list[float]:
+        return [row[name] for row in self.rows
+                if isinstance(row.get(name), (int, float)) and not isinstance(row.get(name), bool)]
+
+
+def _parse_number(raw: str) -> float | None:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def parse_csv(csv_text: str) -> Dataset:
+    """Parse CSV text into a typed Dataset.
+
+    The first row is the header. A column is typed numeric when every
+    non-empty value parses as a number, otherwise text. Empty cells
+    become None. Ragged rows are rejected; blank lines are skipped.
+    """
+    if not isinstance(csv_text, str) or not csv_text.strip():
+        raise DataAnalysisError("CSV text is empty.")
+    if len(csv_text.encode("utf-8")) > MAX_CSV_BYTES:
+        raise DataAnalysisError(f"CSV exceeds the {MAX_CSV_BYTES // 1_000_000} MB limit.")
+    try:
+        raw_rows = list(csv.reader(io.StringIO(csv_text), strict=True))
+    except csv.Error as exc:
+        raise DataAnalysisError(f"CSV could not be parsed: {exc}") from exc
+    raw_rows = [row for row in raw_rows if any(cell.strip() for cell in row)]
+    if not raw_rows:
+        raise DataAnalysisError("CSV text is empty.")
+    header = [cell.strip() for cell in raw_rows[0]]
+    if not header or any(not name for name in header):
+        raise DataAnalysisError("The first row must be a header with a name for every column.")
+    if len(set(header)) != len(header):
+        raise DataAnalysisError("Column names must be unique.")
+    if len(header) > MAX_COLUMNS:
+        raise DataAnalysisError(f"CSV has more than {MAX_COLUMNS} columns.")
+    data_rows = raw_rows[1:]
+    if len(data_rows) > MAX_ROWS:
+        raise DataAnalysisError(f"CSV has more than {MAX_ROWS} rows.")
+    for index, row in enumerate(data_rows, start=2):
+        if len(row) != len(header):
+            raise DataAnalysisError(
+                f"Row {index} has {len(row)} cells but the header has {len(header)}.")
+    parsed: list[dict[str, float | str | None]] = []
+    for row in data_rows:
+        record: dict[str, float | str | None] = {}
+        for name, cell in zip(header, row):
+            # Whitespace-only cells become None; other cells keep their
+            # raw text (trim is a cleaning op — parsing must not do it).
+            record[name] = None if cell.strip() == "" else cell
+        parsed.append(record)
+    columns: list[ColumnInfo] = []
+    assumptions = ["First row treated as the header."]
+    for name in header:
+        values = [row[name] for row in parsed if row[name] is not None]
+        numeric = all(isinstance(v, str) and _parse_number(v) is not None for v in values)
+        if numeric and values:
+            for row in parsed:
+                if row[name] is not None:
+                    row[name] = _parse_number(str(row[name]))
+            columns.append(ColumnInfo(name=name, kind="numeric"))
+            assumptions.append(
+                f"Column {name!r} typed numeric: every non-empty value parses as a number.")
+        else:
+            columns.append(ColumnInfo(name=name, kind="text"))
+            if values:
+                assumptions.append(
+                    f"Column {name!r} typed text: at least one non-empty value is not a number.")
+    return Dataset(columns=columns, rows=parsed, assumptions=assumptions)
+
+
+def dataset_sha256(csv_text: str) -> str:
+    return hashlib.sha256(csv_text.encode("utf-8")).hexdigest()
+
+
+def preview(dataset: Dataset) -> dict:
+    """Sample rows / row count / column types / estimated cost (SG-0706)."""
+    estimated_cells = dataset.row_count * max(len(dataset.columns), 1)
+    warnings: list[str] = []
+    if dataset.row_count > CONFIRM_ROW_THRESHOLD or estimated_cells > CONFIRM_CELL_THRESHOLD:
+        warnings.append(
+            f"Large dataset ({dataset.row_count} rows, {estimated_cells} estimated cells): "
+            "confirm before running.")
+    if dataset.row_count == 0:
+        warnings.append("Dataset has no data rows.")
+    return {
+        "row_count": dataset.row_count,
+        "columns": [column.to_dict() for column in dataset.columns],
+        "sample_rows": [dict(row) for row in dataset.rows[:PREVIEW_ROWS]],
+        "estimated_cells": estimated_cells,
+        "confirm_required": bool(warnings) and (
+            dataset.row_count > CONFIRM_ROW_THRESHOLD
+            or estimated_cells > CONFIRM_CELL_THRESHOLD),
+        "warnings": warnings,
+    }
+
+
+def needs_confirmation(dataset: Dataset) -> bool:
+    return (dataset.row_count > CONFIRM_ROW_THRESHOLD
+            or dataset.row_count * max(len(dataset.columns), 1) > CONFIRM_CELL_THRESHOLD)
+
+
+def to_csv(dataset: Dataset) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(dataset.column_names)
+    for row in dataset.rows:
+        writer.writerow(["" if row.get(name) is None else row.get(name)
+                         for name in dataset.column_names])
+    return buffer.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Sandboxed expression evaluator (SG-0701)
+# ---------------------------------------------------------------------------
+
+_ALLOWED_CALLS = {"abs": abs, "min": min, "max": max, "round": round}
+_ALLOWED_NODES = (
+    ast.Expression, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare,
+    ast.IfExp, ast.Name, ast.Load, ast.Constant, ast.Add, ast.Sub,
+    ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.UAdd,
+    ast.USub, ast.Not, ast.And, ast.Or, ast.Eq, ast.NotEq, ast.Lt,
+    ast.LtE, ast.Gt, ast.GtE, ast.Call,
+)
+
+
+def _check_expression_tree(tree: ast.AST, columns: set[str]) -> None:
+    count = 0
+    # Names in call-function position (abs/min/max/round) are not columns.
+    func_nodes = {id(node.func) for node in ast.walk(tree)
+                  if isinstance(node, ast.Call)}
+    for node in ast.walk(tree):
+        count += 1
+        if count > MAX_EXPR_NODES:
+            raise DataAnalysisError(
+                f"Expression exceeds the {MAX_EXPR_NODES} node limit.")
+        if not isinstance(node, _ALLOWED_NODES):
+            raise DataAnalysisError(
+                f"Expression uses a forbidden construct: {type(node).__name__}.")
+        if isinstance(node, ast.Name):
+            if node.id.startswith("_") or (
+                    node.id not in columns and id(node) not in func_nodes):
+                raise DataAnalysisError(
+                    f"Unknown or forbidden name in expression: {node.id!r}.")
+        if isinstance(node, ast.Constant):
+            if not isinstance(node.value, (int, float)) or isinstance(node.value, bool):
+                raise DataAnalysisError("Only numeric literals are allowed in expressions.")
+        if isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.func.id not in _ALLOWED_CALLS:
+                raise DataAnalysisError(
+                    "Only abs, min, max and round may be called in expressions.")
+            if node.keywords or not 1 <= len(node.args) <= 2:
+                raise DataAnalysisError("Expression calls take one or two positional arguments.")
+            if node.func.id == "round" and len(node.args) == 2:
+                raise DataAnalysisError("round() takes one argument in expressions.")
+
+
+def _eval_node(node: ast.AST, env: dict[str, float]) -> float:
+    if isinstance(node, ast.Expression):
+        return _eval_node(node.body, env)
+    if isinstance(node, ast.Constant):
+        return float(node.value)
+    if isinstance(node, ast.Name):
+        value = env.get(node.id)
+        if value is None:
+            raise DataAnalysisError(f"Column {node.id!r} is empty in this row.")
+        return float(value)
+    if isinstance(node, ast.BinOp):
+        left = _eval_node(node.left, env)
+        right = _eval_node(node.right, env)
+        if isinstance(node.op, ast.Add):
+            result = left + right
+        elif isinstance(node.op, ast.Sub):
+            result = left - right
+        elif isinstance(node.op, ast.Mult):
+            result = left * right
+        elif isinstance(node.op, ast.Div):
+            if right == 0:
+                raise DataAnalysisError("Division by zero in expression.")
+            result = left / right
+        elif isinstance(node.op, ast.FloorDiv):
+            if right == 0:
+                raise DataAnalysisError("Division by zero in expression.")
+            result = left // right
+        elif isinstance(node.op, ast.Mod):
+            if right == 0:
+                raise DataAnalysisError("Division by zero in expression.")
+            result = left % right
+        elif isinstance(node.op, ast.Pow):
+            if abs(right) > 10:
+                raise DataAnalysisError("Exponent magnitude above 10 is not allowed.")
+            result = left ** right
+        else:  # pragma: no cover — node types are allowlisted above
+            raise DataAnalysisError("Unsupported operator in expression.")
+        if not math.isfinite(result) or abs(result) > MAX_CHART_VALUE:
+            raise DataAnalysisError("Expression result is not a finite number in range.")
+        return result
+    if isinstance(node, ast.UnaryOp):
+        value = _eval_node(node.operand, env)
+        if isinstance(node.op, ast.USub):
+            return -value
+        if isinstance(node.op, ast.UAdd):
+            return value
+        if isinstance(node.op, ast.Not):
+            return 0.0 if value else 1.0
+        raise DataAnalysisError("Unsupported operator in expression.")  # pragma: no cover
+    if isinstance(node, ast.BoolOp):
+        values = [_eval_node(child, env) for child in node.values]
+        if isinstance(node.op, ast.And):
+            return 1.0 if all(values) else 0.0
+        return 1.0 if any(values) else 0.0
+    if isinstance(node, ast.Compare):
+        left = _eval_node(node.left, env)
+        for op, comparator in zip(node.ops, node.comparators):
+            right = _eval_node(comparator, env)
+            if isinstance(op, ast.Eq):
+                ok = left == right
+            elif isinstance(op, ast.NotEq):
+                ok = left != right
+            elif isinstance(op, ast.Lt):
+                ok = left < right
+            elif isinstance(op, ast.LtE):
+                ok = left <= right
+            elif isinstance(op, ast.Gt):
+                ok = left > right
+            else:
+                ok = left >= right
+            if not ok:
+                return 0.0
+            left = right
+        return 1.0
+    if isinstance(node, ast.IfExp):
+        return _eval_node(node.body if _eval_node(node.test, env) else node.orelse, env)
+    if isinstance(node, ast.Call):
+        func = _ALLOWED_CALLS[node.func.id]  # type: ignore[attr-defined]
+        args = [_eval_node(arg, env) for arg in node.args]
+        result = float(func(*args))
+        if not math.isfinite(result):
+            raise DataAnalysisError("Expression result is not a finite number.")
+        return result
+    raise DataAnalysisError(f"Unsupported expression node: {type(node).__name__}.")  # pragma: no cover
+
+
+def validate_expression(expression: str, columns: set[str]) -> ast.Expression:
+    """Structure-only check: parse + whitelist, without evaluating.
+
+    Returns the parsed tree. Evaluating with a dummy row would falsely
+    reject expressions that divide by a column (0 / 0 in the dummy
+    row); real division-by-zero surfaces per row when the run executes.
+    """
+    if not isinstance(expression, str) or not expression.strip():
+        raise DataAnalysisError("Expression is empty.")
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError as exc:
+        raise DataAnalysisError(f"Expression could not be parsed: {exc}") from exc
+    _check_expression_tree(tree, columns)
+    return tree
+
+
+def evaluate_expression(expression: str, row: dict[str, float | str | None],
+                        columns: set[str]) -> float:
+    """Evaluate a whitelisted expression against one row.
+
+    Column values must be numeric (or None, which is an error naming
+    the column); text values in arithmetic are rejected.
+    """
+    tree = validate_expression(expression, columns)
+    env: dict[str, float] = {}
+    for name, value in row.items():
+        if name not in columns:
+            continue
+        if value is None:
+            env[name] = None  # type: ignore[assignment]
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            env[name] = float(value)
+        else:
+            raise DataAnalysisError(
+                f"Column {name!r} holds text, so it cannot be used in an expression.")
+    return _eval_node(tree, env)
+
+
+# ---------------------------------------------------------------------------
+# Cleaning / transform ops (SG-0702)
+# ---------------------------------------------------------------------------
+
+def _canonical(value: float | str | None) -> str:
+    if value is None:
+        return "\x00"
+    return f"{value!r}"
+
+
+def _apply_trim(dataset: Dataset) -> tuple[Dataset, dict]:
+    changed = 0
+    rows = []
+    for row in dataset.rows:
+        new_row = dict(row)
+        for name, value in row.items():
+            if isinstance(value, str):
+                stripped = value.strip()
+                if stripped != value:
+                    changed += 1
+                    new_row[name] = stripped
+        rows.append(new_row)
+    return Dataset(columns=list(dataset.columns), rows=rows,
+                   assumptions=list(dataset.assumptions)), {
+        "op": "trim", "cells_changed": changed}
+
+
+def _apply_dedup(dataset: Dataset) -> tuple[Dataset, dict]:
+    seen: set[str] = set()
+    rows = []
+    removed = 0
+    for row in dataset.rows:
+        key = "|".join(_canonical(row.get(name)) for name in dataset.column_names)
+        if key in seen:
+            removed += 1
+            continue
+        seen.add(key)
+        rows.append(dict(row))
+    return Dataset(columns=list(dataset.columns), rows=rows,
+                   assumptions=list(dataset.assumptions)), {
+        "op": "dedup", "rows_removed": removed}
+
+
+def _apply_drop_empty(dataset: Dataset) -> tuple[Dataset, dict]:
+    rows = [dict(row) for row in dataset.rows
+            if any(value is not None and value != "" for value in row.values())]
+    return Dataset(columns=list(dataset.columns), rows=rows,
+                   assumptions=list(dataset.assumptions)), {
+        "op": "drop_empty", "rows_removed": dataset.row_count - len(rows)}
+
+
+def _fill_value(dataset: Dataset, column: str, method: str,
+                constant: float | str | None) -> float | str:
+    values = [row[column] for row in dataset.rows if row.get(column) is not None]
+    if method == "constant":
+        if constant is None:
+            raise DataAnalysisError("fill_missing with method 'constant' needs a value.")
+        return constant
+    if not values:
+        raise DataAnalysisError(
+            f"Cannot fill column {column!r} with {method}: every value is missing.")
+    if method in ("mean", "median"):
+        numeric = [float(v) for v in values if isinstance(v, (int, float))]
+        if len(numeric) != len(values):
+            raise DataAnalysisError(
+                f"Cannot fill column {column!r} with {method}: it holds text.")
+        return statistics.mean(numeric) if method == "mean" else statistics.median(numeric)
+    if method == "mode":
+        counts: dict[str, int] = {}
+        for value in values:
+            counts[_canonical(value)] += 1
+        mode_key = max(counts, key=lambda key: counts[key])
+        for value in values:
+            if _canonical(value) == mode_key:
+                return value
+    raise DataAnalysisError(f"Unknown fill method: {method!r}.")
+
+
+def _apply_fill_missing(dataset: Dataset, params: dict) -> tuple[Dataset, dict]:
+    column = params.get("column")
+    method = params.get("method")
+    if not isinstance(column, str) or column not in dataset.column_names:
+        raise DataAnalysisError(f"fill_missing needs a known column, got {column!r}.")
+    if method not in ("mean", "median", "mode", "constant"):
+        raise DataAnalysisError(f"fill_missing needs a known method, got {method!r}.")
+    fill = _fill_value(dataset, column, method, params.get("value"))
+    filled = 0
+    rows = []
+    for row in dataset.rows:
+        new_row = dict(row)
+        if new_row.get(column) is None:
+            new_row[column] = fill
+            filled += 1
+        rows.append(new_row)
+    new_dataset = Dataset(columns=list(dataset.columns), rows=rows,
+                          assumptions=list(dataset.assumptions))
+    new_dataset.assumptions.append(
+        f"Missing values in column {column!r} filled with {method}"
+        + (f" ({fill!r})" if method == "constant" else f" ({fill})") + ".")
+    return new_dataset, {"op": "fill_missing", "column": column, "method": method,
+                         "value": fill, "cells_filled": filled}
+
+
+def _apply_normalize_numbers(dataset: Dataset) -> tuple[Dataset, dict]:
+    changed = 0
+    unparseable = 0
+    rows = []
+    for row in dataset.rows:
+        new_row = dict(row)
+        for name, value in row.items():
+            if not isinstance(value, str):
+                continue
+            match = _NUMBER_CLEAN_RE.match(value.strip())
+            if match is None:
+                continue
+            number = _parse_number(match.group(1).replace(",", ""))
+            if number is None:
+                unparseable += 1
+                continue
+            if match.group(2) == "%":
+                number = number / 100.0
+            new_row[name] = number
+            changed += 1
+        rows.append(new_row)
+    new_dataset = Dataset(columns=list(dataset.columns), rows=rows,
+                          assumptions=list(dataset.assumptions))
+    if changed:
+        new_dataset.assumptions.append(
+            "normalize_numbers: currency symbols, thousands separators and '%' "
+            "(divided by 100) were parsed into numbers.")
+        # A text column whose values are all numbers now is numeric, so
+        # later steps (derive, statistics) can use it.
+        for column in new_dataset.columns:
+            if column.kind != "text":
+                continue
+            values = [row[column.name] for row in new_dataset.rows
+                      if row[column.name] is not None]
+            if values and all(isinstance(v, (int, float)) for v in values):
+                column.kind = "numeric"
+                new_dataset.assumptions.append(
+                    f"Column {column.name!r} re-typed numeric after normalisation.")
+    return new_dataset, {"op": "normalize_numbers", "cells_changed": changed,
+                         "cells_unparseable": unparseable}
+
+
+def _apply_derive(dataset: Dataset, params: dict) -> tuple[Dataset, dict]:
+    column = params.get("column")
+    expression = params.get("expression")
+    if not isinstance(column, str) or not column.strip():
+        raise DataAnalysisError("derive needs a new column name.")
+    if column in dataset.column_names:
+        raise DataAnalysisError(f"derive column {column!r} already exists.")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_ ]*", column):
+        raise DataAnalysisError(f"derive column name {column!r} is not allowed.")
+    if not isinstance(expression, str):
+        raise DataAnalysisError("derive needs an expression string.")
+    numeric_columns = {c.name for c in dataset.columns if c.kind == "numeric"}
+    # Structure-only fast fail: a bad expression is rejected before any
+    # row is computed (evaluation happens per row below).
+    validate_expression(expression, numeric_columns)
+    rows = []
+    for index, row in enumerate(dataset.rows, start=2):
+        try:
+            value = evaluate_expression(expression, row, numeric_columns)
+        except DataAnalysisError as exc:
+            raise DataAnalysisError(f"Row {index}: {exc}") from exc
+        new_row = dict(row)
+        new_row[column] = value
+        rows.append(new_row)
+    columns = list(dataset.columns) + [ColumnInfo(name=column, kind="numeric")]
+    new_dataset = Dataset(columns=columns, rows=rows, assumptions=list(dataset.assumptions))
+    new_dataset.assumptions.append(
+        f"Derived column {column!r} computed as {expression!r} (sandboxed expression).")
+    return new_dataset, {"op": "derive", "column": column, "expression": expression,
+                         "rows_computed": len(rows)}
+
+
+def apply_ops(dataset: Dataset, ops: list[dict]) -> tuple[Dataset, list[dict]]:
+    """Apply cleaning/transform ops in order; returns (dataset, op reports)."""
+    if not isinstance(ops, list):
+        raise DataAnalysisError("ops must be a list.")
+    current = dataset
+    reports: list[dict] = []
+    for op in ops:
+        if not isinstance(op, dict) or not isinstance(op.get("op"), str):
+            raise DataAnalysisError("Each op needs an 'op' name.")
+        name = op["op"]
+        if name == "trim":
+            current, report = _apply_trim(current)
+        elif name == "dedup":
+            current, report = _apply_dedup(current)
+        elif name == "drop_empty":
+            current, report = _apply_drop_empty(current)
+        elif name == "fill_missing":
+            current, report = _apply_fill_missing(current, op)
+        elif name == "normalize_numbers":
+            current, report = _apply_normalize_numbers(current)
+        elif name == "derive":
+            current, report = _apply_derive(current, op)
+        else:
+            raise DataAnalysisError(f"Unknown op: {name!r}.")
+        reports.append(report)
+    return current, reports
+
+
+# ---------------------------------------------------------------------------
+# Statistics + calculation verification (SG-0703)
+# ---------------------------------------------------------------------------
+
+def compute_stats(dataset: Dataset) -> dict:
+    columns: dict[str, dict] = {}
+    for column in dataset.columns:
+        if column.kind != "numeric":
+            continue
+        values = dataset.numeric_values(column.name)
+        if not values:
+            columns[column.name] = {"count": 0, "mean": None, "median": None,
+                                    "stdev": None, "min": None, "max": None, "sum": None}
+            continue
+        columns[column.name] = {
+            "count": len(values),
+            "mean": statistics.mean(values),
+            "median": statistics.median(values),
+            "stdev": statistics.stdev(values) if len(values) >= 2 else 0.0,
+            "min": min(values),
+            "max": max(values),
+            "sum": sum(values),
+        }
+    numeric_names = [name for name, stats in columns.items() if stats["count"] >= 2]
+    correlations: list[dict] = []
+    for i, first in enumerate(numeric_names):
+        for second in numeric_names[i + 1:]:
+            pairs = [(row[first], row[second]) for row in dataset.rows
+                     if isinstance(row.get(first), (int, float))
+                     and isinstance(row.get(second), (int, float))]
+            if len(pairs) < 2:
+                continue
+            xs = [pair[0] for pair in pairs]
+            ys = [pair[1] for pair in pairs]
+            mean_x = statistics.mean(xs)
+            mean_y = statistics.mean(ys)
+            denom = math.sqrt(sum((x - mean_x) ** 2 for x in xs)
+                              * sum((y - mean_y) ** 2 for y in ys))
+            value = None
+            if denom:
+                value = sum((x - mean_x) * (y - mean_y) for x, y in pairs) / denom
+            correlations.append({"x": first, "y": second, "value": value})
+            if len(correlations) >= 5:
+                break
+        if len(correlations) >= 5:
+            break
+    return {"columns": columns, "correlations": correlations}
+
+
+def verify_claim(dataset: Dataset, claim: dict) -> dict:
+    """Recompute a claimed aggregate and report match/mismatch (SG-0703)."""
+    column = claim.get("column")
+    operation = claim.get("operation")
+    claimed = claim.get("value")
+    tolerance = claim.get("tolerance", 1e-6)
+    if column not in dataset.column_names:
+        raise DataAnalysisError(f"verify_claim needs a known column, got {column!r}.")
+    if operation not in STAT_OPS:
+        raise DataAnalysisError(f"verify_claim needs a known operation, got {operation!r}.")
+    if not isinstance(claimed, (int, float)) or isinstance(claimed, bool):
+        raise DataAnalysisError("verify_claim needs a numeric claimed value.")
+    if not isinstance(tolerance, (int, float)) or tolerance < 0:
+        raise DataAnalysisError("verify_claim tolerance must be a non-negative number.")
+    values = dataset.numeric_values(column)
+    if operation == "count":
+        # Count counts rows with a value, of any type — not just numbers.
+        recomputed: float = float(
+            sum(1 for row in dataset.rows if row.get(column) is not None))
+    elif not values:
+        raise DataAnalysisError(f"Column {column!r} has no numeric values to verify.")
+    elif operation == "mean":
+        recomputed = statistics.mean(values)
+    elif operation == "median":
+        recomputed = statistics.median(values)
+    elif operation == "min":
+        recomputed = min(values)
+    elif operation == "max":
+        recomputed = max(values)
+    else:
+        recomputed = sum(values)
+    return {"column": column, "operation": operation, "claimed": claimed,
+            "recomputed": recomputed, "tolerance": tolerance,
+            "match": abs(recomputed - claimed) <= tolerance}
+
+
+# ---------------------------------------------------------------------------
+# Automatic chart selection (SG-0704)
+# ---------------------------------------------------------------------------
+
+def _is_date_like(values: list) -> bool:
+    text = [v for v in values if v is not None]
+    return bool(text) and all(isinstance(v, str) and _DATE_RE.match(v.strip()) for v in text)
+
+
+def recommend_chart(dataset: Dataset) -> dict:
+    """Deterministic bar/line recommendation from the data shape.
+
+    The existing renderer supports bar and line only, so scatter is
+    never recommended. Returns {kind, reason, chart} where chart is a
+    payload for the existing renderDataChart (or None when no numeric
+    column exists).
+    """
+    numeric = [c.name for c in dataset.columns if c.kind == "numeric"]
+    text = [c.name for c in dataset.columns if c.kind == "text"]
+    if not numeric:
+        return {"kind": None, "reason": "No numeric column to chart.",
+                "chart": None}
+    first_numeric = numeric[0]
+    title = f"{first_numeric} by {dataset.columns[0].name}"
+    if text and _is_date_like([row[text[0]] for row in dataset.rows]):
+        rows = [{"label": str(row[text[0]]), "value": row[first_numeric]}
+                for row in dataset.rows[:MAX_CHART_ROWS]
+                if row.get(first_numeric) is not None]
+        return {"kind": "line",
+                "reason": f"Column {text[0]!r} holds dates and {first_numeric!r} "
+                          "is numeric, so values are plotted in order as a line.",
+                "chart": {"title": title, "kind": "line", "rows": rows}}
+    if len(numeric) >= 2:
+        xs = dataset.numeric_values(numeric[0])
+        if len(xs) >= 2 and all(xs[i] < xs[i + 1] for i in range(len(xs) - 1)):
+            y_col = numeric[1]
+            rows = [{"label": str(row[numeric[0]]), "value": row[y_col]}
+                    for row in dataset.rows[:MAX_CHART_ROWS]
+                    if row.get(y_col) is not None]
+            return {"kind": "line",
+                    "reason": f"Column {numeric[0]!r} increases monotonically, "
+                              f"so {y_col!r} is plotted against it as a line.",
+                    "chart": {"title": f"{y_col} by {numeric[0]}",
+                              "kind": "line", "rows": rows}}
+    if text:
+        label_col = text[0]
+        rows = [{"label": str(row[label_col]), "value": row[first_numeric]}
+                for row in dataset.rows[:MAX_CHART_ROWS]
+                if row.get(first_numeric) is not None and row.get(label_col) is not None]
+        return {"kind": "bar",
+                "reason": f"Column {label_col!r} holds categories and {first_numeric!r} "
+                          "is numeric, so values are compared as a bar chart.",
+                "chart": {"title": title, "kind": "bar", "rows": rows}}
+    rows = [{"label": f"Row {index + 1}", "value": row[first_numeric]}
+            for index, row in enumerate(dataset.rows[:MAX_CHART_ROWS])
+            if row.get(first_numeric) is not None]
+    return {"kind": "bar",
+            "reason": f"No category column exists, so the first {MAX_CHART_ROWS} values of "
+                      f"{first_numeric!r} are compared as a bar chart.",
+            "chart": {"title": title, "kind": "bar", "rows": rows}}
+
+
+# ---------------------------------------------------------------------------
+# Stepwise execution + report (SG-0706–SG-0710)
+# ---------------------------------------------------------------------------
+
+STEP_NAMES = ("preview", "cleaning", "statistics", "chart", "report")
+
+
+def validate_spec(spec: dict) -> dict:
+    """Validate a run spec; returns a normalised copy."""
+    if not isinstance(spec, dict):
+        raise DataAnalysisError("Run spec must be an object.")
+    ops = spec.get("ops", [])
+    if not isinstance(ops, list):
+        raise DataAnalysisError("ops must be a list.")
+    for op in ops:
+        if not isinstance(op, dict) or op.get("op") not in (
+                *CLEAN_OPS, "derive"):
+            raise DataAnalysisError(f"Unknown op in spec: {op!r}.")
+    claim = spec.get("claim")
+    if claim is not None and not isinstance(claim, dict):
+        raise DataAnalysisError("claim must be an object.")
+    return {"ops": ops, "claim": claim}
+
+
+def result_hash(result: dict) -> str:
+    canonical = json.dumps(result, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_report(dataset_name: str, dataset: Dataset, before_rows: int,
+                 op_reports: list[dict], stats: dict, claim_result: dict | None,
+                 chart: dict, method: list[str], assumptions: list[str]) -> str:
+    lines = [f"# Data analysis — {dataset_name}", "",
+             f"Rows before cleaning: {before_rows}; rows after cleaning: {dataset.row_count}.",
+             "", "## Method"]
+    if method:
+        lines.extend(f"- {step}" for step in method)
+    else:
+        lines.append("- No operations.")
+    lines += ["", "## Assumptions"]
+    lines.extend(f"- {assumption}" for assumption in assumptions)
+    lines += ["", "## Statistics"]
+    if not stats["columns"]:
+        lines.append("No numeric columns.")
+    for name, values in stats["columns"].items():
+        if values["count"] == 0:
+            lines.append(f"- {name}: no numeric values.")
+            continue
+        lines.append(
+            f"- {name}: count {values['count']}, mean {values['mean']:.4f}, "
+            f"median {values['median']:.4f}, stdev {values['stdev']:.4f}, "
+            f"min {values['min']}, max {values['max']}, sum {values['sum']:.4f}.")
+    for corr in stats["correlations"]:
+        value = "undefined (constant column)" if corr["value"] is None else f"{corr['value']:.4f}"
+        lines.append(f"- Correlation {corr['x']} / {corr['y']}: {value}.")
+    if claim_result is not None:
+        verdict = "MATCH" if claim_result["match"] else "MISMATCH"
+        lines += ["", "## Calculation verification",
+                  f"- Claimed {claim_result['operation']} of {claim_result['column']!r} "
+                  f"is {claim_result['claimed']}; recomputed {claim_result['recomputed']} "
+                  f"(tolerance {claim_result['tolerance']}): **{verdict}**."]
+    lines += ["", "## Chart",
+              f"- Recommended chart: {chart['kind'] or 'none'} — {chart['reason']}"]
+    if op_reports:
+        lines += ["", "## Cleaning"]
+        lines.extend(f"- {report['op']}: " + ", ".join(
+            f"{key} {value}" for key, value in report.items() if key != "op")
+            for report in op_reports)
+    return "\n".join(lines) + "\n"
+
+
+def run_steps(dataset: Dataset, spec: dict, dataset_name: str = "dataset",
+              source_sha256: str = ""):
+    """Yield stepwise run events in order (SG-0710 live updates).
+
+    Each event is {"step": name, "status": "running" | "done", ...}.
+    A "running" event opens each step and a "done" event closes it
+    with its partial result, so a poll can observe a run mid-flight.
+    The final "report" done event's result holds the full run result.
+    """
+    spec = validate_spec(spec)
+    method = [f"{op['op']}" + "".join(
+        f" {key}={value}" for key, value in op.items() if key != "op")
+        for op in spec["ops"]]
+    if spec.get("claim") is not None:
+        method.append(f"verify_claim {spec['claim'].get('operation')} "
+                      f"of {spec['claim'].get('column')!r}")
+    yield {"step": "preview", "status": "running"}
+    yield {"step": "preview", "status": "done", "result": preview(dataset)}
+    yield {"step": "cleaning", "status": "running"}
+    before_rows = dataset.row_count
+    transformed, op_reports = apply_ops(dataset, spec["ops"])
+    yield {"step": "cleaning", "status": "done",
+           "result": {"before_rows": before_rows, "after_rows": transformed.row_count,
+                      "op_reports": op_reports,
+                      "sample_rows": [dict(row) for row in transformed.rows[:PREVIEW_ROWS]]}}
+    yield {"step": "statistics", "status": "running"}
+    stats = compute_stats(transformed)
+    claim_result = (verify_claim(transformed, spec["claim"])
+                    if spec.get("claim") is not None else None)
+    yield {"step": "statistics", "status": "done",
+           "result": {"stats": stats, "claim": claim_result}}
+    yield {"step": "chart", "status": "running"}
+    chart = recommend_chart(transformed)
+    yield {"step": "chart", "status": "done", "result": {"chart": chart}}
+    yield {"step": "report", "status": "running"}
+    assumptions = list(transformed.assumptions)
+    report = build_report(dataset_name, transformed, before_rows, op_reports,
+                          stats, claim_result, chart, method, assumptions)
+    result = {
+        "dataset_sha256": source_sha256,
+        "method": method,
+        "assumptions": assumptions,
+        "before_rows": before_rows,
+        "after_rows": transformed.row_count,
+        "op_reports": op_reports,
+        "stats": stats,
+        "claim": claim_result,
+        "chart": chart,
+        "report": report,
+        "transformed_csv": to_csv(transformed),
+        "transformed_rows": [dict(row) for row in transformed.rows],
+    }
+    result["result_sha256"] = result_hash(
+        {key: result[key] for key in
+         ("transformed_rows", "stats", "chart", "claim", "op_reports")})
+    yield {"step": "report", "status": "done", "result": result}
+
+
+def execute(dataset: Dataset, spec: dict, dataset_name: str = "dataset",
+            source_sha256: str = "") -> tuple[dict, dict]:
+    """Run all steps to completion; returns (partials, final result)."""
+    partials: dict[str, dict] = {}
+    result: dict = {}
+    for event in run_steps(dataset, spec, dataset_name, source_sha256):
+        if event["status"] != "done":
+            continue
+        partials[event["step"]] = event["result"]
+        if event["step"] == "report":
+            result = event["result"]
+    return partials, result

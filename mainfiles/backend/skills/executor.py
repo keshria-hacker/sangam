@@ -20,6 +20,7 @@ from tenacity import (
 
 from .. import llm
 from ..database import AsyncSessionLocal
+from ..response_events import redact_secrets_and_pii
 from .registry import SkillDefinition, get_registry
 
 logger = logging.getLogger(__name__)
@@ -190,7 +191,7 @@ class SkillExecutor:
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill.name,
-                error=f"Parameter validation failed: {exc}",
+                error=redact_secrets_and_pii(f"Parameter validation failed: {exc}"),
                 duration_ms=int((time.monotonic() - start_time) * 1000),
             )
 
@@ -201,7 +202,7 @@ class SkillExecutor:
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill.name,
-                error=f"Parameter validation failed: {exc}",
+                error=redact_secrets_and_pii(f"Parameter validation failed: {exc}"),
                 duration_ms=int((time.monotonic() - start_time) * 1000),
             )
 
@@ -212,10 +213,12 @@ class SkillExecutor:
                 timeout=effective_timeout,
             )
             duration_ms = int((time.monotonic() - start_time) * 1000)
+            # SG-0110: a skill's model output is an execution log — redact
+            # secrets + machine-pattern PII before it is returned or stored.
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill.name,
-                result=result,
+                result=redact_secrets_and_pii(result) if result else result,
                 duration_ms=duration_ms,
                 model_used=model_id,
             )
@@ -230,7 +233,9 @@ class SkillExecutor:
             )
         except Exception as exc:  # noqa: BLE001 — surfaced as structured error
             duration_ms = int((time.monotonic() - start_time) * 1000)
-            error_msg = self._categorize_error(exc)
+            # SG-0110: redact before logging or returning (the log filter
+            # is a second layer; the returned value must be clean itself).
+            error_msg = redact_secrets_and_pii(self._categorize_error(exc))
             logger.error(f"Skill '{skill.id}' failed: {error_msg}", exc_info=True)
             return ExecutionResult(
                 skill_id=skill_id,

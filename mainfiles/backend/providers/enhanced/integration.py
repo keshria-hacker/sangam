@@ -27,6 +27,7 @@ async def enhanced_stream_completion(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
+    user_id: str | None = None,
 ) -> AsyncGenType[str]:
     """
     Enhanced stream completion with intelligent provider routing
@@ -37,7 +38,8 @@ async def enhanced_stream_completion(
     if not config.enabled:
         # Fallback to original implementation if enhanced routing is disabled
         async for chunk in original_stream_completion(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort
+            model_id, messages, db, temperature, max_tokens, reasoning_effort,
+            user_id=user_id,
         ):
             yield chunk
         return
@@ -48,17 +50,19 @@ async def enhanced_stream_completion(
     except ValueError:
         # Invalid model ID format - fall back to original
         async for chunk in original_stream_completion(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort
+            model_id, messages, db, temperature, max_tokens, reasoning_effort,
+            user_id=user_id,
         ):
             yield chunk
         return
     
     # Get API key for the resolved provider
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
     if not api_key:
         # No API key available - fall back to original
         async for chunk in original_stream_completion(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort
+            model_id, messages, db, temperature, max_tokens, reasoning_effort,
+            user_id=user_id,
         ):
             yield chunk
         return
@@ -85,12 +89,13 @@ async def enhanced_stream_completion(
         )
     
     # Get available providers for this model
-    available_providers = await _get_available_providers_for_model(model_id, db)
+    available_providers = await _get_available_providers_for_model(model_id, db, user_id=user_id)
     
     if not available_providers:
         # No providers available - fall back to original
         async for chunk in original_stream_completion(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort
+            model_id, messages, db, temperature, max_tokens, reasoning_effort,
+            user_id=user_id,
         ):
             yield chunk
         return
@@ -208,7 +213,7 @@ def _create_routing_context_from_guidance(guidance: Any, model_id: str, messages
     )
 
 
-async def _get_available_providers_for_model(model_id: str, db: Any) -> list[tuple[str, Any, bool]]:
+async def _get_available_providers_for_model(model_id: str, db: Any, user_id: str | None = None) -> list[tuple[str, Any, bool]]:
     """Get list of providers that can handle the given model"""
     from .. import resolve_api_key
     
@@ -218,7 +223,7 @@ async def _get_available_providers_for_model(model_id: str, db: Any) -> list[tup
     for provider_id in PROVIDERS.keys():
         try:
             # Skip if no API key available (unless it's a local provider)
-            api_key = await resolve_api_key(provider_id, db)
+            api_key = await resolve_api_key(provider_id, db, user_id=user_id)
             provider_config = registry.get_config(provider_id)
             
             if provider_config:
@@ -243,13 +248,15 @@ async def stream_completion(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
+    user_id: str | None = None,
 ) -> AsyncGenType[str]:
     """
     Drop-in replacement for the original stream_completion function
     Uses enhanced routing when available and beneficial
     """
     async for chunk in enhanced_stream_completion(
-        model_id, messages, db, temperature, max_tokens, reasoning_effort
+        model_id, messages, db, temperature, max_tokens, reasoning_effort,
+        user_id=user_id,
     ):
         yield chunk
 
@@ -264,6 +271,7 @@ async def enhanced_stream_response_events(
     reasoning_effort: str | None = None,
     message_id: str | None = None,
     request_id: str | None = None,
+    user_id: str | None = None,
 ) -> AsyncGenType[ResponseEvent]:
     """
     Enhanced stream response events with intelligent provider routing
@@ -275,7 +283,8 @@ async def enhanced_stream_response_events(
         # We need to import and call the original function
         from .. import stream_response_events as original_stream_response_events
         async for event in original_stream_response_events(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id
+            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id,
+            user_id=user_id,
         ):
             yield event
         return
@@ -287,16 +296,18 @@ async def enhanced_stream_response_events(
         # Fall back to original
         from .. import stream_response_events as original_stream_response_events
         async for event in original_stream_response_events(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id
+            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id,
+            user_id=user_id,
         ):
             yield event
         return
     
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
     if not api_key:
         from .. import stream_response_events as original_stream_response_events
         async for event in original_stream_response_events(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id
+            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id,
+            user_id=user_id,
         ):
             yield event
         return
@@ -322,12 +333,13 @@ async def enhanced_stream_response_events(
         )
     
     # Get available providers
-    available_providers = await _get_available_providers_for_model(model_id, db)
+    available_providers = await _get_available_providers_for_model(model_id, db, user_id=user_id)
     
     if not available_providers:
         from .. import stream_response_events as original_stream_response_events
         async for event in original_stream_response_events(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id
+            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id,
+            user_id=user_id,
         ):
             yield event
         return
@@ -446,7 +458,8 @@ async def enhanced_stream_response_events(
         # Fall back to original implementation on any error
         from .. import stream_response_events as original_stream_response_events
         async for event in original_stream_response_events(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id
+            model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id,
+            user_id=user_id,
         ):
             yield event
 
@@ -461,12 +474,13 @@ async def stream_response_events(
     reasoning_effort: str | None = None,
     message_id: str | None = None,
     request_id: str | None = None,
+    user_id: str | None = None,
 ) -> AsyncGenType[ResponseEvent]:
     """
     Wrapper for enhanced_stream_response_events to match the original interface.
     """
     async for event in enhanced_stream_response_events(
         model_id, messages, db, temperature, max_tokens, reasoning_effort,
-        message_id, request_id
+        message_id, request_id, user_id=user_id,
     ):
         yield event

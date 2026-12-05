@@ -20,6 +20,12 @@ from .inaccessible import is_inaccessible
 from .mistral_models import mistral_chat_capabilities, mistral_chat_profile
 from .ollama import ollama_models_from_tags
 from .openai_models import openai_chat_profile
+from .resilience import (
+    CATALOG_FETCH_TIMEOUT_SECONDS,
+    is_retryable_error,
+    retry_async,
+    retry_policy,
+)
 
 logger = logging.getLogger(__name__)
 OPENROUTER_CHAT_IMAGE_BYTES = 10 * 1024 * 1024
@@ -225,11 +231,19 @@ def _next_catalog_page(
 async def fetch_models_from_provider(
     api_key: str,
     config: ProviderConfig,
-    timeout_seconds: float = 20.0,
+    timeout_seconds: float = CATALOG_FETCH_TIMEOUT_SECONDS,
     *,
     incomplete: set[str] | None = None,
 ) -> list[ModelInfo]:
-    """Fetch all available models from a provider's model listing endpoint."""
+    """Fetch all available models from a provider's model listing endpoint.
+
+    The catalog fetch is an idempotent GET, so each page is retried on
+    transient failures per the ``catalog_fetch`` backoff policy
+    (SG-0402: this is the first production use of :func:`retry_async`,
+    which was previously imported but never called). The overall
+    deadline still bounds the whole fetch: pages completed before the
+    deadline (or before retries are exhausted) are kept.
+    """
     if not api_key or not config.model_endpoint:
         return []
 
@@ -261,8 +275,20 @@ async def fetch_models_from_provider(
                 if request_url in visited:
                     raise ValueError("Model catalog repeated a continuation")
                 visited.add(request_url)
-                response = await client.get(str(request_url), headers=headers)
-                response.raise_for_status()
+                # Idempotent GET: retry transient page failures in place
+                # (SG-0402) so one blip does not drop the whole provider.
+                # The provider-aware rule skips retry for auth/quota and
+                # for 429s carrying a Retry-After (surfaced, not waited).
+                async def _get_page(_url=request_url):
+                    page_response = await client.get(str(_url), headers=headers)
+                    page_response.raise_for_status()
+                    return page_response
+
+                response = await retry_async(
+                    _get_page,
+                    **retry_policy("catalog_fetch").kwargs(),
+                    is_retryable=lambda exc: is_retryable_error(exc, config.provider_id),
+                )
                 payload = response.json()
                 entries = payload.get(config.json_path) if isinstance(payload, dict) else None
                 if config.provider_id == "mistral" and isinstance(payload, list):

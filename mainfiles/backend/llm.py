@@ -121,36 +121,36 @@ def sanitize_error(msg: str) -> str:
 # Async API — delegated to the providers package at call time
 # ---------------------------------------------------------------------------
 
-async def list_models(db: Any, *, incomplete: set[str] | None = None) -> list[ModelInfo]:
+async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None) -> list[ModelInfo]:
     """Return all selectable models from all linked providers."""
     from . import providers
     if incomplete is None:
-        return await providers.list_models(db)
-    return await providers.list_models(db, incomplete=incomplete)
+        return await providers.list_models(db, user_id=user_id)
+    return await providers.list_models(db, incomplete=incomplete, user_id=user_id)
 
 
-async def list_provider_status(db: Any) -> list[dict[str, Any]]:
+async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return providers currently reachable with valid keys."""
     from . import providers
-    return await providers.list_provider_status(db)
+    return await providers.list_provider_status(db, user_id=user_id)
 
 
-async def default_model_id(db: Any) -> str | None:
+async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
     """Pick first available model (prefers Ollama)."""
     from . import providers
-    return await providers.default_model_id(db)
+    return await providers.default_model_id(db, user_id=user_id)
 
 
-async def get_db_keys(db: Any) -> dict[str, str]:
+async def get_db_keys(db: Any, *, user_id: str | None = None) -> dict[str, str]:
     """Fetch all stored provider keys from the database."""
     from . import providers
-    return await providers.get_db_keys(db)
+    return await providers.get_db_keys(db, user_id=user_id)
 
 
-async def resolve_api_key(provider_id: str, db: Any) -> str | None:
+async def resolve_api_key(provider_id: str, db: Any, *, user_id: str | None = None) -> str | None:
     """Resolve API key for a provider: DB first, then env."""
     from . import providers
-    return await providers.resolve_api_key(provider_id, db)
+    return await providers.resolve_api_key(provider_id, db, user_id=user_id)
 
 
 async def stream_completion(  # noqa: PLR0913
@@ -160,6 +160,8 @@ async def stream_completion(  # noqa: PLR0913
     temperature: float = 0.7,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
+    *,
+    user_id: str | None = None,
 ) -> AsyncGenerator[str | ProviderStreamChunk]:
     """Stream completion from the appropriate provider.
 
@@ -194,7 +196,8 @@ async def stream_completion(  # noqa: PLR0913
 
     try:
         async for chunk in providers.stream_completion(
-            model_id, messages, db, temperature, max_tokens, reasoning_effort
+            model_id, messages, db, temperature, max_tokens, reasoning_effort,
+            user_id=user_id,
         ):
             yield chunk
         # Success: record it
@@ -228,6 +231,7 @@ async def stream_response_events(  # noqa: PLR0913
     ollama_details: dict | None = None,
     tool_prompt: str | None = None,
     reply_media: str | None = None,
+    user_id: str | None = None,
 ) -> AsyncGenerator[Any]:
     """Stream canonical Sangam response events from providers.
 
@@ -262,6 +266,7 @@ async def stream_response_events(  # noqa: PLR0913
         async for event in providers.stream_response_events(
             model_id, messages, db, temperature, max_tokens, reasoning_effort,
             message_id, request_id,
+            user_id=user_id,
             **({"sampling": sampling} if sampling else {}),
             **({"allow_tools": False} if not allow_tools else {}),
             **({"tool_names": tool_names} if tool_names is not None else {}),

@@ -14,6 +14,7 @@ from ..config import settings
 from ..response_events import FinishReason, ModelCapabilities, UsageInfo, normalize_finish_reason
 from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk
 from .inaccessible import is_inaccessible
+from .resilience import provider_stream_connect_timeout, provider_stream_timeout
 
 # Global process tracking
 _ollama_process: subprocess.Popen | None = None
@@ -233,7 +234,10 @@ class OllamaProvider(BaseProvider):
             payload["tools"] = kwargs["tools"]
 
         # Connection timeout: 5s, Total timeout: 90s (longer for streaming)
-        timeout = httpx.Timeout(90.0, connect=5.0)
+        timeout = httpx.Timeout(
+            provider_stream_timeout("ollama"),
+            connect=provider_stream_connect_timeout("ollama"),
+        )
         yielded_content = False
         saw_terminal = False
         saw_tool_calls = False

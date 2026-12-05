@@ -84,6 +84,12 @@ class SecurityRun(Base):
     image_used: Mapped[str] = mapped_column(String(255), default="")
     browser_automation_approved: Mapped[bool] = mapped_column(default=False)
     browser_security_approved: Mapped[bool] = mapped_column(default=False)
+    # SG-0655 (D-BR-6): True once a browser invocation on this run was
+    # cancelled (stop after the current action, partial results kept).
+    # The run itself is never "cancelled" (status is unchanged); this
+    # column makes the invocation state queryable from the run record
+    # without scanning the audit rows.
+    browser_cancelled: Mapped[bool] = mapped_column(default=False)
     result_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -143,25 +149,66 @@ def extract_host(target: str) -> str:
     return host
 
 
+def _effective_port(parsed) -> int | None:
+    """Effective port of a parsed URL: the explicit port, else the
+    scheme default (443 https / 80 http), else None. An invalid
+    (out-of-range / non-numeric) explicit port returns -1, which
+    matches no pattern."""
+    try:
+        if parsed.port is not None:
+            return parsed.port
+    except ValueError:
+        return -1
+    scheme = (parsed.scheme or "").lower()
+    if scheme == "https":
+        return 443
+    if scheme == "http":
+        return 80
+    return None
+
+
 def check_scope(target: str, allowlist: list[str]) -> bool:
-    """True iff target's host matches an allowlist pattern.
+    """True iff target's host (and port) matches an allowlist pattern.
 
     Patterns are exact hosts (``example.com``) or wildcards
-    (``*.example.com`` — matches subdomains only, not the apex).
-    An empty allowlist denies everything: no proof, no run.
+    (``*.example.com`` — matches subdomains only, not the apex), each
+    optionally pinning a port (``example.com:8443``,
+    ``*.example.com:8443``). SG-0652 (D-BR-7): a bare host pattern
+    matches only the scheme's default port (443 for https, 80 for
+    http); a pinned pattern matches only its port. An empty allowlist
+    denies everything: no proof, no run.
     """
-    host = extract_host(target)
+    from urllib.parse import urlparse
+
+    raw = (target or "").strip()
+    if not raw:
+        return False
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").lower()
     if not host:
         return False
+    port = _effective_port(parsed)
+    scheme = (parsed.scheme or "").lower()
+    default_port = 443 if scheme == "https" else 80 if scheme == "http" else None
     for pattern in allowlist:
         pat = (pattern or "").strip().lower()
         if not pat:
             continue
-        if pat.startswith("*."):
-            suffix = pat[1:]  # ".example.com"
-            if host.endswith(suffix) and host != pat[2:]:
+        if ":" in pat and pat.rpartition(":")[2].isdigit():
+            host_pat, _, port_s = pat.rpartition(":")
+            if port != int(port_s):
+                continue
+        else:
+            # Bare pattern: only the scheme's default port is in scope.
+            host_pat = pat
+            if port is None or port == -1 or default_port is None \
+                    or port != default_port:
+                continue
+        if host_pat.startswith("*."):
+            suffix = host_pat[1:]  # ".example.com"
+            if host.endswith(suffix) and host != host_pat[2:]:
                 return True
-        elif host == pat:
+        elif host == host_pat:
             return True
     return False
 
@@ -352,10 +399,11 @@ def validate_download_url(url: str, allowlist: list[str]) -> str:
     Raises ValueError on the first failure: scheme must be http/https,
     no username/password in the URL, non-empty host, and the host must
     match the allowlist via check_scope. check_scope alone cannot see
-    the scheme (ftp:// on an allowlisted host would pass it) or the
-    port, so the scheme rule here is what blocks ftp:// and friends;
-    ports are invisible to check_scope — recorded as a gap, not fixed
-    here. Returns the URL unchanged on success.
+    the scheme (ftp:// on an allowlisted host would pass it), so the
+    scheme rule here is what blocks ftp:// and friends. Ports ARE
+    visible to check_scope (SG-0652, D-BR-7): a bare host pattern
+    admits only the scheme default port, a pinned ``host:port``
+    pattern only its port. Returns the URL unchanged on success.
     """
     raw = (url or "").strip()
     parsed = urlparse(raw)

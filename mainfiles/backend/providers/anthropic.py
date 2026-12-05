@@ -13,6 +13,11 @@ from backend.response_events import FinishReason, ModelCapabilities, normalize_f
 from backend.tools.charts import CHART_MIMES
 
 from .base import BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
+from .resilience import (
+    CATALOG_FETCH_TIMEOUT_SECONDS,
+    provider_stream_connect_timeout,
+    provider_stream_timeout,
+)
 
 
 _FIXED_SAMPLING_MODELS = frozenset({
@@ -259,7 +264,7 @@ class AnthropicProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 # Anthropic uses a different endpoint format
                 url = "https://api.anthropic.com/v1/models"
@@ -345,7 +350,13 @@ class AnthropicProvider(BaseProvider):
                 "anthropic-version": "2026-10-21", "Accept": "text/event-stream",
             }
             base_url = (self.config.api_base or "https://api.anthropic.com/v1").rstrip("/")
-            async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client, client.stream(
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(
+                    provider_stream_timeout("anthropic"),
+                    connect=provider_stream_connect_timeout("anthropic"),
+                ),
+                follow_redirects=False,
+            ) as client, client.stream(
                 "POST", f"{base_url}/messages", json=payload, headers=headers,
             ) as response:
                 if not response.is_success:
@@ -361,7 +372,7 @@ class AnthropicProvider(BaseProvider):
             "model": litellm_id,
             "messages": messages,
             "stream": True,
-            "timeout": 60,
+            "timeout": provider_stream_timeout("anthropic"),
         }
         if temperature is not None and not anthropic_prefers_default_sampling(litellm_id):
             completion_kwargs["temperature"] = temperature
@@ -382,7 +393,7 @@ class AnthropicProvider(BaseProvider):
             if include_metadata:
                 yield normalized
                 continue
-            if normalized.reasoning:
-                yield normalized.reasoning
+            # SG-0239/SG-0498: raw reasoning is NEVER yielded as plain text —
+            # see litellm_fallback.py for the same rule and its rationale.
             if normalized.text:
                 yield normalized.text

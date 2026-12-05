@@ -93,6 +93,7 @@ async def summarize_chat(chat_id: str, model_id: str, db: AsyncSession, *, user_
             db=db,
             temperature=0.3,
             max_tokens=200,
+            user_id=user_id or None,
         ):
             if isinstance(chunk, str):
                 summary_text += chunk

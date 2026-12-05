@@ -6,6 +6,7 @@ from typing import Any
 import litellm
 
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
+from .resilience import provider_stream_timeout
 
 
 class LiteLLMProvider(BaseProvider):
@@ -34,7 +35,7 @@ class LiteLLMProvider(BaseProvider):
             "model": litellm_id,
             "messages": messages,
             "stream": True,
-            "timeout": 60,
+            "timeout": provider_stream_timeout(self.config.provider_id),
         }
         if temperature is not None:
             completion_kwargs["temperature"] = temperature
@@ -56,7 +57,10 @@ class LiteLLMProvider(BaseProvider):
             if include_metadata:
                 yield normalized
                 continue
-            if normalized.reasoning:
-                yield normalized.reasoning
+            # SG-0239/SG-0498: raw reasoning is NEVER yielded as plain text
+            # to legacy string-stream callers (Compare, Learn, Teams,
+            # skills, memory extraction) — it would mix indistinguishably
+            # into their answers. Reasoning surfaces only as separate
+            # reasoning events via stream_response_events (metadata mode).
             if normalized.text:
                 yield normalized.text
