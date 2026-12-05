@@ -5861,16 +5861,17 @@
   "feature_id": "SG-0316",
   "feature_name": "File summarization.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Files can be extracted and used as Chat context. Dedicated extraction schemas and comparison flows remain open.",
+  "decision": "Dedicated extractive summarization (D-DOC-1): TF-scored sentences, short/medium/long + bullets, every sentence verbatim from the source; POST /api/documents/summarize over an owned file or inline text. Provider-free and deterministic, so no live-provider acceptance is needed; summary quality is fixture-verified only.",
   "acceptance": "File summarization.",
   "tests": [
-   "Evidence in test_document.py."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -5878,16 +5879,17 @@
   "feature_id": "SG-0317",
   "feature_name": "Information extraction.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "The document layer extracts text from supported formats. General structured information extraction remains open.",
+  "decision": "Schema-driven structured extraction plus a deterministic entity scan (D-DOC-1): dates, emails, money, percentages found in fixtures; POST /api/documents/extract-structured returns validated field values with evidence excerpts, absent fields null. Provider-free; no live-provider acceptance needed.",
   "acceptance": "Information extraction.",
   "tests": [
-   "Fixture tests format-specific extraction and preview truncation."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -5895,16 +5897,17 @@
   "feature_id": "SG-0318",
   "feature_name": "Document comparison.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Files can be extracted and used as Chat context. Dedicated extraction schemas and comparison flows remain open.",
+  "decision": "Dedicated document comparison (D-DOC-1): difflib similarity, common/only-in-A/only-in-B sentences and per-section overlap on fixtures with known overlap; POST /api/documents/compare over owned files. Provider-free; no live-provider acceptance needed.",
   "acceptance": "Document comparison.",
   "tests": [
-   "Evidence in test_document.py."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -5929,16 +5932,17 @@
   "feature_id": "SG-0320",
   "feature_name": "Cross-file analysis.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Chat can attach multiple files and select their relevant chunks. Multi-file answer quality remains unverified.",
+  "decision": "Cross-file synthesis (D-DOC-1): deterministic keyword retrieval per file, answers assembled with per-file citations; fixture questions requiring facts from two files cite both files, single-file questions cite that file; POST /api/documents/synthesize. Provider-free; answer quality is fixture-verified only, no live-model acceptance.",
   "acceptance": "Cross-file analysis.",
   "tests": [
-   "Document fixture verifies the indexing and retrieval pipeline."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -5946,16 +5950,17 @@
   "feature_id": "SG-0321",
   "feature_name": "Structured data extraction.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Files can be extracted and used as Chat context. Dedicated extraction schemas and comparison flows remain open.",
+  "decision": "Schema-driven structured extraction to validated JSON (D-DOC-1): caller schema (text/number/date/email/money/percent) applied to fixture text across formats; invalid schemas rejected with 422. Provider-free; no live-provider acceptance needed.",
   "acceptance": "Structured data extraction.",
   "tests": [
-   "Evidence in test_document.py."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -5980,16 +5985,17 @@
   "feature_id": "SG-0323",
   "feature_name": "Document-based report generation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Files can be extracted and used as Chat context. Dedicated extraction schemas and comparison flows remain open.",
+  "decision": "Dedicated document-based report generation (D-DOC-1): build_report assembles title, executive summary, per-document sourced sections, key-facts table and a comparison for 2+ documents; POST /api/documents/report. Provider-free; no live-provider acceptance needed.",
   "acceptance": "Document-based report generation.",
   "tests": [
-   "Evidence in test_document.py."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -5997,16 +6003,17 @@
   "feature_id": "SG-0324",
   "feature_name": "References to relevant document sections.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_deep_evidence.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Retrieved file chunks retain source metadata, and the Inspector can display provenance. Exact page and section reference quality remains open.",
+  "decision": "Section/page references (D-DOC-2): segmentation returns PDF page numbers (per-page PdfReader) and DOCX/plain-text section titles; chunks carry {page, section} and citations read 'filename · p.N · §Section'; GET /api/documents/{id}/segments. Semantic page-reference quality beyond the text layer is out of scope.",
   "acceptance": "References to relevant document sections.",
   "tests": [
-   "API checks persisted citation evidence."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -6014,16 +6021,17 @@
   "feature_id": "SG-0325",
   "feature_name": "File-context retention across follow-up messages.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_document_artifact_capability.py",
    "tests/test_clarification.py"
   ],
   "dependencies": [],
-  "decision": "Standard Chat reuses saved images and documents only within the source conversation and eligible provider. Files without saved provider provenance require a new attachment.",
+  "decision": "Follow-up file retention is now provider-independent within one conversation (D-DOC-3): the old provider-prefix gate on the chat-stream fallback was removed; reuse is bounded to the 10 most recent user messages' attachments, owner-scoped and RAG-visible only, recorded through provenance so the Inspector shows it. A fresh attachment still takes precedence. Proven by two stream tests (same-provider, cross-provider, and different-conversation scopes).",
   "acceptance": "File-context retention across follow-up messages.",
   "tests": [
-   "Evidence in test_clarification.py. Partial local coverage."
+   "Stream tests test_follow_up_reuses_attached_file_across_providers (new) and test_document_followup_reuses_across_providers_same_conversation (updated to the re-decided rule) in tests/test_document_artifact_capability.py / tests/test_clarification.py."
   ],
   "commits": []
  },
@@ -6065,16 +6073,17 @@
   "feature_id": "SG-0328",
   "feature_name": "Support for large-document processing.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/document.py",
-   "tests/test_document.py"
+   "mainfiles/backend/document_capability.py",
+   "mainfiles/backend/api_routes/document_capability_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Upload and OCR limits bound work. Acceptance for very large documents remains open.",
+  "decision": "Large-document processing (D-DOC-4): extraction/summarization accept up to 2,000,000 characters processed in 200,000-character chunks; a ~1.2 MB fixture is summarized end-to-end; over-limit input is refused with 422 + a bounded preview instead of silent truncation. OCR caps (50 MB / 10 pages) unchanged.",
   "acceptance": "Support for large-document processing.",
   "tests": [
-   "Evidence in test_document.py. Partial local coverage."
+   "23 tests in tests/test_document_artifact_capability.py (engine + API + SG-0325 follow-up stream test, fixture data only)."
   ],
   "commits": []
  },
@@ -6186,16 +6195,21 @@
   "feature_id": "SG-0335",
   "feature_name": "React component artifacts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/frontend/js/shared/react_artifact.js",
+   "mainfiles/backend/artifact_capability.py",
+   "mainfiles/backend/api_routes/artifacts_routes.py",
    "mainfiles/frontend/js/features/create/hub.js",
+   "mainfiles/frontend/js/features/runs/runs.js",
+   "tests/test_document_artifact_capability.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Documents supports source and preview for supported formats. React execution and a dedicated data analysis output pipeline remain open.",
+  "decision": "React component artifacts execute in the existing sandboxed iframe (sandbox=allow-scripts, no allow-same-origin) through a dependency-free bundled mini-React runtime (D-DOC-5): one App functional component, JSX, useState, onClick, map, conditionals, className/style; no imports, fetch, effects or CDN; backend validation rejects banned constructs with 422. New artifact type 'react' in the Create hub, Runs preview and Chat. Full React (other hooks, effects, libraries) is out of scope.",
   "acceptance": "React component artifacts.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "23 tests in tests/test_document_artifact_capability.py (React validation + regenerate per type); browser check verify_document_artifact_capability in tests/e2e/verify_workspace_tabs.py (sandboxed counter renders and responds to clicks, lists render, invalid source shows an error)."
   ],
   "commits": []
  },
@@ -6203,16 +6217,18 @@
   "feature_id": "SG-0336",
   "feature_name": "Interactive application generation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/create/hub.js",
+   "mainfiles/frontend/js/shared/react_artifact.js",
+   "mainfiles/backend/artifact_capability.py",
+   "tests/test_document_artifact_capability.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Documents supports source and preview for supported formats. React execution and a dedicated data analysis output pipeline remain open.",
+  "decision": "Interactive application generation (D-DOC-5): a generated interactive app (counter with useState + onClick) renders and responds to a click in the browser check, through the same sandboxed mini-React runtime as SG-0335. No external runtime or CDN; full React (other hooks, effects, libraries) is out of scope.",
   "acceptance": "Interactive application generation.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "Browser check verify_document_artifact_capability in tests/e2e/verify_workspace_tabs.py (counter 0 -> 1 on click) + React validation tests in tests/test_document_artifact_capability.py."
   ],
   "commits": []
  },
@@ -6237,16 +6253,18 @@
   "feature_id": "SG-0338",
   "feature_name": "Data visualization.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/shared/markdown.js",
+   "mainfiles/backend/api_routes/artifacts_routes.py",
+   "mainfiles/backend/artifact_capability.py",
+   "tests/test_document_artifact_capability.py",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Diagram graphics render. A broader structured visualization pipeline remains open.",
+  "decision": "Structured visualization pipeline (D-DOC-6): rows/CSV in -> the existing recommend_chart (bar/line only; scatter is never recommended because the renderer cannot render it) -> chart artifact via POST /api/artifacts/from-data; the chart renders through the existing renderDataChart, proven by the browser check. Invalid rows rejected with 422.",
   "acceptance": "Data visualization.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py. Partial local coverage."
+   "API tests in tests/test_document_artifact_capability.py (from-data creates a chart artifact; scatter/invalid rows 422) + browser check verify_document_artifact_capability (structured rows render as a chart)."
   ],
   "commits": []
  },
@@ -6271,16 +6289,17 @@
   "feature_id": "SG-0340",
   "feature_name": "Data analysis outputs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/create/hub.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "mainfiles/backend/api_routes/data_analysis_routes.py",
+   "mainfiles/backend/api_routes/artifacts_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Documents supports source and preview for supported formats. React execution and a dedicated data analysis output pipeline remain open.",
+  "decision": "Data-analysis output pipeline (D-DOC-6): POST /api/data-analysis/runs/{run_id}/artifact turns a completed run's output into an artifact — a chart artifact from the run's recommended chart, or a doc artifact with the run report when there is no chart; 409 while unfinished, 404 for another account. Proven on a completed fixture run (line chart, 3 rows).",
   "acceptance": "Data analysis outputs.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "API test in tests/test_document_artifact_capability.py (completed fixture run -> chart artifact; other account 404)."
   ],
   "commits": []
  },
@@ -6356,16 +6375,17 @@
   "feature_id": "SG-0345",
   "feature_name": "Artifact update and regeneration.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/create/hub.js",
-   "tests/test_phase1_runs_artifacts.py"
+   "mainfiles/backend/artifact_capability.py",
+   "mainfiles/backend/api_routes/artifacts_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Artifacts can be updated with version guards. Regeneration across artifact types remains open.",
+  "decision": "Artifact update and regeneration across all 7 types (D-DOC-7): POST /api/artifacts/{id}/regenerate deterministically re-derives content — from caller-supplied source when given, otherwise re-validates and canonically re-serializes the current content — creating a new version for doc, diagram, chart, code, html, design and react, with a 409 guard on stale expected_version and 404 for another account. Model-driven regeneration (re-prompting a provider) stays out, blocked on live provider acceptance.",
   "acceptance": "Artifact update and regeneration.",
   "tests": [
-   "Evidence in test_phase1_runs_artifacts.py. Partial local coverage."
+   "API tests in tests/test_document_artifact_capability.py (regeneration creates version 2 with valid content for every type; stale expected_version 409; other account 404; banned React rejected)."
   ],
   "commits": []
  },
@@ -6889,20 +6909,17 @@
   "feature_id": "SG-0376",
   "feature_name": "Open generated artifacts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/runs/runs.js",
-   "mainfiles/frontend/js/features/chat/message_view.js",
-   "mainfiles/backend/providers/__init__.py",
-   "mainfiles/backend/api_routes/chat_media.py",
-   "tests/e2e/verify_app_smoke.py"
+   "mainfiles/backend/api_routes/artifacts_routes.py",
+   "mainfiles/backend/api_routes/chats_routes.py",
+   "tests/test_document_artifact_capability.py"
   ],
   "dependencies": [],
-  "decision": "Activity and Chat open saved artifacts in Documents. Chat supports generated charts, source artifacts and attachment tabs for eligible OpenRouter image and OpenAI WAV replies. Images from the shared Chat tool reopen through saved replies and branches. External binary artifacts remain open.",
+  "decision": "Open generated artifacts, including external binaries (D-DOC-8): POST /api/artifacts/import-external fetches an external binary with an SSRF guard (http(s) only, non-public addresses refused after DNS resolution), <= 5 MB, content-type allowlist (png/jpeg/webp/gif/wav/mp3/pdf); bytes are stored as an owner-scoped UploadedFile and opened in Documents, never inlined into artifact text and never executed as code. Generated React artifacts also open in Documents. The single-owner-legacy residual is untouched: the imported file is owned by the importing account.",
   "acceptance": "Open generated artifacts.",
   "tests": [
-   "Chromium verifies a generated line chart can be saved, reopened after reload and viewed at its original revision. The API preserves the chart type and stores generated HTML as source.",
-   "2026-11-27: The scoped attachment API verifies generated PNG and WAV fixtures, branch access and cleanup. Windows and Ubuntu Chromium open and download the original image bytes from a typed provider fixture."
+   "API tests in tests/test_document_artifact_capability.py (mocked-fetch import as an owner-scoped file openable in Documents; loopback/private/non-http URLs rejected with 422; other account cannot preview)."
   ],
   "commits": []
  },
