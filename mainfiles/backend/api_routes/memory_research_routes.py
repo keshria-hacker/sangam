@@ -89,6 +89,7 @@ from ..research import pack as pack_mod
 from ..research.deep_research import (
     UncitedClaimError,
     ResearchJob,
+    assess_claim_support,
     report_to_slides,
     research_job_out,
     run_job,
@@ -368,7 +369,10 @@ async def get_research_job(job_id: str,
 
 async def _default_search(query: str, *, provider: websearch.WebSearchProvider) -> list[dict]:
     results = await websearch.web_search(query, max_results=5, provider=provider)
-    return [{"title": r.title, "url": r.url, "snippet": r.snippet or ""}
+    # SG-0300 (D-RV-2): propagate the publication date so the curator's
+    # recency bonus sees real dates end-to-end instead of only fixtures.
+    return [{"title": r.title, "url": r.url, "snippet": r.snippet or "",
+             "published_at": r.published_at}
             for r in results]
 
 
@@ -429,7 +433,11 @@ async def report_research_job(job_id: str, payload: ReportIn,
     await db.commit()
     await db.refresh(job)
     return {"job_id": job.id, "report": report,
-            "citations": json.loads(job.citations_json or "[]")}
+            "citations": json.loads(job.citations_json or "[]"),
+            # SG-0302 (D-RV-4): semantic support per claim, so the
+            # caller can review unsupported citations without parsing
+            # the report's Evidence status section.
+            "claim_support": assess_claim_support(payload.claims, learnings)}
 
 
 @router.get("/research/jobs/{job_id}/source-graph")

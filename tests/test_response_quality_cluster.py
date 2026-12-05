@@ -678,11 +678,23 @@ def test_sg0503_report_marks_thin_evidence_provisional():
 
 
 def test_sg0503_sufficient_uncontested_report_has_no_evidence_status():
-    learnings = [_learning("src-1", 30), _learning("src-2", 30)]
+    # SG-0302 (D-RV-4): the claim must share content with its cited
+    # source — the old fixture ("It launched in 2020" over filler
+    # "evidence evidence ..." text) shares no words at all, so the
+    # semantic support check now rightly flags it. The test's intent
+    # is sufficient + uncontested + supported => no Evidence status,
+    # so the fixture now uses real text the claim draws from.
+    learnings = [
+        {"source_id": "src-1",
+         "text": "The launch evidence confirms the product launched in 2020 after years of development work and public testing across several regions worldwide."},
+        {"source_id": "src-2",
+         "text": "Independent reviewers describe the 2020 launch as the culmination of development work that began years earlier with extensive public testing."},
+    ]
     report = write_report(
         "When did it launch?",
         learnings,
-        [{"text": "It launched in 2020", "citations": ["src-1"]}],
+        [{"text": "The launch evidence confirms the product launched in 2020.",
+          "citations": ["src-1"]}],
     )
     assert "## Evidence status" not in report
 

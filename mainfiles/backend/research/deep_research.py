@@ -50,12 +50,22 @@ State machine (mirrored into the Runs centre on completion):
   ``assess_evidence`` calls evidence insufficient below 2 sources
   or 40 words. ``write_report`` adds an "Evidence status" section
   listing conflicts and the thin-evidence notice automatically.
+  SG-0301: the depth loop is sufficiency-gated — a depth level is
+  spent only while ``assess_evidence`` says insufficient, and the
+  per-round assessments are recorded on the job (``evidence_json``).
+  SG-0302: ``assess_claim_support`` checks each claim semantically
+  (a cited source must share a content word with the claim); an
+  unsupported claim is flagged in "Evidence status", never dropped.
 - Compression: learnings are trimmed to a word budget, lowest
   curator score first, without dropping citation ids.
 - Report writer ("no evidence, no claim" — the research analogue of
   the no-evidence-no-claim rule's "no exploit, no report"): every claim must cite a
   retrieved source id; an uncited claim raises UncitedClaimError
   and the route answers 422. The writer never invents citations.
+  SG-0300: sources carry ``published_at`` when the search provider
+  supplies one (Tavily ``published_date``, Brave ``page_age``;
+  DuckDuckGo supplies none), so the curator's recency bonus sees
+  real dates end-to-end.
 
 ``search_fn`` / ``fetch_fn`` / ``followup_fn`` are injectable so
 tests run with fakes and no network. The route defaults wire them
@@ -116,6 +126,10 @@ class ResearchJob(Base):
     learnings_json: Mapped[str] = mapped_column(Text, default="[]")
     report_md: Mapped[str | None] = mapped_column(Text, nullable=True)
     citations_json: Mapped[str] = mapped_column(Text, default="[]")
+    # SG-0301 (D-RV-3): one {level, sufficient, sources, words, reason}
+    # entry per round searched, so the sufficiency-gated depth loop is
+    # inspectable after the run instead of only acted on.
+    evidence_json: Mapped[str] = mapped_column(Text, default="[]")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -133,6 +147,7 @@ def research_job_out(row: ResearchJob) -> dict:
         "learnings": json.loads(row.learnings_json or "[]"),
         "report": row.report_md,
         "citations": json.loads(row.citations_json or "[]"),
+        "evidence": json.loads(row.evidence_json or "[]"),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -640,6 +655,68 @@ def measure_copy(paragraphs: list[dict], learnings: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------ report writer
 
+# SG-0302 (D-RV-4): semantic claim support. The uncited-claim 422
+# checks structure only (an id is present); this checks meaning —
+# a cited source supports a claim only when the claim text shares
+# at least TWO content words (lowercase alphabetic, >= 5 letters —
+# the same word shape as check_citation_accuracy, SG-0500) with
+# that source's text. The threshold is two, not one (D-RV-4
+# amendment, recorded during verification): one shared word is too
+# weak — the test fixture caught a pasta recipe "supporting" a Mars
+# claim through the single word "water". Citation ids unknown to
+# the learnings count as unsupported: a claim citing [src-1, src-99]
+# passes the 422 because src-1 is known, but src-99 is still flagged.
+
+_CONTENT_WORD = re.compile(r"[a-z]{5,}")
+
+
+def _claim_content_words(text: str) -> set[str]:
+    return set(_CONTENT_WORD.findall((text or "").lower()))
+
+
+def assess_claim_support(claims: list[dict], learnings: list[dict]) -> list[dict]:
+    """Per claim: {"text", "citations", "supported",
+    "unsupported_citations", "reason"}.
+
+    ``supported`` is True only when every cited id is known AND
+    shares at least two content words with the claim (see the
+    D-RV-4 amendment above — one shared word is too weak). An
+    unsupported claim is a review flag, not an error — see
+    write_report, which lists it in "Evidence status" while still
+    rendering the claim."""
+    by_id = {item.get("source_id"): item for item in (learnings or [])}
+    assessments: list[dict] = []
+    for claim in claims or []:
+        text = claim.get("text", "") or ""
+        citations = list(claim.get("citations") or [])
+        claim_words = _claim_content_words(text)
+        unsupported: list[str] = []
+        for cite_id in citations:
+            source = by_id.get(cite_id)
+            if source is None:
+                unsupported.append(cite_id)
+                continue
+            if len(claim_words & _claim_content_words(source.get("text") or "")) < 2:
+                unsupported.append(cite_id)
+        if not citations:
+            reason = "Claim cites no source."
+        elif unsupported:
+            reason = (
+                "Citation(s) " + ", ".join(f"[{c}]" for c in unsupported)
+                + " share no content with this claim."
+            )
+        else:
+            reason = "Every citation shares content with this claim."
+        assessments.append({
+            "text": text,
+            "citations": citations,
+            "supported": not unsupported and bool(citations),
+            "unsupported_citations": unsupported,
+            "reason": reason,
+        })
+    return assessments
+
+
 def write_report(question: str, learnings: list[dict], claims: list[dict]) -> str:
     """Cited report. Every claim MUST cite at least one source id
     present in ``learnings``; otherwise UncitedClaimError. The report
@@ -687,7 +764,12 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
     # such section.
     conflicts = detect_conflicts(learnings)
     assessment = assess_evidence(learnings)
-    if conflicts or not assessment["sufficient"]:
+    # SG-0302 (D-RV-4): semantic claim support — a claim whose
+    # citation shares no content with it is flagged here for review,
+    # never silently dropped (the claim still renders in Findings).
+    claim_support = assess_claim_support(claims, learnings)
+    unsupported = [c for c in claim_support if not c["supported"]]
+    if conflicts or not assessment["sufficient"] or unsupported:
         lines.append("## Evidence status")
         lines.append("")
         for conflict in conflicts:
@@ -701,6 +783,12 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
             lines.append(
                 f"- Evidence is thin: {assessment['reason']} "
                 "Treat these findings as provisional."
+            )
+        for claim in unsupported:
+            lines.append(
+                f"- Claim not supported by its citation: "
+                f"\"{(claim['text'] or '')[:80]}\" — {claim['reason']} "
+                "Review before relying on it."
             )
         lines.append("")
     lines.append("## Sources")
@@ -826,6 +914,10 @@ async def run_job(
                 sources.append({
                     "source_id": source_id, "title": result.get("title", ""),
                     "url": url, "snippet": result.get("snippet", ""),
+                    # SG-0300 (D-RV-2): the publication date rides with
+                    # the source so curate_sources can rank fresh above
+                    # stale; absent when the provider supplies none.
+                    "published_at": result.get("published_at"),
                     "text": text[:8000],
                 })
 
@@ -834,9 +926,29 @@ async def run_job(
         learnings = [{
             "source_id": s["source_id"], "title": s["title"], "url": s["url"],
             "text": (s["text"] or s["snippet"] or "")[:2000],
+            "published_at": s.get("published_at"),
             "curator_score": curator_score(s, query=job.question),
         } for s in sources]
-        for level in range(max(0, job.depth - 1)):
+        # SG-0301 (D-RV-3): sufficiency-gated depth. A depth level is
+        # spent only while the evidence so far is insufficient — the
+        # loop stops as soon as the retrieved evidence can answer the
+        # question, instead of always spending every level. The
+        # per-round assessments are recorded on the job (evidence_json)
+        # so the decision is inspectable after the run. Thin evidence
+        # after depth is exhausted is not a job failure: the job still
+        # completes and the report labels the findings provisional
+        # (the "Evidence status" notice in write_report).
+        evidence_log: list[dict] = []
+
+        def _assess(level: int) -> dict:
+            assessment = assess_evidence(learnings)
+            evidence_log.append({"level": level, **assessment})
+            return assessment
+
+        assessment = _assess(0)
+        for level in range(1, max(1, job.depth)):
+            if assessment["sufficient"]:
+                break
             followups = (followup_fn(job.question, learnings)
                          if followup_fn else default_followups(job.question, learnings))
             if not followups:
@@ -849,13 +961,18 @@ async def run_job(
             learnings = [{
                 "source_id": s["source_id"], "title": s["title"], "url": s["url"],
                 "text": (s["text"] or s["snippet"] or "")[:2000],
+                "published_at": s.get("published_at"),
                 "curator_score": curator_score(s, query=job.question),
             } for s in sources]
+            assessment = _assess(level)
         ranked = curate_sources(sources, query=job.question)
-        await _set("curating", queries_json=json.dumps(queries), sources_json=json.dumps(ranked))
+        await _set("curating", queries_json=json.dumps(queries),
+                   sources_json=json.dumps(ranked),
+                   evidence_json=json.dumps(evidence_log))
         learnings = [{
             "source_id": s["source_id"], "title": s["title"], "url": s["url"],
             "text": (s["text"] or s["snippet"] or "")[:2000],
+            "published_at": s.get("published_at"),
             "curator_score": s.get("curator_score", 0.0),
             "relevance_score": s.get("relevance_score", 0.0),
             "credibility_level": s.get("credibility_level", "standard"),

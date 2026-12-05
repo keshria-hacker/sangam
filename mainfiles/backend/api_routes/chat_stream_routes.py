@@ -43,6 +43,7 @@ from ..response_events import (
 from ..response_intelligence import analyze_request, build_system_prompt_additions
 from ..response_intelligence import config as ri_config
 from ..response_intelligence.current_info import decide_auto_search
+from ..response_intelligence.output_eval import check_reply_url_grounding
 from ..response_intelligence.reference_resolution import expand_followup_reference
 from ..response_intelligence.refusal import (
     classify_completed_reply,
@@ -1045,6 +1046,9 @@ async def chat_stream(  # noqa: PLR0912
         async with AsyncSessionLocal() as stream_db:
             collected = ""
             committed = False
+            # SG-0303 (D-RV-5): citation-grounding verdict for this turn
+            # (None when the turn used no web search, so no check ran).
+            citation_grounding: dict | None = None
             # Wave-2 evidence collectors (see module helpers above).
             stream_tool_calls: dict[str, dict] = {}
             tool_images: dict[str, dict] = {}
@@ -1091,6 +1095,12 @@ async def chat_stream(  # noqa: PLR0912
                     "web_search_auto": web_search_auto,
                     "allow_tools": allow_tools,
                     **({"refusal": refusal_kind} if refusal_kind else {}),
+                    # SG-0303 (D-RV-5): citation grounding for ordinary
+                    # replies — present only when the turn used web
+                    # search, so the check ran. A failed check is a
+                    # flag in the stored record, never a rewrite.
+                    **({"citation_grounding": citation_grounding}
+                       if citation_grounding is not None else {}),
                     # SG-0246 (D-CODE-2): a length-finished reply WITH
                     # text is partial, not a refusal — flag it so the
                     # Inspector and history can tell it from a normal
@@ -1438,6 +1448,24 @@ async def chat_stream(  # noqa: PLR0912
                     if not collected.strip():
                         raise ValueError("The provider returned no continuation text.")
                     collected = f"{payload.resume_prefix}\n\n{collected}"
+                # SG-0303 (D-RV-5): citation grounding for ordinary
+                # provider replies. The prompt asks the provider to
+                # cite the retrieved URLs; a reply citing any other
+                # URL is flagged here (stored in generation_details
+                # and yielded as an event below) — never rewritten or
+                # blocked. Runs only when this turn retrieved web
+                # results; a turn with no web search has nothing to
+                # ground against, so no check runs. The checker is
+                # pure and cannot raise on fixture text, but the
+                # guard keeps a checker bug from ever breaking a
+                # completed stream.
+                if provider_completed and web_results:
+                    try:
+                        citation_grounding = check_reply_url_grounding(
+                            collected, [r.url for r in web_results])
+                    except Exception:  # noqa: BLE001 — never break persistence
+                        logger.warning("Citation-grounding check failed")
+                        citation_grounding = None
                 await advance_chat_history(stream_db, chat.id, previous_revision, payload.model, user_id=current_user.id)
                 if user_message_id:
                     stream_db.add(Message(id=user_message_id, chat_id=chat.id, role="user",
@@ -1598,6 +1626,10 @@ async def chat_stream(  # noqa: PLR0912
                     yield sse_event(user_message_id, event="user_message_id")
                 yield sse_event(json.dumps(history_revision), event="chat_history_revision")
                 yield sse_event(json.dumps(generation), event="generation_details")
+                # SG-0303 (D-RV-5): live signal for a failed grounding
+                # check, alongside the stored generation_details flag.
+                if citation_grounding is not None and not citation_grounding.get("passed", True):
+                    yield sse_event(json.dumps(citation_grounding), event="citation_grounding")
                 if saved_media:
                     yield sse_event(json.dumps({"media": saved_media, "summary": media_summary}), event="saved_media")
                 yield sse_event("[DONE]")

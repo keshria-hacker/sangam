@@ -2730,6 +2730,63 @@ def verify_research_report_keyboard_scroll(page, url):
         page.unroute('**/api/research/search-provider', route_setup)
 
 
+def verify_citation_grounding_inspector(page, url):
+    # D-RV-6 (SG-0303): the Inspector discloses a failed citation-
+    # grounding check and stays silent when the check passed. Fixture
+    # messages via inspectMessage, mirroring
+    # verify_inspector_citation_excerpts — the generation_details the
+    # route stores (and streams) carry the flag; the panel renders it
+    # from m.generation.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {initInspector, inspectMessage} = await import('/js/features/inspector/inspector.js');
+            initInspector();
+            const origin = document.createElement('button');
+            origin.textContent = 'Inspect message';
+            document.body.append(origin);
+            window.__rvOrigin = origin;
+            window.__rvInspect = inspectMessage;
+        }''')
+        panel = page.get_by_role('complementary', name='Inspector')
+        # Failed grounding: the row names the unretrieved URL.
+        page.evaluate('''() => {
+            window.__rvInspect({
+              role: 'assistant', content: 'See the invented source.', model: 'mock::first',
+              generation: {web_search: true, citation_grounding: {passed: false,
+                note: 'Reply cites URLs this turn did not retrieve: https://invented.example/claim.',
+                unknown_urls: ['https://invented.example/claim']}},
+            }, {origin: window.__rvOrigin, subscribeMessages: () => () => {}, chatId: null});
+        }''')
+        expect(panel).to_be_visible()
+        expect(panel.get_by_text('Citations ungrounded', exact=True)).to_be_visible()
+        expect(panel).to_contain_text('https://invented.example/claim')
+        print('PASS: Inspector flags a reply whose citations are ungrounded')
+        # Passed grounding: no row — ordinary replies stay quiet.
+        page.evaluate('''() => {
+            window.__rvInspect({
+              role: 'assistant', content: 'See the retrieved source.', model: 'mock::first',
+              generation: {web_search: true, citation_grounding: {passed: true,
+                note: 'Every cited URL is one this turn retrieved.', unknown_urls: []}},
+            }, {origin: window.__rvOrigin, subscribeMessages: () => () => {}, chatId: null});
+        }''')
+        expect(panel.get_by_text('Citations ungrounded', exact=True)).to_have_count(0)
+        print('PASS: Inspector stays silent when citations are grounded')
+        # No check ran (no web search): no row either.
+        page.evaluate('''() => {
+            window.__rvInspect({
+              role: 'assistant', content: 'Plain answer.', model: 'mock::first',
+              generation: {web_search: false},
+            }, {origin: window.__rvOrigin, subscribeMessages: () => () => {}, chatId: null});
+        }''')
+        expect(panel.get_by_text('Citations ungrounded', exact=True)).to_have_count(0)
+        print('PASS: Inspector shows no grounding row when no check ran')
+    finally:
+        page.unroute('**/api/runs/live')
+
+
 def verify_inspector_citation_excerpts(page, url):
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
@@ -11770,6 +11827,7 @@ def main():
             verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_report_keyboard_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_inspector_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_citation_grounding_inspector(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_web_search_settings_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_design_draft_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
