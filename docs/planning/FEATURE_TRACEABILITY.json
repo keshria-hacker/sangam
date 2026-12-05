@@ -1737,16 +1737,21 @@
   "feature_id": "SG-0088",
   "feature_name": "Offer a dedicated Code workspace with file tree, diffs, terminal/test logs where authorized.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/code-agent/code-agent.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/frontend/js/shared/terminal.js",
+   "mainfiles/backend/tools/builtin.py",
+   "tests/test_workspace_completeness_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Work includes a dedicated Code workspace with a task editor, execution log and review controls. A unified file tree and terminal UI remain open.",
+  "decision": "Work includes a dedicated Code workspace with a task editor, execution log and review controls. The terminal UI was closed by the SG-0255 batch (shared terminal.js wired into Code Agent as .ca-terminal, fed by tool_result/error steps; browser check verify_code_terminal_viewer) — cited, not rebuilt. A unified file tree is now in the Code workspace: the caller's uploads (GET /files) and code artifacts (GET /artifacts?type=code) in one searchable tree, with upload preview on click and artifact open into the Documents workspace; no raw WORKSPACE_ROOT listing (it defaults to the server project root, so listing it would expose server files to any account). Agent file edits surface a capped unified diff (edit_file hunk diff, write_file previous-vs-new, new file as all additions; <=2000 chars) rendered as a Diff block in the run log. Live-model code execution stays BLOCKED (no live provider account in this environment); browser checks use a stubbed SSE stream.",
   "acceptance": "Offer a dedicated Code workspace with file tree, diffs, terminal/test logs where authorized.",
   "tests": [
-   "Full-app smoke verifies the nested Code workspace and retained editor drafts."
+   "tests/test_workspace_completeness_cluster.py: edit_file returns a capped unified diff; write_file diffs a new file as all additions and an overwrite as -old/+new; a failed edit carries no diff; the tree's sources are owner-scoped (other account sees no files/artifacts and the preview 404s). 12/12 in the cluster file.",
+   "tests/e2e/verify_workspace_tabs.py: verify_code_file_tree (tree lists uploads + code artifacts, search narrows and restores, upload preview, refresh re-loads); verify_code_edit_diff (an edit_file tool result renders its Diff block; results without a diff render none). Both fail on the stashed code-agent.js baseline.",
+   "tests/e2e/verify_workspace_tabs.py: verify_code_terminal_viewer (SG-0255) still passes — the terminal UI cited here."
   ],
   "commits": []
  },
@@ -1808,16 +1813,20 @@
   "feature_id": "SG-0092",
   "feature_name": "Offer an Agents/Tasks workspace with plans, live progress, approvals and execution history.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/agents/hub.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/frontend/js/features/runs/runs.js",
+   "tests/test_workspace_completeness_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Agents provides agent plans and approval controls. Activity combines local jobs with current account server runs and updates measured progress while visible. History supports title search, pagination and on-demand step summaries. Workflow run summaries use a single account-scoped query. Acceptance across all task types remains open.",
+  "decision": "Agents provides agent plans and approval controls. Activity combines local jobs with current account server runs and updates measured progress while visible. History supports title search, pagination and on-demand step summaries. Workflow run summaries use a single account-scoped query. Acceptance across all task types is now defined and met (decided 2026-12-06, D-WS2-4/5): the run history filters by task type (agent / code-agent / team) via GET /runs?kind=, composing with title search and pagination, and the Agents page has a Tasks sub-view listing the caller's tasks (GET /tasks, open by default, status filter) with per-row status advance (PATCH /tasks/{id}) and a new-task form creating into a project (POST /projects/{id}/tasks). Live-agent execution stays BLOCKED (needs a live model); the Tasks view never runs an agent.",
   "acceptance": "Offer an Agents/Tasks workspace with plans, live progress, approvals and execution history.",
   "tests": [
-   "Chromium verifies active progress, hidden or closed refresh, title search, pagination, and retrying a failed step summary. API fixtures verify workflow history ordering and account scope."
+   "tests/test_workspace_completeness_cluster.py: run history kind filter composes with title search (kind=team only team rows; kind=agent + q composes); tasks list open by default and advance status with a status_version bump, unknown status 422, other account 404 on read and PATCH; GET /tasks?project_id= filters. 12/12 in the cluster file.",
+   "tests/e2e/verify_workspace_tabs.py: verify_runs_history_kind_filter (team filter sends kind=team, composes with title search, clearing restores the unfiltered list); verify_agents_tasks_view (open tasks listed, status filter narrows, advance PATCHes and re-renders, create posts to the project endpoint). Both fail on their stashed baselines (runs.js / hub.js).",
+   "Existing checks cited, not re-run as new: verify_live_activity (live progress, history search/pagination/step summaries)."
   ],
   "commits": []
  },
@@ -1825,16 +1834,20 @@
   "feature_id": "SG-0093",
   "feature_name": "Offer a Projects workspace unifying task context, chats, files, knowledge and artifacts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/projects_routes.py",
-   "tests/test_clarification.py"
+   "tests/test_clarification.py",
+   "mainfiles/backend/goal_models.py",
+   "mainfiles/frontend/js/features/knowledge/projects.js",
+   "tests/test_workspace_completeness_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Projects organize chat and file references with their own instructions. Project tasks and a unified knowledge store remain open.",
+  "decision": "Projects organize chat and file references with their own instructions. Project tasks are now implemented on the existing Task model: Task.project_id (nullable FK), task_out carries project_id, GET /projects/{id}/tasks (owner + members) and POST /projects/{id}/tasks (owner-only; members and other accounts get the non-owner 404, the same answer every owner-only project endpoint gives); PATCH /tasks/{id} is unchanged — its user_id check already blocks members (SG-0732 'all other writes owner-only'); no DELETE endpoint (cancelled is the lifecycle's end state); GET /tasks accepts ?project_id=; project delete nulls project_id on its tasks in the same transaction, so tasks survive unscoped and no pointer dangles. A unified knowledge store view is now in the Projects workspace: one Knowledge list (chats, files, documents, notes, webpages with kind badges, Open and Remove) rendered from the GET /projects/{id} payload — no new endpoint, no RAG visibility widening. SG-0095 (tab permissions / project-ownership boundaries) is untouched.",
   "acceptance": "Offer a Projects workspace unifying task context, chats, files, knowledge and artifacts.",
   "tests": [
-   "Evidence in test_clarification.py."
+   "tests/test_workspace_completeness_cluster.py: owner creates/lists project tasks (201, project_id in task_out, visible under GET /tasks?project_id=); member reads (200) but create 404s and PATCH 404s; other account 404s on list and create; empty title / unknown status 422; project delete detaches its tasks (task survives with project_id null). 12/12 in the cluster file.",
+   "tests/e2e/verify_workspace_tabs.py: verify_project_tasks_knowledge (Knowledge lists all five kinds in one place; owner creates a project task and advances its status). Fails on the stashed projects.js baseline."
   ],
   "commits": []
  },
