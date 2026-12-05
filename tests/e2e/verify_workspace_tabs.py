@@ -5065,6 +5065,122 @@ def verify_chat_message_actions(page, url):
     print('PASS: Chat edit and regenerate dispatch only through the message view that owns them')
 
 
+def verify_chat_feedback_matrix(page, url):
+    # D-CB-6 (SG-0477): reply actions + persistent feedback controls
+    # across response types, rendered by the real message renderer.
+    # For each persisted assistant-message shape the thumbs-up click
+    # must POST {"value": "up"} to /messages/{id}/feedback and flip
+    # the button active; a re-click clears it (toggle-off undo); a
+    # message rendered with feedback already saved shows the active
+    # thumb on load. An interrupted in-session reply has no message
+    # id, so it renders no feedback buttons at all (its POST would
+    # 404). Server-side persistence itself is proven by
+    # tests/test_message_feedback.py and is cited, not re-proven here.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    feedback_calls = []
+    page.on('request', lambda req: feedback_calls.append(req)
+            if req.method == 'POST' and '/messages/' in req.url and req.url.endswith('/feedback') else None)
+    page.route('**/messages/*/feedback', lambda route: route.fulfill(
+        status=200, content_type='application/json', body='{"status": "ok", "feedback": "up"}'))
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Plain streamed answer.', created_at: '2026-12-05T10:00:00Z'},
+            {role: 'assistant', id: 'b2c3d4e5f6a7', content: 'Here is the document.', created_at: '2026-12-05T10:01:00Z',
+             artifacts: [{id: 'art-1', type: 'doc', title: 'Report', content: '# Report\\n\\nBody text.'}]},
+            {role: 'assistant', id: 'c3d4e5f6a7b8', content: 'Here is the code:\\n\\n```python\\ndef sample():\\n    return 1\\n```', created_at: '2026-12-05T10:02:00Z'},
+            {role: 'assistant', id: 'd4e5f6a7b8c9', content: 'The rover landed in 2021.', created_at: '2026-12-05T10:03:00Z',
+             citations: [{title: 'Rover landing', url: 'https://example.com/rover', source_type: 'web_search'}]},
+            {role: 'assistant', id: 'e5f6a7b8c9d0', content: 'Calculated.', created_at: '2026-12-05T10:04:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}', status: 'completed', result: '2'}]},
+            {role: 'assistant', id: 'f6a7b8c9d0e1', content: '', created_at: '2026-12-05T10:05:00Z',
+             media: [{id: 'a1b2c3d4e5f7', kind: 'image', url: img, filename: 'chart.png'}]},
+            {role: 'assistant', id: 'a7b8c9d0e1f2', content: 'Already liked answer.', feedback: 'up', created_at: '2026-12-05T10:07:00Z'},
+            {role: 'assistant', id: null, content: 'Partial answer', interrupted: true, created_at: '2026-12-05T10:06:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(8)
+    # Every persisted reply shape renders actions + feedback, and the
+    # thumbs-up click posts the right value to the right message.
+    for index, message_id in enumerate(
+            ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
+        msg = msgs.nth(index)
+        expect(msg.locator('.msg-actions')).to_have_count(1)
+        msg.locator('.msg-more-btn').click()
+        menu = msg.locator('.msg-more-menu')
+        expect(menu).to_be_visible()
+        up = menu.locator('.feedback-btn[data-value="up"]')
+        down = menu.locator('.feedback-btn[data-value="down"]')
+        # (CSS locators, not get_by_role: the menu hides again once
+        # the button is clicked, and a hidden button leaves the
+        # accessibility tree, so the post-click class assertions
+        # below need a locator that still resolves it.)
+        expect(up).to_be_visible()
+        expect(down).to_be_visible()
+        before = len(feedback_calls)
+        up.click()
+        for _ in range(50):
+            if len(feedback_calls) > before:
+                break
+            page.wait_for_timeout(100)
+        assert len(feedback_calls) == before + 1, f'no feedback POST for {message_id}'
+        call = feedback_calls[-1]
+        assert call.url.endswith(f'/messages/{message_id}/feedback'), call.url
+        assert call.post_data_json == {'value': 'up'}, call.post_data_json
+        expect(up).to_have_class(re.compile('feedback-active'))
+        expect(up).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
+        # Toggle-off: re-clicking the active thumb clears it.
+        msg.locator('.msg-more-btn').click()
+        expect(menu).to_be_visible()
+        before = len(feedback_calls)
+        up.click()
+        for _ in range(50):
+            if len(feedback_calls) > before:
+                break
+            page.wait_for_timeout(100)
+        assert len(feedback_calls) == before + 1, f'no toggle-off POST for {message_id}'
+        assert feedback_calls[-1].post_data_json == {'value': 'up'}
+        expect(up).not_to_have_class(re.compile('feedback-active'))
+        print(f'PASS: feedback posts and toggles off for {message_id}')
+    # The interrupted reply (no message id, last in the list, as in
+    # the live tail) renders no feedback buttons at all, but keeps
+    # Continue reply for recovery.
+    interrupted = msgs.nth(7)
+    expect(interrupted.locator('.feedback-btn')).to_have_count(0)
+    expect(interrupted.locator('.continue-reply-btn')).to_be_visible()
+    expect(interrupted.locator('.msg-stopped')).to_contain_text('Stopped')
+    print('PASS: interrupted reply without an id renders no feedback buttons')
+    # A message rendered with saved feedback shows the active thumb
+    # on load, without any click.
+    liked = msgs.nth(6)
+    liked.locator('.msg-more-btn').click()
+    liked_up = liked.locator('.msg-more-menu .feedback-btn[data-value="up"]')
+    expect(liked_up).to_have_class(re.compile('feedback-active'))
+    expect(liked_up).to_have_attribute('aria-pressed', 'true')
+    print('PASS: saved feedback renders active on load; feedback matrix covers plain, artifact, code, research, tool-call and media replies')
+
+
 def verify_chat_agent_stream(page, url):
     page.goto(url)
     page.set_content('<div id="alpha"></div><div id="beta"></div>')
@@ -11641,6 +11757,7 @@ def main():
             verify_chat_attachment_drop(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_conversation_scroll_restore(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_message_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_feedback_matrix(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_long_conversation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_chat_replies(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_mermaid_non_flowchart_text_views(page, f'http://127.0.0.1:{server.server_port}/package.json')

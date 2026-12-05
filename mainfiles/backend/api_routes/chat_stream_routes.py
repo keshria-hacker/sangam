@@ -43,6 +43,11 @@ from ..response_events import (
 from ..response_intelligence import analyze_request, build_system_prompt_additions
 from ..response_intelligence import config as ri_config
 from ..response_intelligence.current_info import decide_auto_search
+from ..response_intelligence.reference_resolution import expand_followup_reference
+from ..response_intelligence.refusal import (
+    classify_completed_reply,
+    detect_provider_refusal_text,
+)
 from ..response_postprocessor import post_process_response
 from ..schemas import ChatStreamRequest
 from ..stage_timing import StageTimer
@@ -541,6 +546,17 @@ async def chat_stream(  # noqa: PLR0912
     #    Uses RAG retrieval when possible (top-k similar chunks); falls back
     #    to a bounded extracted-text preview when retrieval returns no chunks.
     messages = [m.model_dump(exclude={"saved_image_message_id"}) for m in payload.messages]
+    # SG-0352/SG-0353 (D-CB-3): provider-independent reference
+    # resolution. A deictic follow-up ("explain that", "summarize the
+    # previous one") gets its antecedent appended as a bracketed note
+    # on the PROVIDER-BOUND copy only — the stored user message keeps
+    # the original text (it is saved from payload.messages below), and
+    # the clarification gate reads the original payload. Applied
+    # before file/web context is appended so the note sits on the
+    # user's own words.
+    if messages and messages[-1].get("role") == "user":
+        messages[-1]["content"] = expand_followup_reference(
+            messages[-1]["content"], messages[:-1])
     latest_prompt = messages[-1]
     historical_media = {}
     if payload.chat_id and historical_ids and image_provider:
@@ -709,11 +725,30 @@ async def chat_stream(  # noqa: PLR0912
                         guidance.profile.user_prefers_detailed = True
                         guidance.intent.wants_concise = False
                         guidance.intent.wants_detailed = True
-                    if pref.formality != "neutral":
-                        guidance.intent.tone = pref.formality
-                    if pref.expertise_level == "beginner":
+                    # SG-0363 (D-CB-5): the response_style / formality /
+                    # expertise_level COLUMNS are dead — nothing writes
+                    # them since the /user/preferences endpoint was
+                    # removed (Phase 8 B3); the live Settings UI writes
+                    # formality / expertise into the settings_json blob
+                    # (outputStyle already reaches the route per-request
+                    # via payload.output_style). Read the blob first;
+                    # the columns stay as fallback for any pre-removal
+                    # rows. Without this, a user who sets Formality or
+                    # Expertise in Settings gets no effect on chat.
+                    _settings: dict = {}
+                    try:
+                        _settings = json.loads(pref.settings_json) if pref.settings_json else {}
+                    except (ValueError, TypeError):
+                        _settings = {}
+                    if not isinstance(_settings, dict):
+                        _settings = {}
+                    _formality = _settings.get("formality") or pref.formality
+                    if _formality and _formality != "neutral":
+                        guidance.intent.tone = _formality
+                    _expertise = _settings.get("expertise") or pref.expertise_level
+                    if _expertise == "beginner":
                         guidance.intent.technical_depth = "low"
-                    elif pref.expertise_level == "expert":
+                    elif _expertise == "expert":
                         guidance.intent.technical_depth = "high"
             except Exception as exc:  # noqa: BLE001 — prefs must never break chat
                 logger.warning("User preference override failed: %s", exc)
@@ -753,7 +788,9 @@ async def chat_stream(  # noqa: PLR0912
                 model=payload.model,
                 request_id=request_id,
             )
-            options = derive_interpretations(payload.messages[-1].content, guidance)
+            options = derive_interpretations(
+                payload.messages[-1].content, guidance,
+                history=payload.messages[:-1])
             async with AsyncSessionLocal() as clarify_db:
                 committed = False
                 try:
@@ -965,6 +1002,17 @@ async def chat_stream(  # noqa: PLR0912
         context_manager = create_context_manager(
             model_info, reserved_output_tokens=0 if separate_output_budget else reserved_reply,
         )
+        # SG-0356 (D-CB-4): the rolling summary is stored on the chat
+        # but the route never read it — when truncation drops old
+        # turns, the decisions in them were lost even though a summary
+        # exists. When the full transcript exceeds the budget, carry
+        # the summary into the provider prompt as an essential system
+        # message (the marker makes the ContextManager classify it
+        # essential) so it survives while old history is dropped.
+        # When the transcript fits, the summary is redundant — every
+        # decision is still in the transcript — and is left out.
+        if chat.summary and context_manager.count_tokens(messages) > context_manager.budget.available_for_context:
+            messages.insert(0, {"role": "system", "content": f"[Conversation summary so far]\n{chat.summary}"})
         stage_timings.start("context_build_ms")
         truncation_result = context_manager.prepare_messages(messages)
         stage_timings.stop("context_build_ms")
@@ -1042,6 +1090,7 @@ async def chat_stream(  # noqa: PLR0912
                     "web_search": search_allowed,
                     "web_search_auto": web_search_auto,
                     "allow_tools": allow_tools,
+                    **({"refusal": refusal_kind} if refusal_kind else {}),
                     **({"tool_names": tool_names} if tool_names is not None else {}),
                     "use_saved_memory": chat.use_saved_memory,
                 }
@@ -1167,6 +1216,14 @@ async def chat_stream(  # noqa: PLR0912
                         ],
                     }]
                 provider_completed = False
+                # SG-0502 (D-CB-7): the stream's finish reason and
+                # whether any reasoning arrived decide the refusal
+                # matrix after the stream (a content-filter or
+                # reasoning-only stream with no answer text saves a
+                # refusal notice, not an empty reply).
+                finish_reason = None
+                saw_reasoning = False
+                refusal_kind = None
                 async for event in llm.stream_response_events(
                     model_id=payload.model,
                     messages=provider_messages,
@@ -1197,6 +1254,7 @@ async def chat_stream(  # noqa: PLR0912
                     yield sse_response_event(media.observe(event))
                     if event.type == ResponseEventType.MESSAGE_END:
                         provider_completed = True
+                        finish_reason = event.finish_reason
                         if payload.reply_media == "image":
                             provider_cost_usd = event.metadata.get("provider_cost_usd")
 
@@ -1225,6 +1283,7 @@ async def chat_stream(  # noqa: PLR0912
                         collected += event.content
                     elif event.type == ResponseEventType.REASONING_DELTA and event.content:
                         # Reasoning content is included in canonical event only
+                        saw_reasoning = True
                         pass
                     elif event.type == ResponseEventType.TOOL_START:
                         # Wave-2 evidence: record the call; DELTA/RESULT
@@ -1333,6 +1392,31 @@ async def chat_stream(  # noqa: PLR0912
                         logger.warning("Uncertainty post-processing failed: %s", exc)
 
                 saved_media = [*media.metadata(), *tool_images.values()] if provider_completed else []
+                # SG-0502 (D-CB-7): refusal matrix. A completed stream
+                # that produced no answer text is a refusal (or an
+                # output-limit empty), not a blank reply — save the
+                # fixed notice and flag it in generation_details so the
+                # Inspector and history can tell it from a normal
+                # answer. A reply whose text IS a provider refusal
+                # keeps the provider's own words verbatim and is only
+                # flagged. Normal replies, tool-only turns, and media
+                # replies never get a notice. Only when the stream
+                # completed: an errored/interrupted stream is a
+                # failure, handled by the error path below.
+                if provider_completed:
+                    if collected.strip() and detect_provider_refusal_text(collected):
+                        refusal_kind = "provider_text"
+                    elif not collected.strip():
+                        refusal_kind, _notice = classify_completed_reply(
+                            finish_reason=str(finish_reason) if finish_reason else None,
+                            saw_reasoning=saw_reasoning,
+                            has_text=False,
+                            has_tool_activity=bool(stream_tool_calls),
+                            has_media=bool(saved_media or media.observed),
+                            has_artifacts=bool(stream_artifacts),
+                        )
+                        if _notice:
+                            collected = _notice
                 if payload.replace_response_id and payload.reply_media and not any(
                     attachment["kind"] == payload.reply_media for attachment in saved_media
                 ):

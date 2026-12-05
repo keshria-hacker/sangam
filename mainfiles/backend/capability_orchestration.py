@@ -304,12 +304,20 @@ def should_clarify(user_message: str, guidance: Any) -> bool:
     return len(user_message.strip()) <= ri_config.CLARIFICATION_MAX_CHARS
 
 
-def derive_interpretations(user_message: str, guidance: Any) -> list[str]:
+def derive_interpretations(user_message: str, guidance: Any, history: list | None = None) -> list[str]:
     """Derive 2-3 candidate interpretations for an ambiguous request.
 
     Heuristic only (no second LLM call), consistent with the project's
     local-heuristics philosophy. Falls back to a generic open question
     when no specific interpretation patterns match.
+
+    SG-0352 (D-CB-3): when the request is a pronoun-only follow-up
+    and the history resolves an antecedent, the options name it
+    ("Explain photosynthesis in more depth") instead of the bare
+    pronoun ("Explain it in more depth") — the user picks what they
+    meant instead of guessing which "it" the card means. ``history``
+    is the prior transcript (message dicts or objects with
+    ``role``/``content``); without it the generic options stand.
     """
     msg = user_message.strip()
     msg_lower = msg.lower()
@@ -320,6 +328,20 @@ def derive_interpretations(user_message: str, guidance: Any) -> list[str]:
     pronouns = {"it", "that", "this", "them", "those", "he", "she", "they"}
     words = set(msg_lower.split())
     if words & pronouns:
+        antecedent = None
+        if history:
+            try:
+                from .response_intelligence.reference_resolution import find_antecedent
+                antecedent = find_antecedent(history)
+            except Exception:  # noqa: BLE001 — a failed lookup keeps the generic options
+                antecedent = None
+        if antecedent:
+            topic = antecedent if len(antecedent) <= 60 else antecedent[:57].rsplit(" ", 1)[0]
+            return [
+                f"Explain {topic} in more depth",
+                f"Show a practical example of {topic}",
+                f"Summarize the key points about {topic}",
+            ]
         return [
             "Explain it in more depth",
             "Show a practical example",

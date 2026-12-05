@@ -202,6 +202,12 @@ class ContextManager:
         """
         content = message.get("content", "")
 
+        # SG-0356 (D-CB-4): the rolling conversation summary is
+        # essential context — it carries decisions from turns that
+        # truncation is about to drop, so it must survive the budget
+        # cut like the base instructions do.
+        if content.startswith("[Conversation summary so far]"):
+            return "essential"
         if "[RAG context]" in content:
             return "rag"
         if "[Web search result]" in content:
