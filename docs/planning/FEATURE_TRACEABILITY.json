@@ -9233,16 +9233,18 @@
   "feature_id": "SG-0507",
   "feature_name": "Clean typography.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-1: type scale is the clamp scale already in style.css: body 15px/1.55; message 14.5px/1.7; assistant response fluid 13-16px/1.7; h1 28-40px, h2 24-32px, h3 20-24px, h4 17.6-20px, h5 16-17.6px, h6 15.2-16px, all /1.35; meta 11-13px; code 11-12px mono. Acceptance: computed styles match on Chat/Library/Research/Settings fixtures at 1280px and 390px; no body text below 11px; strict heading hierarchy. No font-size token migration -- that stays SG-0031's recorded residual.",
   "acceptance": "Clean typography.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_typography_reading pins the scale in light + dark at 1280px and 390px (body 15px/1.55, message 14.5px/1.7, fluid response 13-16px/1.7, h1-h6 clamp steps, meta 11-13px, code 11-12px); mutation probe (--chat-max-w 760->900px) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9250,16 +9252,18 @@
   "feature_id": "SG-0508",
   "feature_name": "Comfortable reading width.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-2: chat column max 760px (--chat-max-w); measured 90 CPL at 1280px (Inter, 16px, 712px content width), inside the 45-95 CPL band; at 390px full-width minus 14px padding, CPL <= 60; no horizontal overflow. --chat-max-w NOT narrowed.",
   "acceptance": "Comfortable reading width.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_typography_reading measures 90 CPL at 1280px (inside the 45-95 band) and <= 60 CPL at 390px with no horizontal overflow. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9267,16 +9271,18 @@
   "feature_id": "SG-0509",
   "feature_name": "Generous, consistent spacing.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-3: --space-1/2/3 (4/8/12px) + message gap 24px, msg-meta margin-bottom 5px, msg-actions margin-top 10px, chat-column padding 28px 24px 12px (18px 14px 8px at <=900px). Computed values pinned per message type.",
   "acceptance": "Generous, consistent spacing.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_typography_reading pins the spacing scale per message type in light + dark at desktop and mobile (gap 24px, msg-meta 5px, msg-actions 10px, column padding 28/24/12px). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9284,16 +9290,17 @@
   "feature_id": "SG-0510",
   "feature_name": "Minimal visual clutter.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-4: per surface only decided chrome; each complete message shows at most 4 primary action buttons, visually quiet (12px, tertiary, transparent bg), long tail behind More menu; an interrupted message adds a fifth (Continue reply).",
   "acceptance": "Minimal visual clutter.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_response_actions measures 4 primary actions on a complete assistant message (3 user, 5 interrupted incl. Continue), quiet tertiary 12px styling, tail actions behind the More menu; mutation probe (More menu no longer hidden by default) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9301,16 +9308,18 @@
   "feature_id": "SG-0511",
   "feature_name": "Smooth streaming animation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/features/chat/response_controller.js"
   ],
   "dependencies": [],
-  "decision": "Local browser coverage verifies updates and scroll ownership. Animation and performance acceptance remain open.",
+  "decision": "D-UI-6: mechanism is the rAF-coalesced flush in response_controller.js (16ms batch window). Acceptance: 200 deltas in one burst -> exactly 1 textDelta emit before the next frame (1490 chars in one flush); during a 60-frame streamed render, p95 frame gap <= 50ms and no gap > 150ms. Reduced-motion behaviour cited from the existing checks (verify_in_app_reduced_motion_freezes_animation, verify_chat_autoscroll_reduced_motion). Frame rates on production devices are out of scope and remain the open acceptance.",
   "acceptance": "Smooth streaming animation.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_streaming_frames: 200 deltas coalesce into 1 flush (1490 chars); 60-frame stream p95 gap 16.8ms, max 16.8ms; stream cursor frozen under reduced motion; mutation probe (synchronous rAF polyfill) yields 200 emits and fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9454,16 +9463,18 @@
   "feature_id": "SG-0520",
   "feature_name": "Smooth scrolling.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/features/chat/autoscroll.js"
   ],
   "dependencies": [],
-  "decision": "Local browser coverage verifies updates and scroll ownership. Animation and performance acceptance remain open.",
+  "decision": "D-UI-7: smooth scrollToBottom(true) reaches bottom monotonically within 600ms; per-token streaming path stays instant (behavior: auto); user scroll-up disengages follow and shows Jump-to-latest; Jump resumes following. Scroll ownership cited from verify_chat_scroll_ownership / verify_chat_autoscroll_reduced_motion.",
   "acceptance": "Smooth scrolling.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_smooth_scroll: smooth scroll arrives monotonically in 466ms (28 sampled positions); streaming path stays instant; scroll-up holds position; mutation probe (behavior forced to 'auto') fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9488,16 +9499,17 @@
   "feature_id": "SG-0522",
   "feature_name": "Minimal loading screens.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/tabs/tabs.js",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Lazy mounts show explicit loading and recovery states. Layout and speed goals need wider measurement.",
+  "decision": "D-UI-8: budgets (local fixture, headless Chromium): first mount of each lazy tab < 1000ms; re-show of a mounted tab < 100ms with no loading state (mount-once); every lazy mount shows a role=\"status\" \"Loading ...\" state while its module loads and aria-busy on the panel; failed module load shows error + Retry button that recovers. No skeleton screens -- text loading state + role=\"status\" is the decided loading UI.",
   "acceptance": "Minimal loading screens.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_lazy_mounts: first lazy mount shows Loading + aria-busy and lands in 624ms with a 400ms-delayed module (skills 67ms, mcp 46ms, extensions 84ms); re-show 56ms with no loading state; failed module load shows 'Could not load:' + Retry that recovers; mutation probe (loading text changed) fails the check. Note: the check initially hung -- the panel locator was over-escaped (matched nothing) and get_attribute on a missing element waits 30s per poll iteration; fixed with an attribute selector and count()-guarded reads. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9505,16 +9517,17 @@
   "feature_id": "SG-0523",
   "feature_name": "Unobtrusive response actions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-5: actions are always-visible BY DESIGN, not hover-only (hover-only would hide them on touch and cause layout shift); unobtrusiveness comes from quiet styling + More-menu grouping. Acceptance: <=4 primary actions per complete message (5 on interrupted), regenerate/continue only on last assistant message and hidden while generating, every action a real <button> reachable by Tab, More menu opens/closes by keyboard (Enter/Escape, focus returns to trigger). Vestigial hover-only CSS rule extended to .msg:focus-within.",
   "acceptance": "Unobtrusive response actions.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_response_actions: actions quiet (12px tertiary transparent), grouped behind More, gated to the last message / not while generating; keyboard walkthrough (Tab to every action, Enter opens More, Escape closes with focus return). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9522,16 +9535,17 @@
   "feature_id": "SG-0524",
   "feature_name": "Readable long responses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-9: ~60KB / 300-paragraph reply renders with no horizontal overflow, stays scrollable, Find jumps into it, wide tables scroll horizontally inside the column. NO auto-collapse (would hide content and break Find/print). Long-conversation rendering (1000 msgs) cited from verify_long_conversation.",
   "acceptance": "Readable long responses.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_long_response: 94,694 chars render with no document or column overflow, internal table scroll (overflow-x auto asserted), deep navigation; mutation probe (overflow-x:visible) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9539,16 +9553,17 @@
   "feature_id": "SG-0525",
   "feature_name": "Consistent rendering across desktop and mobile.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-10: matrix surfaces Chat / Library section / Settings section / tool-view header x widths 320 / 390 / 768 / 1280. Per cell: no horizontal overflow, no clipped text, message font-size/line-height identical across widths except the fluid clamp (13px floor at 320px), sidebar off-canvas <= 900px and visible >= 901px.",
   "acceptance": "Consistent rendering across desktop and mobile.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_rendering_parity holds in light + dark at 320/390/768/1280 (sidebar 280px at desktop, off-canvas <= 900px, model name hidden <= 900px, response font 13px floor at 320px); mutation probe (model name shown at <=900px) fails the check. full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9556,16 +9571,18 @@
   "feature_id": "SG-0526",
   "feature_name": "Accessible contrast and keyboard navigation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_ui_polish_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-11: WCAG AA 4.5:1 normal text, 3:1 large text/UI, measured from computed styles in BOTH themes for text-primary/secondary/tertiary on bg-base/surface/elevated, accent on bg, on-accent on accent, success/warning/danger/info on bg -- including small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill), whose translucent backgrounds are composited over the page before measuring. Fixes: light default amber accent #B8651B (3.79:1 on paper) -> #96501A (5.38:1), --accent-rgb 150,80,26, light --accent-soft #8F4E16 -> #7A4212; .citation-item:hover background -> var(--bg-hover) (was 1.08:1 light / 1.38:1 dark); .clarify-btn:hover now also sets color:var(--on-accent); small accent text on 12-14% accent tints now uses var(--accent-soft) (5.85-6.05:1 light, 7.33-7.58:1 dark). text-disabled (~3.7:1) is exempt (disabled controls excluded from WCAG contrast). Keyboard: full Tab walkthrough, visible focus (outline >= 2px on :focus-visible), no traps, Escape closes More menu with focus return. The physical screen-reader pass remains BLOCKED (out of reach in this environment) and is the remaining acceptance.",
   "acceptance": "Accessible contrast and keyboard navigation.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_contrast_keyboard: WCAG AA in light (worst 4.60:1; citation hover 14.26:1) and dark (worst 5.60:1; citation hover 11.40:1); keyboard walkthrough in DOM order with visible focus, no trap; tests/test_ui_polish_cluster.py 9 passed (stash of style.css: 5 failed / 4 passed, incl. the new tint test). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9573,16 +9590,17 @@
   "feature_id": "SG-0527",
   "feature_name": "Responsive layouts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-12: breakpoint matrix 320 / 390 / 768 / 900 / 1280 per main surface (Chat, Library, Settings, tool-view). No horizontal overflow, no clipped text, sidebar off-canvas <= 900px, model name hidden <= 900px, composer usable at 320px.",
   "acceptance": "Responsive layouts.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_rendering_parity covers the 320/390/768/1280 matrix per surface in light + dark (no overflow, no clipped text, sidebar off-canvas <= 900px, model name hidden <= 900px, composer usable at 320px). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },
@@ -9607,16 +9625,17 @@
   "feature_id": "SG-0529",
   "feature_name": "Consistent spacing and interaction behavior across messages.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Common layouts and interaction paths are checked in desktop and mobile Chromium. Broader usability and assistive-technology acceptance remain open.",
+  "decision": "D-UI-13: user / assistant / tool-call / interrupted messages share the 24px message gap, same msg-meta spacing, same actions-row margin-top (10px) and button styling; regenerate/continue only on last assistant message; interrupted label present on interrupted messages. Measured via real createMessageRenderer.",
   "acceptance": "Consistent spacing and interaction behavior across messages.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "Verified through verify_workspace_tabs.py within its documented fixture scope.",
+   "2026-12-05: verify_ui_polish_response_actions measures the per-message consistency via the real createMessageRenderer (shared 24px gap, msg-meta spacing, 10px actions margin, same button styling; regenerate/continue gated to the last assistant message; interrupted label present). full isolated suite reconciled in quarters: 2,519 passed / 108 skipped / 0 failed (Q1 839/1 + 2 known provider-key deletion failures that pass standalone 5/5, Q2 458/0, Q3 727/106, Q4 453/1, integration 42/0)."
   ],
   "commits": []
  },

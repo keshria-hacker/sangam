@@ -34,7 +34,7 @@
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
 - Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: calculator recompute, web-search relevance/completeness, file-result path match), wired into the executor so an invalid result is an error, never a good result. Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence
-- Paper / Ink theme system (light / dark / system) — monochrome design tokens
+- Paper / Ink theme system (light / dark / system) — monochrome design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #96501A (5.38:1 on paper; the earlier #B8651B was 3.79:1 and failed), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
 - Ollama auto-detection and auto-start (Sangam launches `ollama serve` in the background if installed but not running)
@@ -334,7 +334,7 @@ feature owns its own DOM, state, and logic. 50 modules total (verified by
 | `models/` | Model selector dropdown, provider status badges |
 | `settings/` | `settings.js` (legacy modal: theme, API keys) + `settings_page.js` (schema-driven full page) |
 | `sidebar/` | Chat history list (bucketed by date), new chat, delete chat |
-| `tabs/` | Mount-once persistent tab manager (main chat pinned) |
+| `tabs/` | Mount-once persistent tab manager (main chat pinned); a lazy tab shows a `role="status"` Loading state with `aria-busy` while its module loads, and a failed load shows an error with a Retry button that re-imports the module — re-showing a mounted tab never reloads it |
 | `agents/` | Agent Hub: custom agent CRUD, run with streaming, approval cards |
 | `teams/` | Multi-agent team UI |
 | `knowledge/` | Knowledge graph (SVG), search, MCP manager, memory browser |
@@ -532,7 +532,7 @@ Every frame carries a monotonic `sequence` number plus `message_id`/`request_id`
 
 ### 5.3 SSE Parsing in Frontend
 
-The frontend parses frames with an async generator (`parseSSE()` in `shared/http.js`) that normalizes CRLF line endings, splits frames on blank lines, and yields `{ event, data }` objects. `features/chat/response_controller.js` consumes them: `response_event` payloads drive a client-side state machine (message/text/reasoning/tool/clarification/artifact lifecycle), while legacy `chat_id`/`error`/`[DONE]` frames are handled for compatibility.
+The frontend parses frames with an async generator (`parseSSE()` in `shared/http.js`) that normalizes CRLF line endings, splits frames on blank lines, and yields `{ event, data }` objects. `features/chat/response_controller.js` consumes them: `response_event` payloads drive a client-side state machine (message/text/reasoning/tool/clarification/artifact lifecycle), while legacy `chat_id`/`error`/`[DONE]` frames are handled for compatibility. Text deltas are buffered and flushed via `requestAnimationFrame` (16ms batch window), so a burst of deltas produces one DOM update; smooth scrolling (`scrollToBottom(true)`, `features/chat/autoscroll.js`) reaches the bottom monotonically, while the per-token streaming path stays instant (`behavior: auto`) and a user scroll-up disengages follow until Jump-to-latest is used.
 
 ---
 
