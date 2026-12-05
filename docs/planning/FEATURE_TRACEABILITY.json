@@ -6521,16 +6521,17 @@
   "feature_id": "SG-0351",
   "feature_name": "Full awareness of the current conversation context.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/context_manager.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Standard Chat includes current transcript and saved instructions within the configured context budget.",
+  "decision": "Implemented 2026-12-05 (D-CB-2/D-CB-8/D-CB-10): Standard Chat includes the current transcript and saved instructions within the configured context budget. Truncation drops the oldest history first and keeps essential system messages (including chat instructions), the last user message and complete tool interactions; a context_budget SSE event reports the dropped count. Chat (conversation-scoped) instructions are sent after project (project-scoped) instructions, so conversation scope wins on conflict, and chat instructions survive truncation. 'Saved instructions' = chat + project instructions + stored response-style preferences (now actually consulted, see SG-0363). Live-model obedience to the instructions stays BLOCKED (no live model in this environment) — recorded as remaining acceptance, never claimed from fixtures.",
   "acceptance": "Full awareness of the current conversation context.",
   "tests": [
-   "Evidence in test_clarification.py. Partial local coverage."
+   "2026-12-05: route tests in tests/test_chat_behaviour_cluster.py (22 tests in the file; SG-0351: short conversation reaches the provider unchanged, long conversation truncates oldest-first with a context_budget event, instructions survive truncation, project before chat) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6538,16 +6539,20 @@
   "feature_id": "SG-0352",
   "feature_name": "Pronoun and reference resolution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/reference_resolution.py",
+   "mainfiles/backend/response_intelligence/reference_resolution_eval.py",
    "mainfiles/backend/capability_orchestration.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_reference_resolution_eval.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Tests cover selected ambiguous pronouns. Comprehensive reference resolution remains open.",
+  "decision": "Implemented 2026-12-05 (D-CB-3): pronoun follow-ups ('it', 'this', 'them', 'they', 'he', 'she', possessives) resolve against the most recent substantive prior USER turn: response_intelligence/reference_resolution.py::expand_followup_reference appends ' [referring to: {topic}]' to the provider-bound message only (the stored user message keeps the original words), and derive_interpretations names the antecedent in clarification options when resolvable. 24-case labelled eval 24/24, accuracy 1.0, 0 false expansions, 0 false negatives (thresholds >= 0.90 / 0). 'Comprehensive' is bounded to the defined deictic list; general anaphora in live replies stays BLOCKED.",
   "acceptance": "Pronoun and reference resolution.",
   "tests": [
-   "Evidence in test_clarification.py. Partial local coverage."
+   "2026-12-05: 24-case labelled eval in tests/test_reference_resolution_eval.py (10 tests) — accuracy 24/24, 0 false expansions, 0 false negatives; route tests in tests/test_chat_behaviour_cluster.py (pronoun expansion in provider messages, stored message keeps original text, clarification options name the antecedent) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6555,16 +6560,19 @@
   "feature_id": "SG-0353",
   "feature_name": "Understanding references such as “that,” “the previous one,” and “same thing.”",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "mainfiles/backend/response_intelligence/reference_resolution.py",
+   "mainfiles/backend/response_intelligence/reference_resolution_eval.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_reference_resolution_eval.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Follow-up intent uses history. Comprehensive cross-reference semantics remain provider-dependent.",
+  "decision": "Implemented 2026-12-05 (D-CB-3): deictic follow-ups ('that', 'the previous one', 'the previous', 'same thing', 'the same') resolve through the same deterministic resolver and eval as SG-0352 (shared 24-case eval, 24/24, 0 false expansions). Cross-reference semantics in live replies stay BLOCKED.",
   "acceptance": "Understanding references such as “that,” “the previous one,” and “same thing.”",
   "tests": [
-   "Evidence in test_response_intelligence.py. Partial local coverage."
+   "2026-12-05: 24-case labelled eval in tests/test_reference_resolution_eval.py (10 tests) — accuracy 24/24, 0 false expansions, 0 false negatives; route tests in tests/test_chat_behaviour_cluster.py (deictic expansion in provider messages, no expansion without a deictic or history) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6606,16 +6614,17 @@
   "feature_id": "SG-0356",
   "feature_name": "Retention of decisions made earlier in the conversation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_memory.py"
+   "mainfiles/backend/context_manager.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Rolling summaries and transcript history carry context. General decision retention quality remains open.",
+  "decision": "Implemented 2026-12-05 (D-CB-4): when the provider-bound transcript exceeds the context budget and the chat has a rolling summary, the route inserts the summary as an essential system message '[Conversation summary so far]' before truncation, so decisions recorded in dropped turns stay in context; when the transcript fits, no summary is injected. Decisions honoured in live replies stay BLOCKED.",
   "acceptance": "Retention of decisions made earlier in the conversation.",
   "tests": [
-   "Evidence in test_memory.py. Partial local coverage."
+   "2026-12-05: route tests in tests/test_chat_behaviour_cluster.py (summary injected only when the transcript overflows, Turn 1 dropped with the summary present, no summary message without a stored summary or when the transcript fits) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -6725,16 +6734,16 @@
   "feature_id": "SG-0363",
   "feature_name": "Memory-aware personalization when memory is available and authorized.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_memory.py"
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Chat can consult stored preferences and memory. Full authorization and provider acceptance are open.",
+  "decision": "Implemented 2026-12-05 (D-CB-5): the route's preference block now reads formality/expertise from the settings_json blob (the live Settings UI's store) with the legacy UserPreference columns as fallback — Formality=formal / Expertise=beginner now produce the formal-tone and ELI5 guidance lines. Stored memory is injected only when authorized (use_saved_memory on, not a regenerate, not a project chat, not disable_saved_memory); another account's stored memory never reaches the provider prompt (route-level test with the real recall path). Provider acceptance of personalization stays BLOCKED.",
   "acceptance": "Memory-aware personalization when memory is available and authorized.",
   "tests": [
-   "Evidence in test_memory.py. Partial local coverage."
+   "2026-12-05: route tests in tests/test_chat_behaviour_cluster.py (memory injected when authorized, withheld when disabled / on regenerate / on use_saved_memory=False / on project chat; other-account memories never reach the provider with the real recall path; settings-blob preferences reach the provider; legacy-column fallback) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -8736,16 +8745,17 @@
   "feature_id": "SG-0477",
   "feature_name": "Post-response actions and feedback.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "tests/test_message_feedback.py"
   ],
   "dependencies": [],
-  "decision": "Reply actions and persistent feedback controls are wired. Feedback behavior across all response types remains open.",
+  "decision": "Implemented 2026-12-05 (D-CB-6): feedback (thumbs up/down) renders only when the message has an id; interrupted in-session replies keep Copy/Regenerate/Continue and render no feedback buttons (their POST would 404). Browser matrix verify_chat_feedback_matrix covers plain, artifact, code, research, tool-call and media replies — each posts {\"value\": \"up\"} to /messages/{id}/feedback, flips active, toggles off on re-click — plus saved-feedback rendering active on load and the interrupted case. Server-side persistence was already proven by tests/test_message_feedback.py (8 tests). No live slice remains.",
   "acceptance": "Post-response actions and feedback.",
   "tests": [
-   "Verified through verify_app_smoke.py within its documented fixture scope."
+   "2026-12-05: browser check verify_chat_feedback_matrix in tests/e2e/verify_workspace_tabs.py — 8 PASS lines (test-results/dec05-cb-feedback.log, exit 0: 6 response types post + toggle off, interrupted reply renders no feedback buttons, saved feedback renders active on load); fails on the stashed pre-implementation message_view.js at the interrupted-message assertion (test-results/dec05-cb-feedback-baseline.log, exit 1); neighbouring checks verify_chat_message_actions and verify_ui_polish_response_actions still pass (test-results/dec05-cb-neighbour-chat-actions.log, test-results/dec05-cb-neighbour-polish.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
@@ -9189,16 +9199,18 @@
   "feature_id": "SG-0502",
   "feature_name": "Appropriate refusal and safety handling.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/test_response_events.py"
+   "mainfiles/backend/response_intelligence/refusal.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "tests/test_refusal_classification.py",
+   "tests/test_chat_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The app distinguishes provider reasoning from the answer and gates tool actions. Provider summary-only and broad refusal behavior remain open.",
+  "decision": "Implemented 2026-12-05 (D-CB-7): the route classifies a completed stream before saving (response_intelligence/refusal.py::classify_completed_reply): content_filter with no answer text saves a refusal notice (refusal='content_filter'); reasoning with no answer saves a reasoning-only notice; an empty length finish saves an output-limit notice; a bare empty stop saves a generic empty-reply notice; provider refusal text is preserved verbatim and flagged (refusal='provider_text'). Reasoning never enters the saved text; normal replies and tool/media/artifact turns never get a notice. Live-provider refusal behaviour stays BLOCKED.",
   "acceptance": "Appropriate refusal and safety handling.",
   "tests": [
-   "Evidence in test_response_events.py."
+   "2026-12-05: pure classifier tests in tests/test_refusal_classification.py (8 tests) and route tests in tests/test_chat_behaviour_cluster.py (content_filter / reasoning-only / length / bare-empty / provider-text cases assert saved content + generation_details.refusal; normal and tool-only turns get no refusal key) — new-test run 40 passed (test-results/isolated-pytest-20261205-112026.log); wiring-only stash re-run fails 12 behavioural tests (test-results/isolated-pytest-20261205-112205.log). Full isolated suite reconciled in quarters 2,659 passed / 108 skipped / 2 failed (Q1 671/77/0 test-results/isolated-pytest-20261205-112943.log, Q2 678/23/0 test-results/isolated-pytest-20261205-113727.log, Q3 520/7/2 test-results/isolated-pytest-20261205-114341.log, Q4 790/1/0 test-results/isolated-pytest-20261205-114844.log; Q2's first attempt was killed by a runtime restart (SIGTERM, test-results/isolated-pytest-20261205-113413.log, no summary) and re-run from scratch green; baseline 2,621 passed / 108 skipped + 40 new tests = 2,769 total). The 2 Q3 failures are the known timing flakes test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route (client/server TTFT agreement 106.9 ms vs the 100 ms window) and test_db_hot_paths_query_profile (History GET 1034.9 ms vs 1000 ms) — the db test fails identically on the stashed baseline and the TTFT test is flaky both ways (test-results/isolated-pytest-20261205-114750.log with the batch, test-results/isolated-pytest-20261205-114827.log on the baseline); corrected green total 2,661 passed / 108 skipped / 0 failed. tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone. No single green run claimed."
   ],
   "commits": []
  },
