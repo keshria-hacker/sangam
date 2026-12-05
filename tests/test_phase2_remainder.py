@@ -140,7 +140,13 @@ def test_memory_export_reports_store_failure_instead_of_empty_archive(tmp_path, 
     assert listing.status_code == 200 and listing.json() == []
     export = client.get("/api/memory/export", headers=headers)
     assert export.status_code == 503
-    assert export.json() == {"detail": "Saved memories are temporarily unavailable."}
+    # SG-0590 (D-CQ-2): the 503 keeps the legacy "detail" key and gains
+    # the pinned error envelope (code service_unavailable + correlation id).
+    body = export.json()
+    assert body["detail"] == "Saved memories are temporarily unavailable."
+    assert body["error"]["code"] == "service_unavailable"
+    assert body["error"]["message"] == "Saved memories are temporarily unavailable."
+    assert body["correlation_id"] == body["request_id"]
     assert "content-disposition" not in export.headers
     failed_complete = client.get("/api/memory/export", params={"all": True}, headers=headers)
     assert failed_complete.status_code == 503

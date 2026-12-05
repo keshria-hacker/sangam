@@ -48,6 +48,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .config import BASE_DIR
 from .database import Base
+from .token_hash import hash_token
 
 PAIRING_CODE_TTL = timedelta(minutes=5)
 DEVICE_TOKEN_TTL = timedelta(days=90)
@@ -73,11 +74,11 @@ def as_aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
-def _hash_token(token: str) -> str:
-    """SHA-256 hex of a token. Same scheme as auth sessions; duplicated
-    here (not imported from auth) so auth.py can import this module
-    without a circular import."""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+# SG-0592 (D-CQ-8): alias for the shared helper in token_hash.py.
+# The old docstring recorded this as duplicated to avoid a circular
+# import (auth imports this module); the leaf module imports nothing
+# from the app, so the cycle is gone.
+_hash_token = hash_token
 
 
 def _new_id(prefix: str) -> str:

@@ -76,8 +76,10 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     redirect_uri = str(request.base_url).rstrip("/") + f"/api/connectors/{name}/callback"
     import httpx
 
+    from ..config import http_fetch_timeout
+
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0)) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout()) as client:
             resp = await client.post(
                 definition.token_url,
                 data={

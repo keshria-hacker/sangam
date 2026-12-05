@@ -109,7 +109,7 @@ async def get_models(
     if ollama_models:
         base_url = settings.OLLAMA_BASE_URL.rstrip("/")
         limits = httpx.Limits(max_connections=6)
-        async with httpx.AsyncClient(timeout=2.0, limits=limits) as client:
+        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, limits=limits) as client:
             async def enrich(model: ModelInfo) -> None:
                 name = model.litellm_id.removeprefix("ollama/")
                 details = await read_model_details(client, base_url, name)

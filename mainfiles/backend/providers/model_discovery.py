@@ -113,7 +113,7 @@ async def fetch_openrouter_catalog_model(model_id: str, api_key: str) -> ModelIn
     if not (slug := openrouter_catalog_slug(model_id)):
         return None
     try:
-        async with asyncio.timeout(2), httpx.AsyncClient(timeout=2, follow_redirects=False) as client:
+        async with asyncio.timeout(settings.HTTP_PROBE_TIMEOUT_SECONDS), httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, follow_redirects=False) as client:
             response = await client.get(
                 f"https://openrouter.ai/api/v1/model/{slug}",
                 headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
@@ -440,7 +440,7 @@ def _derive_name(model_id: str, entry: dict, config: ProviderConfig) -> str:
 async def _ollama_reachable(base_url: str | None = None) -> bool:
     """Check if Ollama server is reachable."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags")
             return response.status_code == 200
     except httpx.HTTPError:

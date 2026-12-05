@@ -13,6 +13,7 @@ import json
 import math
 import re
 
+from .tools.charts import MAX_CHART_ROWS  # single home: tools/charts.py (SG-0591, D-CQ-5)
 from .document_capability import (
     DocumentCapabilityError,
     build_report,
@@ -23,7 +24,6 @@ from .document_capability import (
 
 ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react")
 MAX_ARTIFACT_CONTENT_CHARS = 500_000
-MAX_CHART_ROWS = 20
 
 _REACT_BANNED = (
     re.compile(r"\bimport\s+[^;]+?from\b|\bimport\s*\(|require\s*\("),

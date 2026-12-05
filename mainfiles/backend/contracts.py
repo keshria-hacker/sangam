@@ -46,6 +46,8 @@ __all__ = [
     "redact_error_message",
     "error_envelope",
     "correlation_id_for",
+    "http_error_code",
+    "http_error_body",
     "RunState",
     "RunRecord",
     "RunStore",
@@ -121,6 +123,51 @@ def correlation_id_for(request: Any) -> str:
     state = getattr(request, "state", None)
     existing = getattr(state, "request_id", None) if state is not None else None
     return existing or uuid.uuid4().hex[:12]
+
+
+# SG-0590 (D-CQ-2) — one status -> machine-code map for HTTP errors, so
+# the central exception handler in main.py and the tests share a single
+# definition. Codes are stable slugs; the human message stays the route's
+# original ``detail`` (redacted by error_envelope).
+_HTTP_ERROR_CODES: dict[int, str] = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    413: "payload_too_large",
+    422: "validation_error",
+    429: "rate_limited",
+    500: "internal_error",
+    502: "bad_gateway",
+    503: "service_unavailable",
+}
+
+
+def http_error_code(status_code: int) -> str:
+    """Machine-readable error code for an HTTP status."""
+    return _HTTP_ERROR_CODES.get(status_code, "http_error")
+
+
+def http_error_body(status_code: int, detail: Any,
+                    correlation_id: str | None = None) -> dict[str, Any]:
+    """Full error body for an HTTP failure: the legacy ``detail`` key
+    (existing clients keep working) plus the pinned error envelope.
+
+    A dict ``detail`` is passed through as ``details`` verbatim and its
+    string form becomes the message; a string ``detail`` is the message.
+    """
+    if isinstance(detail, dict):
+        message, details = str(detail), detail
+    else:
+        message, details = ("" if detail is None else str(detail)), {}
+    return {
+        "detail": detail,
+        "request_id": correlation_id,
+        **error_envelope(http_error_code(status_code), message,
+                         correlation_id=correlation_id, details=details),
+    }
 
 
 # ------------------------------------------------------------ pagination

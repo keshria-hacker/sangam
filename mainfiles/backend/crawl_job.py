@@ -266,8 +266,8 @@ async def fetch_page_http(
     single bad page, so one bad page cannot kill a crawl."""
     import httpx
 
+    from .config import http_fetch_timeout
     from .ingest_url import (
-        FETCH_TIMEOUT_SECONDS,
         MAX_BODY_BYTES,
         IngestUrlError,
         html_to_text,
@@ -304,7 +304,7 @@ async def fetch_page_http(
         return None
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(FETCH_TIMEOUT_SECONDS, connect=8.0),
+            timeout=http_fetch_timeout(),
             follow_redirects=False,
         ) as client:
             resp = await client.get(url, headers={"User-Agent": USER_AGENT})

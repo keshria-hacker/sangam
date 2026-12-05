@@ -156,6 +156,16 @@ class Settings(BaseSettings):
     # --- API ---
     API_VERSION: str = "v1"
 
+    # --- Shared HTTP timeouts (SG-0591, D-CQ-5) ---
+    # Single source of truth for the timeout values that were previously
+    # copy-pasted as literals across route modules, providers, and the
+    # health check. Defaults equal the old literals, so adding the fields
+    # changes no behaviour; override via env, e.g.
+    # HTTP_FETCH_TIMEOUT_SECONDS=30.
+    HTTP_FETCH_TIMEOUT_SECONDS: float = 15.0
+    HTTP_CONNECT_TIMEOUT_SECONDS: float = 8.0
+    HTTP_PROBE_TIMEOUT_SECONDS: float = 2.0
+
     def feature_flags(self) -> dict[str, bool]:
         return {
             "voice": self.FEATURE_VOICE,
@@ -184,6 +194,22 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Cached so the .env file is only parsed once per process."""
     return Settings()
+
+
+def http_fetch_timeout() -> "httpx.Timeout":
+    """Shared outbound-fetch timeout: ``settings`` fetch + connect values.
+
+    The one home for the ``httpx.Timeout(15.0, connect=8.0)`` literal that
+    used to be copy-pasted across route modules, workflows, and websearch
+    (SG-0591, D-CQ-5). ``httpx`` is imported lazily so importing config
+    never pulls the HTTP client in.
+    """
+    import httpx
+
+    return httpx.Timeout(
+        settings.HTTP_FETCH_TIMEOUT_SECONDS,
+        connect=settings.HTTP_CONNECT_TIMEOUT_SECONDS,
+    )
 
 
 def reset_settings() -> None:

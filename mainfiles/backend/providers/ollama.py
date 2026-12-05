@@ -98,7 +98,7 @@ async def read_ollama_chat_details(model_id: str) -> dict:
         return {}
     if not name:
         return {}
-    async with httpx.AsyncClient(timeout=2.0) as client:
+    async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
         return await read_model_details(client, settings.OLLAMA_BASE_URL.rstrip("/"), name)
 
 
@@ -249,7 +249,7 @@ class OllamaProvider(BaseProvider):
                 if reasoning_effort and reasoning_effort != "none":
                     details = kwargs.get("ollama_details")
                     if details is None:
-                        async with httpx.AsyncClient(timeout=2.0) as discovery:
+                        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as discovery:
                             details = await read_model_details(discovery, base_url, model_name)
                     levels = thinking_options(details)
                     if reasoning_effort in levels:

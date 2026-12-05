@@ -557,11 +557,12 @@ async def _run_node(
     if ntype == "http_fetch":
         import httpx
 
+        from .config import http_fetch_timeout
         from .ingest_url import html_to_text, validate_url
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
         validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
             resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
         if resp.status_code != 200:
             raise WorkflowError(f"http_fetch returned HTTP {resp.status_code}")
@@ -654,6 +655,7 @@ async def _run_node(
         import httpx
         from urllib.parse import urljoin, urlparse
 
+        from .config import http_fetch_timeout
         from .ingest_url import html_to_text, validate_url
         from html.parser import HTMLParser
 
@@ -676,7 +678,7 @@ async def _run_node(
         seen: set[str] = set()
         queue: list[tuple[str, int]] = [(start, 0)]
         pages: list[dict] = []
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
             while queue and len(pages) < max_pages:
                 url, depth = queue.pop(0)
                 if url in seen:
