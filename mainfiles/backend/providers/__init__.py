@@ -872,7 +872,13 @@ async def stream_response_events(
                     ResponseEventType.TOOL_INPUT_DELTA, metadata={**meta, "arguments": tool_call.arguments},
                 )
                 yield builder.event(ResponseEventType.TOOL_END, metadata=meta)
-            tool_results = await executor.execute_multiple(tool_calls_to_execute)
+            # D-AB-2 (SG-0268/SG-0269): the planner is the execution
+            # mechanism now — groups run in order, calls inside a
+            # group concurrently. Model calls declare no reads, so
+            # they land in one group: identical behaviour, with
+            # dependency-respecting execution available to callers
+            # that do declare reads.
+            tool_results = await executor.execute_planned(tool_calls_to_execute)
             tool_results_for_model = []
             for tool_result in tool_results:
                 yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.content, metadata={"tool_call_id": tool_result.tool_call_id, "name": tool_result.name, "error": tool_result.error, "is_error": tool_result.is_error, "data": tool_result.data})

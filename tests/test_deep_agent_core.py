@@ -177,7 +177,9 @@ def test_executor_same_file_mutations_serialized():
 
     async def handler(path: str, content: str):
         await asyncio.sleep(0)
-        return {"ok": True, "content": content}
+        # Real write_file contract shape (SG-0282): the semantic
+        # validator requires path + size, so the stub returns them.
+        return {"ok": True, "path": path, "size": len(content)}
 
     reg = ToolRegistry()
     reg.register(ToolDefinition(

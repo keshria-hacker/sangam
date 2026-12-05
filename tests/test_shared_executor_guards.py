@@ -86,7 +86,10 @@ def test_shared_executor_still_runs_benign_calls(_swapped_registry):
 
     async def stub(command: str):
         calls.append(command)
-        return {"ok": True}
+        # Real run_bash contract shape (SG-0282): the semantic
+        # validator requires returncode/stdout/stderr/command.
+        return {"ok": True, "returncode": 0, "stdout": "",
+                "stderr": "", "command": command}
 
     _swapped_registry(_stub_registry("run_bash", stub, ["command"]))
     result = asyncio.run(shared_executor.execute(ToolCall(
