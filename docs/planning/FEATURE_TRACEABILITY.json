@@ -3399,16 +3399,21 @@
   "feature_id": "SG-0173",
   "feature_name": "Provide clear about/credits, changelog, documentation and support links.",
   "priority": "P2",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "tests/test_settings_api.py"
+   "tests/test_settings_api.py",
+   "tests/test_about_telemetry.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_about_section"
   ],
   "dependencies": [],
-  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open.",
+  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open. CLOSED 2026-12-05 (D-DOC2-1/D-DOC2-2): GET /api/about (version, changelog parsed live from repo-root CHANGELOG.md, allowlisted in-repo documents via GET /api/about/doc/{name}, support note naming in-app docs + the project repository https://github.com/keshria-hacker/sangam) + Settings > General About section rendering it with documents opening in-app, verified by browser check verify_about_section.",
   "acceptance": "Provide clear about/credits, changelog, documentation and support links.",
   "tests": [
-   "Evidence in test_settings_api.py."
+   "tests/test_about_telemetry.py::test_about_shape_and_changelog",
+   "tests/test_about_telemetry.py::test_about_doc_allowlist",
+   "tests/test_about_telemetry.py::test_parse_changelog_units",
+   "tests/e2e/verify_workspace_tabs.py::verify_about_section"
   ],
   "commits": []
  },
@@ -3416,16 +3421,25 @@
   "feature_id": "SG-0174",
   "feature_name": "Measure optional anonymous performance telemetry only with transparent user choice.",
   "priority": "P2",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "tests/test_settings_api.py"
+   "tests/test_settings_api.py",
+   "tests/test_about_telemetry.py",
+   "mainfiles/backend/analytics/events.py::is_telemetry_opted_in"
   ],
   "dependencies": [],
-  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open.",
+  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open. CLOSED 2026-12-05 (D-DOC2-3/D-DOC2-6): audit found the persisted path already gated (FEATURE_ANALYTICS default off + per-user analyticsOptIn, fail-closed); the in-memory provider ledger is now gated on the caller's opt-in resolved once per stream via one shared helper (analytics.events.is_telemetry_opted_in); declared ledger fields pinned; analyticsOptIn moved to the Privacy category with a precise description plus a telemetry disclosure block; GET /analytics/my-events inspects the caller's own events; no telemetry is ever sent anywhere.",
   "acceptance": "Measure optional anonymous performance telemetry only with transparent user choice.",
   "tests": [
-   "Evidence in test_settings_api.py."
+   "tests/test_about_telemetry.py::test_is_telemetry_opted_in",
+   "tests/test_about_telemetry.py::test_record_event_off_by_default",
+   "tests/test_about_telemetry.py::test_record_event_opted_in_stores_only_declared_fields",
+   "tests/test_about_telemetry.py::test_stream_telemetry_gate_resolves_opt_in",
+   "tests/test_about_telemetry.py::test_chat_stream_sample_rejects_undeclared_fields",
+   "tests/test_about_telemetry.py::test_telemetry_ledger_declared_fields_only",
+   "tests/test_about_telemetry.py::test_my_events_inspection_path",
+   "tests/test_about_telemetry.py::test_my_events_flag_off_404"
   ],
   "commits": []
  },
@@ -11042,16 +11056,27 @@
   "feature_id": "SG-0602",
   "feature_name": "Backward compatibility wherever practical.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/config.py",
-   "ARCHITECTURE.md"
+   "ARCHITECTURE.md",
+   "tests/test_backward_compat.py",
+   "ARCHITECTURE.md §13.2"
   ],
   "dependencies": [],
-  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review.",
+  "decision": "Shared contracts and configuration exist. Legacy paths and remaining duplication still need review. CLOSED 2026-12-05 (D-DOC2-7/D-DOC2-8): tests/test_backward_compat.py pins the error envelope, pagination, settings v0->v1 migration, project snapshot v1->v2 migration, /version + /api/about + settings GET shapes, and the deliberate Phase 5 exceptions (HTTP /api/system/backup 404, legacy original download 404); the backward-compatibility policy is documented in ARCHITECTURE.md §13.2.",
   "acceptance": "Backward compatibility wherever practical.",
   "tests": [
-   "Verified through ARCHITECTURE.md within its documented fixture scope."
+   "tests/test_backward_compat.py::test_error_envelope_shape_is_stable",
+   "tests/test_backward_compat.py::test_pagination_shape_and_limit_clamp_are_stable",
+   "tests/test_backward_compat.py::test_settings_v0_to_v1_migration_is_stable",
+   "tests/test_backward_compat.py::test_project_snapshot_v1_to_v2_migration_is_stable",
+   "tests/test_backward_compat.py::test_version_shape_is_stable",
+   "tests/test_backward_compat.py::test_settings_get_shape_is_stable",
+   "tests/test_backward_compat.py::test_about_shape_is_stable",
+   "tests/test_backward_compat.py::test_system_backup_stays_removed",
+   "tests/test_backward_compat.py::test_legacy_original_download_stays_refused",
+   "tests/test_docs_routes_drift.py::test_docs_table_matches_live_routes"
   ],
   "commits": []
  },
