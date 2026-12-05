@@ -15,6 +15,7 @@ from sqlalchemy import String, case, cast, delete, func, literal, select, text, 
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from .. import concurrency
 from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
@@ -373,6 +374,11 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
     stored_path = settings.UPLOAD_DIR / stored_name
     extracted = None
     committed = False
+    # SG-0558 (D-PERF-7): the upload slot covers write + extract + RAG
+    # index + commit — the expensive part. Fast validation failures above
+    # (400/413/415) never consume a slot. Released in the finally below,
+    # so a failure mid-upload cannot leak one.
+    upload_slot = concurrency.acquire_or_raise("upload", user.id)
     try:
         await run_in_threadpool(stored_path.write_bytes, contents)
         extracted = await run_in_threadpool(extract_text, stored_path, extension)
@@ -392,6 +398,7 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
             await db.commit()
             committed = True
     finally:
+        concurrency.release(upload_slot)
         if not committed:
             with CancelScope(shield=True):
                 try:

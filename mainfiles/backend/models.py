@@ -669,6 +669,42 @@ class ArenaResult(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
+class EvalTask(Base):
+    """A user-approved evaluation task (SG-0718, D-EVAL-9).
+
+    Creating a task is not approval to spend provider calls on it:
+    tasks are created ``approved=False`` and only run after an
+    explicit approve. ``expected_contains`` is the verbatim string a
+    reply must contain to pass (optional).
+    """
+
+    __tablename__ = "eval_tasks"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    prompt: Mapped[str] = mapped_column(Text)
+    expected_contains: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    approved: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class EvalResult(Base):
+    """One scored model run against an eval task (SG-0718)."""
+
+    __tablename__ = "eval_results"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    task_id: Mapped[str] = mapped_column(ForeignKey("eval_tasks.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(200))
+    score: Mapped[float] = mapped_column(default=0.0)
+    passed: Mapped[bool] = mapped_column(default=False)
+    reply: Mapped[str] = mapped_column(Text, default="")
+    checks_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class DataAnalysisDataset(Base):
     """Owner-scoped dataset for the data-analysis workspace (SG-0701–SG-0710).
 

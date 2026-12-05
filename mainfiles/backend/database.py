@@ -142,6 +142,11 @@ async def _add_missing_columns(conn: Any) -> None:
             "generation_json": "ALTER TABLE messages ADD COLUMN generation_json TEXT",
             "labels_json": "ALTER TABLE messages ADD COLUMN labels_json TEXT",
         },
+        # SG-0301 (D-RV-3): per-round evidence-sufficiency log.
+        "research_jobs": {
+            "evidence_json":
+                "ALTER TABLE research_jobs ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '[]'",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",

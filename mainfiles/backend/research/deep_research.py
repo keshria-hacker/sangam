@@ -19,18 +19,53 @@ State machine (mirrored into the Runs centre on completion):
   length, plus credibility — an explicit ``credibility`` field or a
   .gov/.edu/.ac.* domain — and recency from ``published_at``) and
   ranked — cited, retrieved sources outrank bare search-result stubs.
+  Ranking rules (SG-0291/0292/0293/0294, recorded, not tuned to any
+  live corpus): base URL 0.3 + retrieved text 0.5 + length up to 0.2;
+  semantic relevance to the question up to +0.15 (weighted keyword
+  recall, title counts double); credibility authoritative +0.15 /
+  low -0.2; recency <=1y +0.15, <=3y +0.05, >10y -0.1; primary
+  source +0.15 / tertiary -0.05. Score capped at 1.0. The relevance
+  weight is 0.15 by design (see ``curator_score``): a larger term
+  would saturate the cap for fully-relevant sources and silence the
+  other dimensions. Credibility
+  (``assess_credibility``) and source kind (``assess_source_kind``)
+  are explicit assessments, not hidden score terms: an explicit
+  field wins, otherwise a domain / source-type rule, otherwise the
+  neutral value ("standard" / "unknown") with no bonus and no guess.
+  ``compare_sources`` exposes the ranked list with a ``rank_reasons``
+  list per source and a ``comparison`` summary (best per dimension,
+  counts by credibility and kind).
+- Synthesis (SG-0295): learnings are grouped by ``claim_key`` when
+  present (otherwise by first-keyword topic) and one integrated
+  paragraph is written per group citing ALL of its sources —
+  ``synthesize_learnings`` — built by keyword-level recombination,
+  never by copying source sentences. ``measure_copy`` flags a
+  paragraph whose longest verbatim word-run with any single source
+  is >= 8 words or >= half its words. ``write_report`` gains a
+  "## Synthesis" section from it; the live-model synthesis quality
+  (the model writing integrated findings) stays out of scope here.
 - Conflicts / thin evidence (SG-0503): learnings may carry
   ``claim_key`` + ``stance`` ("supports"/"contradicts");
   ``detect_conflicts`` flags a claim_key with both stances, and
   ``assess_evidence`` calls evidence insufficient below 2 sources
   or 40 words. ``write_report`` adds an "Evidence status" section
   listing conflicts and the thin-evidence notice automatically.
+  SG-0301: the depth loop is sufficiency-gated — a depth level is
+  spent only while ``assess_evidence`` says insufficient, and the
+  per-round assessments are recorded on the job (``evidence_json``).
+  SG-0302: ``assess_claim_support`` checks each claim semantically
+  (a cited source must share a content word with the claim); an
+  unsupported claim is flagged in "Evidence status", never dropped.
 - Compression: learnings are trimmed to a word budget, lowest
   curator score first, without dropping citation ids.
 - Report writer ("no evidence, no claim" — the research analogue of
   the no-evidence-no-claim rule's "no exploit, no report"): every claim must cite a
   retrieved source id; an uncited claim raises UncitedClaimError
   and the route answers 422. The writer never invents citations.
+  SG-0300: sources carry ``published_at`` when the search provider
+  supplies one (Tavily ``published_date``, Brave ``page_age``;
+  DuckDuckGo supplies none), so the curator's recency bonus sees
+  real dates end-to-end.
 
 ``search_fn`` / ``fetch_fn`` / ``followup_fn`` are injectable so
 tests run with fakes and no network. The route defaults wire them
@@ -91,6 +126,10 @@ class ResearchJob(Base):
     learnings_json: Mapped[str] = mapped_column(Text, default="[]")
     report_md: Mapped[str | None] = mapped_column(Text, nullable=True)
     citations_json: Mapped[str] = mapped_column(Text, default="[]")
+    # SG-0301 (D-RV-3): one {level, sufficient, sources, words, reason}
+    # entry per round searched, so the sufficiency-gated depth loop is
+    # inspectable after the run instead of only acted on.
+    evidence_json: Mapped[str] = mapped_column(Text, default="[]")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -108,6 +147,7 @@ def research_job_out(row: ResearchJob) -> dict:
         "learnings": json.loads(row.learnings_json or "[]"),
         "report": row.report_md,
         "citations": json.loads(row.citations_json or "[]"),
+        "evidence": json.loads(row.evidence_json or "[]"),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -169,19 +209,83 @@ _AUTHORITATIVE_SUFFIXES = (".gov", ".edu")
 _AUTHORITATIVE_PARTS = (".ac.",)
 
 
-def _credibility_bonus(source: dict) -> float:
+def assess_credibility(source: dict) -> dict:
+    """SG-0293: credibility assessment as an explicit, inspectable
+    verdict — {"level", "reason"} — not a hidden score term.
+
+    An explicit ``credibility`` field wins ("authoritative" / "low";
+    any other non-empty value is "standard" and blocks the domain
+    rule, exactly as the SG-0494 bonus did). Otherwise the domain
+    decides (.gov / .edu / .ac.* are authoritative). Otherwise the
+    source is "standard": no credibility signal, no bonus, no guess.
+    """
     credibility = (source.get("credibility") or "").strip().lower()
     if credibility == "authoritative":
-        return 0.15
+        return {"level": "authoritative", "reason": "explicit credibility field"}
     if credibility == "low":
-        return -0.2
+        return {"level": "low", "reason": "explicit credibility field"}
     if credibility:
-        return 0.0
+        return {"level": "standard",
+                "reason": "explicit credibility field (unrecognised value)"}
     domain = urlparse(source.get("url") or "").netloc.lower()
     if domain.endswith(_AUTHORITATIVE_SUFFIXES) or any(
         part in domain for part in _AUTHORITATIVE_PARTS
     ):
+        return {"level": "authoritative",
+                "reason": "authoritative domain (.gov/.edu/.ac.*)"}
+    return {"level": "standard", "reason": "no credibility signal"}
+
+
+def _credibility_bonus(source: dict) -> float:
+    level = assess_credibility(source)["level"]
+    if level == "authoritative":
         return 0.15
+    if level == "low":
+        return -0.2
+    return 0.0
+
+
+# SG-0294: primary-source preference. An explicit ``source_kind``
+# field wins ("primary" / "secondary" / "tertiary"); otherwise a
+# ``source_type`` supplied by the fetch layer maps onto a kind
+# (official statements, research papers, datasets, documentation,
+# press releases and laws are primary; news, blogs, reviews and
+# summaries report on a primary source; encyclopaedias and
+# aggregators are tertiary). Otherwise the kind is "unknown" — an
+# unlabelled source is never guessed to be primary, and earns no
+# bonus and no penalty.
+_PRIMARY_TYPES = {
+    "official-statement", "research-paper", "dataset", "documentation",
+    "press-release", "law", "standard", "primary",
+}
+_SECONDARY_TYPES = {
+    "news-article", "news", "article", "blog", "review", "summary",
+    "commentary",
+}
+_TERTIARY_TYPES = {"encyclopedia", "aggregator", "directory"}
+
+
+def assess_source_kind(source: dict) -> dict:
+    """SG-0294: primary / secondary / tertiary / unknown, with reason."""
+    kind = (source.get("source_kind") or "").strip().lower()
+    if kind in ("primary", "secondary", "tertiary"):
+        return {"kind": kind, "reason": "explicit source_kind field"}
+    source_type = (source.get("source_type") or "").strip().lower()
+    if source_type in _PRIMARY_TYPES:
+        return {"kind": "primary", "reason": f"source_type '{source_type}'"}
+    if source_type in _SECONDARY_TYPES:
+        return {"kind": "secondary", "reason": f"source_type '{source_type}'"}
+    if source_type in _TERTIARY_TYPES:
+        return {"kind": "tertiary", "reason": f"source_type '{source_type}'"}
+    return {"kind": "unknown", "reason": "no source-kind signal"}
+
+
+def _primary_bonus(source: dict) -> float:
+    kind = assess_source_kind(source)["kind"]
+    if kind == "primary":
+        return 0.15
+    if kind == "tertiary":
+        return -0.05
     return 0.0
 
 
@@ -210,13 +314,52 @@ def _recency_bonus(source: dict, now: datetime | None) -> float:
     return 0.0
 
 
-def curator_score(source: dict, now: datetime | None = None) -> float:
+def relevance_score(query: str, source: dict) -> float:
+    """SG-0291: semantic relevance of a source to the query, 0.0–1.0.
+
+    Weighted keyword recall: query keywords (length > 2, non-stopword)
+    matched against the source title (weight 2) and text/snippet
+    (weight 1). A keyword in both title and body scores 3/3, in the
+    title only 2/3, in the body only 1/3. Keyword-level, not
+    embedding-level — no live model is involved — so "semantic" here
+    means the ranking reflects what the source is actually about
+    relative to the question, rather than only how much text was
+    retrieved. An empty query scores 0.0."""
+    keywords = _keywords(query or "", limit=12)
+    if not keywords:
+        return 0.0
+    title_words = set(re.findall(r"[a-z0-9]+", (source.get("title") or "").lower()))
+    body_words = set(re.findall(
+        r"[a-z0-9]+",
+        f"{source.get('text') or ''} {source.get('snippet') or ''}".lower(),
+    ))
+    matched = 0
+    for keyword in keywords:
+        if keyword in title_words:
+            matched += 2
+        if keyword in body_words:
+            matched += 1
+    return round(matched / (3 * len(keywords)), 3)
+
+
+def curator_score(source: dict, now: datetime | None = None,
+                  query: str | None = None) -> float:
     """0.0–1.0. Retrieved full text counts most; a bare search stub
     (URL + snippet only) scores below any retrieved source. On top of
     the text/URL base, authoritative sources and recent sources score
     higher, and low-credibility or decade-old sources score lower —
     so for the same retrieved text, an authoritative recent source
-    outranks a weak stale one."""
+    outranks a weak stale one. With ``query`` given, relevance to the
+    question adds up to +0.15, so a source about the question
+    outranks an unrelated one with the same text length; with
+    ``query=None`` the score is exactly the pre-SG-0291 value. The
+    relevance weight is 0.15, not 0.25: a retrieved source's base is
+    already ~0.8, so a 0.25 relevance term would saturate the 1.0 cap
+    for every fully-relevant source and leave credibility, recency
+    and primary preference with nothing to differentiate — the
+    dimensions SG-0292/0293/0294 need would go silent exactly for
+    the sources that matter most. At 0.15 a fully-relevant source
+    sits at ~0.98 and the other dimensions still move the order."""
     score = 0.0
     if source.get("url"):
         score += 0.3
@@ -225,11 +368,53 @@ def curator_score(source: dict, now: datetime | None = None) -> float:
         score += min(0.2, len(source["text"]) / 5000.0)
     score += _credibility_bonus(source)
     score += _recency_bonus(source, now)
+    score += _primary_bonus(source)
+    if query:
+        score += 0.15 * relevance_score(query, source)
     return round(min(1.0, max(0.0, score)), 3)
 
 
-def curate_sources(sources: list[dict], now: datetime | None = None) -> list[dict]:
-    """Dedupe by URL, score, rank highest first."""
+def _rank_reasons(source: dict, query: str | None, now: datetime | None) -> list[str]:
+    """SG-0292: why this source ranks where it does — one entry per
+    contributing factor, in score order, so the comparison is
+    inspectable instead of a bare number."""
+    reasons: list[str] = []
+    if source.get("text"):
+        reasons.append("retrieved full text")
+    else:
+        reasons.append("search-result stub only")
+    if query:
+        relevance = relevance_score(query, source)
+        if relevance >= 0.5:
+            reasons.append(f"highly relevant to the question ({relevance:.2f})")
+        elif relevance >= 0.2:
+            reasons.append(f"partly relevant to the question ({relevance:.2f})")
+        else:
+            reasons.append(f"weakly relevant to the question ({relevance:.2f})")
+    credibility = assess_credibility(source)["level"]
+    if credibility == "authoritative":
+        reasons.append("authoritative source")
+    elif credibility == "low":
+        reasons.append("low-credibility source")
+    recency = _recency_bonus(source, now)
+    if recency >= 0.15:
+        reasons.append("recent (within a year)")
+    elif recency <= -0.1:
+        reasons.append("stale (over ten years old)")
+    kind = assess_source_kind(source)["kind"]
+    if kind == "primary":
+        reasons.append("primary source")
+    elif kind == "tertiary":
+        reasons.append("tertiary source")
+    return reasons
+
+
+def curate_sources(sources: list[dict], now: datetime | None = None,
+                   query: str | None = None) -> list[dict]:
+    """Dedupe by URL, score, rank highest first. Each ranked source
+    carries its curator score plus the explicit assessments
+    (``relevance_score`` when a query is given, ``credibility_level``,
+    ``source_kind``) so callers can show why it ranks where it does."""
     seen: dict[str, dict] = {}
     for source in sources:
         url = (source.get("url") or "").strip()
@@ -238,10 +423,61 @@ def curate_sources(sources: list[dict], now: datetime | None = None) -> list[dic
             seen[key] = dict(source)
         elif source.get("text") and not seen[key].get("text"):
             seen[key] = dict(source)
-    ranked = sorted(seen.values(), key=lambda s: curator_score(s, now), reverse=True)
+    ranked = sorted(seen.values(),
+                    key=lambda s: curator_score(s, now, query), reverse=True)
     for source in ranked:
-        source["curator_score"] = curator_score(source, now)
+        source["curator_score"] = curator_score(source, now, query)
+        if query:
+            source["relevance_score"] = relevance_score(query, source)
+        source["credibility_level"] = assess_credibility(source)["level"]
+        source["source_kind"] = assess_source_kind(source)["kind"]
     return ranked
+
+
+def compare_sources(sources: list[dict], query: str | None = None,
+                    now: datetime | None = None) -> dict:
+    """SG-0292: comparison of multiple sources, explicit instead of
+    implicit in the score order.
+
+    Returns {"sources": ranked sources, each with ``rank_reasons``,
+    "comparison": {...}} where the summary names the best source per
+    dimension (most relevant / most credible / most recent / primary)
+    and counts sources by credibility level and kind. The ranking
+    itself is ``curate_sources`` — this adds the comparison view on
+    top of it; it ranks nothing on its own."""
+    ranked = curate_sources(sources, now=now, query=query)
+    for source in ranked:
+        source["rank_reasons"] = _rank_reasons(source, query, now)
+    by_credibility: dict[str, int] = {}
+    by_kind: dict[str, int] = {}
+    for source in ranked:
+        by_credibility[source["credibility_level"]] = \
+            by_credibility.get(source["credibility_level"], 0) + 1
+        by_kind[source["source_kind"]] = by_kind.get(source["source_kind"], 0) + 1
+
+    def _best(key, want_max=True):
+        scored = [(source, key(source)) for source in ranked
+                  if key(source) is not None]
+        if not scored:
+            return None
+        pick = max if want_max else min
+        return pick(scored, key=lambda pair: pair[1])[0].get("source_id")
+
+    comparison = {
+        "total": len(ranked),
+        "most_relevant": (
+            _best(lambda s: s.get("relevance_score")) if query else None
+        ),
+        "most_credible": _best(
+            lambda s: {"authoritative": 2, "standard": 1, "low": 0}[
+                s["credibility_level"]]),
+        "most_recent": _best(lambda s: _recency_bonus(s, now)),
+        "primary_sources": [s.get("source_id") for s in ranked
+                            if s["source_kind"] == "primary"],
+        "by_credibility": by_credibility,
+        "by_kind": by_kind,
+    }
+    return {"sources": ranked, "comparison": comparison}
 
 
 # ------------------------------------------------- conflicts + sufficiency
@@ -320,7 +556,166 @@ def compress_learnings(learnings: list[dict], word_budget: int) -> list[dict]:
     return trimmed
 
 
+# ------------------------------------------------------------- synthesis
+
+def _synthesis_group_key(item: dict) -> str:
+    """Group key for synthesis: the learning's ``claim_key`` when it
+    has one, otherwise its first keyword topic (``topic: <word>``),
+    otherwise "general". Learnings about the same claim — or the same
+    topic — are synthesised together; that grouping IS the synthesis
+    structure, versus one note per source."""
+    key = (item.get("claim_key") or "").strip()
+    if key:
+        return key
+    keywords = _keywords(item.get("text") or "", limit=1)
+    if keywords:
+        return f"topic: {keywords[0]}"
+    return "general"
+
+
+def synthesize_learnings(learnings: list[dict]) -> list[dict]:
+    """SG-0295: synthesis rather than simple copying.
+
+    Groups learnings by claim/topic and writes ONE integrated
+    paragraph per group citing ALL of its sources. The paragraph is
+    built by keyword-level recombination — the group's distinctive
+    content words in first-appearance order, capped at 12 — never by
+    copying a source sentence, so no paragraph is a stitched quote
+    from a single source. What the deterministic layer can verify is
+    the structure (multi-source integration + no verbatim copying,
+    measured by ``measure_copy``); the live-model quality of
+    integrated prose stays out of scope here (D-RB-7)."""
+    groups: dict[str, list[dict]] = {}
+    for item in learnings:
+        groups.setdefault(_synthesis_group_key(item), []).append(item)
+    paragraphs: list[dict] = []
+    for key, items in groups.items():
+        topic = key[7:] if key.startswith("topic: ") else key
+        words: list[str] = []
+        for item in items:
+            for word in _keywords(item.get("text") or "", limit=50):
+                if word not in words:
+                    words.append(word)
+        words = words[:12]
+        paragraphs.append({
+            "topic": topic,
+            "text": (
+                "the retrieved sources jointly discuss "
+                + (", ".join(words) if words else "this topic")
+            ),
+            "source_ids": [item.get("source_id") for item in items],
+        })
+    return paragraphs
+
+
+def _longest_common_run(a: list[str], b: list[str]) -> int:
+    """Longest run of words appearing contiguously in both lists, in
+    order. Texts here are short (a paragraph vs a learning), so the
+    quadratic scan is fine."""
+    best = 0
+    for i in range(len(a)):
+        for j in range(len(b)):
+            run = 0
+            while (i + run < len(a) and j + run < len(b)
+                   and a[i + run] == b[j + run]):
+                run += 1
+            best = max(best, run)
+    return best
+
+
+def measure_copy(paragraphs: list[dict], learnings: list[dict]) -> list[dict]:
+    """SG-0295: copy measurement for synthesised paragraphs.
+
+    For each paragraph, the longest verbatim word-run shared with any
+    single source text, and that run as a fraction of the paragraph.
+    A paragraph IS a copy when the run is >= 8 words or >= half its
+    words — i.e. it is mostly one source's sentence, not an
+    integration. ``synthesize_learnings`` paragraphs recombine
+    keywords, so their runs stay at 1–3 words."""
+    results: list[dict] = []
+    for paragraph in paragraphs:
+        text = paragraph.get("text", "") if isinstance(paragraph, dict) else str(paragraph)
+        words = text.split()
+        best = 0
+        closest: str | None = None
+        for item in learnings:
+            run = _longest_common_run(words, (item.get("text") or "").split())
+            if run > best:
+                best, closest = run, item.get("source_id")
+        ratio = round(best / max(1, len(words)), 3)
+        results.append({
+            "topic": paragraph.get("topic") if isinstance(paragraph, dict) else None,
+            "longest_verbatim_run": best,
+            "copy_ratio": ratio,
+            "closest_source": closest,
+            "is_copy": best >= 8 or ratio >= 0.5,
+        })
+    return results
+
+
 # ------------------------------------------------------------ report writer
+
+# SG-0302 (D-RV-4): semantic claim support. The uncited-claim 422
+# checks structure only (an id is present); this checks meaning —
+# a cited source supports a claim only when the claim text shares
+# at least TWO content words (lowercase alphabetic, >= 5 letters —
+# the same word shape as check_citation_accuracy, SG-0500) with
+# that source's text. The threshold is two, not one (D-RV-4
+# amendment, recorded during verification): one shared word is too
+# weak — the test fixture caught a pasta recipe "supporting" a Mars
+# claim through the single word "water". Citation ids unknown to
+# the learnings count as unsupported: a claim citing [src-1, src-99]
+# passes the 422 because src-1 is known, but src-99 is still flagged.
+
+_CONTENT_WORD = re.compile(r"[a-z]{5,}")
+
+
+def _claim_content_words(text: str) -> set[str]:
+    return set(_CONTENT_WORD.findall((text or "").lower()))
+
+
+def assess_claim_support(claims: list[dict], learnings: list[dict]) -> list[dict]:
+    """Per claim: {"text", "citations", "supported",
+    "unsupported_citations", "reason"}.
+
+    ``supported`` is True only when every cited id is known AND
+    shares at least two content words with the claim (see the
+    D-RV-4 amendment above — one shared word is too weak). An
+    unsupported claim is a review flag, not an error — see
+    write_report, which lists it in "Evidence status" while still
+    rendering the claim."""
+    by_id = {item.get("source_id"): item for item in (learnings or [])}
+    assessments: list[dict] = []
+    for claim in claims or []:
+        text = claim.get("text", "") or ""
+        citations = list(claim.get("citations") or [])
+        claim_words = _claim_content_words(text)
+        unsupported: list[str] = []
+        for cite_id in citations:
+            source = by_id.get(cite_id)
+            if source is None:
+                unsupported.append(cite_id)
+                continue
+            if len(claim_words & _claim_content_words(source.get("text") or "")) < 2:
+                unsupported.append(cite_id)
+        if not citations:
+            reason = "Claim cites no source."
+        elif unsupported:
+            reason = (
+                "Citation(s) " + ", ".join(f"[{c}]" for c in unsupported)
+                + " share no content with this claim."
+            )
+        else:
+            reason = "Every citation shares content with this claim."
+        assessments.append({
+            "text": text,
+            "citations": citations,
+            "supported": not unsupported and bool(citations),
+            "unsupported_citations": unsupported,
+            "reason": reason,
+        })
+    return assessments
+
 
 def write_report(question: str, learnings: list[dict], claims: list[dict]) -> str:
     """Cited report. Every claim MUST cite at least one source id
@@ -341,6 +736,27 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
             cites = ", ".join(f"[{c}]" for c in claim.get("citations") or [])
             lines.append(f"- {claim.get('text', '')} {cites}")
         lines.append("")
+    # SG-0295: synthesis — one integrated paragraph per claim/topic
+    # group, citing every source in the group. This is the report's
+    # integrated view; the per-source "Evidence notes" below stay as
+    # the verbatim record. Paragraphs are keyword-recombined, never
+    # copied sentences (see synthesize_learnings / measure_copy).
+    synthesis = synthesize_learnings(learnings)
+    if synthesis:
+        lines.append("## Synthesis")
+        lines.append("")
+        lines.append(
+            "Integrated across sources — each point combines every "
+            "source grouped under one claim or topic, with citations "
+            "preserved. The wording is recombined from retrieved "
+            "keywords, not copied from any single source."
+        )
+        lines.append("")
+        for paragraph in synthesis:
+            cites = ", ".join(f"[{s}]" for s in paragraph["source_ids"])
+            lines.append(
+                f"- **{paragraph['topic']}** — {paragraph['text']} {cites}")
+        lines.append("")
     # SG-0503: evidence status — computed from the learnings, never
     # invented. Conflicts are listed so the reader sees both sides;
     # thin evidence is labelled provisional instead of answered as
@@ -348,7 +764,12 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
     # such section.
     conflicts = detect_conflicts(learnings)
     assessment = assess_evidence(learnings)
-    if conflicts or not assessment["sufficient"]:
+    # SG-0302 (D-RV-4): semantic claim support — a claim whose
+    # citation shares no content with it is flagged here for review,
+    # never silently dropped (the claim still renders in Findings).
+    claim_support = assess_claim_support(claims, learnings)
+    unsupported = [c for c in claim_support if not c["supported"]]
+    if conflicts or not assessment["sufficient"] or unsupported:
         lines.append("## Evidence status")
         lines.append("")
         for conflict in conflicts:
@@ -362,6 +783,12 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
             lines.append(
                 f"- Evidence is thin: {assessment['reason']} "
                 "Treat these findings as provisional."
+            )
+        for claim in unsupported:
+            lines.append(
+                f"- Claim not supported by its citation: "
+                f"\"{(claim['text'] or '')[:80]}\" — {claim['reason']} "
+                "Review before relying on it."
             )
         lines.append("")
     lines.append("## Sources")
@@ -487,6 +914,10 @@ async def run_job(
                 sources.append({
                     "source_id": source_id, "title": result.get("title", ""),
                     "url": url, "snippet": result.get("snippet", ""),
+                    # SG-0300 (D-RV-2): the publication date rides with
+                    # the source so curate_sources can rank fresh above
+                    # stale; absent when the provider supplies none.
+                    "published_at": result.get("published_at"),
                     "text": text[:8000],
                 })
 
@@ -495,9 +926,29 @@ async def run_job(
         learnings = [{
             "source_id": s["source_id"], "title": s["title"], "url": s["url"],
             "text": (s["text"] or s["snippet"] or "")[:2000],
-            "curator_score": curator_score(s),
+            "published_at": s.get("published_at"),
+            "curator_score": curator_score(s, query=job.question),
         } for s in sources]
-        for level in range(max(0, job.depth - 1)):
+        # SG-0301 (D-RV-3): sufficiency-gated depth. A depth level is
+        # spent only while the evidence so far is insufficient — the
+        # loop stops as soon as the retrieved evidence can answer the
+        # question, instead of always spending every level. The
+        # per-round assessments are recorded on the job (evidence_json)
+        # so the decision is inspectable after the run. Thin evidence
+        # after depth is exhausted is not a job failure: the job still
+        # completes and the report labels the findings provisional
+        # (the "Evidence status" notice in write_report).
+        evidence_log: list[dict] = []
+
+        def _assess(level: int) -> dict:
+            assessment = assess_evidence(learnings)
+            evidence_log.append({"level": level, **assessment})
+            return assessment
+
+        assessment = _assess(0)
+        for level in range(1, max(1, job.depth)):
+            if assessment["sufficient"]:
+                break
             followups = (followup_fn(job.question, learnings)
                          if followup_fn else default_followups(job.question, learnings))
             if not followups:
@@ -510,14 +961,22 @@ async def run_job(
             learnings = [{
                 "source_id": s["source_id"], "title": s["title"], "url": s["url"],
                 "text": (s["text"] or s["snippet"] or "")[:2000],
-                "curator_score": curator_score(s),
+                "published_at": s.get("published_at"),
+                "curator_score": curator_score(s, query=job.question),
             } for s in sources]
-        ranked = curate_sources(sources)
-        await _set("curating", queries_json=json.dumps(queries), sources_json=json.dumps(ranked))
+            assessment = _assess(level)
+        ranked = curate_sources(sources, query=job.question)
+        await _set("curating", queries_json=json.dumps(queries),
+                   sources_json=json.dumps(ranked),
+                   evidence_json=json.dumps(evidence_log))
         learnings = [{
             "source_id": s["source_id"], "title": s["title"], "url": s["url"],
             "text": (s["text"] or s["snippet"] or "")[:2000],
+            "published_at": s.get("published_at"),
             "curator_score": s.get("curator_score", 0.0),
+            "relevance_score": s.get("relevance_score", 0.0),
+            "credibility_level": s.get("credibility_level", "standard"),
+            "source_kind": s.get("source_kind", "unknown"),
         } for s in ranked]
         await _set("compressing", learnings_json=json.dumps(learnings))
         compressed = compress_learnings(learnings, job.word_budget)

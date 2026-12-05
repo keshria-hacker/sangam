@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..code_agent import create_approval_gate, resolve_approval
 from ..database import get_db
+from ..resource_limits import MAX_SKILL_OUTPUT_CHARS, truncate_text
 from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
 from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
@@ -60,8 +61,11 @@ from ..skills.verify import (
     file_hash,
     find_skill_dir,
     install_skill,
+    is_user_skill_dir,
     pin_pack,
+    remove_skill,
     run_skill_checks,
+    skill_dependents,
     verify_lock,
 )
 
@@ -128,6 +132,101 @@ def _reviewed_script_hash(script: Path) -> str:
         return file_hash(script)
     except OSError as error:
         raise HTTPException(409, "The script is unavailable. Review the current skill before running it.") from error
+
+
+def _invalidate_pending_skill_runs(name: str) -> list[str]:
+    """Drop pending approval-gated runs for a skill being updated/removed.
+
+    A script reviewed before its skill changed must never execute
+    afterwards (SG-0101, D-SK-2): the pending gate is resolved as
+    denied for its owning account, so a later resume with the old
+    approval id gets a 404, not a run. Returns the invalidated ids.
+    """
+    invalidated: list[str] = []
+    for approval_id, pending in list(_pending_skill_runs.items()):
+        if pending["name"] != name:
+            continue
+        _pending_skill_runs.pop(approval_id, None)
+        resolve_approval(approval_id, False,
+                         owner_id=pending["gate"]["owner_id"])
+        invalidated.append(approval_id)
+    return invalidated
+
+
+@router.post("/{name}/update")
+async def update_skill_endpoint(name: str, payload: InstallIn):
+    """Update an installed skill in place (SG-0101, D-SK-2).
+
+    The unified update flow: the skill must already be installed, its
+    installed hash must match the lock (a tampered install refuses —
+    re-install via /install is the recovery), and the update source
+    must name the same skill. Re-installs in place (same install +
+    lock rewrite as /install) and reports the scan + whether anything
+    changed. Pending approval-gated runs for the skill are invalidated.
+    """
+    skill_dir = find_skill_dir(name)
+    if skill_dir is None:
+        raise HTTPException(404, f"Skill not found: {name}")
+    if not is_user_skill_dir(skill_dir):
+        raise HTTPException(
+            409, f"Skill {name!r} is a bundled pack skill; update its pack instead")
+    ok, reason = assert_hash_ok(name)
+    if not ok:
+        raise HTTPException(403, reason)
+    source = Path(payload.source)
+    if not source.is_dir():
+        raise HTTPException(404, f"Update source not found: {payload.source}")
+    try:
+        preview = dry_run_install(source)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if preview["name"] != name:
+        raise HTTPException(
+            409, f"Update source is skill {preview['name']!r}, not {name!r}")
+    from ..skills.verify import compute_skill_hash, read_lock
+
+    previous_version = (read_lock().get(name) or {}).get("version")
+    previous_hash = compute_skill_hash(skill_dir)
+    try:
+        result = install_skill(source, version=payload.version)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    changed = result["hash"] != previous_hash
+    invalidated = _invalidate_pending_skill_runs(name)
+    new_dir = find_skill_dir(name)
+    scan = scan_skill_dir(new_dir) if new_dir else {"findings": []}
+    return {**result, "previous_version": previous_version,
+            "changed": changed, "scan": scan,
+            "invalidated_approvals": invalidated}
+
+
+@router.delete("/{name}")
+async def remove_skill_endpoint(name: str):
+    """Remove an installed skill (SG-0101, D-SK-2).
+
+    The unified removal flow: the skill must be user-installed (a
+    bundled pack skill is refused — disable its pack instead), and
+    no other installed skill may depend on it (the response names
+    the dependents; remove or update them first — no force flag).
+    Deletes the directory + lock entry and invalidates pending runs.
+    """
+    skill_dir = find_skill_dir(name)
+    if skill_dir is None:
+        raise HTTPException(404, f"Skill not found: {name}")
+    if not is_user_skill_dir(skill_dir):
+        raise HTTPException(
+            409, f"Skill {name!r} is a bundled pack skill; disable its pack instead")
+    dependents = skill_dependents(name)
+    if dependents:
+        raise HTTPException(
+            409, f"Skill {name!r} is required by installed skill(s): "
+                 f"{', '.join(dependents)}")
+    try:
+        result = remove_skill(name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    invalidated = _invalidate_pending_skill_runs(name)
+    return {**result, "invalidated_approvals": invalidated}
 
 
 @router.post("/install")
@@ -234,8 +333,8 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
     # row carries only the script name, return code and owner — never
     # arguments or output, which may contain secrets). Audit failure must
     # never break the run response.
-    stdout = redact_secrets_and_pii(result.stdout[:8000])
-    stderr = redact_secrets_and_pii(result.stderr[:8000])
+    stdout = redact_secrets_and_pii(truncate_text(result.stdout, MAX_SKILL_OUTPUT_CHARS))
+    stderr = redact_secrets_and_pii(truncate_text(result.stderr, MAX_SKILL_OUTPUT_CHARS))
     try:
         from ..security_guardrails import audit_row
         db.add(audit_row(

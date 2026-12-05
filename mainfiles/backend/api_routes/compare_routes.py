@@ -41,6 +41,18 @@ class CompareIn(BaseModel):
         return models
 
 
+class CompareStreamIn(CompareIn):
+    """Stream payload for one-model retries of a failed leg (SG-0388, D-CR-13).
+
+    The non-streaming /compare keeps CompareIn (min 2): a comparison needs
+    at least two models. A retry of one failed leg is not a new comparison,
+    so the stream endpoint accepts a single model; the per-model framing
+    already handles any number of models.
+    """
+
+    models: list[str] = Field(min_length=1, max_length=4)
+
+
 @router.post("/compare")
 async def compare_models(
     payload: CompareIn,
@@ -84,7 +96,7 @@ async def compare_models(
 
 @router.post("/compare/stream")
 async def compare_models_stream(
-    payload: CompareIn,
+    payload: CompareStreamIn,
     user=Depends(get_current_user),
 ):
     """Stream parallel model comparison: per-model chunks as SSE."""
@@ -142,6 +154,165 @@ async def compare_models_stream(
         yield f"data: {_json.dumps({'type': 'compare_done'})}\n\n"
 
     return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+class SynthesizeReplyIn(BaseModel):
+    model: str = Field(min_length=1)
+    output: str = Field(min_length=1, max_length=8000)
+
+
+class SynthesizeIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    replies: list[SynthesizeReplyIn] = Field(min_length=2, max_length=4)
+    synthesis_model: str = Field(min_length=1)
+    max_tokens: int = Field(default=500, gt=0, le=128_000)
+
+    @field_validator("replies")
+    @classmethod
+    def require_distinct_reply_models(cls, replies: list[SynthesizeReplyIn]) -> list[SynthesizeReplyIn]:
+        if len({r.model for r in replies}) != len(replies):
+            raise ValueError("Each reply must come from a distinct model.")
+        return replies
+
+
+class ReviewIn(BaseModel):
+    response: str = Field(min_length=1, max_length=8000)
+    reviewer_model: str = Field(min_length=1)
+    original_prompt: str | None = Field(default=None, min_length=1, max_length=8000)
+
+
+def _parse_review_verdict(text: str) -> str:
+    """Deterministic verdict parse (D-EVAL-4): first 'Verdict: X' line wins."""
+    import re as _re
+
+    for line in (text or "").splitlines():
+        match = _re.match(r"\s*verdict\s*:\s*(sound|issues|uncertain)\b", line, _re.IGNORECASE)
+        if match:
+            return match.group(1).lower()
+    match = _re.search(r"\bverdict\s*:\s*(sound|issues|uncertain)\b", text or "", _re.IGNORECASE)
+    return match.group(1).lower() if match else "uncertain"
+
+
+async def _collect_completion(model_id: str, messages: list[dict], user_id: str, max_tokens: int) -> str:
+    """Collect one full completion (same chunk handling as /compare)."""
+    from ..llm import stream_completion
+
+    parts: list[str] = []
+    async with AsyncSessionLocal() as db:
+        async for chunk in stream_completion(
+            model_id, messages, db, max_tokens=max_tokens, user_id=user_id,
+        ):
+            text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+            if text:
+                parts.append(text)
+    return "".join(parts)
+
+
+@router.post("/compare/synthesize")
+async def synthesize_compare(
+    payload: SynthesizeIn,
+    user=Depends(get_current_user),
+):
+    """Ensemble synthesis (SG-0713, D-EVAL-3): one model combines N replies.
+
+    Uses the replies the caller already has (the Compare UI passes the
+    streamed outputs — no model re-run). A failed synthesis call returns
+    200 with ``synthesis: null`` + ``error``: the per-model results
+    stand, and no stitched-together fake synthesis is substituted.
+    """
+    from ..llm import sanitize_error
+
+    sources = [
+        {"model": reply.model, "chars": len(reply.output)}
+        for reply in payload.replies
+    ]
+    joined = "\n\n".join(
+        f"--- Reply from {reply.model} ---\n{reply.output}"
+        for reply in payload.replies
+    )
+    messages = [{
+        "role": "user",
+        "content": (
+            "Combine the following model replies to the user's prompt into "
+            "one synthesised answer. Keep the strongest points from each "
+            "reply, resolve contradictions by stating them, and end with a "
+            "short 'Based on:' line naming the models that contributed.\n\n"
+            f"User prompt: {payload.prompt}\n\n{joined}"
+        ),
+    }]
+    try:
+        synthesis = await _collect_completion(
+            payload.synthesis_model, messages, user.id, payload.max_tokens,
+        )
+    except Exception as exc:
+        return {
+            "synthesis": None,
+            "synthesis_model": payload.synthesis_model,
+            "sources": sources,
+            "error": sanitize_error(normalize_error(exc).message)[:500],
+        }
+    if not synthesis.strip():
+        return {
+            "synthesis": None,
+            "synthesis_model": payload.synthesis_model,
+            "sources": sources,
+            "error": "The synthesis model returned no reply.",
+        }
+    return {
+        "synthesis": synthesis,
+        "synthesis_model": payload.synthesis_model,
+        "sources": sources,
+        "error": None,
+    }
+
+
+@router.post("/compare/review")
+async def review_response(
+    payload: ReviewIn,
+    user=Depends(get_current_user),
+):
+    """Independent review (SG-0714, D-EVAL-4): a second model critiques a reply.
+
+    The reviewer must begin with ``Verdict: sound|issues|uncertain``;
+    the verdict is parsed deterministically from that line (unparseable
+    -> ``uncertain``). A failed reviewer call is a 502 — the review is
+    the whole response here, unlike synthesis, which is additive.
+    """
+    from ..llm import sanitize_error
+
+    context = (
+        f"Original user prompt: {payload.original_prompt}\n\n"
+        if payload.original_prompt
+        else ""
+    )
+    messages = [{
+        "role": "user",
+        "content": (
+            "Review the following response independently. Check it for "
+            "factual errors, missing steps, and claims it does not support. "
+            "Begin your reply with exactly one line: 'Verdict: sound' if "
+            "the response is correct and complete, 'Verdict: issues' if it "
+            "has errors or gaps, or 'Verdict: uncertain' if you cannot tell. "
+            "Then give your critique.\n\n"
+            f"{context}Response to review:\n{payload.response}"
+        ),
+    }]
+    try:
+        critique = await _collect_completion(
+            payload.reviewer_model, messages, user.id, 500,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=sanitize_error(normalize_error(exc).message)[:500],
+        )
+    if not critique.strip():
+        raise HTTPException(status_code=502, detail="The reviewer returned no reply.")
+    return {
+        "verdict": _parse_review_verdict(critique),
+        "critique": critique,
+        "reviewer_model": payload.reviewer_model,
+    }
 
 
 class ArenaVoteIn(BaseModel):

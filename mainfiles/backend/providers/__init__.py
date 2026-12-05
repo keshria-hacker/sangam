@@ -28,6 +28,7 @@ from ..tools import (
 from ..tools import (
     registry as tool_registry,
 )
+from ..tools.registry import is_tool_retryable
 from ..tools.calculator import arithmetic_tool
 from ..tools.charts import CHART_MIMES, requested_chart_tool
 
@@ -797,7 +798,11 @@ async def stream_response_events(
                         yield builder.event(ResponseEventType.ARTIFACT_END, content=artifact.get("content", ""), metadata=artifact)
                 if chunk.tool_results:
                     for tool_result in chunk.tool_results:
-                        yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.get("content", ""), metadata={"tool_call_id": tool_result.get("tool_call_id"), "name": tool_result.get("name"), "error": tool_result.get("error"), "is_error": tool_result.get("is_error", False)})
+                        # SG-0378 (D-CR-7): a failed call to a known,
+                        # enabled, read-only tool is manually retryable
+                        # from Chat; anything else never carries the flag.
+                        _failed = bool(tool_result.get("is_error") or tool_result.get("error"))
+                        yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.get("content", ""), metadata={"tool_call_id": tool_result.get("tool_call_id"), "name": tool_result.get("name"), "error": tool_result.get("error"), "is_error": tool_result.get("is_error", False), **({"retryable": True} if _failed and is_tool_retryable(tool_result.get("name")) else {})})
                 if chunk.finish_reason:
                     finish = chunk.finish_reason
                     finish_metadata = chunk.metadata
@@ -872,10 +877,18 @@ async def stream_response_events(
                     ResponseEventType.TOOL_INPUT_DELTA, metadata={**meta, "arguments": tool_call.arguments},
                 )
                 yield builder.event(ResponseEventType.TOOL_END, metadata=meta)
-            tool_results = await executor.execute_multiple(tool_calls_to_execute)
+            # D-AB-2 (SG-0268/SG-0269): the planner is the execution
+            # mechanism now — groups run in order, calls inside a
+            # group concurrently. Model calls declare no reads, so
+            # they land in one group: identical behaviour, with
+            # dependency-respecting execution available to callers
+            # that do declare reads.
+            tool_results = await executor.execute_planned(tool_calls_to_execute)
             tool_results_for_model = []
             for tool_result in tool_results:
-                yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.content, metadata={"tool_call_id": tool_result.tool_call_id, "name": tool_result.name, "error": tool_result.error, "is_error": tool_result.is_error, "data": tool_result.data})
+                # SG-0378 (D-CR-7): see the chunk.tool_results site above.
+                _failed = bool(tool_result.is_error or tool_result.error)
+                yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.content, metadata={"tool_call_id": tool_result.tool_call_id, "name": tool_result.name, "error": tool_result.error, "is_error": tool_result.is_error, "data": tool_result.data, **({"retryable": True} if _failed and is_tool_retryable(tool_result.name) else {})})
                 if tool_result.name in CHART_MIMES and not tool_result.is_error and tool_result.data:
                     chart_id = f"chart-{tool_round}-{len(tool_results_for_model)}"
                     yield builder.event(

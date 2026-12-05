@@ -116,6 +116,70 @@ async def get_chat_usage(db: Any, user_id: str, since: datetime) -> dict[str, An
     }
 
 
+async def get_model_performance(db: Any, user_id: str, days: int = 14) -> dict[str, Any]:
+    """Recorded per-model latency/cost (SG-0715, D-EVAL-8).
+
+    Aggregates the user's own ``MESSAGE_SENT`` events: reply duration
+    and estimated cost per model. Recorded means recorded — a model
+    with no runs reports ``runs: 0`` and null averages, never a
+    guessed latency or cost.
+    """
+    since = datetime.now(UTC) - timedelta(days=days)
+    per_model: dict[str, dict[str, Any]] = {}
+    messages = await db.stream_scalars(
+        select(AnalyticsEvent.properties).where(
+            AnalyticsEvent.user_id == user_id,
+            AnalyticsEvent.event_type == MESSAGE_SENT,
+            AnalyticsEvent.created_at >= since,
+        ).execution_options(yield_per=500)
+    )
+    try:
+        async for raw in messages:
+            try:
+                properties = json.loads(raw or "{}")
+            except (ValueError, TypeError):
+                properties = {}
+            if not isinstance(properties, dict):
+                properties = {}
+            model = properties.get("model")
+            if not isinstance(model, str) or not model:
+                continue
+            agg = per_model.setdefault(model, {
+                "runs": 0, "duration_ms": 0.0, "duration_samples": 0,
+                "first_text_ms": 0.0, "first_text_samples": 0,
+                "cost_usd": 0.0, "cost_samples": 0,
+            })
+            agg["runs"] += 1
+            duration = _number(properties.get("duration_ms"))
+            if duration is not None:
+                agg["duration_ms"] += duration
+                agg["duration_samples"] += 1
+            first_text = _number(properties.get("first_text_ms"))
+            if first_text is not None and (duration is None or first_text <= duration):
+                agg["first_text_ms"] += first_text
+                agg["first_text_samples"] += 1
+            cost = _number(properties.get("estimated_cost_usd"))
+            if cost is not None:
+                agg["cost_usd"] += cost
+                agg["cost_samples"] += 1
+    finally:
+        await messages.close()
+    models = []
+    for model, agg in sorted(per_model.items(), key=lambda kv: (-kv[1]["runs"], kv[0])):
+        models.append({
+            "model": model,
+            "runs": agg["runs"],
+            "avg_duration_ms": round(agg["duration_ms"] / agg["duration_samples"])
+            if agg["duration_samples"] else None,
+            "avg_first_text_ms": round(agg["first_text_ms"] / agg["first_text_samples"])
+            if agg["first_text_samples"] else None,
+            "total_cost_usd": round(agg["cost_usd"], 10) if agg["cost_samples"] else None,
+            "avg_cost_usd": round(agg["cost_usd"] / agg["cost_samples"], 10)
+            if agg["cost_samples"] else None,
+        })
+    return {"days": days, "models": models}
+
+
 async def get_stream_health(db: Any, user_id: str, since: datetime) -> dict[str, int | None]:
     numbered_streams = streams_with_gaps = missing_events = render_updates = slow_render_updates = 0
     frame_samples = delayed_frames = 0

@@ -64,6 +64,19 @@ EXPLICIT_TOOL_KEYWORDS = {
         "execute code", "run code", "run this code", "execute this code", "execute this",
         "run python", "execute python",
     ],
+    # D-AB-1: explicit edit/write requests. No bare "edit " / "write "
+    # keyword: "Edit my essay" is an artifact request and "Write a
+    # Python function" is code generation — both must keep routing
+    # where they are. "Edit main.py ..." (verb + filename) is caught
+    # by is_explicit_edit_request in detect_capability_signals.
+    "edit_file": [
+        "edit file", "edit the file", "update file", "update the file",
+        "modify file", "modify the file",
+    ],
+    "write_file": [
+        "write file", "write a file", "create a file", "create file",
+        "save to file", "save it to a file",
+    ],
 }
 
 # Direct answer triggers - questions that typically have direct answers
@@ -89,6 +102,8 @@ FILESYSTEM_TRIGGERS = [
 WEB_TRIGGERS = [
     "news", "latest", "current", "today", "recent", "up to date",
     "search", "find", "lookup", "who won", "what happened",
+    # D-AB-1: weather is inherently current information.
+    "weather",
 ]
 
 # Code-generation / debugging requests (SG-0469/SG-0481): a generation or
@@ -128,6 +143,30 @@ ARTIFACT_NOUNS = [
 # conservative default). The signals themselves are specific enough to
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
+
+# The 12 tools registered by tools/builtin.py — the whole vocabulary
+# this module's heuristics know. D-AB-1 second amendment: the no-tool
+# branches offer [] for these, but pass through any enabled NON-builtin
+# tool (a custom/skill tool registered into the shared registry). The
+# heuristic has no basis to exclude a tool it cannot judge, and the
+# provider loop drops model calls for tools outside the offered set —
+# offering [] for an unknown tool silently kills legitimate calls for
+# it (proven by tests/test_e2e.py, whose registry holds only a custom
+# test_tool). Keep in sync with builtin.py's registrations.
+BUILTIN_TOOL_NAMES = frozenset({
+    "web_search", "calculate_arithmetic", "create_bar_chart",
+    "create_line_chart", "read_file", "list_files", "execute_code",
+    "generate_image", "write_file", "edit_file", "run_bash", "code_map",
+})
+
+
+def _passthrough_unknown_tools(enabled_tools):
+    """Enabled tools outside the builtin vocabulary.
+
+    The no-tool branches offer these (and only these): the heuristic
+    cannot judge their necessity, so the model decides.
+    """
+    return [t for t in enabled_tools if t.name not in BUILTIN_TOOL_NAMES]
 
 
 def _has_word(msg_lower: str, phrase: str) -> bool:
@@ -203,6 +242,20 @@ def detect_capability_signals(
                 signals[f"explicit_{tool}"] = True
                 break
 
+    # D-AB-1: "Edit main.py ..." / "Update config.py ..." — an edit
+    # verb directly before a filename (see classification helpers).
+    # And a named file ("Show me the contents of notes.txt") is
+    # filesystem context even with no file word present.
+    from .response_intelligence.classification import (
+        has_filename_token,
+        is_explicit_edit_request,
+    )
+
+    if is_explicit_edit_request(msg_lower):
+        signals["explicit_edit_file"] = True
+    if has_filename_token(msg_lower):
+        signals["filesystem_context"] = True
+
     # Check filesystem context
     if any(t in msg_lower for t in FILESYSTEM_TRIGGERS):
         signals["filesystem_context"] = True
@@ -251,12 +304,20 @@ def should_clarify(user_message: str, guidance: Any) -> bool:
     return len(user_message.strip()) <= ri_config.CLARIFICATION_MAX_CHARS
 
 
-def derive_interpretations(user_message: str, guidance: Any) -> list[str]:
+def derive_interpretations(user_message: str, guidance: Any, history: list | None = None) -> list[str]:
     """Derive 2-3 candidate interpretations for an ambiguous request.
 
     Heuristic only (no second LLM call), consistent with the project's
     local-heuristics philosophy. Falls back to a generic open question
     when no specific interpretation patterns match.
+
+    SG-0352 (D-CB-3): when the request is a pronoun-only follow-up
+    and the history resolves an antecedent, the options name it
+    ("Explain photosynthesis in more depth") instead of the bare
+    pronoun ("Explain it in more depth") — the user picks what they
+    meant instead of guessing which "it" the card means. ``history``
+    is the prior transcript (message dicts or objects with
+    ``role``/``content``); without it the generic options stand.
     """
     msg = user_message.strip()
     msg_lower = msg.lower()
@@ -267,6 +328,20 @@ def derive_interpretations(user_message: str, guidance: Any) -> list[str]:
     pronouns = {"it", "that", "this", "them", "those", "he", "she", "they"}
     words = set(msg_lower.split())
     if words & pronouns:
+        antecedent = None
+        if history:
+            try:
+                from .response_intelligence.reference_resolution import find_antecedent
+                antecedent = find_antecedent(history)
+            except Exception:  # noqa: BLE001 — a failed lookup keeps the generic options
+                antecedent = None
+        if antecedent:
+            topic = antecedent if len(antecedent) <= 60 else antecedent[:57].rsplit(" ", 1)[0]
+            return [
+                f"Explain {topic} in more depth",
+                f"Show a practical example of {topic}",
+                f"Summarize the key points about {topic}",
+            ]
         return [
             "Explain it in more depth",
             "Show a practical example",
@@ -438,17 +513,6 @@ def capability_decide(
         decision.phase6_tool_signals = False
         return decision
 
-    # Check for direct answer questions FIRST - these don't need tools
-    if signals["direct_answer"]:
-        decision.capability_required = "none"
-        decision.tool_requirement = "none"
-        decision.action_mode = "answer"
-        decision.confidence = "high"
-        decision.filtered_tools = []
-        decision.reasoning = "Direct answer question detected - no tool needed"
-        decision.phase6_tool_signals = False
-        return decision
-
     # HIGH CONFIDENCE: Explicit tool request -> filter to that tool
     explicit_tools = []
     explicit_tool_names = []
@@ -464,6 +528,12 @@ def capability_decide(
     if signals["explicit_execute_code"] and "execute_code" in tools_by_name:
         explicit_tools.append(tools_by_name["execute_code"])
         explicit_tool_names.append("execute_code")
+    if signals.get("explicit_edit_file") and "edit_file" in tools_by_name:
+        explicit_tools.append(tools_by_name["edit_file"])
+        explicit_tool_names.append("edit_file")
+    if signals.get("explicit_write_file") and "write_file" in tools_by_name:
+        explicit_tools.append(tools_by_name["write_file"])
+        explicit_tool_names.append("write_file")
 
     if explicit_tools:
         # Determine capability type based on which tool was explicitly requested
@@ -556,6 +626,26 @@ def capability_decide(
             decision.phase6_tool_signals = True
             return decision
 
+    # D-AB-1: direct-answer questions need no tools — but only after
+    # the explicit and context branches have had their say. The old
+    # position (first) swallowed real tool requests: "Look up the
+    # population of Tokyo" ("population of" is a direct-answer
+    # trigger) and "What is the latest Python version today?"
+    # ("what is" + recency context) both got zero tools. An explicit
+    # request or a strong recency context is stronger evidence than a
+    # question-word heuristic.
+    if signals["direct_answer"]:
+        decision.capability_required = "none"
+        decision.tool_requirement = "none"
+        decision.action_mode = "answer"
+        decision.confidence = "high"
+        # D-AB-1 second amendment: [] for builtins, but non-builtin
+        # tools pass through (the heuristic cannot judge them).
+        decision.filtered_tools = _passthrough_unknown_tools(enabled_tools)
+        decision.reasoning = "Direct answer question detected - no tool needed"
+        decision.phase6_tool_signals = False
+        return decision
+
     # LOW CONFIDENCE / DEFAULT: No specific tool signals
     # For pure explanation/training, no tools needed — but only when the
     # request carries no filesystem/web/code context at all. The old
@@ -570,7 +660,9 @@ def capability_decide(
         decision.tool_requirement = "none"
         decision.action_mode = "answer"
         decision.confidence = "high"
-        decision.filtered_tools = []
+        # D-AB-1 second amendment: [] for builtins, but non-builtin
+        # tools pass through (the heuristic cannot judge them).
+        decision.filtered_tools = _passthrough_unknown_tools(enabled_tools)
         decision.reasoning = "Pure explanation detected - no tool needed"
         decision.phase6_tool_signals = False
         return decision
@@ -618,23 +710,30 @@ def capability_decide(
         decision.tool_requirement = "none"
         decision.action_mode = "answer"
         decision.confidence = "high"
-        decision.filtered_tools = []
+        # D-AB-1 second amendment: [] for builtins, but non-builtin
+        # tools pass through (the heuristic cannot judge them).
+        decision.filtered_tools = _passthrough_unknown_tools(enabled_tools)
         decision.reasoning = "Creative writing detected - no tool needed"
         decision.phase6_tool_signals = False
         return decision
 
-    # Default conservative: return all enabled tools (model decides)
-    if mode_str == "coding" and tools_by_name:
-        # Coding mode might need various tools - keep all available
-        decision.capability_required = "tool"
-        decision.tool_requirement = "possible"
-        decision.action_mode = "answer"
-        decision.confidence = "low"
-        decision.filtered_tools = enabled_tools
-        decision.reasoning = "Coding mode - all tools available for model decision"
-        decision.phase6_tool_signals = False
-    else:
-        # Other modes: conservative - all tools but low confidence
-        decision.reasoning = "No strong signals - all tools available for model decision"
-
+    # D-AB-1 fall-through: no branch found any tool signal, so offer
+    # nothing from the builtin vocabulary — but pass through any
+    # enabled non-builtin tool (D-AB-1 second amendment: the heuristic
+    # cannot judge tools outside its vocabulary, and the provider loop
+    # drops model calls for unoffered tools). The old fall-through
+    # offered every enabled tool while stating none was needed — the
+    # unnecessary-call surface itself (SG-0278): the model could call
+    # tools speculatively on a plain question ("Write a haiku",
+    # "Explain TCP vs UDP"). Explicit requests still route above;
+    # code/artifact escalations keep ALL by design (SG-0469/0470 —
+    # escalation signals, not filters) and the analysis+filesystem
+    # branch keeps ALL (pinned by
+    # test_ambiguous_request_preserves_tools).
+    decision.capability_required = "none"
+    decision.tool_requirement = "none"
+    decision.action_mode = "answer"
+    decision.confidence = "low"
+    decision.filtered_tools = _passthrough_unknown_tools(enabled_tools)
+    decision.reasoning = "No tool signals - no tools offered"
     return decision

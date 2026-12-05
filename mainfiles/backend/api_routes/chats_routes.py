@@ -36,7 +36,9 @@ from ..schemas import (
     MessageOut,
     _parse_evidence_json,
 )
+from ..tools import ToolCall, executor
 from ..tools.charts import CHART_MIME, LINE_CHART_MIME, create_bar_chart, create_line_chart
+from ..tools.registry import is_tool_retryable
 from .artifacts_routes import (
     ArtifactIn, locked_reply, saved_family_version, stage_artifact, stage_reply_artifact,
     stage_reply_document, visible_reply_family,
@@ -670,6 +672,12 @@ async def save_code_document(
     if not payload.content.strip():
         raise HTTPException(status_code=422, detail="This code selection is empty.")
     language = payload.language.lower()
+    # SG-0246 (D-CODE-2): assess completeness of the generated code
+    # being saved. The assessment is advisory only — the artifact is
+    # always saved verbatim, never blocked or silently fixed.
+    from ..response_intelligence.completeness import assess_code_completeness
+
+    completeness = assess_code_completeness(payload.content, language)
     source_digest = sha256(f"{language}\0{payload.content}".encode("utf-8")).hexdigest()
     linked = await db.get(SavedChatCode, (current_user.id, message.id, source_digest))
     if linked:
@@ -693,7 +701,72 @@ async def save_code_document(
             family.with_only_columns(literal(current_user.id), Message.id, literal(source_digest), literal(version.id)),
         ).on_conflict_do_nothing())
     await db.commit()
-    return {"id": artifact_id, "revision_id": version.id}
+    return {"id": artifact_id, "revision_id": version.id,
+            "completeness": completeness}
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/tool-calls/{tool_call_id}/retry")
+async def retry_failed_tool_call(
+    chat_id: str,
+    message_id: str,
+    tool_call_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Re-run one failed tool call from a saved Chat reply (SG-0378, D-CR-6/D-CR-8).
+
+    Only read-only tools are retryable — the same gate as the executor's
+    bounded automatic retries (D-AB-3): a failed write may have partially
+    applied, so re-running it could apply it twice. The call must have
+    failed (an ``error`` is recorded, or it never completed); a completed
+    call is a 422. The stored arguments are re-used verbatim, the result
+    replaces the failure in place, and the turn's text is NOT regenerated
+    — the retry re-runs only the tool and shows its result. Read-only by
+    construction, so no audit row is written for the re-run.
+    """
+    message = await locked_reply(db, chat_id, message_id, current_user.id)
+    calls = _parse_evidence_json(message.tool_calls_json)
+    call = next((item for item in calls if item.get("id") == tool_call_id), None)
+    if call is None:
+        raise HTTPException(status_code=404, detail="This tool call is no longer in the reply.")
+    name = call.get("name")
+    if not is_tool_retryable(name):
+        raise HTTPException(
+            status_code=422,
+            detail=f"The {name or 'unknown'} tool cannot be retried from Chat.",
+        )
+    if not call.get("error") and call.get("status") == "completed":
+        raise HTTPException(status_code=422, detail="This tool call already completed.")
+    arguments = call.get("arguments")
+    if arguments in (None, ""):
+        args: dict = {}
+    elif isinstance(arguments, dict):
+        args = arguments
+    elif isinstance(arguments, str):
+        try:
+            args = json.loads(arguments)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="The stored tool arguments are not valid JSON.",
+            ) from None
+        if not isinstance(args, dict):
+            raise HTTPException(
+                status_code=422, detail="The stored tool arguments are not an object.",
+            )
+    else:
+        raise HTTPException(
+            status_code=422, detail="The stored tool arguments are not an object.",
+        )
+    result = await executor.execute(ToolCall(id=tool_call_id, name=name, arguments=args))
+    call["result"] = result.content or ""
+    call["status"] = "completed"
+    if result.is_error:
+        call["error"] = result.error or True
+    else:
+        call.pop("error", None)
+    message.tool_calls_json = json.dumps(calls)
+    await db.commit()
+    return {"tool_call": call}
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)
