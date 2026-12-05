@@ -5,6 +5,16 @@ All values can be overridden via environment variables.
 """
 from pydantic import BaseModel
 
+# Code indicators (SG-0178/D-RQ2-2: shared by classification.py and
+# proficiency.py — lives here, not in classification.py, so the
+# proficiency import cannot circle back through classification).
+CODE_KEYWORDS = {
+    "function", "class", "method", "variable", "import", "export", "const", "let", "var",
+    "async", "await", "return", "if", "else", "for", "while", "try", "catch", "finally",
+    "def", "lambda", "async def", "public", "private", "protected", "interface", "type",
+    "struct", "enum", "impl", "trait", "mod", "use", "pub", "fn", "let mut", "match",
+}
+
 
 class ResponseIntelligenceConfig(BaseModel):
     """Configuration for the response intelligence analyzer."""

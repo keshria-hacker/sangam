@@ -514,6 +514,34 @@ def test_no_followup_without_history():
     assert signals.has_followup is False
 
 
+def test_corrective_reference_flag(followup_history):
+    """SG-0183 (D-RQ2-3): a correction of the previous reply sets
+    has_corrective_reference when history exists — and only then."""
+    signals = detect_intent_signals("fix it", followup_history)
+    assert signals.has_corrective_reference is True
+    signals = detect_intent_signals("Step 2 is wrong", followup_history)
+    assert signals.has_corrective_reference is True
+    signals = detect_intent_signals("fix it", [])
+    assert signals.has_corrective_reference is False
+    signals = detect_intent_signals("Explain that", followup_history)
+    assert signals.has_corrective_reference is False
+
+
+def test_prompt_injection_corrective_reference():
+    """SG-0183 (D-RQ2-3): system prompt tells the model to fix only
+    the identified part and to ask when the reference is unclear."""
+    guidance = ResponseGuidance(
+        mode=QueryMode.CONVERSATIONAL,
+        intent=IntentSignal(has_corrective_reference=True),
+    )
+    additions = build_system_prompt_additions(guidance)
+    assert any(
+        "correcting part of your previous reply" in a
+        and "ask which one" in a
+        for a in additions
+    )
+
+
 def test_empty_message():
     """Empty message handled gracefully."""
     signals = detect_intent_signals("")

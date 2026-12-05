@@ -442,6 +442,77 @@ async def test_clarification_options_name_the_antecedent(
 
 
 # ---------------------------------------------------------------------------
+# SG-0183: corrective-reference resolution (D-RQ2-3)
+# ---------------------------------------------------------------------------
+
+
+async def test_corrective_followup_expands_to_the_faulty_step_in_provider_messages(
+    auth_client, stream_recorder,
+):
+    """SG-0183: 'Step 2 is wrong' reaches the provider as 'Step 2 is
+    wrong [correcting: step 2: Import the module.]', while the stored
+    user message keeps the original text."""
+    text = await _stream(auth_client, {
+        "model": "ollama::test-model",
+        "messages": [
+            {"role": "user", "content": "How do I install the package?"},
+            {"role": "assistant", "content": "1. Install the package.\n2. Import the module.\n3. Call the function."},
+            {"role": "user", "content": "Step 2 is wrong"},
+        ],
+    })
+    assert stream_recorder["messages"][-1]["content"] == (
+        "Step 2 is wrong [correcting: step 2: Import the module.]")
+    chat_id = _frame_raw(text, "chat_id")[0]
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(Message.content).where(
+                Message.chat_id == chat_id, Message.role == "user")
+            .order_by(Message.created_at.desc()))).scalars().all()
+    assert rows[0] == "Step 2 is wrong"
+
+
+async def test_corrective_followup_takes_precedence_over_deictic_expansion(
+    auth_client, stream_recorder,
+):
+    """SG-0183: 'fix it' matches both shapes — the correction target
+    is the assistant's reply (the code block), not the user's topic,
+    so the corrective expansion wins and no '[referring to:' note
+    appears."""
+    await _stream(auth_client, {
+        "model": "ollama::test-model",
+        "messages": [
+            {"role": "user", "content": "Write a Python function to sort a list"},
+            {"role": "assistant", "content": "```python\ndef sort_items(items):\n    return sorted(items)\n```"},
+            {"role": "user", "content": "fix it"},
+        ],
+    })
+    last_user = stream_recorder["messages"][-1]["content"]
+    assert last_user == (
+        "fix it [correcting: code block 1: def sort_items(items): return sorted(items)]")
+    assert "[referring to:" not in last_user
+
+
+async def test_ambiguous_correction_flags_instead_of_guessing(
+    auth_client, stream_recorder,
+):
+    """SG-0183: 'That's wrong' against a three-step reply reaches the
+    provider with the unclear-reference flag, never a guessed step."""
+    await _stream(auth_client, {
+        "model": "ollama::test-model",
+        "messages": [
+            {"role": "user", "content": "How do I install the package?"},
+            {"role": "assistant", "content": "1. Install the package.\n2. Import the module.\n3. Call the function."},
+            {"role": "user", "content": "That's wrong"},
+        ],
+    })
+    last_user = stream_recorder["messages"][-1]["content"]
+    assert last_user.startswith("That's wrong [corrective reference unresolved: ")
+    assert "3 parts" in last_user
+    assert "ask the user which part they mean" in last_user
+    assert "[correcting: " not in last_user
+
+
+# ---------------------------------------------------------------------------
 # SG-0356: retention of decisions made earlier in the conversation
 # ---------------------------------------------------------------------------
 

@@ -44,6 +44,10 @@ from ..response_intelligence import analyze_request, build_system_prompt_additio
 from ..response_intelligence import config as ri_config
 from ..response_intelligence.current_info import decide_auto_search
 from ..response_intelligence.output_eval import check_reply_url_grounding
+from ..response_intelligence.corrective_resolution import (
+    expand_corrective_reference,
+    is_corrective_followup,
+)
 from ..response_intelligence.reference_resolution import expand_followup_reference
 from ..response_intelligence.refusal import (
     classify_completed_reply,
@@ -555,9 +559,20 @@ async def chat_stream(  # noqa: PLR0912
     # the clarification gate reads the original payload. Applied
     # before file/web context is appended so the note sits on the
     # user's own words.
+    # SG-0183 (D-RQ2-3): a correction ("fix it", "step 2 is wrong")
+    # targets the ASSISTANT's previous reply, not the user's topic,
+    # so the corrective expansion runs first and wins — "fix it"
+    # matches both shapes, and the deictic expander would resolve it
+    # to the user's topic instead of the faulty part. Only a
+    # non-corrective message falls through to the deictic expander.
     if messages and messages[-1].get("role") == "user":
-        messages[-1]["content"] = expand_followup_reference(
-            messages[-1]["content"], messages[:-1])
+        last_content = messages[-1]["content"]
+        if is_corrective_followup(last_content):
+            messages[-1]["content"] = expand_corrective_reference(
+                last_content, messages[:-1])
+        else:
+            messages[-1]["content"] = expand_followup_reference(
+                last_content, messages[:-1])
     latest_prompt = messages[-1]
     historical_media = {}
     if payload.chat_id and historical_ids and image_provider:

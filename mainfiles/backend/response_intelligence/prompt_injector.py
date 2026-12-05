@@ -35,6 +35,13 @@ def build_system_prompt_additions(guidance: ResponseGuidance) -> list[str]:
     if intent.has_followup:
         additions.append("This is a follow-up question. Maintain continuity with prior context. Reference previous details explicitly.")
 
+    # SG-0183 (D-RQ2-3): the user is correcting part of the previous
+    # reply. The resolver names the exact part on the provider-bound
+    # message; this line tells the model to fix only that part and to
+    # ask when the reference is unclear instead of guessing.
+    if intent.has_corrective_reference:
+        additions.append("The user is correcting part of your previous reply. Fix only the part they identified; if it is unclear which part they mean, ask which one before changing anything.")
+
     if intent.is_ambiguous:
         additions.append("The request is ambiguous. State your assumptions clearly before answering, or ask for clarification.")
 
@@ -202,6 +209,7 @@ def format_guidance_for_debug(guidance: ResponseGuidance) -> str:
         f"  wants_detailed: {guidance.intent.wants_detailed}",
         f"  wants_direct_answer: {guidance.intent.wants_direct_answer}",
         f"  has_followup: {guidance.intent.has_followup}",
+        f"  has_corrective_reference: {guidance.intent.has_corrective_reference}",
         f"  is_ambiguous: {guidance.intent.is_ambiguous}",
         f"  needs_step_by_step: {guidance.intent.needs_step_by_step}",
         f"  needs_examples: {guidance.intent.needs_examples}",
@@ -231,6 +239,8 @@ def format_guidance_for_debug(guidance: ResponseGuidance) -> str:
         f"  has_file_context: {guidance.profile.has_file_context}",
         f"  user_prefers_concise: {guidance.profile.user_prefers_concise}",
         f"  user_prefers_detailed: {guidance.profile.user_prefers_detailed}",
+        f"  proficiency: {guidance.profile.proficiency_level} "
+        f"({', '.join(guidance.profile.proficiency_evidence)})",
         "",
         f"Constraints: {guidance.constraints}",
         "",
