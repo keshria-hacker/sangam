@@ -21,19 +21,19 @@ this file and `ACCEPTANCE_TEST_COVERAGE.json` are current.
 
 ## Counts (Implemented rows only)
 
-- Implemented rows: 480.
-- With an acceptance test: 463.
-- With an interaction state named: 129.
-- With an error state named: 64.
-- With both states named: 43.
-- With neither state named: 330 — listed below.
-- Without an error state named: 416.
+- Implemented rows: 500.
+- With an acceptance test: 483.
+- With an interaction state named: 137.
+- With an error state named: 73.
+- With both states named: 49.
+- With neither state named: 339 — listed below.
+- Without an error state named: 427.
 
 ## Status
 
 SG-0134 stays Partially implemented: the mapping is defined and counted,
-but 330 Implemented rows name neither an interaction nor an error state in
-their recorded tests, and 416 name no error state. Closing the remainder
+but 339 Implemented rows name neither an interaction nor an error state in
+their recorded tests, and 427 name no error state. Closing the remainder
 is programme-scale work for later theme batches (add the test, or record
 the existing check by name in the row's tests field).
 
@@ -57,7 +57,7 @@ the existing check by name in the row's tests field).
 - SG-0585
 - SG-0596
 
-## Implemented rows with neither state named (330)
+## Implemented rows with neither state named (339)
 
 - SG-0019
 - SG-0020
@@ -76,6 +76,7 @@ the existing check by name in the row's tests field).
 - SG-0091
 - SG-0100
 - SG-0106
+- SG-0110
 - SG-0112
 - SG-0114
 - SG-0115
@@ -96,6 +97,8 @@ the existing check by name in the row's tests field).
 - SG-0136
 - SG-0138
 - SG-0141
+- SG-0145
+- SG-0148
 - SG-0151
 - SG-0153
 - SG-0154
@@ -143,9 +146,11 @@ the existing check by name in the row's tests field).
 - SG-0271
 - SG-0274
 - SG-0275
+- SG-0276
 - SG-0279
 - SG-0281
 - SG-0283
+- SG-0285
 - SG-0288
 - SG-0289
 - SG-0290
@@ -184,6 +189,7 @@ the existing check by name in the row's tests field).
 - SG-0360
 - SG-0361
 - SG-0364
+- SG-0365
 - SG-0366
 - SG-0367
 - SG-0368
@@ -275,6 +281,7 @@ the existing check by name in the row's tests field).
 - SG-0487
 - SG-0490
 - SG-0491
+- SG-0499
 - SG-0504
 - SG-0506
 - SG-0512
@@ -299,6 +306,7 @@ the existing check by name in the row's tests field).
 - SG-0539
 - SG-0540
 - SG-0542
+- SG-0543
 - SG-0544
 - SG-0545
 - SG-0547
@@ -372,6 +380,7 @@ the existing check by name in the row's tests field).
 - SG-0642
 - SG-0644
 - SG-0646
+- SG-0659
 - SG-0663
 - SG-0666
 - SG-0668
@@ -390,7 +399,7 @@ the existing check by name in the row's tests field).
 - SG-0723
 - SG-0731
 
-## Implemented rows with no error state named (416)
+## Implemented rows with no error state named (427)
 
 Full list is in `ACCEPTANCE_TEST_COVERAGE.json` (rows with
 `error_state: false` and `observed_status: Implemented`).

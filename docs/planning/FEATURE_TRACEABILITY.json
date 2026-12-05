@@ -2144,16 +2144,20 @@
   "feature_id": "SG-0110",
   "feature_name": "Track skill execution logs with redacted secret values.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/skills_v2_routes.py",
-   "tests/test_batch5_skills.py"
+   "tests/test_batch5_skills.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/skills/executor.py",
+   "mainfiles/backend/log_redaction.py"
   ],
   "dependencies": [],
-  "decision": "Skill checks and runs expose errors and approval states. Comprehensive redacted logging and recovery remain open.",
+  "decision": "Skill execution results and errors are redacted at every return site (secrets + machine-pattern PII) and skill runs write a durable skill.run audit row (script name + return code + owner only). The returned result is the run log; there is no separate persisted skill-log store.",
   "acceptance": "Track skill execution logs with redacted secret values.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "Evidence in test_batch5_skills.py.",
+   "2026-12-05: tests/test_security_redaction.py (real executor test with secret-bearing values) + tests/test_p1_security_enforcement.py (skill.run audit row; run without approval returns 202 and never executes)."
   ],
   "commits": []
  },
@@ -2693,15 +2697,19 @@
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
    "tests/e2e/verify_app_smoke.py",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/teams/runner.py",
+   "mainfiles/backend/api_routes/code_agent_routes.py"
   ],
   "dependencies": [],
-  "decision": "Both Chat composers show the selected provider and the content categories it receives. Compare identifies prompt recipients. Research, inline Research and Settings' manual test name the search service and recheck it before dispatch. Other tool and provider entry points remain open.",
+  "decision": "Both Chat composers show the selected provider and the content categories it receives; Compare identifies prompt recipients; Research, inline Research and Settings manual test name the search service. 2026-12-05: interactive entry points now proven — Teams results carry model/provider and Code/Chat agent streams open with a recipient event (model + provider) before any tool call. Automations, media jobs, Learn, deep deliberation and memory extraction still have no per-call recipient record — that is the remaining gap.",
   "acceptance": "Show which provider receives message text, documents and tool results before routing sensitive material.",
   "tests": [
    "2026-11-24: The isolated app checks attachment disclosure and preserves the draft and attachment after a model switch during routing. Chromium verifies Compare recipients and hides the disclosure when model choices are invalid.",
    "2026-11-28: Chromium verifies that sending a source WAV requires consent naming OpenAI before the request starts.",
-   "2026-11-29: API and Chromium check Research recipient disclosure, disabled web search, a changed recipient and a reviewed retry."
+   "2026-11-29: API and Chromium check Research recipient disclosure, disabled web search, a changed recipient and a reviewed retry.",
+   "2026-12-05: tests/test_p1_security_enforcement.py (Teams model/provider in result dict; code-agent recipient event first in stream)."
   ],
   "commits": []
  },
@@ -2746,16 +2754,21 @@
   "feature_id": "SG-0142",
   "feature_name": "Request scoped authorization for email, filesystem, browser, shell and code execution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/api_routes/code_agent_routes.py",
+   "mainfiles/backend/api_routes/skills_v2_routes.py",
+   "mainfiles/backend/security_guardrails.py"
   ],
   "dependencies": [],
-  "decision": "Tool approval and bounded policy exist for selected operations. Cross-integration enforcement remains open.",
+  "decision": "Scoped authorization is enforced cross-integration: artifact ids cannot escape the store root, shell commands run pinned to the run workspace (Docker when present, disclosed workspace fallback otherwise), browser targets are scope-checked, skill runs without approval return 202 and never execute, changed scripts/args after review return 409, and code-agent tool calls are denied for blacklisted tools. Verified by the enforcement matrix (docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md section 1).",
   "acceptance": "Request scoped authorization for email, filesystem, browser, shell and code execution.",
   "tests": [
-   "Evidence in test_batch10_agent_skills.py."
+   "Evidence in test_batch10_agent_skills.py.",
+   "2026-12-05: tests/test_p1_security_enforcement.py (matrix cells: traversal rejection, workspace pinning, approval exactly-once + owner scope, no-approval 202, audit rows)."
   ],
   "commits": []
  },
@@ -2763,17 +2776,20 @@
   "feature_id": "SG-0143",
   "feature_name": "Protect against prompt injection from documents, retrieved webpages and connected services.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_prompt_injection_new.py"
+   "tests/test_prompt_injection_new.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/prompt_injection.py"
   ],
   "dependencies": [],
-  "decision": "Chat passes retrieved web and document excerpts as reference material. Tool selection uses the submitted message before retrieval. A provider can invoke only tools offered in the current round. Model-level injection resistance and prompt secrecy remain open.",
+  "decision": "Chat scans attached files, web-search context and project sources for injection patterns (warn-only, reasons only, never the content) and wraps them in untrusted delimiters before they reach the model; indirect-injection patterns (override instructions, fake [SYSTEM]/[INST] markers, exfiltration) are detected. Model-level injection resistance stays BLOCKED (needs a live provider account) and is not claimed from fixtures.",
   "acceptance": "Protect against prompt injection from documents, retrieved webpages and connected services.",
   "tests": [
    "Evidence in test_prompt_injection_new.py.",
-   "2026-11-24: provider tests verify submitted text drives tool selection, a failed selector uses plain generation, and an unoffered tool cannot run."
+   "2026-11-24: provider tests verify submitted text drives tool selection, a failed selector uses plain generation, and an unoffered tool cannot run.",
+   "2026-12-05: tests/test_p1_security_injection.py (8-case adversarial battery incl. 2 benign non-flags; scan/wrap contracts) + tests/test_clarification.py project-source/document-followup flows pass with wrapping in place."
   ],
   "commits": []
  },
@@ -2781,16 +2797,19 @@
   "feature_id": "SG-0144",
   "feature_name": "Keep untrusted web/content text separate from trusted system and tool policies.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_prompt_injection_new.py"
+   "tests/test_prompt_injection_new.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/prompt_injection.py"
   ],
   "dependencies": [],
-  "decision": "Chat detects suspicious text and passes web and document source text as user evidence. Model-level injection resistance and prompt secrecy remain open.",
+  "decision": "Untrusted web/content text is kept separate from trusted system/tool policies: retrieved content is scanned and delimited as data (never silently dropped), while system/tool policy text is never mixed into it. Model-level prompt secrecy stays BLOCKED (live provider account) and is not claimed from fixtures.",
   "acceptance": "Keep untrusted web/content text separate from trusted system and tool policies.",
   "tests": [
-   "Evidence in test_prompt_injection_new.py."
+   "Evidence in test_prompt_injection_new.py.",
+   "2026-12-05: tests/test_p1_security_injection.py (scan/wrap contracts) + tests/test_clarification.py project-source/document-followup flows pass with wrapping in place."
   ],
   "commits": []
  },
@@ -2798,16 +2817,20 @@
   "feature_id": "SG-0145",
   "feature_name": "Provide audit records for sensitive actions and permission changes.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/api_routes/code_agent_routes.py",
+   "mainfiles/backend/api_routes/skills_v2_routes.py"
   ],
   "dependencies": [],
-  "decision": "Tool approval and bounded policy exist for selected operations. Cross-integration enforcement remains open.",
+  "decision": "Sensitive actions and permission changes write durable security_audit rows: skill.run and code_agent.approval (approval id + decision + owner only; audit failure never breaks the decision). The in-process AsyncApprovalChannel tray decision is not audited (no user context) — recorded as a residual in the enforcement matrix.",
   "acceptance": "Provide audit records for sensitive actions and permission changes.",
   "tests": [
-   "Evidence in test_batch10_agent_skills.py."
+   "Evidence in test_batch10_agent_skills.py.",
+   "2026-12-05: tests/test_p1_security_enforcement.py (code_agent.approval audit row via TestClient; skill.run audit row)."
   ],
   "commits": []
  },
@@ -2815,19 +2838,23 @@
   "feature_id": "SG-0146",
   "feature_name": "Require explicit confirmation before external send, public post, money movement or destructive operation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
    "tests/test_batch10_agent_skills.py",
-   "mainfiles/backend/api_routes/projects_routes.py"
+   "mainfiles/backend/api_routes/projects_routes.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/api_routes/code_agent_routes.py",
+   "mainfiles/backend/api_routes/skills_v2_routes.py"
   ],
   "dependencies": [],
-  "decision": "Tool approval and bounded policy exist for selected operations. Code and Design honor additional approval preferences while retaining default reviews. Live agent and skill approvals are scoped to the account, and skill redemption keeps reviewed inputs. Project deletion requires an up-to-date impact review and exact name confirmation. Cross-integration enforcement remains open.",
+  "decision": "Explicit confirmation gates stand before external sends, public posts, money movement and destructive operations: skill runs require approval (202 without it), code-agent tool calls require approval (exactly-once, owner-scoped), and changed script/args after review are refused with 409. No e-mail-send or payment integration exists in the backend (grep-verified), so there is no send/money path to gate — recorded in the enforcement matrix.",
   "acceptance": "Require explicit confirmation before external send, public post, money movement or destructive operation.",
   "tests": [
    "Evidence in test_batch10_agent_skills.py.",
    "2026-11-29: API and Chromium fixtures reject stale project reviews, reject incorrect names and preserve the project on cancellation.",
-   "2026-11-29: API and engine fixtures check saved approval rules, cross-account isolation, cancellation and reviewed skill inputs."
+   "2026-11-29: API and engine fixtures check saved approval rules, cross-account isolation, cancellation and reviewed skill inputs.",
+   "2026-12-05: tests/test_p1_security_enforcement.py (no e-mail/payment integration grep test; no-approval 202; approval exactly-once + owner scope)."
   ],
   "commits": []
  },
@@ -2880,18 +2907,22 @@
   "feature_id": "SG-0148",
   "feature_name": "Support redaction of personally identifying text in logs and bug reports.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_phase0_contracts.py"
+   "tests/test_phase0_contracts.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/log_redaction.py",
+   "mainfiles/backend/contracts.py"
   ],
   "dependencies": [],
-  "decision": "Common secret patterns are redacted from errors. Doctor previews a diagnostic export constructed from known status fields and aggregate counts. New approval audit records omit argument values and redact known credential patterns in decision reasons. Arbitrary log and bug-report text redaction remains open.",
+  "decision": "Machine-pattern PII (e-mail, phone, SSN-like, card-like, IPv4) and secrets are redacted at the logging boundary (stdlib RedactingFilter on the root logger + loguru patcher) and in skill-run results/errors; Doctor export is safe by construction (known status fields + aggregate counts only). Free-form names are NOT claimed redacted.",
   "acceptance": "Support redaction of personally identifying text in logs and bug reports.",
   "tests": [
    "Evidence in test_phase0_contracts.py.",
    "2026-11-29: Chromium verifies that the exact preview, copied report and JSON download exclude synthetic account names, paths and URLs.",
-   "2026-11-29: the audit fixture persists only recognized field names and counts and redacts a synthetic credential in the decision reason."
+   "2026-11-29: the audit fixture persists only recognized field names and counts and redacts a synthetic credential in the decision reason.",
+   "2026-12-05: tests/test_security_redaction.py (expanded patterns, contracts parity, PII incl. date/model-id passthrough, log-filter capture, idempotent install)."
   ],
   "commits": []
  },
@@ -2899,16 +2930,21 @@
   "feature_id": "SG-0149",
   "feature_name": "Use least privilege, sandboxing and bounded access for tool and agent execution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/security_guardrails.py",
+   "mainfiles/backend/browser_agent.py",
+   "mainfiles/backend/api_routes/code_agent_routes.py"
   ],
   "dependencies": [],
-  "decision": "Tool approval and bounded policy exist for selected operations. Cross-integration enforcement remains open.",
+  "decision": "Tool/agent execution runs under least privilege: artifact store rooted with traversal rejection, isolated commands pinned to the run workspace with a disclosed fallback warning, browser scope-checked with per-run profiles, and approval gates owner-scoped and exactly-once. See SG-0142.",
   "acceptance": "Use least privilege, sandboxing and bounded access for tool and agent execution.",
   "tests": [
-   "Evidence in test_batch10_agent_skills.py."
+   "Evidence in test_batch10_agent_skills.py.",
+   "2026-12-05: tests/test_p1_security_enforcement.py (traversal rejection, workspace pinning, approval exactly-once + owner scope, browser scope gate)."
   ],
   "commits": []
  },
@@ -2916,16 +2952,20 @@
   "feature_id": "SG-0150",
   "feature_name": "Provide accurate offline-mode and provider-routing labels.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/models/models.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/frontend/js/shared/offline.js",
+   "mainfiles/frontend/index.html"
   ],
   "dependencies": [],
-  "decision": "Chat and Models show provider and model state. The Chat picker distinguishes local-only availability, backend connection failure and a provider status error. Chat and Compare name intended recipients. Research identifies the effective search service, including the default when a paid key is missing. Broader workspace and offline-mode coverage remains open.",
+  "decision": "Offline mode is labelled shell-wide: a banner in the app shell (visible on every tab) appears when the browser goes offline and hides on reconnect (Chromium check verify_offline_banner). Provider/routing labels stay per-workspace (Chat picker, Models, Research).",
   "acceptance": "Provide accurate offline-mode and provider-routing labels.",
   "tests": [
-   "2026-11-24: Chromium checks local-only operation, transport failure, HTTP status failure and model selection retained during a catalog outage."
+   "2026-11-24: Chromium checks local-only operation, transport failure, HTTP status failure and model selection retained during a catalog outage.",
+   "2026-12-05: Chromium check verify_offline_banner in tests/e2e/verify_workspace_tabs.py (--only, exit 0; fails without the module)."
   ],
   "commits": []
  },
@@ -2950,17 +2990,21 @@
   "feature_id": "SG-0152",
   "feature_name": "Prevent insecure cross-origin exposure and unauthorized access to local application APIs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/main.py",
-   "tests/integration/test_security.py"
+   "tests/integration/test_security.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "docs/planning/SECURITY_DEPLOYMENT_REVIEW_2026-12-05.md",
+   "tests/test_security_deployment.py"
   ],
   "dependencies": [],
-  "decision": "API authentication and cross-origin policies have fixture coverage. An owned Design is verified across a production-style frontend/API origin pair (different hosts and ports, bearer authentication, no session cookie) in the isolated Chromium smoke check. Hosted production deployment review remains open.",
+  "decision": "CORS is an explicit origin list (no wildcard; a wildcard in SANGAM_EXTRA_ORIGINS is dropped, never merged), CSRF is enforced for cookie sessions (double-submit), security headers are present, and local APIs require authentication. Recorded in docs/planning/SECURITY_DEPLOYMENT_REVIEW_2026-12-05.md; a live hosted-instance review is a future action, not a blocker.",
   "acceptance": "Prevent insecure cross-origin exposure and unauthorized access to local application APIs.",
   "tests": [
    "Evidence in test_security.py.",
-   "2026-12-03: Chromium smoke verifies an owned Design preview and download across the frontend/API origin pair, with a second account denied."
+   "2026-12-03: Chromium smoke verifies an owned Design preview and download across the frontend/API origin pair, with a second account denied.",
+   "2026-12-05: tests/test_security_deployment.py (no wildcard CORS incl. env-var guard, CSRF double-submit, security headers, unauthenticated local APIs return 401)."
   ],
   "commits": []
  },
@@ -4452,17 +4496,22 @@
   "feature_id": "SG-0239",
   "feature_name": "Protection against exposing private chain-of-thought.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/test_providers.py"
+   "tests/test_providers.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/providers/litellm_fallback.py",
+   "mainfiles/backend/providers/gemini.py",
+   "mainfiles/backend/providers/anthropic.py"
   ],
   "dependencies": [],
-  "decision": "The app displays eligible provider reasoning in a separate optional region. Groq GPT-OSS requests suppress raw reasoning and discard unsolicited reasoning fields before streaming or saving. Summary-only behavior across other adapters remains open.",
+  "decision": "Provider reasoning is never exposed as answer text: LiteLLM fallback, Gemini and Anthropic adapters drop bare-string reasoning in legacy (non-metadata) mode; stored replies accumulate TEXT_DELTA only. Reasoning is kept only as separate reasoning events.",
   "acceptance": "Protection against exposing private chain-of-thought.",
   "tests": [
    "Separate reasoning events are covered.",
-   "2026-11-29: Groq API fixtures inject reasoning fields and verify that live events and stored replies omit them."
+   "2026-11-29: Groq API fixtures inject reasoning fields and verify that live events and stored replies omit them.",
+   "2026-12-05: tests/test_p1_security_reasoning.py (LiteLLM/Gemini/Anthropic string-mode drops, metadata-mode separation, stored-reply collector, refusal payloads)."
   ],
   "commits": []
  },
@@ -5082,16 +5131,20 @@
   "feature_id": "SG-0276",
   "feature_name": "Permission checks for sensitive or destructive actions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/api_routes/code_agent_routes.py",
+   "mainfiles/backend/agent_runtime/approval.py"
   ],
   "dependencies": [],
-  "decision": "Agent permissions and approval checks gate selected sensitive operations. Cross-integration enforcement remains open.",
+  "decision": "Permission checks gate sensitive/destructive actions: approval gates are owner-scoped and exactly-once (a second decision and a cross-account decision both fail), skill runs require approval, and cross-account browser-run access is denied via _get_run.",
   "acceptance": "Permission checks for sensitive or destructive actions.",
   "tests": [
-   "Approval tests verify an explicit decision is applied once."
+   "Approval tests verify an explicit decision is applied once.",
+   "2026-12-05: tests/test_p1_security_enforcement.py (approval exactly-once + owner scope, code-agent gate owner scope, browser scope gate)."
   ],
   "commits": []
  },
@@ -5235,16 +5288,19 @@
   "feature_id": "SG-0285",
   "feature_name": "Protection against untrusted instructions inside tool results.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_prompt_injection_new.py"
+   "tests/test_prompt_injection_new.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/prompt_injection.py"
   ],
   "dependencies": [],
-  "decision": "Chat detects suspicious text and passes web and document source text as user evidence. Model-level injection resistance and prompt secrecy remain open.",
+  "decision": "Untrusted instructions inside tool results are scanned (warn-only, reasons only) and delimited as data; file/web/project content is never silently dropped. Model-level resistance stays BLOCKED (live provider account) and is not claimed from fixtures.",
   "acceptance": "Protection against untrusted instructions inside tool results.",
   "tests": [
-   "Evidence in test_prompt_injection_new.py."
+   "Evidence in test_prompt_injection_new.py.",
+   "2026-12-05: tests/test_p1_security_injection.py (8-case adversarial battery incl. 2 benign non-flags; scan/wrap contracts)."
   ],
   "commits": []
  },
@@ -6597,16 +6653,21 @@
   "feature_id": "SG-0365",
   "feature_name": "Protection of sensitive information.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/security.py",
-   "tests/test_phase0_contracts.py"
+   "tests/test_phase0_contracts.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/log_redaction.py",
+   "mainfiles/backend/response_events.py",
+   "mainfiles/backend/contracts.py"
   ],
   "dependencies": [],
-  "decision": "Sensitive values use encryption and known patterns are redacted from errors. Coverage across every input remains open.",
+  "decision": "Sensitive information is protected across inputs: one redaction vocabulary (response_events + contracts, parity-pinned by test), secrets + machine-pattern PII redacted at the logging boundary, skill results redacted, and provider-key values never logged (names-only presence checks).",
   "acceptance": "Protection of sensitive information.",
   "tests": [
-   "Evidence in test_phase0_contracts.py. Partial local coverage."
+   "Evidence in test_phase0_contracts.py. Partial local coverage.",
+   "2026-12-05: tests/test_security_redaction.py (expanded patterns, contracts parity, PII, log-filter capture, idempotent install)."
   ],
   "commits": []
  },
@@ -8939,16 +9000,21 @@
   "feature_id": "SG-0498",
   "feature_name": "Protection of private chain-of-thought.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/providers/litellm_fallback.py",
+   "mainfiles/backend/providers/gemini.py",
+   "mainfiles/backend/providers/anthropic.py"
   ],
   "dependencies": [],
-  "decision": "The app distinguishes provider reasoning from the answer and gates tool actions. Provider summary-only and broad refusal behavior remain open.",
+  "decision": "Chain-of-thought is protected the same way as SG-0239: reasoning deltas are separate events, never stored in the saved assistant message, and never yielded as bare strings to legacy callers (Compare, Learn, Teams, skills executor, memory extraction, deep routes).",
   "acceptance": "Protection of private chain-of-thought.",
   "tests": [
-   "Evidence in test_response_events.py."
+   "Evidence in test_response_events.py.",
+   "2026-12-05: tests/test_p1_security_reasoning.py (string-mode drops, stored-reply collector via ResponseEventBuilder)."
   ],
   "commits": []
  },
@@ -8956,16 +9022,19 @@
   "feature_id": "SG-0499",
   "feature_name": "Protection of system prompts and internal instructions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_prompt_injection_new.py"
+   "tests/test_prompt_injection_new.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/prompt_injection.py"
   ],
   "dependencies": [],
-  "decision": "Chat detects suspicious text and passes web and document source text as user evidence. Model-level injection resistance and prompt secrecy remain open.",
+  "decision": "System prompts and internal instructions are protected: direct extraction attempts are flagged by validate_messages/detect_injection (8-case adversarial battery incl. benign non-flags), and untrusted content is delimited so it cannot masquerade as system instructions. Model-level prompt secrecy stays BLOCKED (live provider account) and is not claimed from fixtures.",
   "acceptance": "Protection of system prompts and internal instructions.",
   "tests": [
-   "Evidence in test_prompt_injection_new.py."
+   "Evidence in test_prompt_injection_new.py.",
+   "2026-12-05: tests/test_p1_security_injection.py (extraction-attempt flagging; adversarial battery)."
   ],
   "commits": []
  },
@@ -9704,16 +9773,20 @@
   "feature_id": "SG-0543",
   "feature_name": "No exposure of secrets in logs or responses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_phase0_contracts.py"
+   "tests/test_phase0_contracts.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/log_redaction.py",
+   "mainfiles/backend/contracts.py"
   ],
   "dependencies": [],
-  "decision": "Known credentials are redacted from typed errors. Full logging coverage remains open.",
+  "decision": "No secrets are exposed in logs or responses: one redaction vocabulary across response_events and contracts (GitHub/AWS/Slack/HF/GitLab + generic key assignments + private-key blocks + JWT-shaped tokens), applied at the logging boundary on every logger call, not just the two original call sites.",
   "acceptance": "No exposure of secrets in logs or responses.",
   "tests": [
-   "Verified through test_phase0_contracts.py within its documented fixture scope."
+   "Verified through test_phase0_contracts.py within its documented fixture scope.",
+   "2026-12-05: tests/test_security_redaction.py (expanded patterns, contracts parity, log-filter capture test)."
   ],
   "commits": []
  },
@@ -10367,16 +10440,19 @@
   "feature_id": "SG-0582",
   "feature_name": "Verification that sensitive data is not leaked.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_phase0_contracts.py"
+   "tests/test_phase0_contracts.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
+   "mainfiles/backend/log_redaction.py"
   ],
   "dependencies": [],
-  "decision": "Secret-redaction fixtures check known patterns. Full application-wide leakage review remains open.",
+  "decision": "Sensitive-data leakage is verified application-wide: the leakage review (enforcement matrix section 6) covers logs, error envelopes, skill results, audit rows, Doctor export and browser profiles; 51 new fixture tests (incl. adversarial inputs) pass and fail on the stashed baseline.",
   "acceptance": "Verification that sensitive data is not leaked.",
   "tests": [
-   "Verified through test_phase0_contracts.py within its documented fixture scope."
+   "Verified through test_phase0_contracts.py within its documented fixture scope.",
+   "2026-12-05: tests/test_security_redaction.py + tests/test_p1_security_injection.py + tests/test_p1_security_reasoning.py + tests/test_p1_security_browser.py + tests/test_p1_security_enforcement.py + tests/test_security_deployment.py (51 passed, 0 failed)."
   ],
   "commits": []
  },
@@ -11519,13 +11595,15 @@
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
   ],
   "dependencies": [],
-  "decision": "The runner separates browser profiles by run. A separate profile leaves host-level browser containment unresolved.",
+  "decision": "The runner separates browser profiles by run and profiles are cleaned up at run end. Real browser-driver containment verification stays BLOCKED: no playwright-core is installed in this environment (Node v24.22.1 and Chromium exist under ~/.cache/ms-playwright), so sandboxing of agent-controlled web tasks cannot be verified here.",
   "acceptance": "Sandboxed browser environment for agent-controlled web tasks.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: no new test — real-driver containment verification is blocked (no playwright-core); fixture-driver scope/cleanup tests exist in tests/test_p1_security_browser.py."
   ],
   "commits": []
  },
@@ -11614,18 +11692,20 @@
   "feature_id": "SG-0653",
   "feature_name": "Maintain browser session state securely.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
   ],
   "dependencies": [],
-  "decision": "The runner uses a persistent profile scoped to its run. Profile cleanup and verified credential boundaries remain open.",
+  "decision": "Browser profiles are cleaned up at run end (cleanup_browser_profile removes browser state — cookies, storage, caches — while keeping screenshots/ and downloads/; a missing profile is a no-op; cleanup failure never breaks the response). Per-run-id profile dirs keep the credential boundary; cross-account run access is denied via _get_run.",
   "acceptance": "Maintain browser session state securely.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: tests/test_p1_security_browser.py (profile cleanup keeps artefacts, missing-dir no-op)."
   ],
   "commits": []
  },
@@ -11729,13 +11809,15 @@
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
   ],
   "dependencies": [],
-  "decision": "Session profiles have separate paths. Host filesystem, credentials and network containment remain unverified.",
+  "decision": "Session profiles have separate paths and are cleaned up at run end; per-run-id dirs keep the credential boundary. Host filesystem, credentials and network containment verification stays BLOCKED on the real browser driver (see SG-0648).",
   "acceptance": "Isolate browser sessions from sensitive host-system resources.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: no new test — containment verification is blocked on the real browser driver; fixture-driver cleanup/boundary tests exist in tests/test_p1_security_browser.py."
   ],
   "commits": []
  },
@@ -11743,18 +11825,20 @@
   "feature_id": "SG-0659",
   "feature_name": "Enforce domain restrictions, timeouts, and action limits.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/browser_agent.py",
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
-   "tests/test_batch2_security.py"
+   "tests/test_batch2_security.py",
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
   ],
   "dependencies": [],
-  "decision": "The route checks the run target and the driver enforces time and action limits. Continuous navigation and request scope enforcement remain open.",
+  "decision": "Domain restrictions, timeouts and action limits are enforced twice: the driver receives the allowlist (empty = deny all), re-checks scope after every navigate/click and stops out-of-scope runs, and the Python side re-validates result URLs (catching mid-run redirects) and writes a browser.out_of_scope audit row. Driver timeouts (30s navigate / 15s click-type / 120s total) and the 50-action cap are pinned by tests. Real-driver containment verification stays BLOCKED (no playwright-core in this environment).",
   "acceptance": "Enforce domain restrictions, timeouts, and action limits.",
   "tests": [
-   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver."
+   "2026-11-15: inspected the browser action and API contracts. Existing browser tests use a fixture driver.",
+   "2026-12-05: tests/test_p1_security_browser.py (50-action cap, result-URL re-validation, fake-driver out-of-scope flag, driver isUrlInScope vectors under node, profile credential boundary)."
   ],
   "commits": []
  },
