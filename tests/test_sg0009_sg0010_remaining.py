@@ -136,11 +136,14 @@ def test_media_job_survives_after_submit_and_is_owner_scoped(tmp_path, monkeypat
     assert all(j["id"] != job_id for j in reader.get("/api/media-jobs", headers=reader_headers).json()["jobs"])
     assert reader.post(f"/api/media-jobs/{job_id}/approve", json={}, headers=reader_headers).status_code == 404
 
-    # Batch boundary: no media-job cancel endpoint was added.
-    # DELETE is 405 (route exists for other methods, none is delete);
-    # a made-up cancel action is 404.
+    # Batch boundary: the P1 resilience batch (SG-0429, 2026-12-05) added
+    # a media-job cancel endpoint, so "no cancel endpoint" no longer
+    # holds. DELETE is still 405 (route exists for other methods, none
+    # is delete); cancel on a finished job is 409, and cancel from
+    # another account is 404 (same owner gate as approve above).
     assert client.delete(f"/api/media-jobs/{job_id}", headers=owner).status_code in (404, 405)
-    assert client.post(f"/api/media-jobs/{job_id}/cancel", json={}, headers=owner).status_code == 404
+    assert client.post(f"/api/media-jobs/{job_id}/cancel", json={}, headers=owner).status_code == 409
+    assert reader.post(f"/api/media-jobs/{job_id}/cancel", json={}, headers=reader_headers).status_code == 404
 
 
 _WORKFLOW = {
@@ -162,11 +165,20 @@ def test_workflow_run_completes_after_submit(tmp_path, monkeypatch):
     r = client.post("/api/workflows", json=_WORKFLOW, headers=h)
     assert r.status_code == 201, r.text
     wid = r.json()["id"]
-    # The run executes synchronously in the request and persists;
-    # there is no abort handle, so a tab close cannot cancel it.
+    # The run executes in the background (202) and persists; the tab
+    # polls the single-run GET for live status, and the run can be
+    # paused/cancelled from any surface (see test_workflow_task_controls.py).
+    import time as _time
+
     r = client.post(f"/api/workflows/{wid}/run", json={"input": {"name": "Ada"}}, headers=h)
-    assert r.status_code == 201, r.text
+    assert r.status_code == 202, r.text
     run = r.json()
+    assert run["status"] == "running"
+    for _ in range(50):
+        run = client.get(f"/api/workflows/{wid}/runs/{run['id']}", headers=h).json()
+        if run["status"] in ("succeeded", "failed"):
+            break
+        _time.sleep(0.2)
     assert run["status"] == "succeeded" and run["output"]["shout"] == "HELLO ADA"
     runs = client.get(f"/api/workflows/{wid}/runs", headers=h).json()["runs"]
     assert any(x["id"] == run["id"] and x["status"] == "succeeded" for x in runs)
@@ -202,7 +214,7 @@ async def test_debate_stop_control_ends_a_running_debate(tmp_path, monkeypatch):
             if csrf:
                 client.headers["X-CSRF-Token"] = csrf
 
-            async def slow_completer(db, model):
+            async def slow_completer(db, model, user_id=None):
                 async def complete(messages):
                     await asyncio.sleep(0.5)
                     return "reply"

@@ -510,7 +510,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.list_models(mock_db)
 
             self.assertEqual(result, mock_models)
-            mock_list.assert_called_once_with(mock_db)
+            mock_list.assert_called_once_with(mock_db, user_id=None)
 
     async def test_list_provider_status_delegates(self):
         """list_provider_status delegates to providers.list_provider_status."""
@@ -523,7 +523,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.list_provider_status(mock_db)
 
             self.assertEqual(result, mock_status)
-            mock_list.assert_called_once_with(mock_db)
+            mock_list.assert_called_once_with(mock_db, user_id=None)
 
     async def test_default_model_id_delegates(self):
         """default_model_id delegates to providers.default_model_id."""
@@ -534,7 +534,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.default_model_id(mock_db)
 
             self.assertEqual(result, "openai::openai/gpt-4o")
-            mock_default.assert_called_once_with(mock_db)
+            mock_default.assert_called_once_with(mock_db, user_id=None)
 
     async def test_stream_completion_delegates(self):
         """stream_completion delegates to providers.stream_completion."""
@@ -568,7 +568,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.get_db_keys(mock_db)
 
             self.assertEqual(result, mock_keys)
-            mock_get.assert_called_once_with(mock_db)
+            mock_get.assert_called_once_with(mock_db, user_id=None)
 
     async def test_resolve_api_key_delegates(self):
         """resolve_api_key delegates to providers.resolve_api_key."""
@@ -579,7 +579,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.resolve_api_key("openai", mock_db)
 
             self.assertEqual(result, "sk-resolved")
-            mock_resolve.assert_called_once_with("openai", mock_db)
+            mock_resolve.assert_called_once_with("openai", mock_db, user_id=None)
 
 
 class ProviderRegistryTests(unittest.TestCase):

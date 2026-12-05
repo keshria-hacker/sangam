@@ -69,7 +69,7 @@ async def test_only_run_owner_can_stop_specialist_and_closing_stream_cleans_up(m
 
     finished = set()
 
-    async def specialist(spec, task, model_id, db):
+    async def specialist(spec, task, model_id, db, user_id=None):
         try:
             yield {"type": "specialist_start", "agent_id": spec.id}
             await asyncio.Future()

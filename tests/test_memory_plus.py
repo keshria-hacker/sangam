@@ -328,7 +328,13 @@ def test_saved_memory_operations_and_exports_use_the_active_account(tmp_path, mo
             assert result.status_code == 200 and content not in result.text
         export = other.get("/api/memory/export", headers=other_headers)
         assert export.headers["cache-control"] == "private, no-store"
-        assert [row["id"] for row in export.json()] == [legacy.id]
+        # Exports-owner-fields batch (SG-0094/SG-0147): legacy
+        # (user_id="") memories are no longer exported to any account,
+        # even though they stay readable in-app (the list assertion
+        # above) — the old assertion that the other account's export
+        # contained exactly the legacy row is the behaviour this batch
+        # deliberately removes.
+        assert export.json() == []
         assert other.delete(f"/api/memory/{memory_id}", headers=other_headers).status_code == 404
         preview = other.post("/api/memory/ops/preview", headers=other_headers, json={"content": content})
         assert preview.status_code == 200, preview.text
@@ -346,7 +352,9 @@ def test_saved_memory_operations_and_exports_use_the_active_account(tmp_path, mo
         assert added_text in other.get("/api/memory/export", headers=other_headers).text
     owner_export = owner.get("/api/memory/export", headers=headers)
     assert owner_export.status_code == 200
-    assert {row["id"] for row in owner_export.json()} == {memory_id, legacy.id}
+    # Exports-owner-fields batch (SG-0094/SG-0147): the owner's export
+    # no longer includes the legacy row either (see above).
+    assert {row["id"] for row in owner_export.json()} == {memory_id}
     assert content in owner_export.text and added_text not in owner_export.text
 
 
@@ -382,13 +390,18 @@ def test_full_saved_memory_export_streams_past_the_legacy_limit(tmp_path, monkey
                      kind=MemoryKind.SEMANTIC if i % 2 == 0 else MemoryKind.EPISODIC)
         for i in range(205)
     ]
-    visible.append(MemoryRecord(id="legacy-export", content="Visible installation record"))
+    # Exports-owner-fields batch (SG-0094/SG-0147): the legacy
+    # installation record (user_id="") is seeded but no longer
+    # exported to any account — it stays readable in-app only. It
+    # used to be part of `visible` here; the streamed export must now
+    # exclude it while still streaming past the 200-row limit.
+    legacy_record = MemoryRecord(id="legacy-export", content="Visible installation record")
     hidden = [
         MemoryRecord(id="private-export", content="Private record", user_id=other_id),
         MemoryRecord(id="private-chat-memory", content="Memory linked to a private chat",
                      user_id=owner_id, chat_id=private_chat_id),
     ]
-    records = visible + hidden
+    records = visible + [legacy_record] + hidden
     _get_collection().add(
         ids=[record.id for record in records],
         documents=[record.content for record in records],
@@ -404,6 +417,7 @@ def test_full_saved_memory_export_streams_past_the_legacy_limit(tmp_path, monkey
     assert "sangam-memories.json" in complete.headers["content-disposition"]
     actual = {row["id"]: row["content"] for row in complete.json()}
     assert actual == {record.id: record.content for record in visible}
+    assert "legacy-export" not in actual
     semantic = client.get(path, params={"all": True, "kind": "semantic"}, headers=headers)
     assert semantic.status_code == 200
     assert {row["id"] for row in semantic.json()} == {

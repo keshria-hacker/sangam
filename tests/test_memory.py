@@ -217,14 +217,21 @@ async def test_knowledge_search_and_preview_read_visible_stored_memories(auth_cl
         assert (await auth_client.delete(f"/api/memory/{record.id}")).status_code == 404
 
     visible = {"memory-owner", "memory-installation", "memory-unrelated"}
-    for route in ("/api/memory", "/api/memory/export", "/api/memory/rooms/default/general"):
+    for route in ("/api/memory", "/api/memory/rooms/default/general"):
         response = await auth_client.get(route)
         assert response.status_code == 200, response.text
         assert {item["id"] for item in response.json()} == visible
+    # Exports-owner-fields batch (SG-0094/SG-0147): the export carries
+    # only the caller's own memories — the legacy installation rows
+    # (memory-installation, memory-unrelated) are no longer exported,
+    # though they stay readable in-app (above).
+    response = await auth_client.get("/api/memory/export")
+    assert response.status_code == 200, response.text
+    assert {item["id"] for item in response.json()} == {"memory-owner"}
     rooms = (await auth_client.get("/api/memory/rooms")).json()["rooms"]
     assert rooms[0]["total"] == len(visible)
 
-    async def reflect(_db, messages, *, max_tokens):
+    async def reflect(_db, messages, *, max_tokens, user_id=None):
         context = messages[-1]["content"]
         assert records[1].content in context
         assert all(record.content not in context for record in records if record.id != "memory-owner")

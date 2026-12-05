@@ -57,7 +57,12 @@ CSV_BYTES = b"a,b\n1,2\n"
 def test_validate_download_url_allows_allowlisted_http_and_https():
     assert validate_download_url("https://app.example.com/files/report.pdf", PATTERNS)
     assert validate_download_url("http://app.example.com/files/report.pdf", PATTERNS)
-    assert validate_download_url("https://app.example.com:8443/files/report.pdf", PATTERNS)
+    # D-BR-7 (2026-12-05): a bare host pattern admits only the scheme
+    # default port — the :8443 URL needs the pinned pattern now.
+    with pytest.raises(ValueError, match="out of scope"):
+        validate_download_url("https://app.example.com:8443/files/report.pdf", PATTERNS)
+    assert validate_download_url(
+        "https://app.example.com:8443/files/report.pdf", ["*.example.com:8443"])
 
 
 def test_validate_download_url_rejects_ftp_on_allowlisted_host():

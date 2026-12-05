@@ -168,6 +168,9 @@ def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
         rec.chat_id = ""
         rec.access_count = 0
         rec.created_at = datetime.now(timezone.utc)
+        # Exports-owner-fields batch (SG-0094/SG-0147): the export row
+        # now carries the opaque user_id, which must be JSON-serializable.
+        rec.user_id = "owner-user"
         return rec
 
     seeded = [_rec("m1", "semantic", "alpha one"),
@@ -177,7 +180,11 @@ def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
 
     async def _list(kind=None, limit=50, **scope):
         assert scope["user_id"]
-        assert scope["include_installation"] is True
+        # Exports-owner-fields batch (SG-0094/SG-0147): the export path
+        # scopes to the caller's own memories only
+        # (include_installation=False); forget/list keep the
+        # installation scope. The export call is the one with strict=True.
+        assert scope["include_installation"] is (False if scope.get("strict") else True)
         return [r for r in seeded if kind is None or r.kind.value == kind.value]
 
     async def _delete(mid):

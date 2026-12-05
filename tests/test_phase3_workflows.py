@@ -171,23 +171,44 @@ def test_workflows_api_end_to_end(tmp_path, monkeypatch):
     assert client.post("/api/workflows", json=bad, headers=h).status_code == 422
     assert client.post("/api/workflows/preview", json={"definition": bad["definition"]}, headers=h).status_code == 422
 
-    # Manual run.
+    # Manual run: 202 (background) — poll the single-run GET to terminal.
     r = client.post(f"/api/workflows/{wid}/run", json={"input": {"name": "Ada"}}, headers=h)
-    assert r.status_code == 201, r.text
+    assert r.status_code == 202, r.text
     run = r.json()
+    assert run["status"] == "running"
+    import time as _time
+
+    for _ in range(50):
+        run = client.get(f"/api/workflows/{wid}/runs/{run['id']}", headers=h).json()
+        if run["status"] in ("succeeded", "failed"):
+            break
+        _time.sleep(0.2)
     assert run["status"] == "succeeded" and run["output"]["shout"] == "HELLO ADA"
 
     # Idempotency: same key returns the same run, no second execution.
     r1 = client.post(f"/api/workflows/{wid}/run",
                      json={"input": {"name": "Ada"}, "idempotency_key": "k1"}, headers=h).json()
+    for _ in range(50):
+        r1 = client.get(f"/api/workflows/{wid}/runs/{r1['id']}", headers=h).json()
+        if r1["status"] in ("succeeded", "failed"):
+            break
+        _time.sleep(0.2)
+    assert r1["status"] == "succeeded"
     r2 = client.post(f"/api/workflows/{wid}/run",
                      json={"input": {"name": "Bob"}, "idempotency_key": "k1"}, headers=h).json()
     assert r1["id"] == r2["id"] and r2["output"]["shout"] == "HELLO ADA"
 
-    # Replay: new run, same input, linked.
+    # Replay: new run, same input, linked; 202 + poll.
     r = client.post(f"/api/workflows/{wid}/runs/{run['id']}/replay", headers=h)
-    assert r.status_code == 201, r.text
+    assert r.status_code == 202, r.text
     assert r.json()["replay_of"] == run["id"] and r.json()["id"] != run["id"]
+    replayed = r.json()
+    for _ in range(50):
+        replayed = client.get(f"/api/workflows/{wid}/runs/{replayed['id']}", headers=h).json()
+        if replayed["status"] in ("succeeded", "failed"):
+            break
+        _time.sleep(0.2)
+    assert replayed["status"] == "succeeded"
 
     # Webhook: wrong token -> 404 (no existence leak); right token runs.
     # Use a fresh client (no auth cookies): the main client's session
@@ -258,5 +279,5 @@ def test_activity_workflow_runs_are_scoped_and_sorted(tmp_path, monkeypatch):
     rows = result.json()["runs"]
     assert [row["id"] for row in rows] == ["run-new", "run-old"]
     assert rows[0]["workflow_name"] == "Recent workflow"
-    assert set(rows[0]) == {"id", "workflow_name", "status", "started_at"}
+    assert set(rows[0]) == {"id", "workflow_name", "status", "started_at", "summary"}
     assert client.get("/api/workflow-runs?limit=1", headers=headers).json()["runs"] == rows[:1]

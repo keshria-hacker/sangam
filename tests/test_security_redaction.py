@@ -1,0 +1,196 @@
+"""P1 security theme: secret + PII redaction (SG-0543/SG-0582/SG-0365/SG-0148/SG-0110).
+
+Fake credentials only — every "secret" below is synthetic and unusable.
+Non-vacuous: the pattern tests fail if a pattern is removed from either
+redaction module, and the log-filter tests fail if the filter is not
+installed on the logger under test.
+"""
+from __future__ import annotations
+
+import io
+import logging
+import os
+from pathlib import Path
+
+os.environ["TEST_MODE"] = "1"
+
+import sys
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT / "mainfiles") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "mainfiles"))
+
+from backend.contracts import redact_error_message  # noqa: E402
+from backend.log_redaction import RedactingFilter, install_redacting_filter  # noqa: E402
+from backend.response_events import redact_pii, redact_secrets, redact_secrets_and_pii  # noqa: E402
+
+FAKE_SECRETS = {
+    "openai": "sk-" + "x" * 32,
+    "anthropic": "sk-ant-" + "y" * 32,
+    "google": "AIza" + "z" * 35,
+    "nvidia": "nvapi-" + "a" * 24,
+    "together": "tgp_v1_" + "b" * 24,
+    "groq": "gsk_" + "c" * 24,
+    "openrouter": "sk-or-v1-" + "d" * 24,
+    "bearer": "Bearer " + "e" * 32,
+    "github": "ghp_" + "A" * 36,
+    "github_fine": "github_pat_" + "B" * 40,
+    "aws": "AKIA" + "C" * 16,
+    "slack": "xoxb-123456789012-" + "D" * 12,
+    "huggingface": "hf_" + "E" * 34,
+    "gitlab": "glpat-" + "F" * 20,
+    "api_key_assign": "api_key=abcdefghijklmnop",
+    "password_assign": "password: hunter2hunter2",
+    "private_key": "-----BEGIN RSA PRIVATE KEY-----",
+    "jwt": "eyJ" + "a" * 20 + ".eyJ" + "b" * 20 + "." + "c" * 20,
+}
+
+FAKE_PII = {
+    "email": "jane.doe@example.com",
+    "phone": "+1 415-555-0132",
+    "ssn": "123-45-6789",
+    "card": "4111 1111 1111 1111",
+    "ipv4": "203.0.113.7",
+}
+
+
+def test_redact_secrets_covers_expanded_patterns():
+    """SG-0543: every fake secret shape is redacted by redact_secrets."""
+    for name, secret in FAKE_SECRETS.items():
+        text = f"call failed: {secret} (retry later)"
+        out = redact_secrets(text)
+        assert secret not in out, f"{name} leaked: {out}"
+        assert "REDACTED" in out, f"{name} has no marker: {out}"
+
+
+def test_redaction_parity_between_modules():
+    """D-S1: contracts + response_events redact the same corpus (no drift)."""
+    for name, secret in FAKE_SECRETS.items():
+        text = f"boom: {secret}"
+        a = redact_secrets(text)
+        b = redact_error_message(text)
+        assert secret not in a, f"{name} leaked via response_events"
+        assert secret not in b, f"{name} leaked via contracts"
+        assert "REDACTED" in a and "REDACTED" in b, f"{name} missing marker"
+
+
+def test_redact_pii_covers_machine_pattern_pii():
+    """SG-0148: e-mail, phone, SSN-like, card-like and IPv4 are redacted."""
+    for name, value in FAKE_PII.items():
+        text = f"contact the user at {value} please"
+        out = redact_pii(text)
+        assert value not in out, f"{name} leaked: {out}"
+        assert "[REDACTED]" in out
+
+
+def test_redact_pii_leaves_ordinary_text_alone():
+    """D-S3: dates, times, short numbers and model ids pass through."""
+    text = "Meeting at 10:30 on 2026-12-05, room 4, order 12345, model openai::gpt-5"
+    assert redact_pii(text) == text
+    assert redact_secrets(text) == text
+
+
+def test_log_filter_redacts_arbitrary_logger_calls():
+    """SG-0543/SG-0582 (D-S2): a secret in ANY logger call never reaches output."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger = logging.getLogger("sangam.p1_security_test")
+    logger.handlers = [handler]
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    logger.addFilter(RedactingFilter())
+    try:
+        secret = FAKE_SECRETS["openai"]
+        pii = FAKE_PII["email"]
+        logger.warning("skill failed for %s: %s", pii, secret)
+        logger.error("plain text with key %s", FAKE_SECRETS["github"])
+        out = stream.getvalue()
+        assert secret not in out and FAKE_SECRETS["github"] not in out
+        assert pii not in out
+        assert "REDACTED" in out
+        assert "skill failed for" in out  # the message itself survives
+    finally:
+        logger.handlers = []
+        logger.filters = []
+
+
+def test_log_filter_install_is_idempotent_and_global():
+    """D-S2: installing twice adds one filter; main.py installs it at import."""
+    install_redacting_filter()
+    install_redacting_filter()
+    import backend.main  # noqa: F401  (installs the filter + loguru patcher)
+
+    root_filters = [f for f in logging.getLogger().filters if isinstance(f, RedactingFilter)]
+    assert len(root_filters) == 1
+
+
+def test_skill_executor_redacts_result_and_error():
+    """SG-0110: the executor redacts secrets/PII from returned results/errors."""
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    from backend.skills.executor import SkillExecutor
+    from backend.skills.registry import (
+        InvocationType,
+        SkillCategory,
+        SkillDefinition,
+        SkillParameter,
+        get_registry,
+    )
+
+    registry = get_registry()
+    registry.skills = {}
+    registry._dependencies = {}
+    skill = SkillDefinition(
+        id="redact_skill", name="Redact Skill", category=SkillCategory.MISC,
+        invocation=InvocationType.BOTH, description="Test skill",
+        parameters=[SkillParameter(name="prompt", type="string", required=True,
+                                   default=None, description="Prompt")],
+        prompt_template="Execute: {prompt}",
+    )
+    registry.skills[skill.id] = skill
+    executor = SkillExecutor()
+    secret = FAKE_SECRETS["openai"]
+    email = FAKE_PII["email"]
+
+    async def _run_result():
+        with patch.object(SkillExecutor, "_build_prompt_with_deps",
+                          new=AsyncMock(return_value="prompt")), patch.object(
+                              SkillExecutor, "_execute_with_retry",
+                              new=AsyncMock(return_value=(
+                                  f"done, key was {secret} contact {email}",
+                                  "openai::gpt-5"))):
+            return await executor.execute("redact_skill", {"prompt": "x"})
+
+    result = asyncio.run(_run_result())
+    assert result.result is not None
+    assert secret not in result.result and email not in result.result
+    assert "REDACTED" in result.result
+    assert result.model_used == "openai::gpt-5"  # recipient still recorded
+
+    async def _run_error():
+        with patch.object(SkillExecutor, "_build_prompt_with_deps",
+                          new=AsyncMock(return_value="prompt")), patch.object(
+                              SkillExecutor, "_execute_with_retry",
+                              side_effect=ValueError(f"bad key {secret}")):
+            return await executor.execute("redact_skill", {"prompt": "x"})
+
+    err_result = asyncio.run(_run_error())
+    assert err_result.error is not None
+    assert secret not in err_result.error
+    assert "REDACTED" in err_result.error
+
+
+def test_error_envelope_redacts_new_patterns():
+    """SG-0543: the public error envelope never carries a new-pattern secret."""
+    from backend.contracts import error_envelope
+
+    env = error_envelope("upstream_error",
+                         f"provider said no: {FAKE_SECRETS['github']} and {FAKE_SECRETS['aws']}")
+    message = env["error"]["message"]
+    assert FAKE_SECRETS["github"] not in message
+    assert FAKE_SECRETS["aws"] not in message
+    assert "[REDACTED]" in message
