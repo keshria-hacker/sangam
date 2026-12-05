@@ -1430,7 +1430,18 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/automations/{id}/run` | Yes | Run now |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
+| POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis returns synthesis null + error, never a stitched fallback |
+| POST | `/api/compare/review` | Yes | Independent review (P1 multi-model-eval, SG-0714): a second model critiques a reply; verdict parsed deterministically from the `Verdict:` first line (unparseable → uncertain); reviewer failure is a 502 |
 | POST | `/api/routing/evaluate` | Yes | Evaluate routing rules on a message |
+| GET | `/api/routing/presets` | Yes | Named task presets (P1 routing-cost-eval, SG-0716): coding/research/writing/learning capability needs + preference |
+| GET | `/api/routing/performance` | Yes | Recorded per-model latency/cost from the user's own runs (P1 routing-cost-eval, SG-0715) |
+| POST | `/api/routing/select` | Yes | Latency/cost-aware model selection (P1 routing-cost-eval, SG-0715/0716): capability match first, then latency/cost/context; over-cap candidates excluded, refusal when none fit |
+| POST | `/api/evals/tasks` | Yes | Create an evaluation task; starts UNAPPROVED (P1 routing-cost-eval, SG-0718) |
+| GET | `/api/evals/tasks` | Yes | List the user's evaluation tasks |
+| POST | `/api/evals/tasks/{id}/approve` | Yes | Approve an evaluation task for model runs (P1 routing-cost-eval, SG-0718) |
+| POST | `/api/evals/tasks/{id}/run` | Yes | Run an approved task against 1–4 models and store deterministic scores (409 unless approved) |
+| GET | `/api/evals/tasks/{id}/results` | Yes | Scored runs for one evaluation task |
+| GET | `/api/evals/results` | Yes | Per-model eval pass rate / average score (P1 routing-cost-eval, SG-0718) |
 | POST | `/api/arena/vote` | Yes | Record an account's Arena vote and accept an optional retry key |
 | GET | `/api/arena/leaderboard` | Yes | Win rates by model |
 | POST | `/api/voice/tts` | Yes | Text-to-speech |
@@ -1925,6 +1936,11 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 - `POST /api/compare`: Parallel execution across 2-4 models
 - `POST /api/arena/vote`, `GET /api/arena/leaderboard`: Win rate tracking
 - `ArenaResult` model
+- Blind comparison (SG-0712, 2026-12-05): the Compare tab shuffles the selected models into Model A/B/C/D slots per run; names/providers stay hidden from cards, status, and recipient note until an Arena vote, which reveals the mapping. The vote posts the real model ids from the client-side map. The `data-model` attributes still carry real ids (needed for stream routing + voting) — they are not visible text.
+- Ensemble synthesis (SG-0713, 2026-12-05): `POST /api/compare/synthesize` runs one synthesis-model call over the already-streamed replies (no model re-run); a failed synthesis returns `synthesis: null` + `error`, never a stitched fallback. Attribution lists the contributing models.
+- Independent review (SG-0714, 2026-12-05): `POST /api/compare/review` sends a reply to a second model; the verdict is parsed deterministically from the `Verdict: sound|issues|uncertain` first line (unparseable → `uncertain`); reviewer failure is a 502.
+- Latency/cost-aware routing (SG-0715/0716, 2026-12-05): `backend/model_routing.py` ranks candidates by capability-match count, then latency (recorded per-model average reply time from `MESSAGE_SENT` analytics events via `GET /routing/performance`), cost (LiteLLM table via `providers/pricing.model_prices`, unknown stays unknown), or context window. `POST /routing/select` excludes candidates whose estimated cost (default 1000 in / 500 out tokens) exceeds the caller's `routingCostCapUsd` per-run cap and refuses when none fit. Named presets (`GET /routing/presets`): coding (tools+reasoning, latency), research (citations+documents, latency), writing (structured_output, cost), learning (largest context, then cost). Capability needs are a soft score, never a hard filter. The cap governs selection only — there is no server-side enforcement on chat sends.
+- Evaluation tasks (SG-0718, 2026-12-05): `EvalTask`/`EvalResult` models; tasks are created unapproved and only run after an explicit approve (`POST /evals/tasks/{id}/approve`; run refuses 409 otherwise). `backend/eval_scoring.py` scores deterministically (expected-contains + `output_eval` no-repetition + minimal-disclaimers; empty reply scores 0). `GET /evals/results` aggregates per-model pass rate / average score. All endpoints owner-scoped (404 for another user's task). Live-model quality is never claimed from these scores.
 
 ### Provider Resilience
 - `backend/providers/fallback_chain.py`: `FallbackChain` with circuit breakers + quotas

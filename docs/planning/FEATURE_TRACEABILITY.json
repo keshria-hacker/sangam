@@ -13090,16 +13090,16 @@
   "feature_id": "SG-0712",
   "feature_name": "Blind model comparison to reduce selection bias.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Compare and Council provide multi-model behavior. Blind judging and independent-review acceptance remain open.",
+  "decision": "Compare now has a blind mode: the Compare tab's 'Blind comparison' toggle shuffles the selected models into Model A/B/C/D slots per run, and card headers, status text, the recipient note, and synthesis/review labels show only the letters until an Arena vote, which posts the real model ids from the client-side map and reveals the mapping on the cards and in the status line. The data-model attributes still carry real ids (needed for stream routing + voting) — they are not visible text. Live-model comparison behaviour stays BLOCKED (no live provider accounts; the mock provider proves the mechanism).",
   "acceptance": "Blind model comparison to reduce selection bias.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "tests/e2e/verify_app_smoke.py --eval-only: verify_eval_cluster (a blind comparison hides model identities until the vote; clicking Pick winner reveals the blind identities everywhere — 4 PASS lines)."
   ],
   "commits": []
  },
@@ -13107,16 +13107,18 @@
   "feature_id": "SG-0713",
   "feature_name": "User-selected model ensembles.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "tests/test_eval_routing_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Compare and Council provide multi-model behavior. Blind judging and independent-review acceptance remain open.",
+  "decision": "Compare now has an ensemble mode: after at least two legs succeed, 'Synthesise one answer' posts the already-streamed replies to POST /compare/synthesize with a chosen synthesis model, which makes one live-model call to combine them; the synthesis renders with per-model attribution ('Based on: …'). A failed synthesis returns 200 with synthesis null + error — the per-model results stand and no stitched-together fallback is substituted; fewer than two non-empty replies is a 422. Live synthesis quality stays BLOCKED.",
   "acceptance": "User-selected model ensembles.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "tests/test_eval_routing_cluster.py: test_synthesize_combines_replies, test_synthesize_failure_returns_null_not_500, test_synthesize_rejects_single_reply; tests/e2e/verify_app_smoke.py --eval-only: verify_eval_cluster (ensemble synthesis combines the streamed replies with attribution after clicking Synthesise one answer)."
   ],
   "commits": []
  },
@@ -13124,16 +13126,18 @@
   "feature_id": "SG-0714",
   "feature_name": "Optional independent review of a response by a second model.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "tests/test_eval_routing_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Compare and Council provide multi-model behavior. Blind judging and independent-review acceptance remain open.",
+  "decision": "Any Compare reply can now be sent to a second model for independent review: each successful card has a 'Review by another model' button posting to POST /compare/review with the first other successful model as reviewer; the reviewer must begin 'Verdict: sound|issues|uncertain' and the backend parses that first line deterministically (unparseable → uncertain) and returns the verdict + critique, rendered under the card (reviewer labelled by letter in blind mode until reveal). A failed reviewer call is a 502. Live reviewer-verdict quality stays BLOCKED.",
   "acceptance": "Optional independent review of a response by a second model.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "tests/test_eval_routing_cluster.py: test_review_parses_verdict_and_defaults_to_uncertain, test_review_failure_is_502; tests/e2e/verify_app_smoke.py --eval-only: verify_eval_cluster (clicking Review by another model shows the second model's verdict)."
   ],
   "commits": []
  },
@@ -13141,16 +13145,21 @@
   "feature_id": "SG-0715",
   "feature_name": "Model selection based on capability, latency, and configured cost limits.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/routing/routes.js",
-   "tests/test_batch13_writing_council_graph.py"
+   "tests/test_batch13_writing_council_graph.py",
+   "mainfiles/backend/model_routing.py",
+   "mainfiles/backend/analytics/stats.py",
+   "mainfiles/backend/api_routes/routing_routes.py",
+   "tests/test_eval_routing_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Routing and presets use known capabilities. Full latency, cost and evaluation coverage remains open.",
+  "decision": "Model selection now factors recorded latency and configured cost limits: backend/model_routing.py ranks candidates by capability-match count, then recorded per-model average reply time (GET /routing/performance aggregates the user's own MESSAGE_SENT analytics events; a model with no recorded runs reports null latency and sorts after known latency, never on a guess) and estimated run cost (catalog prices, else LiteLLM's bundled table; unknown price stays unknown and never excludes a model). POST /routing/select excludes candidates whose estimated cost (default 1000 in / 500 out tokens) exceeds the caller's routingCostCapUsd per-run cap (new user setting, 0 = no limit, edited in the Routes tab and in Settings → Models & Routing) and refuses when none fit. The cap governs selection only — there is no server-side enforcement on chat sends. Live latency stays BLOCKED (no live provider accounts; recorded latency is from the user's own runs).",
   "acceptance": "Model selection based on capability, latency, and configured cost limits.",
   "tests": [
-   "Evidence in test_batch13_writing_council_graph.py."
+   "tests/test_eval_routing_cluster.py: test_select_model_capability_match_beats_latency, test_select_model_prefers_fastest_among_equal_matches, test_select_model_cost_cap_excludes_and_refuses_when_nothing_fits, test_select_model_unknown_price_is_never_excluded_by_cap, test_select_model_unknown_latency_sorts_after_known_latency, test_routing_select_cap_refusal_via_api, test_routing_performance_from_recorded_events; tests/e2e/verify_workspace_tabs.py --only verify_routing_rule_edits (Routing presets, performance, cost cap, and evaluation tasks render and save)."
   ],
   "commits": []
  },
@@ -13158,16 +13167,20 @@
   "feature_id": "SG-0716",
   "feature_name": "Model-specific presets for coding, research, writing, and learning.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/routing/routes.js",
-   "tests/test_batch13_writing_council_graph.py"
+   "tests/test_batch13_writing_council_graph.py",
+   "mainfiles/backend/model_routing.py",
+   "mainfiles/backend/api_routes/routing_routes.py",
+   "tests/test_eval_routing_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Routing and presets use known capabilities. Full latency, cost and evaluation coverage remains open.",
+  "decision": "Named per-task presets now exist (GET /routing/presets; POST /routing/select {task}): coding needs tools+reasoning and prefers the fastest recorded reply; research needs citations+documents and prefers latency; writing needs structured_output and prefers the cheapest estimated run; learning has no capability gate and prefers the largest context window, then cost. Selection is a soft score (capability-match count first), never a hard filter — a catalog without capability flags still yields a recommendation with its matches reported. The Routes tab shows each preset's recommended model with its capability matches, estimated cost, and recorded latency. Live preset validation stays BLOCKED.",
   "acceptance": "Model-specific presets for coding, research, writing, and learning.",
   "tests": [
-   "Evidence in test_batch13_writing_council_graph.py."
+   "tests/test_eval_routing_cluster.py: test_preset_picks_expected_model_per_task, test_preset_reports_capability_matches, test_preset_unknown_task_raises, test_routing_presets_list, test_routing_select_preset_via_api, test_routing_select_unknown_task_is_422; tests/e2e/verify_workspace_tabs.py --only verify_routing_rule_edits (Routing presets, performance, cost cap, and evaluation tasks render and save)."
   ],
   "commits": []
  },
@@ -13192,16 +13205,21 @@
   "feature_id": "SG-0718",
   "feature_name": "Track model performance on user-approved evaluation tasks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/routing/routes.js",
-   "tests/test_batch13_writing_council_graph.py"
+   "tests/test_batch13_writing_council_graph.py",
+   "mainfiles/backend/api_routes/eval_routes.py",
+   "mainfiles/backend/eval_scoring.py",
+   "mainfiles/backend/models.py",
+   "tests/test_eval_routing_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Routing and presets use known capabilities. Full latency, cost and evaluation coverage remains open.",
+  "decision": "Model performance on user-approved evaluation tasks is now tracked: EvalTask/EvalResult tables with POST /evals/tasks (created UNAPPROVED), POST /evals/tasks/{id}/approve (the explicit approval gate — a run refuses 409 until approved), POST /evals/tasks/{id}/run (1–4 models, deterministic scoring via eval_scoring.score_eval_reply: expected-contains + output_eval no-repetition + minimal-disclaimers; an empty reply scores 0), and GET /evals/results aggregating per-model pass rate / average score, surfaced in the Routes tab's Evaluation tasks section (create form, approve, run against a chosen catalog model, per-model score table). All endpoints are owner-scoped (another user's task id is a 404). Scores are deterministic checks over replies, never a claim about live-model quality — that stays BLOCKED.",
   "acceptance": "Track model performance on user-approved evaluation tasks.",
   "tests": [
-   "Evidence in test_batch13_writing_council_graph.py."
+   "tests/test_eval_routing_cluster.py: test_score_eval_reply_expected_string_and_quality, test_eval_task_create_starts_unapproved_and_run_refuses, test_eval_task_approve_run_scores_and_aggregates, test_eval_run_failure_stores_error_row, test_eval_task_owner_isolation, test_eval_task_create_validates; tests/e2e/verify_workspace_tabs.py --only verify_routing_rule_edits (Routing presets, performance, cost cap, and evaluation tasks render and save)."
   ],
   "commits": []
  },
