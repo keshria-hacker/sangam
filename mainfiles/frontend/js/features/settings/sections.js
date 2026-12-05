@@ -652,6 +652,71 @@ export function renderLearnSection(container) {
 }
 
 /** Analytics as a Settings sub-page. */
+/**
+ * SG-0173 (D-DOC2-2): About Sangam — version, changelog, documentation and
+ * support links, served from GET /api/about. Documents open in-app via
+ * GET /api/about/doc/{id}; the only outbound link is the project
+ * repository, which the endpoint returns (never hard-coded here).
+ */
+export function renderAboutSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title">About Sangam</h3>
+    <div class="sp-section-body" data-about-body><p class="settings-hint">Loading…</p></div>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-about-body]');
+  return apiFetch('/about').then((response) => response.json()).then((data) => {
+    const version = typeof data?.version === 'string' ? data.version : 'unknown';
+    const update = data?.update_available && typeof data?.latest_version === 'string'
+      ? ` Version ${data.latest_version} is available.` : '';
+    const entries = Array.isArray(data?.changelog) ? data.changelog : [];
+    const docs = Array.isArray(data?.documents) ? data.documents : [];
+    const support = data?.support && typeof data.support === 'object' ? data.support : {};
+    const repo = webLink(support.repository_url);
+    body.innerHTML = `
+      <p class="settings-hint" data-about-version>Sangam ${escapeHtml(version)}.${escapeHtml(update)}</p>
+      <h4>Changelog</h4>
+      <div data-about-changelog>${entries.length ? entries.map((entry) => `
+        <details class="about-changelog-entry">
+          <summary>${escapeHtml(entry.title || 'Untitled')}</summary>
+          <p class="settings-hint" style="white-space:pre-wrap">${escapeHtml(entry.body || '')}</p>
+        </details>`).join('') : '<p class="settings-hint">No changelog entries available.</p>'}</div>
+      <h4>Documentation</h4>
+      <ul data-about-docs>${docs.map((doc) => `
+        <li><button type="button" class="btn-secondary btn-sm" data-about-doc="${escapeHtml(doc.id)}">${escapeHtml(doc.title || doc.id)}</button>
+        <span class="settings-hint">${escapeHtml(doc.path || '')}</span></li>`).join('')}</ul>
+      <details class="about-doc-view" data-about-doc-view hidden>
+        <summary data-about-doc-title>Document</summary>
+        <pre data-about-doc-text style="white-space:pre-wrap"></pre>
+      </details>
+      <h4>Credits</h4>
+      <p class="settings-hint" data-about-credits>Third-party notices are listed in the documentation above — open “Third-party notices”.</p>
+      <h4>Support</h4>
+      <p class="settings-hint" data-about-support>${escapeHtml(support.note || 'Sangam is self-hosted. Support is the in-app documentation above and the project repository.')}</p>
+      ${repo ? `<p><a href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer">Project repository</a></p>` : ''}`;
+    body.querySelectorAll('[data-about-doc]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const view = body.querySelector('[data-about-doc-view]');
+        const title = body.querySelector('[data-about-doc-title]');
+        const text = body.querySelector('[data-about-doc-text]');
+        title.textContent = button.textContent;
+        text.textContent = 'Loading…';
+        view.hidden = false;
+        view.open = true;
+        try {
+          const response = await apiFetch(`/about/doc/${encodeURIComponent(button.dataset.aboutDoc)}`, {}, false);
+          text.textContent = response.ok ? await response.text() : 'Could not load this document.';
+        } catch {
+          text.textContent = 'Could not load this document.';
+        }
+      });
+    });
+  }).catch(() => {
+    body.innerHTML = '<p class="settings-hint">Could not load About information.</p>';
+  });
+}
+
 export function renderInsightsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';

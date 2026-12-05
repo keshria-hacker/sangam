@@ -12129,6 +12129,57 @@ def verify_prompt_library(page, url):
         page.unroute('**/api/**', route_prompts)
 
 
+def verify_about_section(page, url):
+    # D-DOC2-2 (SG-0173): the Settings About section renders the version,
+    # changelog, documents, credits and support links from GET /api/about,
+    # and opening a document loads its text in-app.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="aboutTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    about = {'version': '1.0.0', 'latest_version': None, 'update_available': False,
+             'changelog': [{'title': '2026-12-05 — Docs batch', 'body': '- About surface added.'}],
+             'documents': [{'id': 'credits', 'title': 'Third-party notices', 'path': 'THIRD_PARTY_NOTICES.md'},
+                           {'id': 'changelog', 'title': 'Changelog', 'path': 'CHANGELOG.md'}],
+             'support': {'note': 'Sangam is self-hosted. Support is the in-app documentation below and the project repository.',
+                         'repository_url': 'https://github.com/keshria-hacker/sangam'}}
+    doc_texts = {'credits': '# Third-party notices\n\nMIT licensed.'}
+
+    def route_about(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/about':
+            route.fulfill(json=about)
+        elif path.startswith('/about/doc/'):
+            name = path.rsplit('/', 1)[1]
+            if name in doc_texts:
+                route.fulfill(content_type='text/plain', body=doc_texts[name])
+            else:
+                route.fulfill(status=404, json={'detail': 'Unknown document'})
+        else:
+            route.fulfill(json={'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})
+
+    page.route('**/api/**', route_about)
+    try:
+        page.evaluate('''async () => {
+            const {renderAboutSection} = await import('/js/features/settings/sections.js');
+            await renderAboutSection(document.querySelector('#aboutTest'));
+        }''')
+        root = page.locator('#aboutTest')
+        expect(root.locator('[data-about-version]')).to_contain_text('Sangam 1.0.0')
+        expect(root.locator('[data-about-changelog]')).to_contain_text('2026-12-05 — Docs batch')
+        expect(root.locator('[data-about-docs]')).to_contain_text('Third-party notices')
+        expect(root.locator('[data-about-credits]')).to_contain_text('Third-party notices')
+        expect(root.locator('[data-about-support]')).to_contain_text('self-hosted')
+        expect(root.locator('a[href="https://github.com/keshria-hacker/sangam"]')).to_be_visible()
+        print('PASS: About section renders version, changelog, documents, credits and support')
+        root.locator('[data-about-doc="credits"]').click()
+        expect(root.locator('[data-about-doc-text]')).to_contain_text('MIT licensed.')
+        print('PASS: About document opens in-app')
+    finally:
+        page.unroute('**/api/**', route_about)
+
+
 def verify_scheduled_briefings(page, url):
     # D-WF2-7/8/9 (SG-0724): a briefing automation's card offers a
     # Deliveries list (latest delivery + "Open briefing chat"), Run now
@@ -13131,6 +13182,7 @@ def main():
             verify_scheduled_briefings(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_members(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_proactive_suggestions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_about_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_long_run_heap(page, f'http://127.0.0.1:{server.server_port}/package.json')

@@ -21,7 +21,7 @@ import { showToast } from '../../shared/toast.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
+  renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection,
   renderPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
@@ -38,6 +38,9 @@ import { apiFetch } from '../../shared/http.js';
 console.log('[Module] settings_page.js loaded');
 
 const CUSTOM_SECTIONS = [
+  { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
+    description: 'Version, changelog, documentation, credits and support links.',
+    terms: 'about version changelog credits documentation support notices' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },
@@ -74,6 +77,11 @@ const CUSTOM_SECTIONS = [
 
 // Search routes target the existing controls. Results never open a connection or submit a form.
 const CUSTOM_CONTROLS = {
+  about: [
+    ['About Sangam', 'Version, changelog, documentation, credits and support links.', '[data-about-version]', 'version changelog credits'],
+    ['Changelog', 'Recent changes to Sangam.', '[data-about-changelog]', 'changes release notes'],
+    ['Documentation', 'Open the in-app documentation.', '[data-about-docs]', 'docs manual'],
+  ],
   'provider-keys': Object.entries(PROVIDER_KEY_LABELS).map(([id, label]) => [
     `${label} API key`, 'Link this provider so its models can appear in Chat.',
     `input[data-provider="${id}"]`, 'credential token',

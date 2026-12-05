@@ -190,6 +190,23 @@ def _stream_citation(metadata: dict | None, content: str | None) -> dict | None:
     return cite
 
 
+async def telemetry_opted_in_for_user(db, user_id: str) -> bool:
+    """SG-0174 (D-DOC2-3): whether the caller's provider telemetry is on.
+
+    One shared definition of consent (``analytics.events``): only an
+    explicit ``analyticsOptIn: true`` in the caller's settings opts in.
+    Unknown, missing or unparseable preference means opted out, and any
+    error fails closed to False — the stream must never break on this.
+    """
+    try:
+        from ..analytics import is_telemetry_opted_in
+
+        pref = await db.get(UserPreference, user_id)
+        return is_telemetry_opted_in(pref.settings_json if pref else None)
+    except Exception:  # noqa: BLE001 — never break the stream
+        return False
+
+
 async def _chat_image_provider(model_id: str) -> str | None:
     if gemini_accepts_chat_images(model_id):
         return "gemini"
@@ -1072,6 +1089,10 @@ async def chat_stream(  # noqa: PLR0912
             media = GeneratedMediaBuffer()
             usage_totals: dict[str, int] = {}
             response_message_id = uuid.uuid4().hex[:12]
+            # SG-0174 (D-DOC2-3): provider telemetry is opt-in. Resolve the
+            # caller's choice once per stream; unknown or opted-out means
+            # the in-memory ledger records nothing for this stream.
+            telemetry_opted_in = await telemetry_opted_in_for_user(stream_db, current_user.id)
             user_message_id = None if payload.regenerate else uuid.uuid4().hex[:12]
             # Use request ID from middleware for correlation (Phase 2)
             request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
@@ -1296,19 +1317,23 @@ async def chat_stream(  # noqa: PLR0912
                         for field, value in event.usage.model_dump(exclude_none=True).items():
                             if value >= 0:
                                 usage_totals[field] = usage_totals.get(field, 0) + value
-                        try:
-                            from ..contracts import telemetry_ledger
+                        # SG-0174: ledger recording is opt-in (see the
+                        # telemetry_opted_in resolution above); opted-out
+                        # streams record nothing anywhere.
+                        if telemetry_opted_in:
+                            try:
+                                from ..contracts import telemetry_ledger
 
-                            telemetry_ledger.record(
-                                provider=event.provider or "unknown",
-                                model=event.model or payload.model,
-                                latency_ms=(time.monotonic() - stream_started_at) * 1000.0,
-                                input_tokens=event.usage.input_tokens or 0,
-                                output_tokens=event.usage.output_tokens or 0,
-                                correlation_id=request_id,
-                            )
-                        except Exception:
-                            pass
+                                telemetry_ledger.record(
+                                    provider=event.provider or "unknown",
+                                    model=event.model or payload.model,
+                                    latency_ms=(time.monotonic() - stream_started_at) * 1000.0,
+                                    input_tokens=event.usage.input_tokens or 0,
+                                    output_tokens=event.usage.output_tokens or 0,
+                                    correlation_id=request_id,
+                                )
+                            except Exception:
+                                pass
 
                     if event.type == ResponseEventType.TEXT_DELTA and event.content:
                         collected += event.content

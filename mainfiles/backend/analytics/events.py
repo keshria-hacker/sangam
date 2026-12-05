@@ -54,6 +54,25 @@ async def optional_user_id(request: Any, db: Any) -> str | None:
         return None
 
 
+def is_telemetry_opted_in(settings_json: str | None) -> bool:
+    """One definition of "the user opted into telemetry" (SG-0174).
+
+    ``settings_json`` is the raw ``UserPreference.settings_json`` blob.
+    Only an explicit ``analyticsOptIn: true`` opts in; a missing blob, an
+    unparseable blob, a non-object, or anything but boolean ``True``
+    means opted out. Used by both the persisted path (``record_event``)
+    and the in-memory provider-telemetry ledger's call site, so the two
+    paths can never disagree about consent.
+    """
+    if not settings_json:
+        return False
+    try:
+        preferences = json.loads(settings_json)
+    except (ValueError, TypeError):
+        return False
+    return isinstance(preferences, dict) and preferences.get("analyticsOptIn") is True
+
+
 async def record_event(
     db: Any,
     user_id: str | None,
@@ -71,10 +90,7 @@ async def record_event(
         from ..models import UserPreference
 
         pref = await db.get(UserPreference, user_id)
-        if not pref or not pref.settings_json:
-            return False
-        preferences = json.loads(pref.settings_json)
-        if not isinstance(preferences, dict) or preferences.get("analyticsOptIn") is not True:
+        if not is_telemetry_opted_in(pref.settings_json if pref else None):
             return False
     except Exception:
         # On error, do not record (privacy-conservative).

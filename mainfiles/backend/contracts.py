@@ -355,6 +355,15 @@ class TelemetryLedger:
     Cost is computed only when the caller supplies prices (per 1k
     tokens); without prices the record still carries tokens and
     latency, and cost stays 0.0 rather than inventing a price.
+
+    SG-0174 (D-DOC2-4) — declared fields, and nothing else: ``provider``,
+    ``model``, ``latency_ms``, ``input_tokens``, ``output_tokens``,
+    ``cost_usd``, ``success``, ``error_category`` (redacted), and
+    ``correlation_id`` (a per-request id, never a user id). Never
+    collected: message or prompt content, user identifiers, file
+    contents, provider keys. Recording is opt-in: the only call site
+    (chat stream USAGE events) resolves the caller's ``analyticsOptIn``
+    once per stream and skips recording when opted out or unknown.
     """
 
     def __init__(self) -> None:

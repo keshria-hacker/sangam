@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm, websearch
 from ..auth import get_current_user
-from ..config import APP_VERSION, settings
+from ..config import APP_VERSION, PROJECT_ROOT, settings
 from ..database import get_db
 from ..models import ProviderKey
 from ..schemas import (
@@ -225,9 +225,116 @@ async def health():
 @router.get("/version")
 async def app_version():
     """Report the running version and the optional operator-configured release."""
+    return _version_payload()
+
+
+def _version_payload() -> dict:
     latest = settings.DEPLOYMENT_UPDATE_VERSION
     available = bool(latest and tuple(map(int, latest.split("."))) > tuple(map(int, APP_VERSION.split("."))))
     return {"version": APP_VERSION, "latest_version": latest, "update_available": available}
+
+
+# ------------------------------------------------------------- About (SG-0173)
+# The in-app About surface: version, changelog, documentation and support
+# links. Everything served here is a real file in this repository (or the
+# repository itself) — no invented URLs. The changelog is parsed live from
+# the repo-root CHANGELOG.md so the About page can never drift from it.
+
+PROJECT_REPOSITORY_URL = "https://github.com/keshria-hacker/sangam"
+
+# doc id -> (repo-relative path, display title). The allowlist is the whole
+# contract: GET /api/about/doc/{name} serves exactly these files, as text.
+ABOUT_DOCUMENTS: dict[str, tuple[str, str]] = {
+    "changelog": ("CHANGELOG.md", "Changelog"),
+    "credits": ("THIRD_PARTY_NOTICES.md", "Third-party notices"),
+    "notice": ("NOTICE", "Notices"),
+    "architecture": ("docs/planning/ARCHITECTURE.md", "Architecture"),
+}
+
+_CHANGELOG_ENTRY_BODY_LIMIT = 2000
+_CHANGELOG_ENTRIES_LIMIT = 6
+
+
+def parse_changelog(text: str, limit: int = _CHANGELOG_ENTRIES_LIMIT) -> list[dict]:
+    """Parse ``## `` sections of CHANGELOG.md into [{title, body}].
+
+    The body is the section's non-empty lines joined with newlines, capped
+    so one long entry cannot bloat the About response. A file with no
+    ``## `` sections yields an empty list — never an invented entry.
+    """
+    entries: list[dict] = []
+    title: str | None = None
+    body_lines: list[str] = []
+
+    def flush() -> None:
+        if title is None:
+            return
+        body = "\n".join(line for line in body_lines if line.strip())
+        entries.append({"title": title, "body": body[:_CHANGELOG_ENTRY_BODY_LIMIT]})
+
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            flush()
+            if len(entries) >= limit:
+                title = None
+                body_lines = []
+                continue
+            title = line[3:].strip()
+            body_lines = []
+        elif title is not None and len(entries) < limit:
+            body_lines.append(line)
+    flush()
+    return entries[:limit]
+
+
+def _read_changelog_entries() -> list[dict]:
+    try:
+        text = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    return parse_changelog(text)
+
+
+@router.get("/about")
+async def about():
+    """About Sangam: version, changelog, documentation and support links.
+
+    Authenticated like ``GET /version`` (the shared api router requires
+    sign-in) — nothing here is sensitive. Response shape is part of the
+    backward-compatibility contract (SG-0602): new optional fields may
+    be added, existing fields never change type or meaning.
+    ``documents`` entries are served in-app by ``GET /about/doc/{id}``.
+    """
+    payload = _version_payload()
+    payload["changelog"] = _read_changelog_entries()
+    payload["documents"] = [
+        {"id": doc_id, "title": title, "path": path}
+        for doc_id, (path, title) in ABOUT_DOCUMENTS.items()
+    ]
+    payload["support"] = {
+        "note": "Sangam is self-hosted. Support is the in-app documentation below and the project repository.",
+        "repository_url": PROJECT_REPOSITORY_URL,
+    }
+    return payload
+
+
+@router.get("/about/doc/{name}")
+async def about_document(name: str):
+    """Serve one allowlisted About document as plain text (SG-0173)."""
+    from fastapi.responses import PlainTextResponse
+
+    entry = ABOUT_DOCUMENTS.get(name)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown document")
+    path, _title = entry
+    resolved = (PROJECT_ROOT / path).resolve()
+    if PROJECT_ROOT.resolve() not in resolved.parents and resolved != PROJECT_ROOT.resolve():
+        raise HTTPException(status_code=404, detail="Unknown document")
+    try:
+        text = resolved.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise HTTPException(status_code=404, detail="Document unavailable")
+    return PlainTextResponse(text)
 
 
 # ---------------------------------------------------------------------------

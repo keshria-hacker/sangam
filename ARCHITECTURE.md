@@ -1191,6 +1191,8 @@ WEB_SEARCH_MAX_RESULTS=5
 |--------|----------|------|---------|
 | GET | `/api/health` | **No** | Health check (public) |
 | GET | `/api/version` | Yes | Report running and deployment-configured release versions |
+| GET | `/api/about` | Yes | About Sangam: version, changelog (parsed from repo-root CHANGELOG.md), allowlisted in-repo documents, support note (SG-0173) |
+| GET | `/api/about/doc/{name}` | Yes | Serve one allowlisted About document as plain text; 404 for any other name (SG-0173) |
 | GET | `/api/websearch?q=...` | Yes | Direct web search with an optional expected search provider |
 | GET | `/api/models` | Yes | Selectable models with an optional `X-Sangam-Incomplete-Providers` header for interrupted catalog refreshes |
 | GET | `/api/models/{provider}` | Yes | Per-provider model listing |
@@ -1198,6 +1200,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/analytics/stats` | Yes | Opt-in activity, Chat usage by provider and aggregate stream health for the signed-in account |
 | GET | `/api/analytics/summary` | Yes | Opt-in completed Chat requests, reported tokens, reply time and estimated cost in one date range |
 | POST | `/api/analytics/chat-stream` | Yes | Record opt-in counts of observed sequence gaps and slow visible reply updates without saving reply data |
+| GET | `/api/analytics/my-events` | Yes | Inspect the caller's own recorded telemetry events (newest first, `?limit=` 1–100); owner-scoped, flag-gated (SG-0174) |
 | GET | `/api/providers` | Yes | Provider status |
 | GET | `/api/providers/status` | Yes | Circuit breaker + quota states (Phase 6.4d) |
 | GET | `/api/gateway/status` | Yes | Smart gateway status |
@@ -1740,6 +1743,26 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/devqa/chat/folders/{folder_id}/chats` | Yes | Add a chat to a folder (Batch 12) |
 | POST | `/api/devqa/chat/presets/share` | Yes | Share a model preset (settings only, never keys/history) (Batch 12) |
 | GET | `/api/devqa/chat/presets` | Yes | List model presets (Batch 12) |
+
+#### Backward compatibility policy (SG-0602, 2026-12-05)
+
+Guaranteed stable — a change here fails the compat pins in `tests/test_backward_compat.py` and must be a deliberate, recorded decision, never a side effect:
+- The error envelope (`contracts.error_envelope`): `{error: {code, message, details}, correlation_id}`; messages are secret-redacted.
+- The pagination block (`contracts.paginate`): `{items, pagination: {total, limit, offset, has_more}}`; `limit` clamps to 1–200.
+- User settings: version 1 shape plus migration behaviour — a versionless blob migrates to v1 (unknown keys dropped, invalid values reset to schema defaults, stamped `settingsVersion: 1`); a future version is refused, never guessed forward.
+- Project snapshots: version 2 shape plus v1 import (the five v2 sections default to `[]`); an unknown version is refused.
+- `GET /version` (`{version, latest_version, update_available}`) and `GET /api/about` (`{version, latest_version, update_available, changelog, documents, support}`): evolution is additive-only — new optional fields may appear, existing fields never change type or meaning or disappear.
+
+May change without a compat decision: internal-only fields, new endpoints, UI text and layout.
+
+Deliberate exceptions (decided elsewhere, pinned by the same suite — not failures): HTTP `/api/system/backup` stays removed (404; Phase 5 ownership decision — whole-DB export to any authenticated user; the operator CLI is the backup path); legacy rows' original download/delete stay 404 for every account (Phase 5); analytics routes stay 404 while `FEATURE_ANALYTICS` is off.
+
+#### About and telemetry (SG-0173 / SG-0174, 2026-12-05)
+
+- About: `GET /api/about` (version, changelog parsed live from repo-root `CHANGELOG.md`, the allowlisted in-repo documents, and a support note naming the in-app documentation plus the project repository `https://github.com/keshria-hacker/sangam` — no support e-mail or status URL exists, so none is claimed) and `GET /api/about/doc/{name}` (allowlist only: `changelog`, `credits`, `notice`, `architecture`). The Settings > General About section renders it, with documents opening in-app.
+- Telemetry: anonymous performance telemetry is opt-in and off by default. The persisted path (`analytics.record_event`) records only when the `FEATURE_ANALYTICS` flag is on AND the caller's `analyticsOptIn` is `true`, failing closed otherwise; the only persisted performance sample is the bounded `ChatStreamSample` schema (counts only, extra fields forbidden). The in-memory provider ledger (`contracts.TelemetryLedger`: provider, model, latency, token counts, cost, success, redacted error category, request correlation id — never message content, user identifiers, file contents or provider keys) is recorded at the single chat-stream USAGE site only when the caller's opt-in resolves true for that stream (`chat_stream_routes.telemetry_opted_in_for_user`, one shared helper with the persisted path). Inspection is local-only: `GET /analytics/my-events` returns the caller's own recorded events; nothing is ever sent to a network endpoint.
+
+### 13.3 Database Schema
 
 ### 13.3 Database Schema
 

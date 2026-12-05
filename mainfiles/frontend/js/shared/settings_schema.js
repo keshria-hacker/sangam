@@ -136,8 +136,8 @@ export const SETTINGS_SCHEMA = [
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
     description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
     type: 'boolean', default: true, category: 'privacy' },
-  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Store usage totals and Chat stream measurements on this server.', type: 'boolean',
-    default: false, category: 'general' },
+  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys. See Privacy & Data for the full statement.', type: 'boolean',
+    default: false, category: 'privacy' },
 
   // ---- Devices & LAN (Batch 6) ----
   { key: 'LAN_ENABLED', label: 'Allow devices on my Wi-Fi (LAN mode)',
