@@ -11273,6 +11273,676 @@ def verify_ui_polish_lazy_mounts(page, url):
     print('PASS: failed lazy mount shows an error with a Retry button that recovers')
 
 
+def verify_engineering_advance_close(page, url):
+    # D-UIP2-1 (SG-0010): the Engineering caller already holds the tab
+    # pending marker while an advance POST is in flight
+    # (engineering.js, including the subagent-stage team run) — this
+    # is the browser proof: close warns, cancel keeps the tab, and
+    # the advance status line names the stage while it runs.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    running = []
+    pipelines = [{'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'subagent', 'stages': []}]
+
+    def route_engineering(route):
+        if route.request.url.endswith('/advance'):
+            running.append(route)
+        elif route.request.method == 'GET':
+            route.fulfill(json=pipelines)
+        else:
+            route.fulfill(json={'id': 'eng-one'})
+
+    route_pattern = '**/api/engineering**'
+    page.route(route_pattern, route_engineering)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('work.engineering');
+        }''')
+        body = page.locator('#tabbody-feat-work\\.engineering')
+        first = body.locator('[data-pipe="eng-one"]')
+        expect(first.get_by_role('button', name='Advance pipeline stage')).to_be_visible()
+        with page.expect_request('**/engineering/eng-one/advance'):
+            first.get_by_role('button', name='Advance pipeline stage').click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to subagent…')
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(1)
+        pipelines[0]['next_stage'] = 'review-spec'
+        running[0].fulfill(json={'stage': 'subagent'})
+        expect(body).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(first.get_by_text('Advance to review-spec')).to_be_visible()
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('')
+        # No dialog is expected now: nothing is dirty or pending, so
+        # do NOT pre-register a dialog handler here.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(0)
+        print('PASS: closing an Engineering tab warns while a stage advance runs, names the stage, and closes once it finishes')
+    finally:
+        page.unroute(route_pattern, route_engineering)
+
+
+def verify_knowledge_crawl_close(page, url):
+    # D-UIP2-1 (SG-0010): the Knowledge crawl caller (knowledge.js)
+    # keeps the tab pending for the whole synchronous crawl POST, so
+    # the close dialog warns; approval is explicit in the UI because
+    # the backend 422s without approved: true.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        const {renderKnowledgeTab} = await import('/js/features/knowledge/knowledge.js');
+        window.crawlFixture = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/crawl') && options?.method === 'POST') {
+                return new Promise((resolve) => window.crawlFixture.push(
+                    {payload: JSON.parse(options.body), resolve}));
+            }
+            if (path.includes('/knowledge/graph?')) {
+                return Promise.resolve(Response.json({nodes: [], edges: [], stats: {}}));
+            }
+            if (path.includes('/memory')) return Promise.resolve(Response.json([]));
+            if (path.endsWith('/research/search-provider')) {
+                return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+            }
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        tabs.initTabs();
+        tabs.registerTabRenderer('knowledge', renderKnowledgeTab);
+        tabs.openToolTab('knowledge');
+    }''')
+    body = page.locator('#toolViewBody .knowledge-view')
+    form = body.locator('#knCrawlForm')
+    expect(form.get_by_role('textbox', name='Seed URL to crawl')).to_be_visible()
+    # Without the approval tick nothing is sent.
+    form.get_by_role('textbox', name='Seed URL to crawl').fill('https://example.com/docs')
+    form.get_by_role('button', name='Start crawl').click()
+    expect(body.locator('#knCrawlStatus')).to_have_text(
+        'Crawling fetches third-party sites — tick the approval box to start.')
+    assert page.evaluate('() => window.crawlFixture.length') == 0
+    form.locator('#knCrawlApproved').check()
+    form.locator('#knCrawlMax').fill('5')
+    # The fetch is overridden in-page (no network request), so wait
+    # on the fixture array, not page.expect_request.
+    form.get_by_role('button', name='Start crawl').click()
+    page.wait_for_function('() => window.crawlFixture.length > 0')
+    expect(form).to_have_attribute('data-workspace-pending-action', '')
+    expect(body.locator('#knCrawlStatus')).to_have_text('Crawling https://example.com/docs…')
+    assert page.evaluate('() => window.crawlFixture[0].payload') == {
+        'seed_url': 'https://example.com/docs', 'max_pages': 5, 'approved': True}
+    prompts = []
+
+    def cancel_close(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', cancel_close)
+    page.locator('#toolViewClose').click()
+    assert 'submitted server requests running' in prompts[0]
+    expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(1)
+    page.evaluate('''() => window.crawlFixture[0].resolve(new Response(JSON.stringify(
+        {job: {id: 'crawl-1', status: 'done'}, pages: [], indexed: 3, errors: [], cancelled: false})))''')
+    expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 page(s) into Knowledge.')
+    expect(form).not_to_have_attribute('data-workspace-pending-action', '')
+    page.locator('#toolViewClose').click()
+    expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(0)
+    print('PASS: closing a Knowledge tab warns while a crawl runs, requires explicit approval, and reports the indexed pages')
+
+
+def verify_teams_debate_close(page, url):
+    # D-UIP2-1 (SG-0010): the Teams debate caller (teams.js) is a 202
+    # + poll — the tab keeps its pending marker while the debate runs,
+    # so the close dialog warns; the result renders when the poll
+    # reports done.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        window.debateFixture = {polls: []};
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.endsWith('/agents')) return Promise.resolve(Response.json([]));
+            if (path.endsWith('/teams') && (!options?.method || options.method === 'GET')) {
+                return Promise.resolve(Response.json([{id: 'alpha', name: 'Alpha'}]));
+            }
+            if (path.endsWith('/skills/personas')) {
+                return Promise.resolve(Response.json({personas: [
+                    {id: 'p1', name: 'Optimist'}, {id: 'p2', name: 'Skeptic'}]}));
+            }
+            if (path.endsWith('/teams/debate/run')) {
+                return Promise.resolve(Response.json({job_id: 'deb-1', status: 'running'}));
+            }
+            if (path.includes('/teams/debate/jobs/')) {
+                return new Promise((resolve) => window.debateFixture.polls.push(resolve));
+            }
+            return Promise.resolve(new Response('{}'));
+        };
+        tabs.initTabs();
+        // 'teams' is an alias for the Agents hub (features.js), so the
+        // debate section is reached through the hub's Teams section tab.
+        tabs.openToolTab('work.agents');
+    }''')
+    agents = page.locator('#tabbody-feat-work\\.agents')
+    agents.locator('[data-agentsub="teams"]').click()
+    body = agents.get_by_role('tabpanel', name='Teams')
+    form = body.locator('#teamsDebateForm')
+    expect(form.get_by_role('textbox', name='Debate topic')).to_be_visible()
+    expect(body.locator('#teamsDebatePersonas option')).to_have_count(2)
+    # Fewer than two personas: no run, just the status message.
+    form.get_by_role('textbox', name='Debate topic').fill('Tabs should warn before closing')
+    form.get_by_role('button', name='Start debate').click()
+    expect(body.locator('[data-debate-status]')).to_have_text('Pick at least two personas to debate.')
+    body.locator('#teamsDebatePersonas').select_option(['p1', 'p2'])
+    # The fetch is overridden in-page (no network request), so the
+    # run POST is proven by the poll that follows it, not by
+    # page.expect_request.
+    form.get_by_role('button', name='Start debate').click()
+    page.wait_for_function('() => window.debateFixture.polls.length > 0', timeout=10000)
+    expect(form).to_have_attribute('data-workspace-pending-action', '')
+    expect(body.locator('[data-debate-status]')).to_have_text('Debating “Tabs should warn before closing”…')
+    prompts = []
+
+    def cancel_close(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', cancel_close)
+    page.locator('#toolViewClose').click()
+    assert 'submitted server requests running' in prompts[0]
+    expect(body).to_have_count(1)
+    page.evaluate('''() => window.debateFixture.polls[0](Response.json({job_id: 'deb-1', status: 'done',
+        result: {topic: 'Tabs should warn before closing', synthesis: 'Warn, but never cancel the run.',
+                 transcript: [{speaker: 'Optimist', round: 1, content: 'A warning saves work.'}]}, error: null}))''')
+    expect(body.locator('[data-debate-status]')).to_have_text('Debate finished.')
+    expect(body.locator('[data-debate-result]')).to_contain_text('Warn, but never cancel the run.')
+    expect(body.locator('[data-debate-result]')).to_contain_text('A warning saves work.')
+    expect(form).not_to_have_attribute('data-workspace-pending-action', '')
+    page.locator('#toolViewClose').click()
+    expect(page.locator('#tabbody-feat-work\\.agents')).to_have_count(0)
+    print('PASS: closing a Teams tab warns while a debate runs and renders the synthesis when it finishes')
+
+
+def _open_code_tab(page, url):
+    # Shared mount for the Code Agent checks: the real tab shell with
+    # the real Code page, and a controllable SSE stream for
+    # POST /code-agent/run (each enqueue is one step, asserted in
+    # order by the caller).
+    page.goto(url)
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      window.$ = selector => document.querySelector(selector);
+      const tabs = await import('/js/features/tabs/tabs.js');
+      const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+      window.codeFixture = [];
+      window.codeStream = null;
+      const realFetch = window.fetch;
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname;
+        if (path.endsWith('/code-agent/run')) {
+          return new Promise((resolve) => {
+            const stream = new ReadableStream({start(controller) { window.codeStream = controller; }});
+            window.codeFixture.push({data: JSON.parse(options.body), resolve});
+            resolve(new Response(stream, {headers: {'Content-Type': 'text/event-stream'}}));
+          });
+        }
+        return realFetch(url, options);
+      };
+      tabs.initTabs();
+      tabs.registerTabRenderer('work', renderCodePage);
+      tabs.openToolTab('work');
+    }''')
+    expect(page.locator('#caTask')).to_be_visible()
+
+
+def _sse_enqueue(page, payload):
+    frame = 'data: ' + json.dumps(payload) + '\n\n'
+    page.evaluate('(frame) => window.codeStream.enqueue(new TextEncoder().encode(frame))', frame)
+
+
+def verify_code_agent_phase_line(page, url):
+    # D-UIP2-3 (SG-0233): the Code Agent run shows a concise phase
+    # line (role=status) updated per SSE step — Starting, per-step
+    # tool/thinking, Done — without reading the whole log.
+    _open_code_tab(page, url)
+    page.locator('#caTask').fill('Add a test for the phase line')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('() => window.codeFixture.length > 0')
+    assert page.evaluate('() => window.codeFixture[0].data.task') == 'Add a test for the phase line'
+    phase = page.locator('[data-ca-phase]')
+    expect(phase).to_have_text('Starting…')
+    page.wait_for_function('() => window.codeStream')
+    _sse_enqueue(page, {'kind': 'thought', 'content': 'Looking at the code…'})
+    expect(phase).to_have_text('Step 1/12 · Thinking…')
+    _sse_enqueue(page, {'kind': 'tool_call', 'tool': 'run_command', 'content': 'pytest -q'})
+    expect(phase).to_have_text('Step 2/12 · Running run_command…')
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'run_command', 'content': '3 passed'})
+    expect(phase).to_have_text('Step 2/12 · Running run_command…')
+    _sse_enqueue(page, {'kind': 'done', 'content': 'All green.'})
+    expect(phase).to_have_text('Done')
+    _sse_enqueue(page, {'kind': 'end'})
+    # The run finishes and the Run button returns.
+    expect(page.get_by_role('button', name='Run agent')).to_be_visible()
+    expect(phase).to_have_text('Done')
+    expect(page.locator('#caLog')).to_contain_text('All green.')
+    page.evaluate('() => window.codeStream.close()')
+    print('PASS: Code Agent shows a concise phase line per step and Done on completion')
+
+
+def verify_code_terminal_viewer(page, url):
+    # D-UIP2-4 (SG-0255) + D-UIP2-5 (SG-0259): the terminal viewer is
+    # a separate region from the run log showing the raw command
+    # output — ANSI stripped, error lines highlighted, long lines
+    # wrapped, searchable, copyable — on real execution output.
+    _open_code_tab(page, url)
+    # The formatter itself, pinned by direct import.
+    fmt = page.evaluate('''async () => {
+        const {formatTerminalLine, stripAnsi} = await import('/js/shared/terminal.js');
+        return {
+            err: formatTerminalLine('\\u001b[31mError: boom\\u001b[0m'),
+            ok: formatTerminalLine('plain line'),
+            ctrl: stripAnsi('a\\u0007b\\u0008c'),
+        };
+    }''')
+    assert fmt == {'err': {'text': 'Error: boom', 'kind': 'err'},
+                  'ok': {'text': 'plain line', 'kind': 'out'},
+                  'ctrl': 'abc'}, fmt
+    page.locator('#caTask').fill('Run the suite and show the output')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('() => window.codeFixture.length > 0')
+    page.wait_for_function('() => window.codeStream')
+    output = '\u001b[32mPASS\u001b[0m test_one\n\u001b[31mFAIL\u001b[0m test_two: Error: boom\n' + 'x' * 400 + '\nplain line'
+    _sse_enqueue(page, {'kind': 'tool_call', 'tool': 'run_command', 'content': 'pytest -q'})
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'run_command', 'content': output})
+    _sse_enqueue(page, {'kind': 'error', 'content': 'Traceback (most recent call last): boom'})
+    _sse_enqueue(page, {'kind': 'done', 'content': 'Finished with failures.'})
+    _sse_enqueue(page, {'kind': 'end'})
+    log = page.locator('.term-log')
+    expect(page.locator('.term-line')).to_have_count(5)
+    expect(page.locator('.term-line.term-err')).to_have_count(2)
+    expect(log).to_contain_text('PASS test_one')
+    expect(log).to_contain_text('FAIL test_two: Error: boom')
+    assert not page.evaluate("() => document.querySelector('.term-log').textContent.includes('\\u001b')")
+    assert page.evaluate("() => { const el = document.querySelector('.term-log'); return el.scrollWidth <= el.clientWidth; }")
+    # Search filters to matches and reports the count.
+    page.locator('.term-search').fill('FAIL')
+    expect(page.locator('.term-count')).to_contain_text('1 of 5 lines match')
+    assert page.evaluate("() => [...document.querySelectorAll('.term-line')].filter((el) => !el.hidden).length") == 1
+    page.locator('.term-search').fill('')
+    expect(page.locator('.term-count')).to_contain_text('5 lines')
+    # Copy writes the visible lines and confirms.
+    page.locator('.term-copy').click()
+    expect(page.locator('#toastContainer')).to_contain_text('Terminal output copied')
+    assert 'PASS test_one' in page.evaluate('navigator.clipboard.readText()')
+    page.evaluate('() => window.codeStream.close()')
+    print('PASS: terminal viewer shows real execution output stripped, error-highlighted, wrapped, searchable and copyable')
+
+
+def verify_command_code_separation(page, url):
+    # D-UIP2-5 (SG-0258): commands, code and output occupy separate
+    # regions — in the Code tab (task input / run log / terminal are
+    # distinct siblings) and in a chat message (code block, tool call
+    # and prose are distinct elements with their own controls).
+    _open_code_tab(page, url)
+    agent = page.locator('.code-agent')
+    task = agent.locator('#caTask')
+    log = agent.locator('#caLog')
+    terminal = agent.locator('.ca-terminal')
+    assert page.evaluate('''() => {
+        const els = [document.querySelector('#caTask'), document.querySelector('#caLog'),
+                     document.querySelector('.ca-terminal')];
+        return els.every(Boolean) && new Set(els).size === 3
+            && els.every((el) => el.closest('.code-agent') === document.querySelector('.code-agent'))
+            && !document.querySelector('.ca-terminal').contains(document.querySelector('#caLog'))
+            && !document.querySelector('#caLog').contains(document.querySelector('.ca-terminal'));
+    }''')
+    expect(terminal.locator('h3')).to_have_text('Terminal')
+    expect(terminal.locator('.term-search')).to_be_visible()
+    expect(terminal.locator('.term-copy')).to_be_visible()
+    # A chat message keeps its code block, tool call and prose apart.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div class="messages" id="messages"></div>''')
+    if not _load_markdown_libs(page):
+        return
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Here is the fix:\\n\\n```python\\ndef sample():\\n    return 1\\n```\\n\\nIt returns one.',
+             created_at: '2026-12-05T10:00:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}',
+                           status: 'completed', result: '2'}]},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msg = page.locator('#messages > .msg').first
+    code = msg.locator('.code-block')
+    tool = msg.locator('.tool-call')
+    expect(code).to_have_count(1)
+    expect(tool).to_have_count(1)
+    expect(code.locator('.copy-code-btn[aria-label="Copy code"]')).to_have_count(1)
+    expect(tool.locator('.tool-call-status')).to_have_text('Completed')
+    assert page.evaluate('''() => {
+        const code = document.querySelector('#messages .code-block');
+        const tool = document.querySelector('#messages .tool-call');
+        return code !== tool && !code.contains(tool) && !tool.contains(code);
+    }''')
+    expect(msg.locator('.assistant-response')).to_contain_text('It returns one.')
+    print('PASS: commands, code and output occupy separate regions in the Code tab and in chat messages')
+
+
+def verify_response_action_parity(page, url):
+    # D-UIP2-5 (SG-0385): the same core actions (Copy message,
+    # thumbs up/down) on every persisted response type, plus the
+    # type-specific action where the type supports it — Copy code on
+    # code blocks, Retry on a failed retryable tool call, Save as
+    # document on artifacts.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    if not _load_markdown_libs(page):
+        return
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getActiveChatId: () => 'a1b2c3d4e5f6',
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Plain streamed answer.', created_at: '2026-12-05T10:00:00Z'},
+            {role: 'assistant', id: 'b2c3d4e5f6a7', content: 'Here is the document.', created_at: '2026-12-05T10:01:00Z',
+             artifacts: [{id: 'art-1', type: 'doc', title: 'Report', content: '# Report\\n\\nBody text.'}]},
+            {role: 'assistant', id: 'c3d4e5f6a7b8', content: 'Here is the code:\\n\\n```python\\ndef sample():\\n    return 1\\n```', created_at: '2026-12-05T10:02:00Z'},
+            {role: 'assistant', id: 'd4e5f6a7b8c9', content: 'The rover landed in 2021.', created_at: '2026-12-05T10:03:00Z',
+             citations: [{title: 'Rover landing', url: 'https://example.com/rover', source_type: 'web_search'}]},
+            {role: 'assistant', id: 'e5f6a7b8c9d0', content: 'Calculated.', created_at: '2026-12-05T10:04:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}', status: 'completed', result: '2'}]},
+            {role: 'assistant', id: 'f6a7b8c9d0e1', content: '', created_at: '2026-12-05T10:05:00Z',
+             media: [{id: 'a1b2c3d4e5f7', kind: 'image', url: img, filename: 'chart.png'}]},
+            {role: 'assistant', id: 'a7b8c9d0e1f2', content: 'The division failed.', created_at: '2026-12-05T10:06:00Z',
+             tool_calls: [{id: 'call-9', name: 'calculate_arithmetic', arguments: '{"expression": "1/0"}',
+                           status: 'failed', error: 'Division by zero', retryable: true, result: null}]},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(7)
+    labels = ['plain', 'doc artifact', 'code', 'citation', 'tool-call', 'media', 'failed tool-call']
+    for index, label in enumerate(labels):
+        msg = msgs.nth(index)
+        expect(msg.locator('.copy-msg-btn'), f'Copy missing on {label}').to_have_count(1)
+        msg.locator('.msg-more-btn').click()
+        menu = msg.locator('.msg-more-menu')
+        expect(menu).to_be_visible()
+        expect(menu.locator('.feedback-btn[data-value="up"]'), f'thumbs-up missing on {label}').to_be_visible()
+        expect(menu.locator('.feedback-btn[data-value="down"]'), f'thumbs-down missing on {label}').to_be_visible()
+        page.keyboard.press('Escape')
+        print(f'PASS: core actions (Copy, thumbs up/down) present on {label}')
+    expect(msgs.nth(2).locator('.code-block .copy-code-btn[aria-label="Copy code"]')).to_have_count(1)
+    print('PASS: code blocks carry their own Copy code action')
+    expect(msgs.nth(1).locator('.save-artifact-btn')).to_have_count(1)
+    print('PASS: doc artifacts carry Save as document')
+    expect(msgs.nth(6).locator('.tool-call-retry-btn')).to_have_count(1)
+    expect(msgs.nth(6).locator('.tool-call-status')).to_have_text('Failed')
+    print('PASS: a failed retryable tool call carries Retry')
+
+
+def verify_feedback_thumbs_down(page, url):
+    # D-UIP2-6 (SG-0373): the dedicated thumbs-down UI acceptance —
+    # click down on every persisted reply shape posts {"value":
+    # "down"} to the right message, flips the button active, toggles
+    # off on re-click, and a message saved with feedback "down"
+    # renders active on load. (Thumbs-up is already proven by
+    # verify_chat_feedback_matrix; backend persistence by
+    # tests/test_message_feedback.py — both cited, not re-proven.)
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    feedback_calls = []
+    page.on('request', lambda req: feedback_calls.append(req)
+            if req.method == 'POST' and '/messages/' in req.url and req.url.endswith('/feedback') else None)
+    page.route('**/messages/*/feedback', lambda route: route.fulfill(
+        status=200, content_type='application/json', body='{"status": "ok", "feedback": "down"}'))
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Plain streamed answer.', created_at: '2026-12-05T10:00:00Z'},
+            {role: 'assistant', id: 'b2c3d4e5f6a7', content: 'Here is the document.', created_at: '2026-12-05T10:01:00Z',
+             artifacts: [{id: 'art-1', type: 'doc', title: 'Report', content: '# Report\\n\\nBody text.'}]},
+            {role: 'assistant', id: 'c3d4e5f6a7b8', content: 'Here is the code:\\n\\n```python\\ndef sample():\\n    return 1\\n```', created_at: '2026-12-05T10:02:00Z'},
+            {role: 'assistant', id: 'd4e5f6a7b8c9', content: 'The rover landed in 2021.', created_at: '2026-12-05T10:03:00Z',
+             citations: [{title: 'Rover landing', url: 'https://example.com/rover', source_type: 'web_search'}]},
+            {role: 'assistant', id: 'e5f6a7b8c9d0', content: 'Calculated.', created_at: '2026-12-05T10:04:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}', status: 'completed', result: '2'}]},
+            {role: 'assistant', id: 'f6a7b8c9d0e1', content: '', created_at: '2026-12-05T10:05:00Z',
+             media: [{id: 'a1b2c3d4e5f7', kind: 'image', url: img, filename: 'chart.png'}]},
+            {role: 'assistant', id: 'a7b8c9d0e1f2', content: 'Already disliked answer.', feedback: 'down', created_at: '2026-12-05T10:07:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(7)
+    for index, message_id in enumerate(
+            ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
+        msg = msgs.nth(index)
+        msg.locator('.msg-more-btn').click()
+        menu = msg.locator('.msg-more-menu')
+        expect(menu).to_be_visible()
+        down = menu.locator('.feedback-btn[data-value="down"]')
+        expect(down).to_be_visible()
+        before = len(feedback_calls)
+        down.click()
+        for _ in range(50):
+            if len(feedback_calls) > before:
+                break
+            page.wait_for_timeout(100)
+        assert len(feedback_calls) == before + 1, f'no feedback POST for {message_id}'
+        call = feedback_calls[-1]
+        assert call.url.endswith(f'/messages/{message_id}/feedback'), call.url
+        assert call.post_data_json == {'value': 'down'}, call.post_data_json
+        expect(down).to_have_class(re.compile('feedback-active'))
+        expect(down).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
+        msg.locator('.msg-more-btn').click()
+        expect(menu).to_be_visible()
+        before = len(feedback_calls)
+        down.click()
+        for _ in range(50):
+            if len(feedback_calls) > before:
+                break
+            page.wait_for_timeout(100)
+        assert len(feedback_calls) == before + 1, f'no toggle-off POST for {message_id}'
+        assert feedback_calls[-1].post_data_json == {'value': 'down'}
+        expect(down).not_to_have_class(re.compile('feedback-active'))
+        print(f'PASS: thumbs-down posts and toggles off for {message_id}')
+    # A message saved with feedback "down" renders active on load.
+    saved = msgs.nth(6)
+    saved.locator('.msg-more-btn').click()
+    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_class(re.compile('feedback-active'))
+    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_attribute('aria-pressed', 'true')
+    expect(saved.locator('.feedback-btn[data-value="up"]')).not_to_have_class(re.compile('feedback-active'))
+    print('PASS: saved thumbs-down renders active on load')
+
+
+def verify_feedback_states_matrix(page, url):
+    # D-UIP2-7 (SG-0382): the full feedback-state pass — every
+    # action/state pair in one check: copy success + failure toasts,
+    # feedback toast, in-progress status + disabled controls, failed
+    # action error toast + inline recovery, toast dismiss, and
+    # visually distinct toast types.
+    page.goto(url)
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.route('**/messages/*/feedback', lambda route: route.fulfill(
+        status=200, content_type='application/json', body='{"status": "ok", "feedback": "up"}'))
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Copyable answer.', created_at: '2026-12-05T10:00:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msg = page.locator('#messages > .msg').first
+    toasts = page.locator('#toastContainer')
+    # (1) Copy success -> success toast.
+    msg.locator('.copy-msg-btn').click()
+    expect(toasts.locator('.toast.success')).to_contain_text('Message copied')
+    print('PASS: copy success shows a success toast')
+    # (2) Copy failure (clipboard rejects) -> error toast, distinct type.
+    page.evaluate('''() => {
+        window.__origWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
+        navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+    }''')
+    msg.locator('.copy-msg-btn').click()
+    expect(toasts.locator('.toast.error')).to_contain_text('Could not copy the message')
+    print('PASS: copy failure shows an error toast')
+    page.evaluate('() => { navigator.clipboard.writeText = window.__origWrite; }')
+    # (3) Feedback click -> thanks toast.
+    msg.locator('.msg-more-btn').click()
+    msg.locator('.feedback-btn[data-value="up"]').click()
+    expect(toasts).to_contain_text('Thanks!')
+    print('PASS: feedback click shows a thanks toast')
+    # (6) Toast dismiss removes the toast.
+    first = toasts.locator('.toast').first
+    first.locator('.toast-close').click()
+    expect(toasts.locator('.toast')).to_have_count(2)
+    print('PASS: dismissing a toast removes it')
+    # (4)+(5) In-progress + failed action, on an Engineering advance:
+    # held open it shows the status line and disables the controls;
+    # failed, it shows an error toast and recovers the controls.
+    page.goto(url)
+    page.set_content(_TAB_SHELL + '<div id="toastContainer"></div>')
+    running = []
+    pipelines = [{'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'grill', 'stages': []}]
+
+    def route_engineering(route):
+        if route.request.url.endswith('/advance'):
+            running.append(route)
+        elif route.request.method == 'GET':
+            route.fulfill(json=pipelines)
+        else:
+            route.fulfill(json={'id': 'eng-one'})
+
+    page.route('**/api/engineering**', route_engineering)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('work.engineering');
+        }''')
+        body = page.locator('#tabbody-feat-work\\.engineering')
+        first = body.locator('[data-pipe="eng-one"]')
+        with page.expect_request('**/engineering/eng-one/advance'):
+            first.get_by_role('button', name='Advance pipeline stage').click()
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to grill…')
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
+        print('PASS: an in-progress action shows a status line and disables its controls')
+        running[0].fulfill(status=500, json={'detail': 'Fixture advance failure'})
+        expect(page.locator('#toastContainer .toast.error')).to_contain_text('Advance failed')
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('')
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_enabled()
+        print('PASS: a failed action shows an error toast, clears the status, and recovers its controls')
+    finally:
+        page.unroute('**/api/engineering**', route_engineering)
+
+
+def _load_markdown_libs(page):
+    # Same pinned vendor libs verify_rich_chat_replies uses: without
+    # marked/DOMPurify, renderMarkdown falls back to escaped plain
+    # text and no <pre> code block exists to assert on.
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    fixture_root = ROOT / 'test-results'
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: rich Markdown fixture needs the pinned CDN files in test-results')
+        return False
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    return True
+
+
 def verify_perf_stream_frames(page, url):
     # D-PERF-2 (SG-0212): smooth text appearance, measured on the real
     # response_controller + the real streaming markdown renderer — 500
@@ -12029,6 +12699,15 @@ def main():
             verify_ui_polish_streaming_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_smooth_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_lazy_mounts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_engineering_advance_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_crawl_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_teams_debate_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_agent_phase_line(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_terminal_viewer(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_command_code_separation(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_response_action_parity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_feedback_thumbs_down(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_feedback_states_matrix(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_long_run_heap(page, f'http://127.0.0.1:{server.server_port}/package.json')

@@ -8,6 +8,7 @@ import { showToast } from '../../shared/toast.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
+import { createTerminalViewer } from '../../shared/terminal.js';
 
 console.log('[Module] code-agent.js loaded');
 
@@ -51,6 +52,11 @@ async function renderCodeAgentView(bodyEl) {
       <div class="ca-log" id="caLog">
         <div class="no-results">The agent will inspect your workspace, edit files, and run commands here. Nothing runs until you press Run.</div>
       </div>
+      <p class="settings-hint" data-ca-phase role="status"></p>
+      <section class="ca-terminal" aria-label="Terminal output">
+        <h3>Terminal</h3>
+        <div class="ca-terminal-view" id="caTerminal"></div>
+      </section>
       <details class="ca-explore">
         <summary><i class="fa-solid fa-diagram-project"></i> Find code</summary>
         <form class="ca-explore-row">
@@ -71,6 +77,11 @@ async function renderCodeAgentView(bodyEl) {
   const runBtn = bodyEl.querySelector('#caRun');
   const stopBtn = bodyEl.querySelector('#caStop');
   const logEl = bodyEl.querySelector('#caLog');
+  const phaseEl = bodyEl.querySelector('[data-ca-phase]');
+  // SG-0255: the terminal viewer is a separate region from the run
+  // log — it shows the raw command output behind the agent's steps,
+  // with search/filter, copy and error highlighting (terminal.js).
+  const terminal = createTerminalViewer(bodyEl.querySelector('#caTerminal'));
   const iterationsEl = bodyEl.querySelector('#caIters');
   const tddEl = bodyEl.querySelector('#caTdd');
   if (pendingCodeTask) {
@@ -95,6 +106,7 @@ async function renderCodeAgentView(bodyEl) {
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
+    terminal.clear();
     abort = new AbortController();
     const controller = abort;
     const jobId = jobsMod.startJob({
@@ -103,6 +115,15 @@ async function renderCodeAgentView(bodyEl) {
       workspaceId: bodyEl.closest('.tool-tab-body')?.id,
       abort: () => controller.abort(),
     });
+    // SG-0233: a concise phase line, updated per SSE step, so the run
+    // is visible without reading the whole log; the Activity Tray job
+    // carries the same phase as its progress/detail.
+    let stepCount = 0;
+    const setPhase = (text, { progress = null } = {}) => {
+      phaseEl.textContent = text;
+      jobsMod.updateJob(jobId, { progress: progress ?? stepCount / maxIterations, detail: text });
+    };
+    setPhase('Starting…');
 
     try {
       // Phase 8 C: pass requireApproval setting to the agent run.
@@ -128,27 +149,47 @@ async function renderCodeAgentView(bodyEl) {
         }
         if (step.kind === 'done') completed = true;
         if (step.kind === 'error') lastError = step.content || '';
+        stepCount += 1;
+        if (step.kind === 'tool_call') {
+          setPhase(`Step ${stepCount}/${maxIterations} · Running ${step.tool || 'tool'}…`);
+        } else if (step.kind === 'thought') {
+          setPhase(`Step ${stepCount}/${maxIterations} · Thinking…`);
+        } else if (step.kind === 'done') {
+          setPhase('Done', { progress: 1 });
+        } else if (step.kind === 'error') {
+          setPhase(`Failed: ${String(step.content || '').slice(0, 120)}`);
+        }
+        // SG-0255: raw command output goes to the terminal viewer —
+        // tool results as output lines, errors as error lines.
+        if (step.kind === 'tool_result') terminal.appendText(step.content || '');
+        if (step.kind === 'error') terminal.appendLine(step.content || '');
         appendStep(logEl, step, { signal: controller.signal });
       }
       if (controller.signal.aborted) {
+        setPhase('Stopped');
         jobsMod.finishJob(jobId, 'stopped');
       } else if (!ended) {
         throw new Error('The code stream ended before completion.');
       } else if (!completed) {
         const message = lastError || 'The code agent ended without a result.';
         if (!lastError) appendStep(logEl, { kind: 'error', content: message });
+        setPhase(`Failed: ${message.slice(0, 120)}`);
         jobsMod.finishJob(jobId, 'failed', message);
       } else {
+        setPhase('Done', { progress: 1 });
         jobsMod.finishJob(jobId, 'done');
         completedSignature = submittedSignature;
         syncDraft();
       }
     } catch (err) {
       if (controller.signal.aborted) {
+        setPhase('Stopped');
         jobsMod.finishJob(jobId, 'stopped');
       } else {
         controller.abort();
         appendStep(logEl, { kind: 'error', content: String(err?.message || err) });
+        terminal.appendLine(String(err?.message || err));
+        setPhase(`Failed: ${String(err?.message || err).slice(0, 120)}`);
         jobsMod.finishJob(jobId, 'failed', String(err?.message || err));
       }
     } finally {

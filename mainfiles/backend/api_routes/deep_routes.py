@@ -267,7 +267,11 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
         raise HTTPException(422, str(exc))
     job_id = f"deb-{uuid.uuid4().hex[:12]}"
     stop = threading.Event()
-    _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop}
+    # SG-0010 (D-UIP2-1): the job records its owner at creation; both
+    # GET endpoints 404 for any other account (no-leak discipline, the
+    # same as the crawl endpoints) instead of serving the transcript.
+    _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop,
+                           "user_id": user.id}
     asyncio.create_task(_run_debate_job(job_id, payload, stop, user_id=user.id))
     return {"job_id": job_id, "status": "running",
             "estimate": estimate_debate_cost(len(payload.persona_ids), payload.rounds,
@@ -277,7 +281,7 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
 @router.get("/teams/debate/jobs/{job_id}")
 async def debate_job(job_id: str, user: Any = Depends(get_current_user)):
     job = _DEBATE_JOBS.get(job_id)
-    if job is None:
+    if job is None or job.get("user_id") != user.id:
         raise HTTPException(404, "Unknown debate job.")
     return {"job_id": job_id, "status": job["status"], "result": job["result"], "error": job["error"]}
 
@@ -291,7 +295,7 @@ async def debate_job_report(job_id: str, user: Any = Depends(get_current_user)):
     from ..teams.debate import closing_report
 
     job = _DEBATE_JOBS.get(job_id)
-    if job is None:
+    if job is None or job.get("user_id") != user.id:
         raise HTTPException(404, "Unknown debate job.")
     if job["status"] != "done" or not job["result"]:
         return {"job_id": job_id, "status": job["status"],

@@ -201,7 +201,7 @@ test('Message actions: Save, Workflow, Inspect with evidence in place', async ({
 
   const asst = page.locator('#messages .msg.assistant').last();
   await expect(asst).toBeVisible();
-  await expect(asst.getByRole('button', { name: 'Save answer as a file' })).toBeVisible();
+  await expect(asst.getByRole('button', { name: 'Save as Markdown file' })).toBeVisible();
   await expect(asst.getByRole('button', { name: 'Turn this chat into a workflow' })).toBeVisible();
 
   // Inspect opens the Inspector next to chat (no tab hop). Then select

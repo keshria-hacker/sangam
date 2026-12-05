@@ -427,6 +427,21 @@ a{color:var(--accent);}
 .ca-explore-row input{flex:1 1 12rem; min-width:0;}
 .ca-map-out{margin-top:10px; font-size:11px; max-height:250px; overflow-y:auto; background:var(--surface-sunken); padding:10px; border-radius:var(--radius-xs); white-space:pre-wrap; overflow-wrap:anywhere;}
 
+/* ---------- Terminal viewer (shared/terminal.js) ---------- */
+.ca-terminal{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:10px 12px; background:var(--surface-raised);}
+.ca-terminal > h3{margin:0 0 8px; font-size:13px; font-weight:600; color:var(--text-secondary);}
+.term-toolbar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;}
+.term-search-label{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary);}
+.term-search{font-size:12px; padding:4px 8px; min-width:12rem;}
+.term-count{font-size:12px;}
+.term-log{
+  max-height:320px; overflow-y:auto; overflow-x:hidden; background:var(--surface-sunken);
+  border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:8px 10px;
+  font-family:var(--font-mono); font-size:12px; line-height:1.6; color:var(--text-primary);
+}
+.term-line{white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word;}
+.term-line.term-err{color:var(--danger); font-weight:500; border-left:2px solid var(--danger); padding-left:6px;}
+
 /* ---------- Image Studio tab ---------- */
 .image-studio{display:flex; flex-direction:column; gap:16px; max-width:900px;}
 .image-studio-form{display:flex; flex-direction:column; gap:10px;}
