@@ -108,6 +108,21 @@ async def recall(
         if not query:
             return []
         col = _get_collection()
+        # SG-0210 (D-PERF-1): the query below embeds the prompt through
+        # the ONNX model (~350 ms per call, ~720 ms per turn measured
+        # 2026-12-05) even when the collection holds nothing to recall.
+        # Skip the embedding entirely when the collection is empty — an
+        # empty collection has no records for any scope, so the result is
+        # [] either way. When the collection is non-empty but this
+        # account has no memories, the embedding still runs (correct,
+        # just not skipped); only the provably-empty case is skipped.
+        # A count() failure falls through to the query: recall never
+        # raises, and a failed count must not lose real memories.
+        try:
+            if col.count() == 0:
+                return []
+        except Exception:  # noqa: BLE001 — fall through to the query
+            pass
         kwargs: dict[str, Any] = {"n_results": max(top_k * 3, 10)}
         filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
         if kinds:

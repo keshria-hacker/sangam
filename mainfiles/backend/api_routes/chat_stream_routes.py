@@ -16,7 +16,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import llm, websearch
+from .. import concurrency, llm, websearch
 from ..auth import get_current_user
 from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
@@ -44,6 +44,7 @@ from ..response_intelligence import analyze_request, build_system_prompt_additio
 from ..response_intelligence import config as ri_config
 from ..response_postprocessor import post_process_response
 from ..schemas import ChatStreamRequest
+from ..stage_timing import StageTimer
 from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,
@@ -204,6 +205,16 @@ async def chat_stream(  # noqa: PLR0912
         if not payload.model.startswith("openai::"):
             raise HTTPException(422, "Choose the OpenAI GPT-Audio-1.5 Chat model to send a WAV recording.")
     provenance = AnswerProvenance()
+    # SG-0210 (D-PERF-1): the TTFT clock starts at route entry, not when
+    # the generator first runs — first_text_ms / duration_ms must include
+    # route setup (auth, chat creation, memory recall, context build),
+    # not just the provider stream. Before this, the clock started inside
+    # event_generator and first_text_ms read ~4 ms on a ~900 ms TTFT.
+    request_started_at = time.monotonic()
+    # SG-0560 (D-PERF-10): one stage timer per stream. Stages that never
+    # run on a turn (e.g. retrieval on a file-less turn) stay absent from
+    # the dict rather than recording 0 ms.
+    stage_timings = StageTimer()
     # Validate the model exists before allocating any resources — a fast 400
     # is much better than failing mid-stream after the chat has been created.
     model_info = get_catalog_model(payload.model)
@@ -557,7 +568,11 @@ async def chat_stream(  # noqa: PLR0912
         files = result.scalars().all()
         if files and messages:
             last_user_msg = messages[-1]["content"]
-            rag_chunks = retrieve_relevant_chunks(last_user_msg, [file.id for file in files], top_k=RAG_TOP_K)
+            stage_timings.start("retrieval_ms")
+            try:
+                rag_chunks = retrieve_relevant_chunks(last_user_msg, [file.id for file in files], top_k=RAG_TOP_K)
+            finally:
+                stage_timings.stop("retrieval_ms")
             if rag_chunks:
                 file_context = "\n\n".join(
                     f"--- From {c['filename']} ---\n{c['text']}" for c in rag_chunks
@@ -810,6 +825,10 @@ async def chat_stream(  # noqa: PLR0912
     excluded_memory_chat_ids = None
     use_general_memory = chat.use_saved_memory and not payload.regenerate and not is_project_chat
     if use_general_memory:
+        # SG-0560 (D-PERF-10): memory-recall stage — the embedding-backed
+        # recall plus the DB observation lookup. Absent when saved memory
+        # is off for the turn (regenerate / project chat / disabled).
+        stage_timings.start("memory_recall_ms")
         try:
             last_user_content = payload.messages[-1].content
             excluded_memory_chat_ids = set(await db.scalars(select(Chat.id).where(
@@ -861,6 +880,7 @@ async def chat_stream(  # noqa: PLR0912
                                          message=observation_message)
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Observation retrieval failed: %s", exc)
+        stage_timings.stop("memory_recall_ms")
 
     # --- Deep-memory: ADHD prompt style (opt-in) ---
     # When the user's adhdFriendly setting is on, prepend the ADHD
@@ -934,7 +954,9 @@ async def chat_stream(  # noqa: PLR0912
         context_manager = create_context_manager(
             model_info, reserved_output_tokens=0 if separate_output_budget else reserved_reply,
         )
+        stage_timings.start("context_build_ms")
         truncation_result = context_manager.prepare_messages(messages)
+        stage_timings.stop("context_build_ms")
         if truncation_result.truncated:
             logger.info("Context truncated for chat %s: removed %d messages, %d -> %d tokens (%.1f%% utilization)",
                         chat.id if 'chat' in locals() else 'unknown',
@@ -976,11 +998,29 @@ async def chat_stream(  # noqa: PLR0912
             # Use request ID from middleware for correlation (Phase 2)
             request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
             last_heartbeat = time.monotonic()
-            stream_started_at = time.monotonic()
+            stream_started_at = request_started_at
             first_text_ms = None
+            # SG-0560 (D-PERF-10): tool wall time observed in the stream
+            # loop — TOOL_START to the matching TOOL_RESULT, per tool key.
+            # Tool execution itself happens inside the provider stream; the
+            # route can only observe its start/result events, so a tool
+            # that never completes contributes nothing (documented, not
+            # silently zeroed into the total).
+            tool_started: dict[str, float] = {}
+            tool_ms_total = 0.0
             provider_cost_usd = None
 
             def generation_details(duration_ms: int) -> dict:
+                # SG-0560: the generation stages are recorded here so both
+                # the stored generation_json and the streamed
+                # generation_details event carry them. persistence_ms is
+                # added after the commit (see below); the stored row is
+                # re-serialised with the full dict right after, so the
+                # stored value matches the streamed event.
+                stage_timings.record("generation_total_ms", duration_ms)
+                if first_text_ms is not None:
+                    stage_timings.record("generation_first_text_ms", first_text_ms)
+                stage_timings.record("tool_execution_ms", tool_ms_total)
                 details = {
                     "temperature": temperature,
                     "max_tokens": max_tokens,
@@ -1014,6 +1054,7 @@ async def chat_stream(  # noqa: PLR0912
                         cost = usage_totals["input_tokens"] * input_price + usage_totals["output_tokens"] * output_price
                         if 0 <= cost < float("inf"):
                             details["estimated_cost_usd"] = cost
+                details["stage_timings_ms"] = stage_timings.as_dict()
                 return details
 
             async def finish_failed_attempt(category: str) -> dict | None:
@@ -1170,6 +1211,7 @@ async def chat_stream(  # noqa: PLR0912
                         # below fill in arguments/result by tool key.
                         meta = event.metadata if isinstance(event.metadata, dict) else {}
                         key = _event_tool_key(meta) or f"tool-{len(stream_tool_calls)}"
+                        tool_started[key] = time.monotonic()
                         stream_tool_calls[key] = {
                             "id": key,
                             "name": meta.get("name") or event.content or "tool",
@@ -1188,6 +1230,10 @@ async def chat_stream(  # noqa: PLR0912
                     elif event.type == ResponseEventType.TOOL_RESULT:
                         meta = event.metadata if isinstance(event.metadata, dict) else {}
                         key = _event_tool_key(meta)
+                        # SG-0560: accumulate observed tool wall time.
+                        _tool_started = tool_started.pop(key, None) if key else None
+                        if _tool_started is not None:
+                            tool_ms_total += (time.monotonic() - _tool_started) * 1000
                         tc = stream_tool_calls.get(key or "") if key else None
                         if tc is None:
                             key = key or f"tool-{len(stream_tool_calls)}"
@@ -1341,6 +1387,9 @@ async def chat_stream(  # noqa: PLR0912
                     stream_db.add(Message(chat_id=chat.id, role="assistant", created_at=datetime.now(UTC), **response_fields))
                 if media.assets and provider_completed:
                     stream_db.add_all(media.assets)
+                # SG-0560 (D-PERF-10): persistence stage — flush through
+                # commit, including the replace-response deletes/updates.
+                stage_timings.start("persistence_ms")
                 await stream_db.flush()
                 if media.assets and provider_completed:
                     stream_db.add_all(ChatMediaReference(message_id=response_message_id, media_id=item.id)
@@ -1350,6 +1399,27 @@ async def chat_stream(  # noqa: PLR0912
                 with CancelScope(shield=True):
                     await stream_db.commit()
                     committed = True
+                # SG-0560: persistence is timed, then the full stage set
+                # (now including persistence_ms) is attached to the
+                # generation dict the streamed generation_details event
+                # carries, and logged as one line per successful turn.
+                stage_timings.stop("persistence_ms")
+                generation["stage_timings_ms"] = stage_timings.as_dict()
+                logger.info(
+                    "Stage timings | chat=%s request_id=%s %s",
+                    chat.id, request_id, stage_timings.log_line(),
+                )
+                # SG-0560: the stored generation_json was serialised
+                # before the persistence stage ran, so it lacks
+                # persistence_ms; re-store the full dict so the saved
+                # record matches the streamed generation_details event
+                # (stored == streamed is the invariant the clarification
+                # tests pin). One small UPDATE + commit per turn.
+                await stream_db.execute(
+                    update(Message).where(Message.id == response_message_id).values(
+                        generation_json=json.dumps(generation))
+                )
+                await stream_db.commit()
                 # Analytics records only opted-in usage totals for successful replies.
                 try:
                     from ..analytics import events as _ae, record_event as _record
@@ -1452,7 +1522,30 @@ async def chat_stream(  # noqa: PLR0912
                 yield sse_event(normalized.message, event="error")
                 return
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    # SG-0558 (D-PERF-7): bound concurrent generations. The slot is taken
+    # after validation (fast 400s never consume one) and released when the
+    # guarded generator finishes, errors, or the client disconnects, so a
+    # dropped connection cannot leak a slot. The clarification
+    # short-circuit above returns before this point on purpose: it makes
+    # no provider call, so it consumes no generation slot. A rejected
+    # request must not leave the empty chat this request just created
+    # behind: the generator's orphan cleanup never runs for a stream that
+    # never started, so the 429 path deletes the new chat itself.
+    generation_slot = concurrency.try_acquire_generation(current_user.id)
+    if generation_slot is None:
+        if payload.chat_id is None:
+            await db.execute(delete(Chat).where(Chat.id == chat.id))
+            await db.commit()
+        raise concurrency.limit_exceeded_error("generation")
+
+    async def _guarded_stream():
+        try:
+            async for chunk in event_generator():
+                yield chunk
+        finally:
+            concurrency.release(generation_slot)
+
+    return StreamingResponse(_guarded_stream(), media_type="text/event-stream")
 
 
 router.add_api_route(

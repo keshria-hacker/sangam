@@ -10973,6 +10973,223 @@ def verify_ui_polish_lazy_mounts(page, url):
     print('PASS: failed lazy mount shows an error with a Retry button that recovers')
 
 
+def verify_perf_stream_frames(page, url):
+    # D-PERF-2 (SG-0212): smooth text appearance, measured on the real
+    # response_controller + the real streaming markdown renderer — 500
+    # deltas in 5 bursts, frame pacing + leading-node stability + render
+    # stats. The D-UI-6 check proved coalescing (200 deltas -> 1 emit)
+    # with a synthetic host append; this one proves the frame budget
+    # while the real renderer re-parses growing markdown.
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: perf stream-frames needs the pinned parser and sanitizer.', flush=True)
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    result = page.evaluate('''async () => {
+      const {createResponseController} = await import('/js/features/chat/response_controller.js');
+      const {updateStreamMarkdown, clearStreamCache} = await import('/js/shared/markdown.js');
+      const host = document.getElementById('reply');
+      let collected = '';
+      const flushCosts = [];
+      const controller = createResponseController({textDelta: (t) => {
+        const t0 = performance.now();
+        collected += t;
+        updateStreamMarkdown(host, collected, true);
+        flushCosts.push(performance.now() - t0);
+      }});
+      const ev = (type, sequence, content) => controller.handleSSE({event: 'response_event',
+        data: JSON.stringify({type, sequence, content})});
+      const stamps = [];
+      let sampling = true;
+      const sample = (t) => { stamps.push(t); if (sampling) requestAnimationFrame(sample); };
+      requestAnimationFrame(sample);
+      ev('message_start', 0);
+      ev('text_start', 1);
+      // Stability means COMPLETED blocks: each delta is one finished
+      // paragraph, so the first paragraph must survive later flushes
+      // as the same DOM node (the renderer only replaces the first
+      // differing node onward — the growing last paragraph). A single
+      // growing paragraph would be replaced every flush by design.
+      let firstNode = null;
+      let firstBurstParagraphs = 0;
+      for (let burst = 0; burst < 5; burst++) {
+        for (let i = 0; i < 100; i++) {
+          ev('text_delta', 2 + burst * 100 + i, 'Streamed paragraph text number ' + (burst * 100 + i) + '.\\n\\n');
+        }
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        if (burst === 0) { firstNode = host.children[0]; firstBurstParagraphs = host.children.length; }
+      }
+      controller.flush();
+      sampling = false;
+      const leadingStable = firstNode !== null && host.children[0] === firstNode;
+      const paragraphsKept = firstBurstParagraphs > 0 && host.children.length >= firstBurstParagraphs;
+      const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
+      const p95 = (arr) => arr.length ? arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))] : 0;
+      const stats = controller.getRenderStats();
+      clearStreamCache();
+      controller.destroy();
+      return {deltas: 500, frames: stamps.length, chars: collected.length,
+        p95Gap: Math.round(p95(gaps) * 10) / 10, maxGap: Math.round(Math.max(...gaps) * 10) / 10,
+        p95FlushMs: Math.round(p95(flushCosts.slice().sort((a, b) => a - b)) * 10) / 10,
+        maxFlushMs: Math.round(Math.max(...flushCosts) * 10) / 10,
+        flushCount: stats.flushCount, leadingStable, paragraphsKept,
+        firstBurstParagraphs, totalParagraphs: host.children.length};
+    }''')
+    assert result['chars'] > 10000, result
+    assert result['frames'] >= 10, result
+    assert result['p95Gap'] <= 50, result
+    assert result['maxGap'] <= 150, result
+    assert result['leadingStable'], result
+    assert result['paragraphsKept'], result
+    assert result['totalParagraphs'] >= result['firstBurstParagraphs'] > 0, result
+    assert result['flushCount'] >= 5, result
+    print(f"PASS: 500 streamed deltas hold frame budget (p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms, "
+          f"p95 flush {result['p95FlushMs']}ms, max flush {result['maxFlushMs']}ms, leading node stable)")
+
+
+def verify_perf_stream_render(page, url):
+    # D-PERF-3 (SG-0580): end-to-end streaming/rendering measurements —
+    # first delta to first paint, per-flush render cost, and a ~60KB long
+    # reply streamed end to end through the real controller + renderer.
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: perf stream-render needs the pinned parser and sanitizer.', flush=True)
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    result = page.evaluate('''async () => {
+      const {createResponseController} = await import('/js/features/chat/response_controller.js');
+      const {updateStreamMarkdown, clearStreamCache} = await import('/js/shared/markdown.js');
+      const host = document.getElementById('reply');
+      let collected = '';
+      const flushCosts = [];
+      const controller = createResponseController({textDelta: (t) => {
+        const t0 = performance.now();
+        collected += t;
+        updateStreamMarkdown(host, collected, true);
+        flushCosts.push(performance.now() - t0);
+      }});
+      const ev = (type, sequence, content) => controller.handleSSE({event: 'response_event',
+        data: JSON.stringify({type, sequence, content})});
+      // First paint: feed one delta, then wait for the flush frame.
+      ev('message_start', 0);
+      ev('text_start', 1);
+      const tFeed = performance.now();
+      ev('text_delta', 2, 'First streamed words. ');
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const firstPaintMs = Math.round((performance.now() - tFeed) * 10) / 10;
+      const firstPaintChars = host.textContent.length;
+      // Steady stream: 200 short deltas across frames.
+      for (let i = 0; i < 200; i++) {
+        ev('text_delta', 3 + i, 'word' + i + ' ');
+        if (i % 20 === 19) await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
+      controller.flush();
+      const sorted = flushCosts.slice().sort((a, b) => a - b);
+      const p95FlushMs = Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] * 10) / 10;
+      // Long reply: ~60KB / 300 paragraphs streamed in 30 chunks.
+      controller.destroy();
+      clearStreamCache();
+      host.textContent = '';
+      let longCollected = '';
+      const longController = createResponseController({textDelta: (t) => {
+        longCollected += t;
+        updateStreamMarkdown(host, longCollected, true);
+      }});
+      const lev = (type, sequence, content) => longController.handleSSE({event: 'response_event',
+        data: JSON.stringify({type, sequence, content})});
+      lev('message_start', 0);
+      lev('text_start', 1);
+      const tLong0 = performance.now();
+      let seq = 2;
+      for (let chunk = 0; chunk < 30; chunk++) {
+        let text = '';
+        for (let p = 0; p < 10; p++) text += 'Paragraph ' + (chunk * 10 + p) + ': ' + 'Long response body text. '.repeat(12) + '\\n\\n';
+        lev('text_delta', seq++, text);
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
+      longController.flush();
+      const longMs = Math.round(performance.now() - tLong0);
+      const longChars = host.textContent.length;
+      longController.destroy();
+      clearStreamCache();
+      return {firstPaintMs, firstPaintChars, p95FlushMs, flushCount: flushCosts.length,
+              longMs, longChars};
+    }''')
+    assert result['firstPaintChars'] > 0, result
+    assert result['firstPaintMs'] <= 100, result
+    assert result['p95FlushMs'] <= 16, result
+    assert result['longChars'] > 60000, result
+    assert result['longMs'] <= 2000, result
+    print(f"PASS: first paint {result['firstPaintMs']}ms after first delta; per-flush render p95 "
+          f"{result['p95FlushMs']}ms over {result['flushCount']} flushes; "
+          f"{result['longChars']} chars streamed in {result['longMs']}ms")
+
+
+def verify_perf_long_run_heap(page, url):
+    # D-PERF-9 (SG-0554): long-running browser profile — 20 repeated
+    # generations through the real controller + renderer, each destroyed
+    # afterwards exactly as chat.js retires a finished stream. JS heap
+    # growth after a settle wait must stay <= 5 MB. Headless Chromium
+    # only; no forced GC is available (no --expose-gc), so the settle
+    # wait lets the collector run on its own before the second sample.
+    if not page.evaluate("typeof performance !== 'undefined' && !!performance.memory"):
+        print('SKIP: performance.memory is unavailable in this Chromium.', flush=True)
+        return
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: perf long-run heap needs the pinned parser and sanitizer.', flush=True)
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    result = page.evaluate('''async () => {
+      const {createResponseController} = await import('/js/features/chat/response_controller.js');
+      const {updateStreamMarkdown, clearStreamCache} = await import('/js/shared/markdown.js');
+      const host = document.getElementById('reply');
+      const heap = () => performance.memory.usedJSHeapSize;
+      const runGeneration = async (n) => {
+        let collected = '';
+        const controller = createResponseController({textDelta: (t) => {
+          collected += t;
+          updateStreamMarkdown(host, collected, true);
+        }});
+        const ev = (type, sequence, content) => controller.handleSSE({event: 'response_event',
+          data: JSON.stringify({type, sequence, content})});
+        ev('message_start', 0);
+        ev('text_start', 1);
+        for (let i = 0; i < 100; i++) ev('text_delta', 2 + i, 'Generation ' + n + ' streamed text number ' + i + '. ');
+        controller.flush();
+        controller.destroy();
+        const stats = controller.getRenderStats();
+        clearStreamCache();
+        host.textContent = '';
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return stats.destroyed && stats.pendingTextChars === 0;
+      };
+      await runGeneration(-1); // warmup
+      await runGeneration(-2);
+      await new Promise(r => setTimeout(r, 300));
+      const before = heap();
+      let clean = 0;
+      for (let n = 0; n < 20; n++) if (await runGeneration(n)) clean++;
+      await new Promise(r => setTimeout(r, 500)); // settle: let the collector run
+      const after = heap();
+      return {before, after, growthMB: Math.round((after - before) / 104857.6) / 10,
+              generations: 20, clean};
+    }''')
+    assert result['clean'] == 20, result
+    assert result['growthMB'] <= 5, result
+    print(f"PASS: 20 generations leave JS heap growth at {result['growthMB']}MB "
+          f"({result['before']} -> {result['after']} bytes), all controllers retired clean")
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -10988,7 +11205,10 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch()
+            # SG-0554 (D-PERF-9): --enable-precise-memory-info so
+            # performance.memory reports real heap sizes instead of the
+            # bucketed 10,000,000 placeholder (verify_perf_long_run_heap).
+            browser = pw.chromium.launch(args=['--enable-precise-memory-info'])
             page = browser.new_page(viewport={'width': 1280, 'height': 800})
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
@@ -11507,6 +11727,9 @@ def main():
             verify_ui_polish_streaming_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_smooth_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_lazy_mounts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_perf_long_run_heap(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_library_empty_and_no_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_files_offline_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')

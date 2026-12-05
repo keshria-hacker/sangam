@@ -42,6 +42,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .resource_limits import truncate_tool_result
+
 logger = logging.getLogger(__name__)
 
 
@@ -751,7 +753,7 @@ async def run_agent(task: str, model_id: str, db: Any,
                 if design_project_id and design_owner_id and db is not None:
                     from .design_ownership import claim_design_project as _claim_design_project
                     await _claim_design_project(db, design_project_id, design_owner_id)
-            result_str = json.dumps(result, default=str)[:8000]
+            result_str = truncate_tool_result(result)
             yield AgentStep(kind="tool_result", content=result_str,
                             tool_name=fname)
             messages.append({

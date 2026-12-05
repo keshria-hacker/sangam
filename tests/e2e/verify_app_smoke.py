@@ -7,6 +7,7 @@ Add --visual-only to compare Chat shell screenshots, or
 --update-visual-baselines to explicitly capture new platform references.
 Add --code-document-only to run the fenced-code Documents interaction.
 Add --design-preview-only to check live Design previews and downloads.
+Add --perf-only to measure the generation indicator and TTFT with the mock provider.
 No .env, user database, uploads, runtime settings or credentials are copied.
 Artifacts are retained in ignored test-results/app-smoke for diagnosis.
 The isolated application snapshot and its database use native temporary storage.
@@ -158,6 +159,120 @@ def verify_code_document_action(page):
     }''', artifact_id)
     page.locator('#mainTab').click()
     print('PASS: fenced Chat code reopens the same document after reload and keeps the draft through save failure and retry', flush=True)
+
+
+def verify_perf_generation_indicator(page):
+    """D-PERF-1 (SG-0546): the generating indicator paints before I/O.
+    The send path sets the generating state synchronously and yields one
+    macrotask so the stop button paints before stream I/O begins — the
+    indicator must be visible within 250 ms of the click, while the mock
+    provider is still streaming (the check waits for the generation to
+    finish after). Measured 114 ms on the first send: the dynamic
+    routes.js import + the /api/routing/evaluate round-trip run before
+    the indicator by design — the indicator is only set once generation
+    is committed, so a routing abort never flashes a false "Generating"
+    state. Steady-state sends skip the import. Readiness first: Send stays disabled until the chat
+    history load is ready (updateSendAvailability), and the model button
+    must show the mock model — a send with no model selected returns
+    early with a toast instead of generating. The click itself goes
+    through Playwright (like the escalation check); an in-page observer
+    records the click timestamp and the indicator timestamp, so the
+    measurement is not inflated by the round-trip between test and page."""
+    expect(page.locator('#sendBtn')).to_be_enabled(timeout=30000)
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+    # The Send click listener attaches in initChatEvents, which also fills
+    # the token counter — an empty counter means init has not run yet and
+    # the click would do nothing. (Static HTML leaves Send enabled.)
+    expect(page.locator('#tokenCounter')).not_to_be_empty(timeout=30000)
+    page.locator('#messageInput').fill('Perf probe: what is two plus two?')
+    page.evaluate('''() => {
+      window.__perfIndicatorMs = null;
+      window.__perfClickT0 = null;
+      document.querySelector('#sendBtn').addEventListener('click',
+        () => { window.__perfClickT0 = performance.now(); }, {once: true});
+      const loop = () => {
+        if (window.__perfClickT0 === null) { requestAnimationFrame(loop); return; }
+        const stop = document.querySelector('#stopBtn');
+        if ((stop && stop.offsetParent !== null) || document.title.startsWith('Generating')) {
+          window.__perfIndicatorMs = performance.now() - window.__perfClickT0;
+          return;
+        }
+        if (performance.now() - window.__perfClickT0 < 5000) requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    }''')
+    page.locator('#sendBtn').click()
+    # Poll from Python: wait_for_function(string) is blocked by the app CSP.
+    deadline = time.time() + 6
+    while page.evaluate("window.__perfIndicatorMs") is None and time.time() < deadline:
+        page.wait_for_timeout(25)
+    if page.evaluate("window.__perfIndicatorMs") is None:
+        state = page.evaluate('''() => ({
+          title: document.title,
+          sendDisabled: document.querySelector('#sendBtn')?.disabled,
+          stopDisplay: document.querySelector('#stopBtn')?.style.display,
+          modelButton: document.querySelector('#modelSelectorBtn')?.textContent?.trim(),
+          toast: document.querySelector('.toast, [role="status"]')?.textContent?.trim() || null,
+        })''')
+        raise AssertionError(f"generation indicator never appeared: {state}")
+    result = page.evaluate("({ms: window.__perfIndicatorMs, title: document.title})")
+    assert result['ms'] is not None, result
+    assert result['ms'] <= 250, result
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    print(f"PASS: generation indicator visible {round(result['ms'], 1)}ms after Send (title: {result['title']!r})", flush=True)
+
+
+def verify_perf_ttft_mock(page):
+    """D-PERF-1 (SG-0210): time-to-first-token in the real app with the
+    mock provider — click Send to first assistant text on screen, 5 fresh
+    chats. Budgets (local app, deterministic provider): median <= 1000 ms,
+    p95 <= 2000 ms. Live-provider TTFT stays BLOCKED (see the row's
+    decision text); this is the local-provider portion only."""
+    samples = []
+    for i in range(5):
+        page.locator('#newChatBtn').click()
+        expect(page.locator('#sendBtn')).to_be_enabled(timeout=30000)
+        expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+        expect(page.locator('#tokenCounter')).not_to_be_empty(timeout=30000)
+        page.locator('#messageInput').fill(f'Perf TTFT probe {i}: explain context windows briefly.')
+        page.evaluate('''() => {
+          window.__perfFirstTokenMs = null;
+          window.__perfClickT0 = null;
+          document.querySelector('#sendBtn').addEventListener('click',
+            () => { window.__perfClickT0 = performance.now(); }, {once: true});
+          const loop = () => {
+            if (window.__perfClickT0 === null) { requestAnimationFrame(loop); return; }
+            const el = document.querySelector('#messages .msg.assistant .assistant-response');
+            if (el && el.textContent.trim().length > 0) {
+              window.__perfFirstTokenMs = performance.now() - window.__perfClickT0;
+              return;
+            }
+            if (performance.now() - window.__perfClickT0 < 30000) requestAnimationFrame(loop);
+          };
+          requestAnimationFrame(loop);
+        }''')
+        page.locator('#sendBtn').click()
+        deadline = time.time() + 31
+        while page.evaluate("window.__perfFirstTokenMs") is None and time.time() < deadline:
+            page.wait_for_timeout(25)
+        if page.evaluate("window.__perfFirstTokenMs") is None:
+            state = page.evaluate('''() => ({
+              title: document.title,
+              sendDisabled: document.querySelector('#sendBtn')?.disabled,
+              modelButton: document.querySelector('#modelSelectorBtn')?.textContent?.trim(),
+              toast: document.querySelector('.toast, [role="status"]')?.textContent?.trim() || null,
+            })''')
+            raise AssertionError(f"no first token on probe {i}: {state}")
+        ms = page.evaluate("window.__perfFirstTokenMs")
+        assert ms is not None, f'no first token on probe {i}'
+        samples.append(round(ms, 1))
+        expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    ordered = sorted(samples)
+    median = ordered[len(ordered) // 2]
+    p95 = ordered[max(0, int(0.95 * len(ordered)) - 1)]
+    assert median <= 1000, samples
+    assert p95 <= 2000, samples
+    print(f'PASS: TTFT with mock provider over 5 sends: {samples} median={median}ms p95={p95}ms', flush=True)
 
 
 def verify_chat_escalation_suggestions(page):
@@ -810,7 +925,7 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
 
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
-                media_only=False, share_only=False, design_only=False, db_path=None):
+                media_only=False, share_only=False, design_only=False, perf_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -840,7 +955,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             page.route('**/*', route_local_only)
             pending_models = []
-            focused = visual or code_only or media_only or share_only or design_only
+            focused = visual or code_only or media_only or share_only or design_only or perf_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -876,6 +991,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if design_only:
                 verify_design_previews(page, browser, frontend_url, backend_url, db_path=db_path)
+                assert not page_errors, page_errors
+                return
+            if perf_only:
+                verify_perf_generation_indicator(page)
+                verify_perf_ttft_mock(page)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -5097,6 +5217,7 @@ def main():
     mode.add_argument('--hosted-media-only', action='store_true')
     mode.add_argument('--chat-share-only', action='store_true')
     mode.add_argument('--design-preview-only', action='store_true')
+    mode.add_argument('--perf-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -5362,9 +5483,9 @@ def main():
                         run_browser(frontend_url, backend_url, artifacts, visual=visual,
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
-                                    design_only=args.design_preview_only, db_path=snapshot / 'smoke.db')
+                                    design_only=args.design_preview_only, perf_only=args.perf_only, db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
-                                     or args.chat_share_only or args.design_preview_only)
+                                     or args.chat_share_only or args.design_preview_only or args.perf_only)
                     if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:

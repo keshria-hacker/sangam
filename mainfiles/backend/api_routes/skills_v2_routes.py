@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..code_agent import create_approval_gate, resolve_approval
 from ..database import get_db
+from ..resource_limits import MAX_SKILL_OUTPUT_CHARS, truncate_text
 from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
 from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
@@ -234,8 +235,8 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
     # row carries only the script name, return code and owner — never
     # arguments or output, which may contain secrets). Audit failure must
     # never break the run response.
-    stdout = redact_secrets_and_pii(result.stdout[:8000])
-    stderr = redact_secrets_and_pii(result.stderr[:8000])
+    stdout = redact_secrets_and_pii(truncate_text(result.stdout, MAX_SKILL_OUTPUT_CHARS))
+    stderr = redact_secrets_and_pii(truncate_text(result.stderr, MAX_SKILL_OUTPUT_CHARS))
     try:
         from ..security_guardrails import audit_row
         db.add(audit_row(

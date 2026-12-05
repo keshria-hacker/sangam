@@ -2322,6 +2322,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     try {
       if (aborted || streamError) responseController?.flush();
       if (!isStale()) streamMetrics?.report(responseController, aborted);
+      // SG-0554: retire the controller now the stream is done — a
+      // superseded or aborted controller must not emit into a dead view
+      // or hold buffered text past its lifetime. destroy() is idempotent
+      // and leaves the sequence/terminal getters readable for the report.
+      responseController?.destroy();
       if (!isStale() && replySaved && retryAttemptId && retryAttemptId === failedTurnView?.attempt.id) showFailedTurn(null);
       const streamInterrupted = ['missing_response_event', 'incomplete_response'].includes(streamError?.code);
       if (replyMedia && aborted && !replySaved) collected = '';
