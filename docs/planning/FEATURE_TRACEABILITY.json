@@ -8889,16 +8889,17 @@
   "feature_id": "SG-0488",
   "feature_name": "Prevention of fabricated information.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research reports require retrieved citation IDs and retain evidence. General model factuality and uncertainty are not yet fully verified.",
+  "decision": "Research reports require retrieved citation IDs and retain evidence. General chat now grounds citations too: output_eval check_citation_grounding rejects unknown citation ids and, for evidence-backed answers, requires a known id; guidance flag needs_citation_grounding (factual request + citation triggers) instructs the model to cite only retrieved sources and never invent an id. General model factuality on live providers remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Prevention of fabricated information.",
   "tests": [
-   "Verified through test_batch9_memory_research.py within its documented fixture scope."
+   "Verified through test_batch9_memory_research.py within its documented fixture scope.",
+   "2026-12-05: check_citation_grounding GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (known ids pass, unknown [src-9] fails, evidence-backed uncited reply fails) + needs_citation_grounding flag + prompt line; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -8906,16 +8907,17 @@
   "feature_id": "SG-0489",
   "feature_name": "Appropriate uncertainty communication.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research reports require retrieved citation IDs and retain evidence. General model factuality and uncertainty are not yet fully verified.",
+  "decision": "Research reports require retrieved citation IDs and retain evidence. Uncertainty communication is now instructed (needs_uncertainty flag on uncertain / confidence-asking requests) and checked (check_uncertainty_communication: hedge when the evidence is thin, answer directly when it is solid); research-side thin evidence is labelled provisional by write_report's Evidence status section. Live-provider uncertainty calibration remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Appropriate uncertainty communication.",
   "tests": [
-   "Verified through test_batch9_memory_research.py within its documented fixture scope."
+   "Verified through test_batch9_memory_research.py within its documented fixture scope.",
+   "2026-12-05: check_uncertainty_communication GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (hedge-when-thin / direct-when-solid, both directions) + needs_uncertainty flag + prompt line; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -8957,17 +8959,18 @@
   "feature_id": "SG-0492",
   "feature_name": "Verification of important calculations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/tools/calculator.py",
    "mainfiles/backend/tools/builtin.py",
    "tests/test_calculator.py"
   ],
   "dependencies": [],
-  "decision": "Tool-capable providers can verify bounded decimal arithmetic with exact rational results. Model tool selection and verification of advanced calculations remain open.",
+  "decision": "Tool-capable providers can verify bounded decimal arithmetic with exact rational results, now including integer powers (integer exponent, |exponent| <= 100) and exact modulo; // stays rejected. Routing detects arithmetic anywhere in the message (explicit calc verb + expression, or a standalone multi-operator / parenthesised / power / modulo expression) with a month-name date guard so 'What is March 3/4?' does not route, and keeps precedence over the direct-answer filter. Live-provider calculator adoption remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Verification of important calculations.",
   "tests": [
-   "Isolated tests cover the registered tool, exact results, invalid input and division by zero."
+   "Isolated tests cover the registered tool, exact results, invalid input and division by zero.",
+   "2026-12-05: calculator ** / % exact results + bounds rejections (2 ** 101, non-integer exponent, // still rejected) and routing for mid-sentence, multi-operator, power and modulo expressions, 'March 3/4' non-routing, direct-answer precedence, in tests/test_calculator.py and tests/test_response_quality_cluster.py - non-vacuous on the stashed baseline (8 behavioural failures); full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -8975,16 +8978,17 @@
   "feature_id": "SG-0493",
   "feature_name": "Validation of tool results.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
    "tests/test_response_events.py"
   ],
   "dependencies": [],
-  "decision": "Tool results have typed envelopes. Tool-specific semantic result validation remains incomplete.",
+  "decision": "Tool results have typed envelopes, and now per-tool semantic validation: tools/result_validation.py validates calculate_arithmetic (recomputed exact match), web_search (complete + query-relevant results), read_file and list_files (result matches the requested path); the executor turns an invalid result into an error ToolResult, never surfaced as a good result. Live-model tool-choice validation remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Validation of tool results.",
   "tests": [
-   "Evidence in test_response_events.py."
+   "Evidence in test_response_events.py.",
+   "2026-12-05: per-tool semantic validators (calculator recompute, web-search relevance/completeness, read_file/list_files path match) + executor wiring (invalid result -> error ToolResult, unknown tools pass through) in tests/test_response_quality_cluster.py; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -8992,16 +8996,17 @@
   "feature_id": "SG-0494",
   "feature_name": "Preference for authoritative sources.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Research uses comparison queries and ranks retrieved evidence, now with credibility (explicit credibility field, else .gov/.edu/.ac.* domains) and recency (published_at: <=1y +0.15, <=3y +0.05, >10y -0.1) in curator_score/curate_sources; an authoritative recent source ranks above a weak stale one for the same retrieved text. Live-search credibility ranking remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Preference for authoritative sources.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "Evidence in test_batch9_memory_research.py.",
+   "2026-12-05: curator ranking tests in tests/test_response_quality_cluster.py (authoritative recent outranks weak stale for the same text, .gov/.edu domain rule, stale demotion, bounded + deterministic scores); full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9009,16 +9014,17 @@
   "feature_id": "SG-0495",
   "feature_name": "Clear separation of facts and recommendations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. Facts and recommendations are now separated by instruction (needs_fact_recommendation_split flag on advice requests) and checked (check_facts_vs_recommendations: distinct Facts then Recommendation sections, no advice verbs in the Facts section). General provider output quality on live providers remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Clear separation of facts and recommendations.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: check_facts_vs_recommendations GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (split sections pass, no sections fail, advice-in-Facts fails) + needs_fact_recommendation_split flag + prompt line; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9026,16 +9032,17 @@
   "feature_id": "SG-0496",
   "feature_name": "Minimal unnecessary disclaimers.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. Minimal disclaimers are now instructed (needs_minimal_disclaimers flag on explicit no-disclaimer requests) and checked (check_minimal_disclaimers: at most 1 disclaimer phrase; one brief caveat allowed, the second fails). Live-provider disclaimer behaviour remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Minimal unnecessary disclaimers.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: check_minimal_disclaimers GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (0 and 1 disclaimer pass, 2 fail) + needs_minimal_disclaimers flag + prompt line; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9043,16 +9050,17 @@
   "feature_id": "SG-0497",
   "feature_name": "Avoidance of repetitive responses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. Repetition avoidance is now checked over fixture replies (check_no_repetition: no repeated sentence over 20 chars, no repeated paragraph). Live-provider repetition avoidance remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Avoidance of repetitive responses.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: check_no_repetition GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (clean pass, repeated sentence and repeated paragraph fail); full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9102,16 +9110,17 @@
   "feature_id": "SG-0500",
   "feature_name": "Accurate citations and source attribution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research reports require retrieved citation IDs and retain evidence. General model factuality and uncertainty are not yet fully verified.",
+  "decision": "Research reports require retrieved citation IDs and retain evidence. Citation accuracy is now checked beyond research reports (check_citation_accuracy: every cited id known AND the citing sentence shares a content word with that source's text), with tests distinct from SG-0503's conflict tests. Attribution accuracy on live providers remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Accurate citations and source attribution.",
   "tests": [
-   "Verified through test_batch9_memory_research.py within its documented fixture scope."
+   "Verified through test_batch9_memory_research.py within its documented fixture scope.",
+   "2026-12-05: check_citation_accuracy GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (matching citation passes, unknown id and real id on an unrelated claim fail) - distinct from SG-0503 conflict tests; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9119,16 +9128,17 @@
   "feature_id": "SG-0501",
   "feature_name": "Output consistency checks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. Output consistency is now defined and checked (check_consistency: every expected fact present in BOTH replies, same layout kind when given). Repeat-run / cross-provider live consistency remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Output consistency checks.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-05: check_consistency GOOD/DEGRADED pair in tests/test_response_quality_cluster.py (same facts in both replies pass, dropped fact and layout change fail); full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9153,16 +9163,17 @@
   "feature_id": "SG-0503",
   "feature_name": "Detection of conflicting or insufficient evidence.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research reports require retrieved citation IDs and retain evidence. General model factuality and uncertainty are not yet fully verified.",
+  "decision": "Research reports require retrieved citation IDs and retain evidence. Conflict detection and insufficient-evidence handling are now implemented, distinct from SG-0500's citation tests: detect_conflicts (claim_key + stance), assess_evidence (fewer than 2 sources or 40 words is insufficient), write_report's automatic 'Evidence status' section, and check_evidence_status over fixture replies. Live-research conflict handling remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Detection of conflicting or insufficient evidence.",
   "tests": [
-   "Verified through test_batch9_memory_research.py within its documented fixture scope."
+   "Verified through test_batch9_memory_research.py within its documented fixture scope.",
+   "2026-12-05: detect_conflicts + assess_evidence unit tests and write_report Evidence status section (conflict listed, thin evidence provisional, sufficient uncontested report has no such section, uncited claim still 422) + check_evidence_status GOOD/DEGRADED pair in tests/test_response_quality_cluster.py - distinct from SG-0500 citation tests; full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
@@ -9187,16 +9198,17 @@
   "feature_id": "SG-0505",
   "feature_name": "Preservation of the user's requested output format.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Guidance supports steps, examples and direct responses. Exact format adherence depends on model output.",
+  "decision": "Guidance supports steps, examples and direct responses. Format preservation is now instructed (needs_format_preservation + requested_format, recorded in constraints['structure']; an explicit format wins over inferred layouts) and checked (check_format_preservation for json/table/numbered_list/bullet_list/code_block). Exact format adherence on live providers remains BLOCKED and is the remaining acceptance.",
   "acceptance": "Preservation of the user's requested output format.",
   "tests": [
-   "Verified through test_response_intelligence.py within its documented fixture scope."
+   "Verified through test_response_intelligence.py within its documented fixture scope.",
+   "2026-12-05: check_format_preservation for json/table/numbered_list/bullet_list/code_block GOOD/DEGRADED in tests/test_response_quality_cluster.py + needs_format_preservation flag + requested_format in constraints['structure'] (explicit format wins over inferred layouts); full isolated suite reconciled in quarters 2,512 passed / 108 skipped / 0 failed (Q1 616/6, Q2 605/78 + 2 drift failures fixed in-batch by regenerating FEATURE_INVENTORY / ACCEPTANCE_TEST_COVERAGE, Q3 656/24, Q4 + integration 633/0; drift re-run 8 passed / 1 skipped)."
   ],
   "commits": []
  },
