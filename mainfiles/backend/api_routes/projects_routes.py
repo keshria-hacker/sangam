@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
+from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectPlanItem,
     ProjectSavedReply, UploadedFile,
@@ -83,6 +84,10 @@ class ImportedConversation(BaseModel):
     summary: str | None = Field(default=None, max_length=2000)
     archived_at: AwareDatetime | None = None
     messages: list[ImportedMessage] = Field(max_length=MAX_PROJECT_MESSAGES)
+    # Exports-owner-fields batch (SG-0094/SG-0147): optional ownership
+    # provenance carried by new exports. Old snapshots have none and
+    # import exactly as before (importer-owned).
+    provenance: ExportProvenance | None = None
 
 
 class ProjectSnapshot(BaseModel):
@@ -97,6 +102,10 @@ class ImportedProject(ProjectSnapshot):
 class PortableDocument(ProjectSourceSettingsIn):
     title: str = Field(max_length=200)
     content: str = Field(max_length=MAX_SOURCE_TEXT_BYTES)
+    # Exports-owner-fields batch (SG-0094/SG-0147): True when the
+    # exported source row had no owner. Old snapshots omit it and
+    # restore importer-owned, exactly as before.
+    legacy: bool = False
 
 
 class PortableNote(PortableDocument):
@@ -107,6 +116,8 @@ class PortableNote(PortableDocument):
 class PortableFile(ProjectSourceSettingsIn):
     filename: str = Field(min_length=1, max_length=255)
     content: str | None = Field(default=None, max_length=MAX_SOURCE_TEXT_BYTES)
+    # Exports-owner-fields batch (SG-0094/SG-0147): see PortableDocument.
+    legacy: bool = False
 
 
 class PortableWebpage(PortableFile):
@@ -192,13 +203,41 @@ async def _portable_plan(db: AsyncSession, project_id: str) -> list[dict]:
     return plan
 
 
-async def _restore_project_sources(db: AsyncSession, project: Project, snapshot: PortableProject) -> int:
+async def _restore_project_sources(db: AsyncSession, project: Project, snapshot: PortableProject) -> tuple[int, dict[str, int]]:
+    """Restore v2 sources; returns (links created, legacy sources dropped).
+
+    Exports-owner-fields batch (SG-0094/SG-0147): a legacy source is
+    never silently re-owned. A legacy ``UploadedFile`` excerpt restores
+    ownerless (``UploadedFile.owner_id`` is nullable), so it stays
+    visible/claimable instead of becoming the importer's. A legacy
+    Artifact / NotebookNote / NotebookSource is DROPPED and counted in
+    the import response + audit row — and that drop is the DECIDED
+    final behaviour (single-owner-legacy decision, 2026-12-04,
+    migration plan §5), not a placeholder: Sangam's own exporter
+    never produces a legacy document/note/webpage (the v2 export
+    queries return only the exporter's own rows and set
+    ``legacy = False`` for those kinds), so a ``legacy: true``
+    document/note/webpage in an import can only come from a
+    hand-edited or foreign snapshot; and restoring one ownerless
+    would create a row no account can ever reach, because
+    notebooks/artifacts have no legacy-allowance anywhere — every
+    gate is strict ``user_id == caller``. Making them restorable
+    would need nullable ``user_id`` on six tables, legacy-allowance
+    gates across three route modules, and new claim endpoints for
+    notebooks/artifacts (none exist); restoring them
+    importer-owned instead would silently steal them. Owned
+    sources restore importer-owned, exactly as before.
+    """
     links = []
+    dropped = {"documents": 0, "notes": 0, "files": 0, "webpages": 0}
 
     def preferences(source: ProjectSourceSettingsIn) -> dict:
         return {"source_priority": source.source_priority, "source_trusted": source.source_trusted}
 
     for source in snapshot.documents:
+        if source.legacy:
+            dropped["documents"] += 1
+            continue
         artifact = Artifact(id=f"art-{uuid4().hex[:12]}", user_id=project.user_id, type="doc", title=source.title)
         artifact.versions.append(ArtifactVersion(id=f"ver-{uuid4().hex[:12]}", version=1, content=source.content))
         db.add(artifact)
@@ -215,14 +254,18 @@ async def _restore_project_sources(db: AsyncSession, project: Project, snapshot:
             notebooks[source.notebook_id] = notebook
         return notebook
 
-    def store_excerpt(filename: str, content: str) -> UploadedFile:
+    def store_excerpt(filename: str, content: str, *, legacy: bool = False) -> UploadedFile:
         record = UploadedFile(id=uuid4().hex[:12], filename=filename, extension="txt",
+                              owner_id=None if legacy else project.user_id,
                               stored_path="", size_bytes=len(content.encode("utf-8")),
                               extracted_text=content)
         db.add(record)
         return record
 
     for source in snapshot.notes:
+        if source.legacy:
+            dropped["notes"] += 1
+            continue
         notebook = notebook_for(source)
         note = NotebookNote(id=f"nbn-{uuid4().hex[:12]}", notebook_id=notebook.id, user_id=project.user_id,
                             title=source.title, content=source.content)
@@ -231,10 +274,13 @@ async def _restore_project_sources(db: AsyncSession, project: Project, snapshot:
     for source in snapshot.files:
         if source.content is None:
             continue
-        record = store_excerpt(source.filename, source.content)
+        record = store_excerpt(source.filename, source.content, legacy=source.legacy)
         links.append(ProjectFile(project_id=project.id, file_id=record.id, **preferences(source)))
     for source in snapshot.webpages:
         if source.content is None:
+            continue
+        if source.legacy:
+            dropped["webpages"] += 1
             continue
         notebook = notebook_for(source)
         record = store_excerpt(source.filename, source.content)
@@ -246,7 +292,7 @@ async def _restore_project_sources(db: AsyncSession, project: Project, snapshot:
     db.add_all(notebook_items)
     await db.flush()
     db.add_all(links)
-    return len(links)
+    return len(links), dropped
 
 
 async def _owned_project(db: AsyncSession, project_id: str, user_id: str) -> Project:
@@ -493,10 +539,29 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
     db.add(project)
     await db.flush()
     now = datetime.now(UTC)
+    ownerless_conversations = 0
     for index, conversation in enumerate(snapshot.conversations):
         # Export lists the newest conversations first and messages oldest first.
         updated = now - timedelta(microseconds=index)
-        chat = Chat(project_id=project.id, owner_id=user.id, title=conversation.title, model=conversation.model,
+        # Exports-owner-fields batch (SG-0094/SG-0147): a conversation
+        # whose provenance says legacy, or whose provenance owner
+        # differs from the project owner (the importer), is imported
+        # OWNERLESS — an ownerless project chat stays visible to the
+        # project owner via visible_to, preserving access without
+        # stealing ownership. No provenance (old snapshot) imports
+        # importer-owned, exactly as before.
+        provenance = conversation.provenance
+        if provenance is None:
+            chat_owner = user.id
+        elif provenance_is_legacy(provenance):
+            chat_owner = None
+            ownerless_conversations += 1
+        elif provenance.owner_id is not None and provenance.owner_id != user.id:
+            chat_owner = None
+            ownerless_conversations += 1
+        else:
+            chat_owner = user.id
+        chat = Chat(project_id=project.id, owner_id=chat_owner, title=conversation.title, model=conversation.model,
                     instructions=conversation.instructions, use_saved_memory=conversation.use_saved_memory,
                     archive_retention_days=conversation.archive_retention_days,
                     created_at=updated, updated_at=updated)
@@ -509,12 +574,25 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
                 role=message.role, content=message.content,
                 created_at=updated - timedelta(microseconds=len(conversation.messages) - position),
             ))
-    result = {"project": _project_settings(project), "conversations": len(snapshot.conversations), "messages": message_count}
+    result = {"project": _project_settings(project), "conversations": len(snapshot.conversations),
+              "messages": message_count, "ownerless_conversations": ownerless_conversations}
+    dropped: dict[str, int] = {}
     if isinstance(snapshot, PortableProject):
-        result["sources"] = await _restore_project_sources(db, project, snapshot)
+        restored, dropped = await _restore_project_sources(db, project, snapshot)
+        result["sources"] = restored
+        result["dropped_sources"] = dropped
         if snapshot.plan:
             await _restore_plan(db, project.id, snapshot.plan)
             result["plan_items"] = len(snapshot.plan)
+    if ownerless_conversations or sum(dropped.values()):
+        from ..security_guardrails import audit_row
+
+        db.add(audit_row(
+            run_id=project.id, user_id=user.id, action="project.import",
+            summary=(f"Project {project.id} imported by {user.id}; "
+                     f"{ownerless_conversations} conversation(s) imported ownerless, "
+                     f"dropped legacy sources: {dropped}."),
+        ))
     await db.commit()
     return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
 
@@ -664,7 +742,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
     """Export a bounded project snapshot without provider credentials or local file paths."""
     project = await _owned_project(db, project_id, user.id)
     chat_fields = select(Chat.id, Chat.title, Chat.model, Chat.instructions, Chat.use_saved_memory,
-                         Chat.archive_retention_days)
+                         Chat.archive_retention_days, Chat.owner_id)
     if include_source_text:
         chat_fields = chat_fields.add_columns(func.substr(Chat.summary, 1, 2000).label("summary"), Chat.archived_at)
     chats = (await db.execute(chat_fields.where(
@@ -696,7 +774,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
     webpages = _project_webpages(project_id, user.id)
     if include_source_text:
         source_queries = {
-            "files": files.add_columns(UploadedFile.extracted_text.label("content")),
+            "files": files.add_columns(UploadedFile.extracted_text.label("content"), UploadedFile.owner_id),
             "documents": documents.add_columns(func.coalesce(current_artifact_text(), "").label("content")),
             "notes": notes.add_columns(NotebookNote.content),
             "webpages": webpages.add_columns(NotebookSource.notebook_id, UploadedFile.extracted_text.label("content")),
@@ -705,12 +783,35 @@ async def export_project(project_id: str, include_source_text: bool = False,
             kind: query.add_columns(_SOURCE_LINKS[kind][0].source_priority, _SOURCE_LINKS[kind][0].source_trusted)
             for kind, query in source_queries.items()
         })
+        # Exports-owner-fields batch (SG-0094/SG-0147): v2 sources carry
+        # a legacy flag. Files can be legacy (their query admits legacy
+        # rows via visible_to); documents/notes/webpages queries only
+        # return the exporter's own rows, so they are never legacy —
+        # recorded explicitly rather than left ambiguous. The raw
+        # owner id is not exported for sources, only the flag.
+        for row in sources.get("files", []):
+            row["legacy"] = row.pop("owner_id", None) is None
+        for kind in ("documents", "notes", "webpages"):
+            for row in sources.get(kind, []):
+                row["legacy"] = False
         sources["plan"] = await _portable_plan(db, project_id)
     else:
         sources = await _read_source_manifest(db, {
             "files": files, "documents": documents, "notes": notes, "webpages": webpages,
         })
-    conversations = [{**dict(chat), "messages": by_chat.get(chat.id, [])} for chat in chats]
+    conversations = []
+    for chat in chats:
+        # Exports-owner-fields batch (SG-0094/SG-0147): each exported
+        # conversation carries opaque ownership provenance (legacy flag
+        # + owner id only, never email/name). A chat directly owned by
+        # another account inside this project exports with that
+        # account's provenance; an ownerless project chat exports as
+        # project-owned by the exporter.
+        entry = {**dict(chat), "messages": by_chat.get(chat.id, [])}
+        entry.pop("owner_id", None)
+        entry["provenance"] = chat_provenance(
+            chat.owner_id, project.user_id if chat.owner_id is None else None)
+        conversations.append(entry)
     if include_source_text:
         for conversation in conversations:
             if archived_at := conversation["archived_at"]:

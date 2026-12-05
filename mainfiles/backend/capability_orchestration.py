@@ -22,7 +22,7 @@ class CapabilityDecision:
     """Result of capability decision process."""
 
     # High-level capability classification
-    capability_required: str = "none"  # "none", "tool", "research", "file", "artifact"
+    capability_required: str = "none"  # "none", "tool", "research", "file", "artifact", "code"
 
     # Tool requirement level
     tool_requirement: str = "none"  # "none", "possible", "required"
@@ -90,6 +90,71 @@ WEB_TRIGGERS = [
     "news", "latest", "current", "today", "recent", "up to date",
     "search", "find", "lookup", "who won", "what happened",
 ]
+
+# Code-generation / debugging requests (SG-0469/SG-0481): a generation or
+# repair verb plus a code-context term, or a fenced code block. Pure
+# explanation ("explain", "what is", ...) is excluded by the caller.
+CODE_GENERATION_VERBS = [
+    "write", "create", "build", "implement", "fix", "debug", "refactor",
+    "add", "update", "change", "generate", "convert", "optimize",
+]
+CODE_CONTEXT_TERMS = [
+    "code", "function", "class", "script", "python", "javascript",
+    "typescript", "java", "bug", "error", "debug", "test", "tests",
+    "api", "method", "endpoint", "login handler", "signup",
+]
+
+# Artifact-suitable requests (SG-0470/SG-0485): a creation verb plus a
+# deliverable noun — the reply should become a persisted document, page
+# or app instead of plain text. Checked before the code branch: "build a
+# web app" is an artifact (the deliverable is the app), "write a Python
+# function" is code (no deliverable noun).
+ARTIFACT_VERBS = ["create", "write", "draft", "build", "make", "generate", "prepare"]
+ARTIFACT_NOUNS = [
+    "document", "report", "page", "web page", "webpage", "website", "web app",
+    "app", "presentation", "slide deck", "slides", "plan", "proposal",
+    "letter", "resume", "essay", "article", "blog post", "memo", "guide",
+    "manual", "checklist", "spreadsheet", "dashboard",
+]
+
+# Modes the real Phase 6 classifier actually produces for ordinary
+# requests. The medium-confidence context branches used to gate on
+# instructional/coding/analysis (filesystem) and factual/instructional/
+# analysis (web) only, but analyze_request classifies most requests as
+# conversational or creative, so those branches almost never fired with
+# real guidance (December 5 P1 probe: "Show me the project structure",
+# "What's the latest Python version today?" and "Please try running the
+# following Python function in the sandbox" all fell through to the
+# conservative default). The signals themselves are specific enough to
+# carry the decision; the mode stays a confidence signal, not a gate.
+CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
+
+
+def _has_word(msg_lower: str, phrase: str) -> bool:
+    """Word-boundary match, so 'app' does not fire on 'happy' and 'api'
+    does not fire on 'rapid'."""
+    return re.search(rf"\b{re.escape(phrase)}\b", msg_lower) is not None
+
+
+def _is_artifact_request(msg_lower: str) -> bool:
+    """Explicit deliverable-creation language, e.g. 'write a report'."""
+    return any(
+        _has_word(msg_lower, verb) and _has_word(msg_lower, noun)
+        for verb in ARTIFACT_VERBS for noun in ARTIFACT_NOUNS
+    )
+
+
+def _is_code_generation_request(msg_lower: str, mode_str: str) -> bool:
+    """Code-generation / debugging request, not a pure explanation."""
+    if "```" in msg_lower:
+        return True
+    if mode_str == "coding":
+        # The classifier already decided this is code work; exclude pure
+        # explanations ("explain", "what is", ...) which stay in Chat.
+        return not any(term in msg_lower for term in CODING_NO_TOOL)
+    return any(_has_word(msg_lower, verb) for verb in CODE_GENERATION_VERBS) and any(
+        _has_word(msg_lower, term) for term in CODE_CONTEXT_TERMS
+    )
 
 
 def _mode_str(mode: Any) -> str:
@@ -240,6 +305,47 @@ def derive_interpretations(user_message: str, guidance: Any) -> list[str]:
     ]
 
 
+# --- Arithmetic detection (SG-0492) -------------------------------------------
+# A calculation may appear anywhere in the message ("Can you verify
+# 12 * 3 + 5 for me?"), not only at the start. Two gates keep it
+# conservative: with an explicit calc verb any single arithmetic
+# expression routes; without one, only a standalone multi-operator,
+# parenthesised, power or modulo expression routes ("The total is
+# 12 + 3" does not). A month name immediately before the expression
+# ("What is March 3/4?") marks it a date, not arithmetic.
+
+_CALC_VERB = re.compile(
+    r"\b(?:what (?:is|are)|calculate|compute|evaluate|verify|work out|how much is)\b"
+)
+_NUMBER = r"\d+(?:\.\d+)?"
+_ARITH_EXPR = re.compile(
+    rf"\(?\s*-?{_NUMBER}\s*(?:(?:\*\*|[%+*/-])\s*\(?\s*-?{_NUMBER}\s*\)?\s*)+"
+)
+_MONTHS = (
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept",
+    "oct", "nov", "dec",
+)
+
+
+def _contains_arithmetic(msg_lower: str) -> bool:
+    """True when the message asks for a bounded arithmetic verification."""
+    has_verb = bool(_CALC_VERB.search(msg_lower))
+    for match in _ARITH_EXPR.finditer(msg_lower):
+        # Date guard: "March 3/4" is a date, not a calculation.
+        before = msg_lower[max(0, match.start() - 12):match.start()]
+        if any(month in before for month in _MONTHS):
+            continue
+        text = match.group(0)
+        operators = re.findall(r"\*\*|[%+*/-]", text)
+        if has_verb:
+            return True
+        if len(operators) >= 2 or "(" in text or "**" in text or "%" in text:
+            return True
+    return False
+
+
 def capability_decide(
     user_message: str,
     enabled_tools: list[ToolDefinition],
@@ -298,10 +404,7 @@ def capability_decide(
     explicit_calculation = re.search(
         r"\b(?:use (?:the )?calculator|verify (?:the |this )?calculation)\b", msg_lower
     )
-    arithmetic_question = re.match(
-        r"^(?:what (?:is|are)|calculate|compute|evaluate|verify)\s+"
-        r"[-+(.\s]*\d+(?:\.\d+)?\s*[+*/-]\s*[-+(.\s]*\d", msg_lower
-    )
+    arithmetic_question = _contains_arithmetic(msg_lower)
     if calculator and (explicit_calculation or arithmetic_question):
         return CapabilityDecision(
             capability_required="tool",
@@ -378,11 +481,54 @@ def capability_decide(
         decision.phase6_tool_signals = True
         return decision
 
+    # ARTIFACT SELECTION (SG-0470/SG-0485): explicit deliverable-creation
+    # language selects the artifact workspace. The reply itself is
+    # unaffected — filtered_tools stays enabled — the decision is the
+    # escalation signal the Chat route surfaces as a one-tap chip.
+    if _is_artifact_request(msg_lower):
+        decision.capability_required = "artifact"
+        decision.tool_requirement = "possible"
+        decision.action_mode = "transform"
+        decision.confidence = "high"
+        decision.filtered_tools = enabled_tools.copy()
+        decision.reasoning = "Artifact-suitable request detected"
+        decision.phase6_tool_signals = False
+        return decision
+
+    # Code execution - contextual (not explicit). Checked before the code
+    # branch: "run this function in the sandbox" asks for execution, not
+    # for the Code Agent. The signal itself (run/execute + code/script/
+    # python/function) is specific enough to carry the decision in any
+    # mode — the real classifier rarely produces CODING for "run the
+    # following function" requests, so a mode gate made this branch dead.
+    if signals["code_execution_context"] and "execute_code" in tools_by_name:
+        decision.capability_required = "tool"
+        decision.tool_requirement = "possible"  # Contextual, not explicit
+        decision.action_mode = "execute"
+        decision.confidence = "medium"
+        decision.filtered_tools = [tools_by_name["execute_code"]]
+        decision.reasoning = "Code execution context + coding mode"
+        decision.phase6_tool_signals = True
+        return decision
+
+    # CODE ESCALATION (SG-0469/SG-0481): a code-generation/debugging
+    # request selects the dedicated Code path. Same contract as above:
+    # the in-chat reply keeps all tools; the decision surfaces the chip.
+    if _is_code_generation_request(msg_lower, mode_str):
+        decision.capability_required = "code"
+        decision.tool_requirement = "possible"
+        decision.action_mode = "execute"
+        decision.confidence = "high"
+        decision.filtered_tools = enabled_tools.copy()
+        decision.reasoning = "Code-generation request detected"
+        decision.phase6_tool_signals = False
+        return decision
+
     # MEDIUM CONFIDENCE: Strong context signals + Phase 6 intent
     # File system access
     if signals["filesystem_context"] and ("list_files" in tools_by_name or "read_file" in tools_by_name):
         # Only if Phase 6 suggests action/instructional mode
-        if mode_str in ("instructional", "coding", "analysis"):
+        if mode_str in CONTEXT_MODES:
             file_tools = []
             if "list_files" in tools_by_name:
                 file_tools.append(tools_by_name["list_files"])
@@ -400,7 +546,7 @@ def capability_decide(
 
     # Web search
     if signals["web_context"] and "web_search" in tools_by_name:
-        if mode_str in ("factual", "instructional", "analysis"):
+        if mode_str in CONTEXT_MODES:
             decision.capability_required = "research"
             decision.tool_requirement = "possible"
             decision.action_mode = "investigate"
@@ -410,27 +556,70 @@ def capability_decide(
             decision.phase6_tool_signals = True
             return decision
 
-    # Code execution - contextual (not explicit)
-    if signals["code_execution_context"] and "execute_code" in tools_by_name:
-        if mode_str == "coding":
-            decision.capability_required = "tool"
-            decision.tool_requirement = "possible"  # Contextual, not explicit
-            decision.action_mode = "execute"
-            decision.confidence = "medium"
-            decision.filtered_tools = [tools_by_name["execute_code"]]
-            decision.reasoning = "Code execution context + coding mode"
-            decision.phase6_tool_signals = True
-            return decision
-
     # LOW CONFIDENCE / DEFAULT: No specific tool signals
-    # For pure explanation/training, no tools needed
-    if signals["pure_explanation"]:
+    # For pure explanation/training, no tools needed — but only when the
+    # request carries no filesystem/web/code context at all. The old
+    # check fired on the bare substring "why" ("Investigate why my
+    # project is broken" is conversational, so it reached this branch
+    # and got ZERO tools with high confidence — the model could not even
+    # list files to investigate).
+    if signals["pure_explanation"] and not (
+        signals["filesystem_context"] or signals["web_context"] or signals["code_execution_context"]
+    ):
         decision.capability_required = "none"
         decision.tool_requirement = "none"
         decision.action_mode = "answer"
         decision.confidence = "high"
         decision.filtered_tools = []
         decision.reasoning = "Pure explanation detected - no tool needed"
+        decision.phase6_tool_signals = False
+        return decision
+
+    # PHASE 6 TIEBREAKER (SG-0463/0466/0467): Phase 6 computes
+    # capability_hint/tool_need for every request, but nothing consumed
+    # them — detect_capability_signals ignored its guidance_intent
+    # argument. When the local branches above are inconclusive, follow
+    # Phase 6 instead of the conservative default.
+    hint = getattr(intent, "capability_hint", None) or "none"
+    need = getattr(intent, "tool_need", None) or "none"
+    if hint == "file" and ("list_files" in tools_by_name or "read_file" in tools_by_name):
+        file_tools = [tools_by_name[name] for name in ("list_files", "read_file") if name in tools_by_name]
+        decision.capability_required = "file"
+        decision.tool_requirement = "required" if need == "likely" else "possible"
+        decision.action_mode = "investigate"
+        decision.confidence = "medium"
+        decision.filtered_tools = file_tools
+        decision.reasoning = "Phase 6 capability hint: file"
+        decision.phase6_tool_signals = True
+        return decision
+    if hint == "web" and "web_search" in tools_by_name:
+        decision.capability_required = "research"
+        decision.tool_requirement = "required" if need == "likely" else "possible"
+        decision.action_mode = "investigate"
+        decision.confidence = "medium"
+        decision.filtered_tools = [tools_by_name["web_search"]]
+        decision.reasoning = "Phase 6 capability hint: web"
+        decision.phase6_tool_signals = True
+        return decision
+    if hint == "tool" and need == "likely" and tools_by_name:
+        decision.capability_required = "tool"
+        decision.tool_requirement = "possible"
+        decision.action_mode = "execute"
+        decision.confidence = "medium"
+        decision.filtered_tools = enabled_tools.copy()
+        decision.reasoning = "Phase 6 capability hint: tool"
+        decision.phase6_tool_signals = True
+        return decision
+
+    # Creative writing with no tool signals needs no tools — offering the
+    # file/web/code tools for a poem was noise the model could act on.
+    if mode_str == "creative":
+        decision.capability_required = "none"
+        decision.tool_requirement = "none"
+        decision.action_mode = "answer"
+        decision.confidence = "high"
+        decision.filtered_tools = []
+        decision.reasoning = "Creative writing detected - no tool needed"
         decision.phase6_tool_signals = False
         return decision
 

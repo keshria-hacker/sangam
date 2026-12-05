@@ -23,6 +23,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..code_graph import ensure_fresh_graph
+from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
+    # this module registers CrawlJob/CrawlPage with Base.metadata, so
+    # init_db's create_all creates the crawl tables on every startup.
+    # The import used to live inside the two crawl endpoints only, so
+    # a fresh database never got the tables and the first crawl failed
+    # with "no such table" (stale-pointers split, SG-0094/SG-0147,
+    # 2026-12-04).
+    DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_PAGES,
+    CrawlJob,
+    CrawlPage,
+    browser_fetcher,
+    clear_crawl_cancel,
+    crawl_job_out,
+    crawl_page_out,
+    fetch_page_http,
+    is_crawl_cancelled,
+    request_crawl_cancel,
+    run_crawl,
+)
 from ..database import get_db
 from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
@@ -61,6 +81,7 @@ def rewrite_query(query: str) -> str:
 
 async def llm_grade_evidence(
     db: AsyncSession, query: str, results: list[dict],
+    user_id: str | None = None,
 ) -> float | None:
     """LLM grade behind a flag: asks the model for one number in
     [0, 1] rating the evidence for the query. Returns None when no
@@ -80,6 +101,7 @@ async def llm_grade_evidence(
               "content": (f"Rate how well these excerpts answer the query "
                           f"'{query}' with a single number from 0 to 1 "
                           f"and nothing else.\n\n{excerpts}")}],
+            user_id=user_id,
             max_tokens=50,
         )
     except Exception:  # noqa: BLE001 — grade failure keeps deterministic grade
@@ -194,14 +216,20 @@ async def retrieve_knowledge(
     the response, and every citation carries its grade.
     """
     from ..rag import retrieve_hybrid_chunks
+    from ..rag_visibility import rag_visible_file_ids
 
     ids = [f.strip() for f in file_ids.split(",") if f.strip()]
-    visible_files = select(UserFile.id).where(UserFile.visible_to(user.id))
-    ids = list(await db.scalars(visible_files.where(UserFile.id.in_(ids)) if ids else visible_files.limit(200)))
+    # RAG-only visibility (SG-0094/SG-0147): legacy files retrievable
+    # only when owned by the caller or linked to them via a project
+    # or a visible chat — never the bare visible_to sweep. The
+    # filter runs before the limit so legacy rows cannot crowd
+    # owned ones out of the global sweep.
+    ids = list(await rag_visible_file_ids(
+        db, user.id, ids or None, limit=None if ids else 200))
     results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
     grade, top_score = grade_results(results, threshold=grade_threshold)
     if llm_grade and results:
-        llm_score = await llm_grade_evidence(db, q, results)
+        llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
         if llm_score is not None:
             top_score = llm_score
             grade = "strong" if llm_score >= grade_threshold else "weak"
@@ -319,6 +347,7 @@ async def ingest_url(
     filename = slug_from_url(url)
     record = UserFile(
         filename=filename,
+        owner_id=user.id,
         stored_path="",
         extension="txt",
         size_bytes=len(text.encode("utf-8")),
@@ -368,17 +397,6 @@ async def start_crawl(
     import uuid as _uuid
 
     from ..contracts import RunState, run_store
-    from ..crawl_job import (
-        DEFAULT_MAX_DEPTH,
-        DEFAULT_MAX_PAGES,
-        CrawlJob,
-        CrawlPage,
-        browser_fetcher,
-        crawl_job_out,
-        crawl_page_out,
-        fetch_page_http,
-        run_crawl,
-    )
     from ..ingest_url import IngestUrlError, slug_from_url, validate_url
     from ..rag import index_document
 
@@ -430,7 +448,8 @@ async def start_crawl(
         summary = await run_crawl(
             seed_url, max_depth=max_depth, max_pages=max_pages,
             keywords=keywords, include_external=include_external,
-            fetcher=fetcher, validate_discovered=not allow_local)
+            fetcher=fetcher, validate_discovered=not allow_local,
+            should_stop=lambda: is_crawl_cancelled(job.id))
     except Exception as exc:  # noqa: BLE001 — crawl failure mirrors failed
         job.status = "failed"
         job.error = str(exc)[:500]
@@ -440,12 +459,15 @@ async def start_crawl(
         except Exception:  # noqa: BLE001
             pass
         raise HTTPException(status_code=502, detail=f"Crawl failed: {exc}") from exc
+    finally:
+        clear_crawl_cancel(job.id)
 
+    cancelled = bool(summary.get("cancelled"))
     response_pages = []
     for page in summary["pages"]:
         text = page.get("text", "")
         record = UserFile(
-            filename=slug_from_url(page["url"]), stored_path="",
+            filename=slug_from_url(page["url"]), owner_id=user.id, stored_path="",
             extension="txt", size_bytes=len(text.encode("utf-8")),
             extracted_text=text)
         db.add(record)
@@ -460,15 +482,18 @@ async def start_crawl(
                          file_id=record.id, title=page.get("title", "")))
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
-    job.status = "done"
+    # A cancelled crawl keeps the pages it already fetched (D-R4).
+    job.status = "cancelled" if cancelled else "done"
     job.pages_indexed = len(summary["pages"])
     await db.commit()
     try:
-        run_store.transition(run_record.run_id, RunState.SUCCEEDED)
+        run_store.transition(
+            run_record.run_id, RunState.CANCELLED if cancelled else RunState.SUCCEEDED)
     except Exception:  # noqa: BLE001
         pass
     return {"job": crawl_job_out(job), "pages": response_pages,
-            "indexed": len(summary["pages"]), "errors": summary["errors"]}
+            "indexed": len(summary["pages"]), "errors": summary["errors"],
+            "cancelled": cancelled}
 
 
 @router.get("/knowledge/crawls/{job_id}")
@@ -479,8 +504,6 @@ async def get_crawl(
     """A crawl job plus its pages with parent_url provenance."""
     from sqlalchemy import select as _select
 
-    from ..crawl_job import CrawlJob, CrawlPage, crawl_job_out, crawl_page_out
-
     job = await db.get(CrawlJob, job_id)
     if job is None or job.user_id != user.id:
         raise HTTPException(status_code=404, detail="Crawl job not found")
@@ -490,6 +513,29 @@ async def get_crawl(
     )).scalars().all()
     return {"job": crawl_job_out(job),
             "pages": [crawl_page_out(p) for p in pages]}
+
+
+@router.post("/knowledge/crawls/{job_id}/cancel")
+async def cancel_crawl(
+    job_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Request a cooperative stop of a running crawl (SG-0429).
+
+    The crawl stops before its next page fetch, keeps the pages it
+    already fetched, and becomes ``cancelled`` (D-R4). Another
+    account gets 404; a finished job gets 409. The flag is consumed
+    by the in-flight ``/knowledge/crawl`` request, which writes the
+    terminal state; poll the job for it.
+    """
+    job = await db.get(CrawlJob, job_id)
+    if job is None or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Crawl job not found")
+    if job.status != "running":
+        raise HTTPException(
+            status_code=409, detail=f"Crawl job is {job.status}, cannot cancel")
+    request_crawl_cancel(job.id)
+    return {"job": crawl_job_out(job), "cancel_requested": True}
 
 
 @router.get("/knowledge/search")

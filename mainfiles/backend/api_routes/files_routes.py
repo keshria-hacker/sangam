@@ -11,7 +11,7 @@ from pathlib import Path
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import String, case, cast, delete, func, select, update
+from sqlalchemy import String, case, cast, delete, func, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -19,7 +19,7 @@ from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
 from ..document import extract_text, truncate_preview
-from ..models import Project, ProjectFile, UploadedFile
+from ..models import Message, Project, ProjectFile, UploadedFile
 from ..rag import delete_document_chunks, index_document
 from ..schemas import FileUploadOut
 from .common import _get_magic, router
@@ -172,6 +172,7 @@ async def delete_owned_upload(
 ) -> Response:
     """Remove an owned upload and its search chunks. Incomplete cleanup can be retried."""
     from .notebooks_routes import NotebookSource
+    from ..crawl_job import CrawlPage
 
     ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)
     record = (await db.execute(update(UploadedFile).where(*ownership).values(deletion_pending=True)
@@ -187,10 +188,13 @@ async def delete_owned_upload(
                 "code": "file_cleanup_pending", "message": "Search data is unavailable. Retry deleting this file.",
             })
         try:
-            path = await run_in_threadpool(_original_path, record, allow_missing=True)
-            if path is None:
-                raise OSError("The saved location is outside the upload store or inaccessible")
-            await run_in_threadpool(path.unlink, missing_ok=True)
+            # URL/crawl-ingested rows have no original bytes
+            # (stored_path=""); there is nothing to unlink for them.
+            if record.stored_path:
+                path = await run_in_threadpool(_original_path, record, allow_missing=True)
+                if path is None:
+                    raise OSError("The saved location is outside the upload store or inaccessible")
+                await run_in_threadpool(path.unlink, missing_ok=True)
         except OSError as error:
             logger.warning("Could not remove original upload %s (%s)", file_id, type(error).__name__)
             raise HTTPException(status_code=503, detail={
@@ -199,9 +203,121 @@ async def delete_owned_upload(
         await db.execute(delete(NotebookSource).where(
             NotebookSource.user_id == user.id, NotebookSource.kind == "file", NotebookSource.ref == file_id,
         ))
+        # URL-ingested rows are joined to their notebook source via
+        # NotebookSource.file_id (ref holds the URL string, not the
+        # file id), so the kind="file" detach above never matches
+        # them. Delete the owner's URL sources backed by this file
+        # instead of leaving a dangling reference: the source's
+        # whole retrievable content was the ingested document, so
+        # clearing file_id would leave an "ingested" row with no
+        # text and a misleading retrieve note. The delete is scoped
+        # to the deleter's own sources (dedup is per-user, so
+        # another account's same-URL source has a different
+        # file_id); a source in another notebook of the same user
+        # reusing this file_id is detached too. ProjectWebpage
+        # links on the deleted sources cascade away (FK ondelete
+        # CASCADE, PRAGMA foreign_keys=ON). This runs only after
+        # chunk/unlink cleanup succeeded, so a 503 retry leaves
+        # the sources in place.
+        await db.execute(delete(NotebookSource).where(
+            NotebookSource.user_id == user.id, NotebookSource.kind == "url", NotebookSource.file_id == file_id,
+        ))
+        # Dangling-links batch (SG-0094/SG-0147): strip this file's id
+        # from every message's comma-separated file_ids, all accounts,
+        # in the same commit as the file-row delete. The id is a pointer
+        # to the deleter's file, not the other account's content — the
+        # message text is untouched, only a dead pointer is removed;
+        # leaving it gives the other account a broken attachment button
+        # that 404s (the recorded degradation, not a feature); and it is
+        # consistent with ProjectFile, whose FK cascade already deletes
+        # other accounts' links on file delete. The HTTP deleter-only
+        # precedent for NotebookSource cleanup does NOT apply here
+        # because that precedent protects the other account's own
+        # content (NotebookSource summary_text/context_mode), while a
+        # file_ids entry contains no content of its own. Format: split
+        # on ",", drop exact matches of the 12-hex id (and drop empty
+        # fragments so a legacy "" or "a,,b" cannot leave "" ids
+        # behind), write back ",".join(kept) or None — preserving the
+        # NULL-empty invariant. Rows are matched with the
+        # delimiter-based instr(',' || file_ids || ',', ',' || :fid ||
+        # ',') > 0 predicate (the rag_visibility.py precedent), never
+        # bare LIKE. This runs only after chunk/unlink cleanup
+        # succeeded, so a 503 retry leaves links in place.
+        # ProjectFile needs no explicit delete here: its (project_id,
+        # file_id) FKs are both ON DELETE CASCADE (models.py), so the
+        # file-row delete below removes every account's link rows for
+        # this file (the app engine sets PRAGMA foreign_keys=ON per
+        # connection, database.py). The quarantine CLI relies on the
+        # same cascade (legacy_quarantine.py).
+        rows = (await db.execute(select(Message.id, Message.file_ids).where(
+            Message.file_ids.is_not(None),
+            func.instr(literal(",") + Message.file_ids + literal(","),
+                       literal(",") + file_id + literal(",")) > 0,
+        ))).all()
+        for message_id, file_ids in rows:
+            kept = [part for part in (file_ids or "").split(",")
+                    if part and part != file_id]
+            await db.execute(update(Message).where(Message.id == message_id).values(
+                file_ids=",".join(kept) or None))
+        # Stale-pointers batch (SG-0094/SG-0147): clear this file's id
+        # from CrawlPage.file_id, in the same commit as the file-row
+        # delete below. A crawl page's file_id is a live pointer to
+        # the indexed document, not content of its own — the page row
+        # keeps its url/title/depth/job history; leaving the id serves
+        # a dead pointer to any API consumer, the same defect class
+        # as Message.file_ids above. CLEAR to "" (the table's existing
+        # sentinel for "no indexed document": run_crawl stores
+        # file_id or "" and the column defaults to ""), do not delete
+        # the page row. Match on file_id only, no user predicate: a
+        # file_id is written only at crawl creation to a
+        # freshly-created file owned by the crawler, so rows matching
+        # this id can only belong to the creating job — the deleter's
+        # own job here. Guarded by a table-existence check: the crawl
+        # tables are created only when crawl_job is imported (top-level
+        # in knowledge_routes.py since this batch), so a database built
+        # before that — or a test DB built without the api import chain
+        # — may not have the table, and an unguarded UPDATE would fail
+        # the delete. This runs only after chunk/unlink cleanup
+        # succeeded, so a 503 retry leaves the pointers in place.
+        _crawl_table = (await db.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='crawl_pages'"))).first()
+        if _crawl_table is not None:
+            await db.execute(update(CrawlPage).where(
+                CrawlPage.file_id == file_id).values(file_id=""))
         await db.execute(delete(UploadedFile).where(*ownership, UploadedFile.deletion_pending.is_(True)))
         await db.commit()
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/files/{file_id}/claim")
+async def claim_file(
+    file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Claim a legacy (ownerless) upload for the signed-in account.
+
+    Mirrors ``POST /designs/{project_id}/claim``: claiming a row
+    that already belongs to another account returns 403 and never
+    changes its owner; claiming your own row, or a legacy row,
+    returns its owner and whether it was legacy before this call.
+    A row that does not exist returns 404. Only the claiming
+    account's future access changes — after the claim the row is
+    visible, previewable, downloadable (when original bytes exist)
+    and deletable only by the claimer, via the existing
+    ``visible_to`` / owner checks; no historic row is rewritten and
+    nothing is claimed implicitly by merely reading a preview or
+    download. The claim is recorded in the audit log
+    (``file.claim``) as well as on the row itself.
+    """
+    from ..file_ownership import claim_uploaded_file
+
+    record = await db.get(UploadedFile, file_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    claimed = await claim_uploaded_file(db, file_id, user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Uploaded file belongs to another account")
+    return claimed
 
 
 @router.post("/files", response_model=FileUploadOut)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -35,7 +36,12 @@ MODES = ("automation", "security-test")
 # is NEVER forwarded to the driver — the route handles downloads
 # server-side via security_guardrails.fetch_download. run_browser_actions
 # raises if one ever reaches it (defence in depth).
-ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download")
+# SG-0650/SG-0657: "submit" submits a form / completes a purchase /
+# sends a message ({selector, purpose}); it is a consequential action
+# that needs a matching review (see D-BR-1/D-BR-2) and the driver
+# executes it as a click on the selector plus the scope re-check.
+ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download", "submit")
+SUBMIT_PURPOSES = ("form", "purchase", "message")
 
 DRIVER_TIMEOUT_SECONDS = 120.0
 
@@ -136,6 +142,212 @@ def list_browser_live() -> dict[str, dict[str, str]]:
     with _BROWSER_LIVE_LOCK:
         return {run_id: dict(entry) for run_id, entry in _BROWSER_LIVE.items()}
 
+
+# ------------------------------------------------- SG-0650 / SG-0657 review
+# Review-then-confirm for consequential actions (D-BR-1/D-BR-2). The
+# review endpoint stores only the plan hash + review id + expiry —
+# never a filled value — keyed by run id under the same lock as the
+# live/cancel registries. Same durability limit: in-process only, does
+# not survive a restart (a restart just means re-reviewing).
+_BROWSER_REVIEWS: dict[str, dict[str, str]] = {}
+REVIEW_TTL_SECONDS = 900  # 15 minutes; a stale review is not confirmable
+REVIEW_ID_PREFIX = "brv-"
+
+# SG-0657: selector patterns that make a bare `click` consequential
+# (D-BR-1). Substring match on the selector, case-insensitive. A
+# consequential control whose selector matches none of these (e.g.
+# `#btn-7` for a buy button) is NOT gated — the recorded boundary; its
+# selector is still in the `browser.<mode>` audit row. `send` is
+# deliberately broad (fail-closed: a "Send" that only opens a dialog
+# costs one review round-trip, not a bypass).
+_CONSEQUENTIAL_CLICK_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("type=submit", "form"), ("submit", "form"),
+    ("checkout", "purchase"), ("place-order", "purchase"),
+    ("place_order", "purchase"), ("buy-now", "purchase"),
+    ("buy_now", "purchase"), ("purchase", "purchase"),
+    ("pay-now", "purchase"), ("pay_now", "purchase"),
+    ("send-message", "message"), ("send_message", "message"),
+    ("sendmessage", "message"), ("send", "message"),
+)
+_PASSWORD_SELECTOR_TOKENS = ("password", "pass", "pwd")
+
+
+def consequential_action(action: dict) -> dict | None:
+    """D-BR-1: the consequential reading of one action, or None.
+
+    `submit` actions are always consequential (purpose from the
+    action, default "form"); a `click` is consequential only when its
+    selector matches a pinned pattern (purpose inferred from it).
+    Returns {"action", "selector", "purpose"} or None.
+    """
+    if not isinstance(action, dict):
+        return None
+    kind = action.get("action")
+    if kind == "submit":
+        purpose = action.get("purpose") or "form"
+        return {"action": "submit", "selector": action.get("selector"),
+                "purpose": purpose if purpose in SUBMIT_PURPOSES else "form"}
+    if kind == "click":
+        selector = str(action.get("selector") or "")
+        lowered = selector.lower()
+        for pattern, purpose in _CONSEQUENTIAL_CLICK_PATTERNS:
+            if pattern in lowered:
+                return {"action": "click", "selector": selector,
+                        "purpose": purpose}
+    return None
+
+
+def plan_hash_for_actions(actions: list[dict]) -> str:
+    """D-BR-2: hash of the submission plan — every `type` action
+    (selector + value) and every consequential action (kind + selector
+    + purpose), in list order. Navigate / ordinary-click / screenshot /
+    extract actions do not affect what gets submitted and are excluded
+    (adding a screenshot does not invalidate a review)."""
+    import hashlib
+
+    entries: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        if action.get("action") == "type":
+            entries.append({"action": "type",
+                            "selector": action.get("selector"),
+                            "text": action.get("text")})
+        else:
+            hit = consequential_action(action)
+            if hit is not None:
+                entries.append(hit)
+    canonical = json.dumps(entries, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_fill_plan(actions: list[dict]) -> dict:
+    """D-BR-2: the user-facing fill plan for a review — what the user
+    sees before anything is submitted. `type` values are shown except
+    for password-like selectors (contains password/pass/pwd), whose
+    value is redacted to None; consequential actions are listed with
+    their purpose. No execution happens here."""
+    import hashlib
+
+    fills: list[dict] = []
+    consequential: list[dict] = []
+    navigates: list[str] = []
+    clicks: list[str] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        kind = action.get("action")
+        if kind == "type":
+            selector = str(action.get("selector") or "")
+            lowered = selector.lower()
+            redacted = any(tok in lowered for tok in _PASSWORD_SELECTOR_TOKENS)
+            fills.append({"selector": selector,
+                          "value": None if redacted else action.get("text"),
+                          "redacted": redacted})
+        elif kind == "navigate" and action.get("url"):
+            navigates.append(str(action.get("url")))
+        elif kind == "click":
+            hit = consequential_action(action)
+            if hit is not None:
+                consequential.append(hit)
+            else:
+                clicks.append(str(action.get("selector") or ""))
+        elif kind == "submit":
+            consequential.append(consequential_action(action))
+    plan_hash = plan_hash_for_actions(actions)
+    review_id = REVIEW_ID_PREFIX + hashlib.sha256(
+        (plan_hash + datetime.now(UTC).isoformat()).encode("utf-8")
+    ).hexdigest()[:12]
+    return {"review_id": review_id, "plan_hash": plan_hash,
+            "fills": fills, "consequential": consequential,
+            "navigates": navigates, "clicks": clicks}
+
+
+def store_browser_review(run_id: str, review_id: str, plan_hash: str) -> None:
+    """Store a review for a run (hash only, never filled values)."""
+    expires = (datetime.now(UTC).timestamp() + REVIEW_TTL_SECONDS)
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_REVIEWS[run_id] = {
+            "review_id": review_id, "plan_hash": plan_hash,
+            "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
+        }
+
+
+def get_browser_review(run_id: str) -> dict[str, str] | None:
+    """Copy of a run's stored review, or None when absent/expired
+    (an expired entry is deleted on read)."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_REVIEWS.get(run_id)
+        if entry is None:
+            return None
+        try:
+            expires = datetime.fromisoformat(entry["expires_at"])
+        except (KeyError, ValueError):
+            _BROWSER_REVIEWS.pop(run_id, None)
+            return None
+        if datetime.now(UTC) >= expires:
+            _BROWSER_REVIEWS.pop(run_id, None)
+            return None
+        return dict(entry)
+
+
+def clear_browser_review(run_id: str) -> None:
+    """Clear a run's stored review. No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_REVIEWS.pop(run_id, None)
+
+
+# ------------------------------------------------- SG-0654 driver progress
+# D-BR-4: the driver writes browser.progress.json into the run profile
+# after each action (never typed/extracted text or field values). The
+# live endpoint reads it through this helper, which whitelists the
+# fields it copies — a file carrying anything else (e.g. a `text` key)
+# never has it echoed into a response.
+
+PROGRESS_FILENAME = "browser.progress.json"
+_PROGRESS_FIELDS: dict[str, type] = {
+    "action_index": int, "action": str, "selector": str, "url": str,
+    "completed": int, "total": int, "updated_at": str,
+}
+
+
+def browser_progress_path(profile_dir: str | Path) -> Path:
+    """On-disk progress file for a run's profile dir (SG-0654)."""
+    return Path(profile_dir) / PROGRESS_FILENAME
+
+
+def clear_browser_progress(profile_dir: str | Path) -> None:
+    """Remove a run's stale progress file, if present (SG-0654). No-op
+    when absent; never raises — a stale file must never block a run."""
+    try:
+        browser_progress_path(profile_dir).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def read_browser_progress(profile_dir: str | Path) -> dict | None:
+    """Whitelisted copy of a run's driver progress file, or None when
+    absent, unparsable, or not an object. Never raises."""
+    try:
+        raw = browser_progress_path(profile_dir).read_text(encoding="utf-8")
+        parsed = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    out: dict = {}
+    for key, kind in _PROGRESS_FIELDS.items():
+        value = parsed.get(key)
+        if value is None:
+            continue
+        if kind is int:
+            if isinstance(value, bool) or not isinstance(value, int):
+                continue
+        elif not isinstance(value, str):
+            continue
+        out[key] = value
+    return out or None
+
 # SG-0656: access-barrier detection is detection-only. It never bypasses
 # a barrier, never retries past one, and never echoes typed text,
 # password-field values, or full page text — evidence is a matched
@@ -188,17 +400,43 @@ def validate_actions(actions: object, patterns: list[str] | None = None) -> list
             raise BrowserActionError(f"action {i}: unknown action {kind!r}")
         if kind in ("navigate", "download") and not action.get("url"):
             raise BrowserActionError(f"action {i}: {kind} needs url")
-        if kind in ("click", "type") and not action.get("selector"):
+        if kind in ("click", "type", "submit") and not action.get("selector"):
             raise BrowserActionError(f"action {i}: {kind} needs selector")
         if kind == "type" and "text" not in action:
             raise BrowserActionError(f"action {i}: type needs text")
+        if kind == "submit":
+            # SG-0650/SG-0657: purpose names what the submission does
+            # (form / purchase / message); an unknown purpose is a
+            # validation error, never silently treated as a plain form.
+            purpose = action.get("purpose", "form")
+            if purpose not in SUBMIT_PURPOSES:
+                raise BrowserActionError(
+                    f"action {i}: submit purpose must be one of "
+                    f"{sorted(SUBMIT_PURPOSES)}, got {purpose!r}")
+        if kind == "extract" and "fields" in action:
+            # SG-0651: structured extraction schema — 1..20 named
+            # selectors. Validated here so a bad schema fails before
+            # anything runs; the driver enforces the same shape.
+            fields = action.get("fields")
+            if not isinstance(fields, dict) or not fields or len(fields) > 20:
+                raise BrowserActionError(
+                    f"action {i}: extract fields must be a dict of 1..20 entries")
+            for name, selector in fields.items():
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", str(name)):
+                    raise BrowserActionError(
+                        f"action {i}: extract field name {name!r} is invalid")
+                if (not isinstance(selector, str) or not selector.strip()
+                        or len(selector) > 512):
+                    raise BrowserActionError(
+                        f"action {i}: extract field {name!r} needs a selector")
         if patterns is not None and kind in ("navigate", "download"):
             try:
                 validate_download_url(str(action.get("url") or ""), patterns)
             except ValueError as exc:
                 raise BrowserActionError(f"action {i}: {exc}") from exc
         clean.append({k: v for k, v in action.items()
-                      if k in ("action", "url", "selector", "text", "name")})
+                      if k in ("action", "url", "selector", "text", "name",
+                               "fields", "purpose")})
     return clean
 
 
@@ -213,6 +451,69 @@ class BrowserResult:
     # current action). Partial results / screenshots are still in
     # results / screenshot_paths; the run itself is not "cancelled".
     cancelled: bool = False
+    # SG-0659: True when any result URL left the approved scope mid-run
+    # (redirect / onward navigation the pre-run check could not see).
+    # The offending URLs are listed; the driver stops the run at the
+    # first out-of-scope navigation, so this is detection + audit on
+    # top of the driver's prevention.
+    out_of_scope: bool = False
+    out_of_scope_urls: list[str] = field(default_factory=list)
+
+
+# ------------------------------------------------------------ SG-0653 profile cleanup
+
+#: Profile entries that survive cleanup: the user's artefacts. Everything
+#: else in the run profile is browser state (cookies, storage, caches,
+#: service workers) and is removed at run end (decision D-S8).
+_PROFILE_KEEP_DIRS = ("screenshots", "downloads")
+
+
+def cleanup_browser_profile(profile_dir: str | Path,
+                            keep: tuple[str, ...] = _PROFILE_KEEP_DIRS) -> dict:
+    """Remove browser state from a run's profile dir, keeping artefacts.
+
+    Returns ``{removed, kept, kept_paths}``. A missing dir is a no-op
+    (``removed: 0``). Failures on individual entries are collected and
+    reported, never raised — cleanup must never break the run response.
+    """
+    profile = Path(profile_dir)
+    removed, kept, errors = [], [], []
+    if not profile.is_dir():
+        return {"removed": [], "kept": [], "errors": []}
+    for entry in sorted(profile.iterdir()):
+        if entry.name in keep and entry.is_dir():
+            kept.append(entry.name)
+            continue
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed.append(entry.name)
+        except OSError as exc:
+            errors.append(f"{entry.name}: {exc}")
+    return {"removed": removed, "kept": kept, "errors": errors}
+
+
+def check_result_urls_in_scope(results: list[dict],
+                               patterns: list[str] | None) -> list[str]:
+    """SG-0659 (Python side): every result URL re-validated vs the allowlist.
+
+    Returns the out-of-scope URLs (empty when in scope or when no
+    patterns were given). Mirrors the driver's own check; the driver
+    prevents, this detects + audits.
+    """
+    if not patterns:
+        return []
+    from .security_guardrails import check_scope
+    bad: list[str] = []
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        url = result.get("url")
+        if isinstance(url, str) and url and not check_scope(url, patterns):
+            bad.append(url)
+    return bad
 
 
 def _evidence(text: str) -> str:
@@ -291,6 +592,15 @@ def detect_access_barrier(results: list[dict]) -> dict | None:
                 return {"kind": "access_denied",
                         "signal": "HTTP 401/403 in driver error",
                         "evidence": _evidence(error)}
+        # 2b. SG-0656 (D-BR-8): the driver records the navigate HTTP
+        # status directly (no error-string parsing needed). A 401/403
+        # status is access-denied whatever the page says.
+        status = result.get("status")
+        if isinstance(status, int) and not isinstance(status, bool) \
+                and status in (401, 403):
+            return {"kind": "access_denied",
+                    "signal": f"HTTP {status} response status",
+                    "evidence": f"HTTP {status}"}
         title = result.get("title")
         if isinstance(title, str) and title:
             lowered_title = title.lower()
@@ -365,19 +675,46 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     # action iteration and breaks (keeping partial results +
     # screenshots) when it appears. The in-process flag is the route's
     # view; the file is the driver's view.
+    # SG-0659: the driver receives the allowlist so it can re-check the
+    # live URL after every navigate/click (continuous scope enforcement —
+    # the pre-run check alone cannot see redirects or onward navigation).
     payload = {"actions": clean, "profileDir": str(profile),
-               "cancelFile": str(cancel_marker_path(profile))}
+               "cancelFile": str(cancel_marker_path(profile)),
+               "allowedPatterns": list(patterns or [])}
     runner = driver_runner or _default_runner
     parsed = runner(payload, driver or default_driver_path(), timeout)
     results = parsed.get("results", [])
     screenshots = [r["screenshot"] for r in results
                    if isinstance(r, dict) and r.get("screenshot")]
+    # SG-0651: defence in depth on the driver's per-field cap — a
+    # fake / older driver that returns over-long field values still
+    # yields capped records here. Non-string values pass through
+    # untouched (only the driver produces strings).
+    for result in results:
+        if isinstance(result, dict) and isinstance(result.get("fields"), dict):
+            result["fields"] = {
+                name: (value[:2000] if isinstance(value, str) else value)
+                for name, value in result["fields"].items()}
+    # SG-0659 (Python side): re-validate every result URL against the
+    # same allowlist — detection + audit on top of driver prevention.
+    # A fake/older driver that ignores allowedPatterns still yields a
+    # flagged result here.
+    bad_urls = check_result_urls_in_scope(results, patterns)
+    out_of_scope = bool(bad_urls) or bool(parsed.get("out_of_scope"))
     # SG-0655: cancelled when the driver says so (its own marker
     # result or a "cancelled" flag), or when the on-disk marker
     # appeared while it ran — a fake / older driver that ignores the
     # file still yields a cancelled result here.
     cancelled = bool(parsed.get("cancelled")) or cancel_marker_exists(profile) or any(
         isinstance(r, dict) and r.get("cancelled") for r in results)
+    # SG-0659: merge the driver's own out-of-scope flag with the
+    # Python re-validation (either side may have seen it first).
+    if parsed.get("out_of_scope_urls"):
+        for url in parsed["out_of_scope_urls"]:
+            if isinstance(url, str) and url not in bad_urls:
+                bad_urls.append(url)
     return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots,
                          barrier=detect_access_barrier(results),
-                         cancelled=cancelled)
+                         cancelled=cancelled,
+                         out_of_scope=out_of_scope or bool(bad_urls),
+                         out_of_scope_urls=bad_urls)

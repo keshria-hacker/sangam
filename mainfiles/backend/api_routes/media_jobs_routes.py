@@ -34,6 +34,47 @@ JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook"}
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
 # must call this kind "voice a script", never "dubbing".
 
+#: In-process cancel flags for running media jobs (SG-0429). Starlette
+#: background tasks run in-process, so a plain set is enough: the
+#: cancel endpoint adds the id when the job is running, and the
+#: executor checks it between units of work (pipeline stages,
+#: audiobook spans) and before writing the terminal state. The flag
+#: is cleared when the executor observes it; a flag that arrives in
+#: the microsecond window after the executor's last check lingers,
+#: but the job is terminal by then and can never re-run (approve
+#: requires ``awaiting_approval``), so a stale entry is harmless.
+_CANCELLED_MEDIA_JOBS: set[str] = set()
+
+
+def request_media_job_cancel(job_id: str) -> None:
+    """Flag a running media job for cooperative stop (SG-0429)."""
+    _CANCELLED_MEDIA_JOBS.add(job_id)
+
+
+def is_media_job_cancelled(job_id: str) -> bool:
+    return job_id in _CANCELLED_MEDIA_JOBS
+
+
+def _clear_media_job_cancel(job_id: str) -> None:
+    _CANCELLED_MEDIA_JOBS.discard(job_id)
+
+
+async def _finish_cancelled(db: AsyncSession, job: MediaJob, record, result: dict) -> None:
+    """Write the cancelled terminal state (SG-0429, D-R4): stop after
+    the current unit of work, keep completed work in ``result``, mirror
+    ``CANCELLED`` onto the RunStore."""
+    job.result_json = json.dumps(result)
+    job.status = "cancelled"
+    job.error = None
+    job.updated_at = datetime.now(UTC)
+    await db.commit()
+    _clear_media_job_cancel(job.id)
+    if record:
+        try:
+            record.transition(RunState.CANCELLED)
+        except Exception:  # noqa: BLE001 — mirror is best-effort
+            pass
+
 
 class MediaJobIn(BaseModel):
     kind: str
@@ -56,7 +97,11 @@ def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
     from .media_routes import _stored_media_file, load_media_attachment
     from ..voice import transcribe
 
-    attachment = load_media_attachment(media_id, user_id=user_id)
+    # Legacy-allowance (Phase 5): the audio belongs to this caller's
+    # own media job, so an ownerless sidecar stays transcribable
+    # here; a sidecar owned by another account still loads to
+    # nothing for this caller (see load_media_attachment).
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=False)
     if attachment is None or attachment.kind != "audio":
         raise RuntimeError("Audio media not found")
     path = _stored_media_file(attachment)
@@ -152,6 +197,12 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
         job = await db.get(MediaJob, job_id)
         if not job or job.user_id != user_id:
             return
+        # Re-read before claiming the job: the cancel endpoint may have
+        # marked a still-pending job cancelled after this load, and
+        # setting "running" here would clobber it (SG-0429).
+        await db.refresh(job)
+        if job.status == "cancelled":
+            return
         inp0 = json.loads(job.input_json or "{}")
         prev = json.loads(job.result_json or "{}")
         state = prev.get("pipeline_state") or {}
@@ -167,6 +218,10 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
         except Exception:
             record = None
         inp = json.loads(job.input_json or "{}")
+        # Cancel arriving before the worker's first unit of work.
+        if is_media_job_cancelled(job_id):
+            await _finish_cancelled(db, job, record, dict(prev))
+            return
         try:
             result: dict = dict(prev)
             if inp.get("pipeline"):
@@ -178,12 +233,27 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                                      for s in stages])
                 cost = CostRecord()
                 paused = False
+
+                def _pipeline_partial(next_stage: int) -> dict:
+                    return {**result, "stage_results": stage_results,
+                            "pipeline_state": {
+                                "next_stage": next_stage, "stages": stage_states,
+                                "revisions": state.get("revisions", {}),
+                                "cost": cost.as_dict()}}
+
                 for idx in range(start_at, len(stages)):
+                    if is_media_job_cancelled(job_id):
+                        await _finish_cancelled(db, job, record, _pipeline_partial(idx))
+                        return
                     stage = stages[idx]
                     stage_states[idx]["status"] = "running"
                     stage_results[stage.get("name")] = _run_pipeline_stage(stage, inp, user_id)
                     stage_states[idx]["status"] = "done"
                     if stage.get("checkpoint_required"):
+                        if is_media_job_cancelled(job_id):
+                            await _finish_cancelled(
+                                db, job, record, _pipeline_partial(idx + 1))
+                            return
                         job.result_json = json.dumps({
                             **result, "stage_results": stage_results,
                             "pipeline_state": {
@@ -211,6 +281,10 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 rendered = []
                 for chapter in plan["chapters"]:
                     for span in chapter["spans"]:
+                        if is_media_job_cancelled(job_id):
+                            await _finish_cancelled(
+                                db, job, record, {"plan": plan, "rendered": rendered})
+                            return
                         out = synthesize_chunked(span["text"], inp.get("voice"))
                         att = save_media_file(out["audio"], "audiobook-span.wav",
                                               out["mime"], owner_id=user_id)
@@ -242,6 +316,12 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
             else:
                 raise RuntimeError(f"Unknown media job kind: {job.kind}")
+            # Cancel arriving during the (single-shot) unit of work: the
+            # work is done but the job is marked cancelled with the
+            # result kept (D-R4), never silently flipped to succeeded.
+            if is_media_job_cancelled(job_id):
+                await _finish_cancelled(db, job, record, result)
+                return
             job.result_json = json.dumps(result)
             job.status = "succeeded"
             job.error = None
@@ -251,6 +331,15 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 except Exception:
                     pass
         except Exception as exc:  # noqa: BLE001 — job failure is data, not a crash
+            if is_media_job_cancelled(job_id):
+                # A cancel that landed as the work failed: cancelled
+                # wins over failed, keeping whatever stages completed.
+                partial = dict(result)
+                stage_results = locals().get("stage_results")
+                if isinstance(stage_results, dict):
+                    partial["stage_results"] = stage_results
+                await _finish_cancelled(db, job, record, partial)
+                return
             job.status = "failed"
             job.error = str(exc)[:500]
             if record:
@@ -356,3 +445,34 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
     await db.commit()
     background_tasks.add_task(_execute_media_job, job.id, user.id)
     return _job_out(job)
+
+
+@router.post("/media-jobs/{job_id}/cancel")
+async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Request a cooperative stop of a media job (SG-0429).
+
+    A running job stops after its current stage/span, keeps completed
+    work, and becomes ``cancelled`` (D-R4). A pending or
+    checkpoint-paused (``awaiting_approval``) job has no worker
+    active, so it is marked cancelled immediately. Another account
+    gets 404; a terminal job gets 409. ``cancel_requested`` is True
+    whenever the request was accepted; poll the job for the terminal
+    ``cancelled`` state.
+    """
+    job = await db.get(MediaJob, job_id)
+    if not job or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Media job not found")
+    if job.status in ("succeeded", "failed", "cancelled"):
+        raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot cancel")
+    if job.status == "running":
+        request_media_job_cancel(job.id)
+        return {**_job_out(job), "cancel_requested": True}
+    job.status = "cancelled"
+    job.updated_at = datetime.now(UTC)
+    await db.commit()
+    try:
+        run_store.transition(job.id, RunState.CANCELLED)
+    except Exception:  # noqa: BLE001 — mirror is best-effort
+        pass
+    return {**_job_out(job), "cancel_requested": True}

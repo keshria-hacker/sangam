@@ -1,0 +1,76 @@
+"""
+api_routes/permissions_routes.py — per-tool permission choices (D-WF-9).
+
+The full permission matrix (``permission_policy.PERMISSION_MATRIX``)
+maps every registered built-in tool to a tier (ask / allow / deny).
+This module exposes the matrix plus the account's persisted choices:
+
+* ``GET /permissions/tools`` — every tool with its tier and the
+  account's stored choice (``ask`` when unset).
+* ``PUT /permissions/tools/{tool}`` — set one choice (``ask`` |
+  ``allow_always`` | ``deny_always``). "Allow once" is deliberately
+  not a stored choice: it is the per-call approval decision in the
+  agent loop. Precedence (enforced in ``RiskPolicy.evaluate``):
+  blacklist deny > stored deny_always > stored allow_always >
+  whitelist > policy default; a stored allow never skips a
+  blacklist denial. Choices are owner-scoped.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, UTC
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..models import ToolPermission
+from ..permission_policy import PERMISSION_MATRIX, TOOL_PERMISSION_CHOICES
+from .common import router
+
+
+class ToolChoiceIn(BaseModel):
+    choice: str = Field(min_length=1, max_length=16)
+
+
+@router.get("/permissions/tools")
+async def list_tool_permissions(db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    rows = (await db.execute(
+        select(ToolPermission).where(ToolPermission.user_id == user.id)
+    )).scalars().all()
+    stored = {r.tool: r.choice for r in rows}
+    return {"tools": [
+        {"tool": tool, "tier": tier, "choice": stored.get(tool, "ask")}
+        for tool, tier in sorted(PERMISSION_MATRIX.items())
+    ]}
+
+
+@router.put("/permissions/tools/{tool}")
+async def set_tool_permission(tool: str, payload: ToolChoiceIn,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    if tool not in PERMISSION_MATRIX:
+        raise HTTPException(status_code=404, detail=f"Unknown tool: {tool}")
+    if payload.choice not in TOOL_PERMISSION_CHOICES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"choice must be one of {list(TOOL_PERMISSION_CHOICES)}")
+    row = (await db.execute(
+        select(ToolPermission).where(
+            ToolPermission.user_id == user.id, ToolPermission.tool == tool)
+    )).scalars().first()
+    if row is None:
+        row = ToolPermission(
+            id=f"tperm-{uuid.uuid4().hex[:12]}",
+            user_id=user.id, tool=tool, choice=payload.choice)
+        db.add(row)
+    else:
+        row.choice = payload.choice
+        row.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(row)
+    return {"tool": tool, "tier": PERMISSION_MATRIX[tool], "choice": row.choice}

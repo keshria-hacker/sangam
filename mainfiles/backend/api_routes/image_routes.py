@@ -280,6 +280,7 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
 async def describe_image_endpoint(
     payload: ImageOpIn,
     db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     """Describe an image via the default chat model with an image_url
     message. v1 has no vision-capability registry: if no chat model is
@@ -288,7 +289,7 @@ async def describe_image_endpoint(
     _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
     try:
-        model_id = await llm.default_model_id(db)
+        model_id = await llm.default_model_id(db, user_id=current_user.id)
     except Exception:
         model_id = None
     if not model_id:
@@ -303,7 +304,7 @@ async def describe_image_endpoint(
     ]}]
     try:
         parts: list[str] = []
-        async for chunk in llm.stream_completion(model_id, messages, db):
+        async for chunk in llm.stream_completion(model_id, messages, db, user_id=current_user.id):
             text = chunk if isinstance(chunk, str) else (getattr(chunk, "text", "") or "")
             if text:
                 parts.append(text)

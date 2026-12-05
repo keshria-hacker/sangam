@@ -18,10 +18,12 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from ..config import settings
+from ..database import get_db
 from ..schemas import MediaAttachment
 from .common import _get_magic, router
 
@@ -89,9 +91,23 @@ def save_media_file(
 
 
 def load_media_attachment(
-    media_id: str, *, user_id: str | None = None, require_owner: bool = False,
+    media_id: str, *, user_id: str | None = None, require_owner: bool = True,
 ) -> MediaAttachment | None:
-    """Load a stored media attachment's metadata (used by chat pipeline)."""
+    """Load a stored media attachment's metadata (used by chat pipeline).
+
+    Legacy migration Phase 5 (SG-0094/SG-0147): serving defaults to
+    owner-required — a sidecar with an ``owner_id`` serves only to
+    that account, and an ownerless (legacy) sidecar serves to no
+    one under this default, so the unscoped ``GET /media/{id}``
+    route no longer hands legacy bytes to any authenticated
+    account that guesses a 12-hex id. Callers that serve legacy
+    media under an existing scope — the chat attachment route
+    (caller must see the referencing message), ``resolve_media_json``
+    / ``media_content_parts`` (media on a message in a chat the
+    caller can read), a media job's own audio — pass
+    ``require_owner=False`` explicitly; that explicit opt-in, not
+    the default, is where the legacy-allowance lives.
+    """
     if not isinstance(media_id, str) or not _MEDIA_ID.fullmatch(media_id):
         return None
     sidecar = _media_dir().resolve() / f"{media_id}.json"
@@ -123,7 +139,11 @@ def resolve_media_json(
     """
     attachments: list[dict] = []
     for mid in dict.fromkeys(media_ids or []):
-        attachment = load_media_attachment(mid, user_id=user_id)
+        # Legacy-allowance (Phase 5): the media ends up on the
+        # caller's own message, so an ownerless sidecar stays
+        # attachable; a sidecar owned by another account still
+        # resolves to nothing for this caller (see load_media_attachment).
+        attachment = load_media_attachment(mid, user_id=user_id, require_owner=False)
         if attachment is not None:
             if require_images and attachment.kind == "image":
                 attachment.requires_vision = True
@@ -155,7 +175,11 @@ def media_content_parts(
     remaining = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024 if byte_limit is None else byte_limit
     for item in images:
         media_id = item.get("id")
-        attachment = load_media_attachment(media_id, user_id=user_id) if isinstance(media_id, str) else None
+        # Legacy-allowance (Phase 5): these images come from a
+        # message in a chat the caller can already read, so an
+        # ownerless sidecar stays usable here; a sidecar owned by
+        # another account still loads to nothing for this caller.
+        attachment = load_media_attachment(media_id, user_id=user_id, require_owner=False) if isinstance(media_id, str) else None
         if attachment is None or attachment.kind != "image":
             return None
         extension = Path(attachment.filename).suffix.removeprefix(".").lower()
@@ -265,13 +289,54 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
 
 @router.get("/media/{media_id}")
 async def get_media(media_id: str, current_user=Depends(get_current_user)):
+    # Phase 5: unscoped serving defaults to owner-required — a
+    # legacy (ownerless) sidecar is NOT served here any more.
+    # Legacy media stays reachable through the chat attachment
+    # route, which checks the caller can see the referencing
+    # message (see chats_routes get_chat_attachment).
     return media_file_response(media_id, user_id=current_user.id)
 
 
+@router.post("/media/{media_id}/claim")
+async def claim_media(
+    media_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Claim a legacy (ownerless) media sidecar for the signed-in account.
+
+    Legacy migration Phase 2, second category (SG-0094/SG-0147).
+    Mirrors ``POST /files/{id}/claim``: claiming a sidecar that
+    already belongs to another account returns 403 and never
+    changes its owner; claiming your own sidecar, or a legacy one,
+    returns its owner and whether it was legacy before this call.
+    A media id with no sidecar (missing, malformed, or bytes with
+    no sidecar at all) returns 404. Only the claiming account's
+    future access changes — after the claim the media is servable
+    only by the claimer, via the existing ``load_media_attachment``
+    owner check; there is no media list or delete route, so a claim
+    proves servability only. Nothing is claimed implicitly by
+    merely serving the media. The claim is recorded in the audit
+    log (``media.claim``) as well as in the sidecar itself.
+    """
+    from ..media_ownership import claim_media_sidecar, get_sidecar_record
+
+    if get_sidecar_record(media_id) is None:
+        raise HTTPException(status_code=404, detail="Media not found")
+    claimed = await claim_media_sidecar(db, media_id, current_user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Media belongs to another account")
+    return claimed
+
+
 def media_file_response(
-    media_id: str, *, user_id: str | None = None, require_owner: bool = False,
+    media_id: str, *, user_id: str | None = None, require_owner: bool = True,
 ) -> FileResponse:
-    """Serve a stored media file by id."""
+    """Serve a stored media file by id.
+
+    Legacy migration Phase 5 (SG-0094/SG-0147): the default is
+    owner-required — an ownerless (legacy) sidecar is not served
+    unless the caller explicitly passes ``require_owner=False``,
+    which only the chat attachment route does, under chat scope.
+    """
     if not _MEDIA_ID.fullmatch(media_id or ""):
         raise HTTPException(status_code=400, detail="Invalid media id")
     attachment = load_media_attachment(media_id, user_id=user_id, require_owner=require_owner)

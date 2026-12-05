@@ -17,6 +17,7 @@ from ..browser_agent import (
     cancel_marker_exists,
     get_browser_live,
     is_browser_cancel_requested,
+    read_browser_progress,
 )
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
@@ -120,9 +121,10 @@ async def list_live_runs(user=Depends(get_current_user),
     is terminal (a security run is already SUCCEEDED before browsing
     starts, and SUCCEEDED has no outgoing transitions), and it is
     enriched in place with browser_running / browser_mode /
-    browser_started_at / browser_latest_screenshot. SG-0655 adds
-    browser_cancel_requested (True once a cancel has been requested
-    for the in-flight run). RunRecord.to_dict
+    browser_started_at / browser_latest_screenshot / browser_progress
+    (D-BR-4: current action + completed/total from the driver's
+    progress file). SG-0655 adds browser_cancel_requested (True once
+    a cancel has been requested for the in-flight run). RunRecord.to_dict
     and the transition table are unchanged.
     """
     from .security_routes import _browser_profile_dir
@@ -151,6 +153,14 @@ async def list_live_runs(user=Depends(get_current_user),
             item["browser_mode"] = live["mode"]
             item["browser_started_at"] = live["started_at"]
             item["browser_latest_screenshot"] = latest
+            # SG-0654 (D-BR-4): per-action progress from the driver's
+            # on-disk file (current action/URL + completed/total),
+            # whitelisted by read_browser_progress — never typed or
+            # extracted text. Absent until the driver writes it.
+            progress = read_browser_progress(
+                _browser_profile_dir(record.run_id))
+            if progress is not None:
+                item["browser_progress"] = progress
             # SG-0655: True once a cancel has been requested for this
             # in-flight run (in-process flag or on-disk marker).
             item["browser_cancel_requested"] = (

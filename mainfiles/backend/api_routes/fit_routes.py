@@ -162,7 +162,7 @@ async def benchmark_model(
     model_id = payload.model_id
     if not model_id:
         try:
-            model_id = await llm.default_model_id(db)
+            model_id = await llm.default_model_id(db, user_id=user.id)
         except Exception:
             model_id = None
     if not model_id:
@@ -183,7 +183,7 @@ async def benchmark_model(
     messages = [{"role": "user", "content": payload.prompt}]
     try:
         result = await run_benchmark(
-            llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens)
+            llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens, user_id=user.id)
         )
     except HTTPException:
         raise

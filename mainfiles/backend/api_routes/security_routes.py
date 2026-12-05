@@ -16,6 +16,7 @@ shared router AND registers the security tables with Base.metadata):
   POST   /security/runs/{run_id}/approve
   POST   /security/runs/{run_id}/phase
   POST   /security/runs/{run_id}/browser
+  POST   /security/runs/{run_id}/browser/review
   POST   /security/runs/{run_id}/browser/cancel
   GET    /security/runs/{run_id}/browser/live
   GET    /security/runs/{run_id}/browser/screenshots/{filename}
@@ -57,17 +58,25 @@ from ..browser_agent import (
     BrowserActionError,
     BrowserDriverUnavailable,
     BrowserResult,
+    build_fill_plan,
     cancel_marker_exists,
     clear_browser_cancel,
     clear_browser_live,
+    clear_browser_progress,
     clear_cancel_marker,
+    consequential_action,
     create_cancel_marker,
     detect_access_barrier,
     get_browser_live,
+    get_browser_review,
     is_browser_cancel_requested,
+    plan_hash_for_actions,
+    read_browser_progress,
     request_browser_cancel,
     run_browser_actions,
     set_browser_live,
+    store_browser_review,
+    validate_actions,
 )
 from ..database import get_db
 from ..security_catalog import (
@@ -137,6 +146,10 @@ class PhaseIn(BaseModel):
 class BrowserIn(BaseModel):
     mode: str
     actions: list[dict] = Field(min_length=1, max_length=50)
+    # SG-0650/SG-0657 (D-BR-2): the review_id from
+    # POST .../browser/review. Required when the action list contains
+    # a consequential action; ignored otherwise.
+    review_id: str | None = None
 
 
 class FindingIn(BaseModel):
@@ -167,6 +180,7 @@ def _run_out(row: SecurityRun) -> dict:
         "image_used": row.image_used,
         "browser_automation_approved": row.browser_automation_approved,
         "browser_security_approved": row.browser_security_approved,
+        "browser_cancelled": row.browser_cancelled,
         "result": json.loads(row.result_json or "{}"),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -288,6 +302,12 @@ def _parse_tool_output(tool_name: str, target: str, stdout: str) -> list[dict]:
 
 def _valid_pattern(pattern: str) -> bool:
     pat = (pattern or "").strip().lower()
+    # SG-0652 (D-BR-7): an optional :port pin (1..65535) is allowed.
+    if ":" in pat:
+        host_part, _, port_part = pat.rpartition(":")
+        if not port_part.isdigit() or not 1 <= int(port_part) <= 65535:
+            return False
+        pat = host_part
     if pat.startswith("*."):
         pat = pat[2:]
     if not pat or ".." in pat or "/" in pat or " " in pat:
@@ -587,6 +607,64 @@ def _resolve_download(downloads_dir: Path, filename: str) -> Path | None:
         return None
 
 
+@router.post("/security/runs/{run_id}/browser/review")
+async def review_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """SG-0650 form-review stage (D-BR-2): show the user the filled
+    values before anything is submitted, and issue the review_id the
+    browser POST needs for a consequential action list.
+
+    Same gates as the browser POST (run must be `executed`, per-mode
+    approval, allowlist URL validation) and the same validation
+    (`validate_actions`) — but it executes NOTHING: no driver call, no
+    download fetch. The response carries the fill plan (filled values
+    shown, password-field values redacted — see `build_fill_plan`),
+    the consequential actions with their purpose, and the `review_id`
+    + `plan_hash` binding the review to this exact submission plan.
+    Only the hash is stored (in-process, 15-minute expiry — see
+    `store_browser_review`); no filled value is ever stored. A
+    `browser.form_reviewed` audit row records the review (counts +
+    purposes only, never values).
+    """
+    run = await _get_run(db, user.id, run_id)
+    if run.status != "executed":
+        raise HTTPException(status_code=409, detail="Run must be approved/executed before browser use")
+    if payload.mode == "automation" and not run.browser_automation_approved:
+        raise HTTPException(status_code=403, detail="Browser automation is not approved on this run")
+    if payload.mode == "security-test" and not run.browser_security_approved:
+        raise HTTPException(status_code=403, detail="Browser security-test is not approved on this run")
+    if payload.mode not in ("automation", "security-test"):
+        raise HTTPException(status_code=422, detail=f"Unknown browser mode: {payload.mode}")
+    patterns = await _patterns(db, user.id)
+    if not check_scope(run.target, patterns):
+        raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
+    # Same authoritative URL gate as the browser POST (403, before any
+    # validation error is reported): every navigate/download URL is
+    # checked before anything runs.
+    for i, action in enumerate(payload.actions):
+        if isinstance(action, dict) and action.get("action") in ("navigate", "download"):
+            try:
+                validate_download_url(str(action.get("url") or ""), patterns)
+            except ValueError as exc:
+                raise HTTPException(status_code=403,
+                                    detail=f"Action {i}: {exc}") from exc
+    try:
+        clean = validate_actions(payload.actions, patterns=patterns)
+    except BrowserActionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    plan = build_fill_plan(clean)
+    store_browser_review(run.id, plan["review_id"], plan["plan_hash"])
+    db.add(audit_row(
+        run.id, user.id, "browser.form_reviewed",
+        f"Form reviewed: {len(plan['fills'])} filled field(s)"
+        + (f" ({sum(1 for f in plan['fills'] if f.get('redacted'))} redacted)" if plan["fills"] else "")
+        + f"; {len(plan['consequential'])} consequential action(s)"
+        + (f" ({', '.join(c['purpose'] for c in plan['consequential'])})"
+           if plan["consequential"] else "")))
+    await db.commit()
+    return {"run_id": run.id, "mode": payload.mode, **plan}
+
+
 @router.post("/security/runs/{run_id}/browser")
 async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
@@ -604,6 +682,15 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     downloads/ and are never forwarded to the driver; a fetch rejection
     (oversize, disallowed type) is audited as browser.download_rejected
     and the request fails with 422 before any driver action runs.
+
+    SG-0650/SG-0657: per-action confirmation for consequential
+    actions (D-BR-2). A list containing a `submit` action or a
+    pattern-matched consequential `click` needs the review_id of a
+    matching, unexpired review from POST .../browser/review, else 403
+    before anything runs; a confirmed execution writes a
+    `browser.submit_confirmed` audit row (purpose + selector, never
+    values). A cancelled invocation sets `run.browser_cancelled`
+    (D-BR-6) alongside the `browser.cancelled` audit row.
 
     SG-0655: cancel means stop after the current action, keep partial
     results and screenshots, and report cancelled:true — the RUN is
@@ -637,6 +724,44 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             except ValueError as exc:
                 raise HTTPException(status_code=403,
                                     detail=f"Action {i}: {exc}") from exc
+    # SG-0650/SG-0657 (D-BR-2): per-action confirmation for
+    # consequential actions. When the list contains any, the request
+    # must carry the review_id of a matching, unexpired review whose
+    # plan hash equals this list's submission plan — otherwise 403
+    # BEFORE any download fetch or driver call. Non-consequential
+    # lists skip this gate (and the early validation) entirely, so
+    # the existing flow for them is unchanged.
+    raw_consequential = [consequential_action(a) for a in payload.actions
+                         if isinstance(a, dict)]
+    raw_consequential = [c for c in raw_consequential if c is not None]
+    confirmed_consequential: list[dict] = []
+    if raw_consequential:
+        try:
+            clean_actions = validate_actions(payload.actions, patterns=patterns)
+        except BrowserActionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        wanted_hash = plan_hash_for_actions(clean_actions)
+        confirmed_consequential = [consequential_action(a) for a in clean_actions]
+        confirmed_consequential = [c for c in confirmed_consequential if c is not None]
+        review_url = f"POST /api/security/runs/{run.id}/browser/review"
+        if not payload.review_id:
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                f"review the action list first ({review_url}) and pass "
+                "its review_id"))
+        stored = get_browser_review(run.id)
+        if stored is None:
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                "the review is missing or expired — review the action "
+                f"list again ({review_url}) and pass its review_id"))
+        if (stored["review_id"] != payload.review_id
+                or stored["plan_hash"] != wanted_hash):
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                "the review does not match this action list — review "
+                f"the action list again ({review_url}) and pass its "
+                "review_id"))
     profile_dir = _browser_profile_dir(run.id)
     # SG-0655: a stale cancel from a previous invocation must never
     # cancel this one — clear both homes for the flag up front. (The
@@ -644,6 +769,9 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     # or unclean exit left a marker behind.)
     clear_browser_cancel(run.id)
     clear_cancel_marker(profile_dir)
+    # SG-0654: a stale progress file (e.g. a driver run that failed
+    # before cleanup) must never be surfaced by a later live poll.
+    clear_browser_progress(profile_dir)
     # SG-0652: downloads are fetched server-side, never via the driver.
     # Split first so the route knows whether a driver run is needed at
     # all before fetching anything.
@@ -730,29 +858,61 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             clear_browser_cancel(run.id)
             clear_cancel_marker(profile_dir)
     else:
-        # Download-only request: no driver needed at all, and (as in
-        # SG-0654) no live flag is set — the cancel endpoint returns
-        # 409 for these, since there is no driver run in flight.
-        for url in download_urls:
-            downloads.append(await _fetch_download(url))
-        if downloads:
-            await db.commit()
-        result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[])
+        # Download-only request: no driver needed at all — but (D-BR-5)
+        # it IS cancellable while in flight. The live flag is set so
+        # the cancel endpoint accepts it, and the flag is checked
+        # between fetches (same yield discipline as the driver branch);
+        # already-saved files stay saved.
+        set_browser_live(run.id, payload.mode)
+        try:
+            for url in download_urls:
+                await asyncio.sleep(0)
+                if is_browser_cancel_requested(run.id):
+                    cancelled = True
+                    break
+                downloads.append(await _fetch_download(url))
+            if downloads:
+                await db.commit()
+        finally:
+            clear_browser_live(run.id)
+            clear_browser_cancel(run.id)
+            clear_cancel_marker(profile_dir)
+        result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[],
+                               cancelled=cancelled)
     db.add(audit_row(run.id, user.id, f"browser.{payload.mode}",
                      f"Browser actions: {len(result.results)}; "
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
                         if downloads else ""),
                      poc_reference=json.dumps(result.results)[:2000]))
+    # SG-0659: an out-of-scope navigation is audited as its own row and
+    # stops the run (the driver already stopped at the first exit; this
+    # is the durable record + the response signal).
+    if result.out_of_scope:
+        db.add(audit_row(
+            run.id, user.id, "browser.out_of_scope",
+            "Browser navigation left the approved scope: "
+            + ", ".join(result.out_of_scope_urls)[:500]))
     if cancelled:
-        # SG-0655: the cancelled state of THIS invocation is durable
-        # only as audit rows + the response field — run.status is
-        # unchanged and there is no new SecurityRun column (recorded
-        # gap: queryable cancelled state needs one).
+        # SG-0655 (D-BR-6): the cancelled state of THIS invocation is
+        # durable as the `browser.cancelled` audit row + the response
+        # field, and — since this batch — as `browser_cancelled` on the
+        # run row, so the state is queryable from the run record
+        # itself. run.status is unchanged (the RUN is never cancelled,
+        # only the invocation).
+        run.browser_cancelled = True
         db.add(audit_row(
             run.id, user.id, "browser.cancelled",
             f"Browser run cancelled after {len(result.results)} action(s); "
             "partial results kept"))
+    if confirmed_consequential:
+        # SG-0657 (D-BR-2): the executed confirmation, audited per
+        # action — purpose + selector only, never filled values.
+        db.add(audit_row(
+            run.id, user.id, "browser.submit_confirmed",
+            "Consequential browser action confirmed by review: "
+            + "; ".join(f"{c['action']} ({c['purpose']}) on {c['selector']}"
+                        for c in confirmed_consequential)[:500]))
     # SG-0656: detection-only. A login / CAPTCHA / access-denied barrier
     # stops the run (no auto-retry, no bypass, no login attempt) and is
     # handed off to the user via the response + audit trail. The run
@@ -768,10 +928,22 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             f"Browser access barrier detected: {barrier['kind']}"
             + (f" at {barrier_url[:200]}" if barrier_url else "")))
     await db.commit()
+    # SG-0653 (D-S8): clean browser state out of the run profile now that
+    # the audit rows are committed; screenshots/downloads are kept for
+    # their serving routes. Cleanup failure is logged, never fails this
+    # response.
+    try:
+        from ..browser_agent import cleanup_browser_profile
+        cleanup_browser_profile(profile_dir)
+    except Exception as exc:  # noqa: BLE001 — cleanup must never break the run
+        import logging as _logging
+        _logging.getLogger(__name__).warning("Browser profile cleanup failed: %s", exc)
     return {"mode": result.mode, "results": result.results,
             "screenshot_paths": result.screenshot_paths,
             "downloads": downloads, "cancelled": cancelled,
-            "barrier": barrier, "stopped": barrier is not None}
+            "barrier": barrier, "stopped": barrier is not None or result.out_of_scope,
+            "out_of_scope": result.out_of_scope,
+            "out_of_scope_urls": result.out_of_scope_urls}
 
 
 @router.post("/security/runs/{run_id}/browser/cancel")
@@ -783,8 +955,9 @@ async def cancel_browser(run_id: str, db: AsyncSession = Depends(get_db),
     browser INVOCATION, not the run: run.status is unchanged and no
     RunStore transition happens. Contract: 409 when no browser run is
     in flight for this run (get_browser_live() is None — that covers
-    already-finished runs and download-only requests, which never set
-    the live flag). Idempotent while a run is in flight: a repeat
+    already-finished runs and pending runs). Download-only requests
+    set the live flag too (D-BR-5), so they are cancellable while
+    their fetches run. Idempotent while a run is in flight: a repeat
     cancel returns the same 200. Sets the in-process flag (the route
     reads it between download fetches, before the driver starts, and
     synchronously when the driver returns) AND creates the on-disk
@@ -902,13 +1075,14 @@ async def live_browser(run_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     """SG-0654 snapshot live view for a browser run.
 
-    Owner-checked via _get_run (404 for another account). The driver
-    is synchronous with no per-action progress channel, so the honest
+    Owner-checked via _get_run (404 for another account). The honest
     live slice is: an in-flight flag + mode + started_at from the
-    in-process registry, plus the PNG screenshots on disk as they
-    appear. No status gate beyond ownership — a pending run reports
-    an empty screenshot list. The payload never carries extracted or
-    typed text, results, or server paths.
+    in-process registry, the driver's on-disk progress file (current
+    action/URL + completed/total, D-BR-4) while a run is in flight,
+    plus the PNG screenshots on disk as they appear. No status gate
+    beyond ownership — a pending run reports an empty screenshot list.
+    The payload never carries extracted or typed text, results, or
+    server paths.
     """
     run = await _get_run(db, user.id, run_id)
     live = get_browser_live(run.id)
@@ -923,6 +1097,16 @@ async def live_browser(run_id: str, db: AsyncSession = Depends(get_db),
         "latest_screenshot": screenshots[-1] if screenshots else None,
     }
     if live is not None:
+        # SG-0654 (D-BR-4): per-action progress from the driver's
+        # on-disk file — current action/URL + completed/total, fields
+        # whitelisted by read_browser_progress (never typed/extracted
+        # text, never field values). The URL shown is the live
+        # allowlisted page URL of the caller's own approved run, never
+        # a server path. Present only while a run is in flight, so a
+        # stale file can never be surfaced for a finished run.
+        progress = read_browser_progress(_browser_profile_dir(run.id))
+        if progress is not None:
+            body["progress"] = progress
         # SG-0655: present only while a run is in flight, so the
         # not-running shape (asserted exactly by the SG-0654 tests)
         # is unchanged. True once a cancel has been requested, even

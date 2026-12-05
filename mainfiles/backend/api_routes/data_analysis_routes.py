@@ -1,0 +1,352 @@
+"""
+api_routes/data_analysis_routes.py — data-analysis workspace API (SG-0701–SG-0710).
+
+Owner-scoped datasets (pasted CSV) + stepwise analysis runs. Runs
+execute as FastAPI background tasks (the media-jobs pattern) so the
+frontend can poll ``GET /data-analysis/runs/{id}`` and watch steps land
+one by one (SG-0710). Execution itself is the sandboxed engine in
+``backend/data_analysis.py`` — declarative ops plus a whitelisted
+expression subset; no arbitrary Python is ever executed (D-DA2).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+
+from fastapi import BackgroundTasks, Depends, HTTPException
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..data_analysis import (
+    STEP_NAMES,
+    DataAnalysisError,
+    dataset_sha256,
+    needs_confirmation,
+    parse_csv,
+    preview,
+    run_steps,
+)
+from ..database import AsyncSessionLocal, get_db
+from ..models import DataAnalysisDataset, DataAnalysisRun, new_id
+from .common import router
+
+
+class DatasetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=120)
+    csv_text: str = Field(min_length=1, max_length=1_000_000)
+
+
+class OpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: str
+    column: str | None = None
+    method: str | None = None
+    value: float | str | None = None
+    expression: str | None = None
+
+
+class ClaimIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    column: str
+    operation: str
+    value: float
+    tolerance: float = 1e-6
+
+
+class RunIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: str
+    ops: list[OpIn] = Field(default_factory=list)
+    claim: ClaimIn | None = None
+    confirmed: bool = False
+
+
+def _dataset_out(row: DataAnalysisDataset, dataset_preview: dict) -> dict:
+    return {"id": row.id, "name": row.name, "row_count": row.row_count,
+            "columns": json.loads(row.columns_json),
+            "source_sha256": row.source_sha256,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "preview": dataset_preview}
+
+
+def _run_out(row: DataAnalysisRun) -> dict:
+    steps = json.loads(row.steps_json) if row.steps_json else {}
+    method = json.loads(row.method_json) if row.method_json else {}
+    result = json.loads(row.result_json) if row.result_json else None
+    return {"id": row.id, "dataset_id": row.dataset_id, "status": row.status,
+            "steps": steps, "method": method, "result": result,
+            "result_sha256": row.result_sha256, "error": row.error,
+            "created_at": row.created_at.isoformat() if row.created_at else None}
+
+
+async def _get_owned_dataset(db: AsyncSession, dataset_id: str, user_id: str):
+    row = await db.get(DataAnalysisDataset, dataset_id)
+    if not row or row.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    return row
+
+
+async def _get_owned_run(db: AsyncSession, run_id: str, user_id: str):
+    row = await db.get(DataAnalysisRun, run_id)
+    if not row or row.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Analysis run not found")
+    return row
+
+
+@router.post("/data-analysis/datasets", status_code=201)
+async def create_dataset(payload: DatasetIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """Create a dataset from pasted CSV and return its preview (SG-0706)."""
+    try:
+        dataset = parse_csv(payload.csv_text)
+    except DataAnalysisError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    row = DataAnalysisDataset(
+        id=new_id(), user_id=user.id, name=payload.name.strip(),
+        csv_text=payload.csv_text, source_sha256=dataset_sha256(payload.csv_text),
+        row_count=dataset.row_count,
+        columns_json=json.dumps([column.to_dict() for column in dataset.columns]))
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _dataset_out(row, preview(dataset))
+
+
+@router.get("/data-analysis/datasets")
+async def list_datasets(db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    rows = (await db.execute(select(DataAnalysisDataset)
+                             .where(DataAnalysisDataset.user_id == user.id)
+                             .order_by(desc(DataAnalysisDataset.created_at)))).scalars().all()
+    return {"datasets": [{"id": row.id, "name": row.name, "row_count": row.row_count,
+                          "created_at": row.created_at.isoformat() if row.created_at else None}
+                         for row in rows]}
+
+
+@router.get("/data-analysis/datasets/{dataset_id}")
+async def get_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    row = await _get_owned_dataset(db, dataset_id, user.id)
+    return _dataset_out(row, preview(parse_csv(row.csv_text)))
+
+
+async def _execute_run(run_id: str) -> None:
+    """Drive a run stepwise, persisting each step so polls see progress."""
+    async with AsyncSessionLocal() as db:
+        run = await db.get(DataAnalysisRun, run_id)
+        if run is None:
+            return
+        dataset_row = await db.get(DataAnalysisDataset, run.dataset_id)
+        if dataset_row is None:
+            run.status = "failed"
+            run.error = "Dataset no longer exists."
+            run.updated_at = datetime.now(UTC)
+            await db.commit()
+            return
+        spec = json.loads(run.spec_json)
+        steps: dict[str, dict] = {name: {"status": "pending"} for name in STEP_NAMES}
+        try:
+            dataset = parse_csv(dataset_row.csv_text)
+            for event in run_steps(dataset, spec, dataset_row.name,
+                                   dataset_row.source_sha256):
+                if event["status"] == "running":
+                    steps[event["step"]] = {"status": "running"}
+                else:
+                    steps[event["step"]] = {"status": "done", "result": event["result"]}
+                run.steps_json = json.dumps(steps)
+                if event["step"] == "report" and event["status"] == "done":
+                    result = event["result"]
+                    run.result_json = json.dumps(result)
+                    run.result_sha256 = result["result_sha256"]
+                    run.method_json = json.dumps({
+                        "method": result["method"],
+                        "parameters": spec,
+                        "assumptions": result["assumptions"],
+                        "dataset_sha256": dataset_row.source_sha256})
+                run.updated_at = datetime.now(UTC)
+                await db.commit()
+                # Scheduling yield: lets poll requests interleave so the
+                # run is observable as "running" while steps are landing.
+                await asyncio.sleep(0.02)
+            run.status = "done"
+        except DataAnalysisError as exc:
+            run.status = "failed"
+            run.error = str(exc)[:500]
+            run.steps_json = json.dumps(steps)
+        except Exception as exc:  # noqa: BLE001 — a run must never hang
+            run.status = "failed"
+            run.error = f"Run failed: {exc}"[:500]
+            run.steps_json = json.dumps(steps)
+        run.updated_at = datetime.now(UTC)
+        await db.commit()
+
+
+@router.post("/data-analysis/runs", status_code=202)
+async def create_run(payload: RunIn, background_tasks: BackgroundTasks,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Start a stepwise analysis run.
+
+    Over-threshold datasets (rows > 5,000 or cells > 25,000) need
+    ``confirmed: true``; otherwise the run is refused with 409 and the
+    preview, so the user can confirm or cancel first (SG-0706).
+    """
+    dataset_row = await _get_owned_dataset(db, payload.dataset_id, user.id)
+    spec = {"ops": [op.model_dump(exclude_none=True) for op in payload.ops],
+            "claim": payload.claim.model_dump() if payload.claim else None}
+    try:
+        dataset = parse_csv(dataset_row.csv_text)
+        # Eager structural validation so a bad op/expression is a 422
+        # now, not a failed run later. This simulates only column
+        # *kinds* through the ops (a normalize may make a text column
+        # numeric; a derive adds a numeric column); the engine remains
+        # the authority for data-dependent failures, which surface as a
+        # failed run instead.
+        from ..data_analysis import validate_expression, validate_spec
+        validate_spec(spec)
+        known = set(dataset.column_names)
+        numeric = {c.name for c in dataset.columns if c.kind == "numeric"}
+        for op in spec["ops"]:
+            if op.get("op") == "normalize_numbers":
+                numeric |= {c.name for c in dataset.columns if c.kind == "text"}
+            elif op.get("op") == "fill_missing":
+                if op.get("column") not in known:
+                    raise DataAnalysisError(
+                        f"fill_missing needs a known column, got {op.get('column')!r}.")
+                if op.get("method") not in ("mean", "median", "mode", "constant"):
+                    raise DataAnalysisError(
+                        f"fill_missing needs a known method, got {op.get('method')!r}.")
+            elif op.get("op") == "derive":
+                validate_expression(op.get("expression", ""), numeric)
+                if op.get("column") in known:
+                    raise DataAnalysisError(
+                        f"derive column {op.get('column')!r} already exists.")
+                known.add(op.get("column"))
+                numeric.add(op.get("column"))
+        if spec.get("claim") is not None:
+            claim = spec["claim"]
+            if claim.get("column") not in known:
+                raise DataAnalysisError(
+                    f"verify_claim needs a known column, got {claim.get('column')!r}.")
+            if claim.get("operation") not in (
+                    "mean", "median", "min", "max", "sum", "count"):
+                raise DataAnalysisError(
+                    f"verify_claim needs a known operation, got {claim.get('operation')!r}.")
+    except DataAnalysisError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if needs_confirmation(dataset) and not payload.confirmed:
+        raise HTTPException(status_code=409, detail={
+            "detail": "Dataset is large; confirm before running.",
+            "confirm_required": True, "preview": preview(dataset)})
+    run = DataAnalysisRun(
+        id=new_id(), user_id=user.id, dataset_id=dataset_row.id,
+        spec_json=json.dumps(spec),
+        steps_json=json.dumps({name: {"status": "pending"} for name in STEP_NAMES}))
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(_execute_run, run.id)
+    return _run_out(run)
+
+
+@router.get("/data-analysis/runs")
+async def list_runs(db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    rows = (await db.execute(select(DataAnalysisRun)
+                             .where(DataAnalysisRun.user_id == user.id)
+                             .order_by(desc(DataAnalysisRun.created_at)))).scalars().all()
+    return {"runs": [_run_out(row) for row in rows]}
+
+
+@router.get("/data-analysis/runs/{run_id}")
+async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
+                  user=Depends(get_current_user)):
+    return _run_out(await _get_owned_run(db, run_id, user.id))
+
+
+@router.post("/data-analysis/runs/{run_id}/rerun", status_code=202)
+async def rerun(run_id: str, background_tasks: BackgroundTasks,
+                db: AsyncSession = Depends(get_db),
+                user=Depends(get_current_user)):
+    """Replay the same spec over the same dataset (SG-0707).
+
+    The engine is deterministic, so the rerun's result hash must equal
+    the original's — the test asserts exactly that.
+    """
+    original = await _get_owned_run(db, run_id, user.id)
+    run = DataAnalysisRun(
+        id=new_id(), user_id=user.id, dataset_id=original.dataset_id,
+        spec_json=original.spec_json,
+        steps_json=json.dumps({name: {"status": "pending"} for name in STEP_NAMES}))
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(_execute_run, run.id)
+    return _run_out(run)
+
+
+@router.post("/data-analysis/runs/{run_id}/artifact", status_code=201)
+async def create_run_artifact(run_id: str, db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Data-analysis output pipeline (SG-0340, D-DOC-6): a completed run's
+    output becomes an artifact — a chart artifact from the run's
+    recommended chart, or a doc artifact with the run report when the run
+    produced no chart."""
+    from ..artifact_capability import validate_chart_content
+    from .artifacts_routes import ArtifactIn, stage_artifact
+
+    run = await _get_owned_run(db, run_id, user.id)
+    if run.status != "done" or not run.result_json:
+        raise HTTPException(status_code=409, detail="Run is not finished yet")
+    result = json.loads(run.result_json)
+    dataset = await db.get(DataAnalysisDataset, run.dataset_id)
+    name = dataset.name if dataset else "Analysis"
+    chart = result.get("chart") or {}
+    chart_payload = chart.get("chart") if isinstance(chart, dict) else None
+    if chart_payload:
+        try:
+            clean = validate_chart_content(json.dumps(chart_payload, ensure_ascii=False))
+        except Exception:  # noqa: BLE001 — fall back to the report artifact
+            clean = None
+        if clean is not None:
+            art, ver = stage_artifact(
+                db, user.id, ArtifactIn(title=f"Chart — {name}", type="chart",
+                                        content=json.dumps(clean, ensure_ascii=False)))
+            await db.commit()
+            return {"id": art.id, "version": ver.version, "type": "chart", "run_id": run.id}
+    art, ver = stage_artifact(
+        db, user.id, ArtifactIn(title=f"Analysis — {name}", type="doc",
+                                content=result.get("report", "")))
+    await db.commit()
+    return {"id": art.id, "version": ver.version, "type": "doc", "run_id": run.id}
+
+
+@router.get("/data-analysis/runs/{run_id}/report")
+async def download_report(run_id: str, db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Download the run's Markdown report (SG-0708)."""
+    run = await _get_owned_run(db, run_id, user.id)
+    if run.status != "done" or not run.result_json:
+        raise HTTPException(status_code=409, detail="Run is not finished yet")
+    result = json.loads(run.result_json)
+    return PlainTextResponse(result["report"], media_type="text/markdown",
+                             headers={"Content-Disposition":
+                                      f"attachment; filename=analysis-{run.id}.md"})
+
+
+@router.get("/data-analysis/runs/{run_id}/dataset.csv")
+async def download_dataset(run_id: str, db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Download the transformed dataset as CSV (SG-0708)."""
+    run = await _get_owned_run(db, run_id, user.id)
+    if run.status != "done" or not run.result_json:
+        raise HTTPException(status_code=409, detail="Run is not finished yet")
+    result = json.loads(run.result_json)
+    return PlainTextResponse(result["transformed_csv"], media_type="text/csv",
+                             headers={"Content-Disposition":
+                                      f"attachment; filename=analysis-{run.id}.csv"})

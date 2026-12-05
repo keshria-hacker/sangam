@@ -14,7 +14,7 @@ from anyio import CancelScope
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
-from sqlalchemy import String, and_, cast, func, literal, or_, select, text, update
+from sqlalchemy import String, and_, cast, delete, func, literal, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 from .. import llm
 from ..auth import get_current_user
 from ..database import get_db
+from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
     ChatTurnFailure, Message, Project,
@@ -108,7 +109,8 @@ def _generated_artifact_payload(item: dict) -> ArtifactIn:
         kind, language = "diagram", None
     elif kind in ("markdown", "doc", "text") or mime in ("text/markdown", "text/plain"):
         kind = "code" if kind == "code" else "doc"
-    if kind not in ("doc", "diagram", "code", "design"):
+    # SG-0376: generated React artifacts open in Documents like the other types.
+    if kind not in ("doc", "diagram", "code", "design", "react"):
         raise HTTPException(status_code=422, detail="This generated artifact type cannot open in Documents.")
     if kind != "code" or not isinstance(language, str) or not re.fullmatch(r"[a-zA-Z0-9_+.-]{1,32}", language):
         language = None
@@ -314,6 +316,10 @@ class _TranscriptConversation(BaseModel):
     title: str = Field(max_length=255)
     model: str = Field(default="", max_length=200)
     created_at: datetime | None = None
+    # Exports-owner-fields batch (SG-0094/SG-0147): optional ownership
+    # provenance carried by new exports. Old exports have none and
+    # import exactly as before (importer-owned).
+    provenance: ExportProvenance | None = None
 
 
 class _TranscriptMessage(BaseModel):
@@ -356,11 +362,28 @@ async def import_chat_transcript(
     now = datetime.now(UTC).replace(tzinfo=None)
     created_at = _transcript_date(source.created_at) if source.created_at else now
     previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
-    chat = Chat(title=source.title.strip() or "Imported conversation", owner_id=current_user.id,
+    # Exports-owner-fields batch (SG-0094/SG-0147): a chat whose export
+    # provenance says legacy is imported OWNERLESS (owner_id None) so it
+    # stays visible/claimable via POST /api/chats/{id}/claim instead of
+    # being silently stolen by the importer. An owned-provenance chat is
+    # imported importer-owned (the opaque owner id is installation-local
+    # and is never treated as cross-install identity). An old export
+    # with no provenance imports importer-owned, exactly as before.
+    legacy = provenance_is_legacy(source.provenance)
+    chat = Chat(title=source.title.strip() or "Imported conversation",
+                owner_id=None if legacy else current_user.id,
                 model=source.model, created_at=created_at, updated_at=now,
                 use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id))
     db.add(chat)
     await db.flush()
+    if source.provenance is not None:
+        from ..security_guardrails import audit_row
+
+        db.add(audit_row(
+            run_id=chat.id, user_id=current_user.id, action="chat.import",
+            summary=(f"Chat {chat.id} imported by {current_user.id}; source "
+                     f"legacy={legacy}, owner_kind={source.provenance.owner_kind}."),
+        ))
     for offset in range(0, len(transcript.messages), 500):
         batch = []
         for message in transcript.messages[offset:offset + 500]:
@@ -375,7 +398,8 @@ async def import_chat_transcript(
     return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
 
 
-async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str]) -> StreamingResponse:
+async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str],
+                            provenance: dict | None = None) -> StreamingResponse:
     metadata = {
         "format": "sangam.chat",
         "version": 1,
@@ -385,6 +409,11 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
             "model": chat.model,
             "created_at": chat.created_at.isoformat() if chat.created_at else None,
             "updated_at": chat.updated_at.isoformat() if chat.updated_at else None,
+            # Exports-owner-fields batch (SG-0094/SG-0147): opaque
+            # ownership provenance (legacy flag + owner id only, never
+            # email/name). Format stays version 1 — this is an additive
+            # optional field, and imports accept both old and new files.
+            **({"provenance": provenance} if provenance is not None else {}),
         },
     }
     rows = await db.stream(select(
@@ -445,6 +474,30 @@ async def export_chat(
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
 
+    # Exports-owner-fields batch (SG-0094/SG-0147): the export carries
+    # the chat's effective-owner provenance, and an export by someone
+    # other than the effective owner is recorded in the audit log
+    # (``chat.export``) — exporting a legacy or another account's chat
+    # is still allowed (visibility gate, unchanged), never silent. The
+    # audit write uses its own session and commits before the payload
+    # streams, so it cannot disturb the request session's stream.
+    from ..chat_ownership import effective_chat_owner
+
+    effective_owner = await effective_chat_owner(db, chat)
+    provenance = chat_provenance(
+        chat.owner_id, effective_owner if chat.owner_id is None else None)
+    if effective_owner is not None and effective_owner != current_user.id:
+        from ..database import AsyncSessionLocal
+        from ..security_guardrails import audit_row
+
+        async with AsyncSessionLocal() as audit_db:
+            audit_db.add(audit_row(
+                run_id=chat.id, user_id=current_user.id, action="chat.export",
+                summary=(f"Chat {chat.id} exported by {current_user.id}; "
+                         f"effective owner is {effective_owner}."),
+            ))
+            await audit_db.commit()
+
     extension = "json" if format == "json" else "md"
     safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
     ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
@@ -452,7 +505,7 @@ async def export_chat(
     disposition = f'attachment; filename="{ascii_title}.{extension}"; filename*=UTF-8\'\'{filename}'
     headers = {"Content-Disposition": disposition, "Cache-Control": "no-store"}
     if format == "json":
-        return await _json_chat_export(chat, db, headers)
+        return await _json_chat_export(chat, db, headers, provenance=provenance)
 
     lines = [f"# {chat.title or 'Chat'}", ""]
     created = chat.created_at.isoformat() if chat.created_at else ""
@@ -772,6 +825,15 @@ async def get_chat_attachment(
     if source is None:
         raise HTTPException(status_code=404, detail="Message not found")
     if source.generated_content is not None:
+        # A claimed blob serves only to its recorded owner, even
+        # if a later fork/copy added a reference from another
+        # account's chat; an unclaimed (legacy) blob serves
+        # exactly as before (see generated_media_ownership).
+        from ..generated_media_ownership import get_generated_media_owner
+
+        recorded = await get_generated_media_owner(db, attachment_id)
+        if recorded is not None and recorded != current_user.id:
+            raise HTTPException(status_code=404, detail="Attachment not found in this message")
         return Response(source.generated_content, media_type=source.generated_mime, headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -786,10 +848,89 @@ async def get_chat_attachment(
     )
     if attachment is not None:
         if not attachment.get("generated"):
-            return media_file_response(attachment_id, user_id=current_user.id)
+            # Legacy-allowance (Phase 5): this route already proved
+            # the caller can see the message referencing this media
+            # (the _chat_scope query above), so an ownerless sidecar
+            # stays servable here — this is the scoped path that
+            # replaces the unscoped GET /media/{id} for legacy rows.
+            # A sidecar owned by another account still serves to
+            # no one but its owner (see load_media_attachment).
+            return media_file_response(attachment_id, user_id=current_user.id, require_owner=False)
         if attachment.get("url") == media_attachment_url(attachment_id):
             return media_file_response(attachment_id, user_id=current_user.id, require_owner=True)
     raise HTTPException(status_code=404, detail="Attachment not found in this message")
+
+
+@router.post("/chat-generated-media/{media_id}/claim")
+async def claim_chat_generated_media(
+    media_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Claim a legacy chat-generated media blob for the signed-in account.
+
+    Legacy migration Phase 2, third category (SG-0094/SG-0147).
+    Mirrors ``POST /files/{id}/claim`` and
+    ``POST /media/{media_id}/claim``: a blob is claimable only
+    when the caller effectively owns every referencing chat
+    (``Chat.owner_id``, else the owning user of its project) —
+    a blob referenced by another account's chat, or by chats of
+    different owners, returns 403 and stays legacy, and a blob
+    with no referencing chats or with an ownerless referencing
+    chat returns 409 (no provenance, or claim the chat first).
+    Claiming your own blob, or a legacy one you own every
+    reference to, returns its owner and whether it was legacy
+    before this call; a missing blob returns 404. Ownership is
+    recorded in the ``chat_generated_media_ownership`` table
+    (the blob itself has no owner column and its bytes are never
+    altered) and in the audit log (``generated_media.claim``).
+    After the claim the blob's bytes serve only to the claimer,
+    via the ownership check in the attachment route; an
+    unclaimed blob serves exactly as before. Nothing is claimed
+    implicitly by merely reading an attachment.
+    """
+    from ..generated_media_ownership import claim_generated_media
+
+    status, payload = await claim_generated_media(db, media_id, current_user.id)
+    if status == "missing":
+        raise HTTPException(status_code=404, detail="Chat-generated media not found")
+    if status == "forbidden":
+        raise HTTPException(status_code=403, detail="Chat-generated media belongs to another account")
+    if status == "unclaimable":
+        raise HTTPException(status_code=409, detail=payload or "Chat-generated media cannot be claimed")
+    return payload
+
+
+@router.post("/chats/{chat_id}/claim")
+async def claim_chat(
+    chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Claim a legacy (ownerless) chat for the signed-in account.
+
+    Legacy migration Phase 2, last category (SG-0094/SG-0147).
+    Mirrors ``POST /files/{id}/claim``: claiming a chat that is
+    effectively owned by another account — directly
+    (``Chat.owner_id``) or via its project (``Project.user_id``)
+    — returns 403 and never changes its owner; claiming your own
+    chat, or a legacy chat, returns its owner and whether it was
+    legacy before this call. A chat that does not exist returns
+    404. Only the claiming account's future access changes — after
+    the claim a chat with no project is listed, read and deleted
+    only by the claimer, via the existing ``visible_to`` / scope
+    checks; messages and their attachments inherit the chat owner
+    for access, as they already do, and a chat-generated-media
+    blob referenced only by the newly claimed chat becomes
+    claimable afterwards. The claim is recorded in the audit log
+    (``chat.claim``) as well as on the row itself. Nothing is
+    claimed implicitly by merely reading a chat.
+    """
+    from ..chat_ownership import claim_chat as claim_chat_row
+
+    record = await db.get(Chat, chat_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    claimed = await claim_chat_row(db, chat_id, current_user.id)
+    if claimed is None:
+        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+    return claimed
 
 
 class ChatInstructionsIn(BaseModel):
@@ -947,9 +1088,45 @@ async def save_chat_instructions(
 
 @router.delete("/chats/{chat_id}", status_code=204)
 async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+    # Legacy-chat delete split (SG-0094/SG-0147): the delete gate is
+    # the chat's effective owner, mirroring the claim route — not
+    # mere visibility. Load the chat by id first, then decide:
+    # missing -> 404; effectively owned by the caller (direct
+    # owner_id, or via the caller's project with owner_id NULL) ->
+    # 204 delete; effectively owned by another account — including
+    # a chat directly owned by another account inside the caller's
+    # own project, where the direct owner wins over the project —
+    # -> 403; ownerless with no effective owner (no project) -> 403
+    # too: no owner exists to consent, so the intended path is
+    # claim-then-delete, which also leaves a durable audit trail.
+    # 403 (not 404) for refusals: the claim route already returns
+    # 403 for exactly these rows, so 404 buys no secrecy and 403
+    # gives the UI a meaningful message. Refusals write nothing.
+    from ..chat_ownership import effective_chat_owner
+    from ..security_guardrails import audit_row
+    from .notebooks_routes import NotebookSource
+
+    record = await db.get(Chat, chat_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    effective_owner = await effective_chat_owner(db, record)
+    if effective_owner is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Chat is legacy; claim it before deleting it",
+        )
+    if effective_owner != current_user.id:
+        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+    title = record.title
     # Lock the chat before gathering assets so a parallel reply cannot leave unreferenced media.
+    # The lock scopes by id only: the effective-owner gate above
+    # is the sole authorization check. Scoping it by _chat_scope
+    # would re-impose visibility and wrongly 404 the direct owner
+    # of a chat inside another account's project (a project chat
+    # is visible only via its project), even though the gate just
+    # authorized that owner to delete it.
     result = await db.execute(
-        update(Chat).where(*_chat_scope(chat_id, current_user.id))
+        update(Chat).where(Chat.id == chat_id)
         .values(updated_at=Chat.updated_at).returning(Chat).options(selectinload(Chat.messages))
     )
     chat = result.scalar_one_or_none()
@@ -960,7 +1137,34 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
         .where(Message.chat_id == chat_id).distinct())).all()
     await db.delete(chat)
     await db.flush()
+    # NotebookSource kind="chat" detach (SG-0094/SG-0147): a chat
+    # source's whole retrievable content is the deleted chat's
+    # messages, so DELETE the row rather than clearing/marking it
+    # (symmetric with the kind="file"/"url" detach in
+    # delete_owned_upload). Scoped to the deleter's own sources
+    # (user_id == current_user.id, every notebook of theirs) —
+    # deliberate, not an oversight: a kind="chat" source's user_id
+    # is its adder, and another account's source row is that
+    # account's notebook data (their summary_text / context_mode /
+    # notebook organisation); silently deleting another account's
+    # rows when someone else deletes a chat would be cross-account
+    # deletion without a gate. Those rows stay dangling and degrade
+    # gracefully ("Chat not found; its messages are unavailable.").
+    # Runs in the same commit as the chat delete, after the
+    # effective-owner gate above, so a refused delete (403) leaves
+    # every source in place.
+    await db.execute(delete(NotebookSource).where(
+        NotebookSource.user_id == current_user.id,
+        NotebookSource.kind == "chat",
+        NotebookSource.ref == chat_id,
+    ))
     await prune_generated_media(db, media_ids)
+    db.add(audit_row(
+        run_id=chat_id,
+        user_id=current_user.id,
+        action="chat.delete",
+        summary=(f"Chat {chat_id} ({title}) deleted by {current_user.id}."),
+    ))
     await db.commit()
 
 

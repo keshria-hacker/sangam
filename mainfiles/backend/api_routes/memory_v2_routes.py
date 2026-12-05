@@ -326,6 +326,7 @@ async def reflect_memories(
              {"role": "user",
               "content": f"Query: {payload.query}\n\nMemories:\n{context}"}],
             max_tokens=2000,
+            user_id=user.id,
         )
     except Exception as exc:  # noqa: BLE001 — provider failure is a 503, not fake content
         raise HTTPException(

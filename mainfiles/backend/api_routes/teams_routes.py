@@ -44,17 +44,18 @@ async def run_team_endpoint(
     payload: TeamRunIn,
     request: Request,
     db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """Run a team on a task: fan-out to specialists, fan-in via coordinator."""
     _require_teams()
     from ..analytics import events as _ae, optional_user_id, record_event as _record
     from ..llm import default_model_id
 
-    model_id = payload.model or await default_model_id(db)
+    model_id = payload.model or await default_model_id(db, user_id=user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available.")
     try:
-        result = await run_team(payload.team_id, payload.task, model_id, db)
+        result = await run_team(payload.team_id, payload.task, model_id, db, user_id=user.id)
     except TeamError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await _record(db, await optional_user_id(request, db), _ae.TEAM_RUN,
@@ -77,7 +78,7 @@ async def run_team_stream_endpoint(
     from ..llm import default_model_id
     from ..teams.streaming import stream_team_run, format_sse, new_run_id
 
-    model_id = payload.model or await default_model_id(db)
+    model_id = payload.model or await default_model_id(db, user_id=user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available.")
 
@@ -121,6 +122,7 @@ class TeamRetryIn(BaseModel):
 async def retry_agent_endpoint(
     payload: TeamRetryIn,
     db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """Retry a single specialist agent."""
     _require_teams()
@@ -128,7 +130,7 @@ async def retry_agent_endpoint(
     from ..teams.definitions import get_team
     from ..teams.runner import _run_specialist
 
-    model_id = payload.model or await default_model_id(db)
+    model_id = payload.model or await default_model_id(db, user_id=user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available.")
 
@@ -140,7 +142,7 @@ async def retry_agent_endpoint(
     if not spec:
         raise HTTPException(status_code=404, detail="Agent not found in team")
 
-    result = await _run_specialist(spec, payload.task, model_id, db)
+    result = await _run_specialist(spec, payload.task, model_id, db, user_id=user.id)
     return {
         "agent_id": result.agent_id,
         "role": result.role,

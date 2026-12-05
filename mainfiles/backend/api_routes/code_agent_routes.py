@@ -39,7 +39,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         from fastapi import HTTPException
         raise HTTPException(status_code=422, detail="Task is required")
 
-    model_id = payload.model or await llm.default_model_id(db)
+    model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="No model available")
@@ -58,8 +58,12 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     approval_tools = sorted(requested_approvals.intersection(CODE_AGENT_TOOLS))
 
     async def _stream():
+        # SG-0139: recipient disclosure first — the client learns which
+        # provider/model receives the task before any dispatch happens.
+        yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         latest_usage: dict = {}
         async for step in run_code_agent(task, model_id=model_id, db=db,
+                                         user_id=user.id,
                                          max_iterations=max_iter,
                                          tdd_mode=payload.tdd_mode,
                                          require_approval=approval_tools,
@@ -84,7 +88,7 @@ class ChatAgentIn(BaseModel):
     tools: list[str] | None = None
 
 
-async def _resolve_agent_model(model_id, db):
+async def _resolve_agent_model(model_id, db, user_id=None):
     """Resolve a model for the Agent capability gate, with capability data.
 
     The catalog (populated by discovery) is the source of truth. Without a
@@ -96,7 +100,7 @@ async def _resolve_agent_model(model_id, db):
     """
     model_info = get_catalog_model(model_id)
     if model_info is None and model_id.startswith("openrouter::"):
-        model_info = await load_openrouter_catalog_model(model_id, db)
+        model_info = await load_openrouter_catalog_model(model_id, db, user_id=user_id)
     if model_info is not None:
         return model_info
     resolved = llm._resolve_model(model_id)
@@ -109,7 +113,8 @@ async def _resolve_agent_model(model_id, db):
 
 
 @router.post("/agent/run")
-async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db)):
+async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
     """Chat Agent mode: tool-using loop. Streams SSE: thought, tool_call, tool_result, answer, done, error."""
     from fastapi import HTTPException
 
@@ -117,7 +122,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     if not message:
         raise HTTPException(status_code=422, detail="Message is required")
 
-    model_id = payload.model or await llm.default_model_id(db)
+    model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available")
 
@@ -132,7 +137,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     # A tool-free run (explicit empty tool list, e.g. a built-in writer)
     # needs no tool capability and is allowed through unchanged.
     if tool_names:
-        model_info = await _resolve_agent_model(model_id, db)
+        model_info = await _resolve_agent_model(model_id, db, user_id=user.id)
         if model_info is None:
             raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
         capabilities = model_info.capabilities
@@ -153,8 +158,11 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             )
 
     async def _stream():
+        # SG-0139: recipient disclosure first (see code_agent_run above).
+        yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         latest_usage: dict = {}
         async for step in run_agent(message, model_id, db,
+                                    user_id=user.id,
                                     tool_names=tool_names,
                                     max_iterations=max_steps,
                                     on_usage_detail=lambda snap: latest_usage.update(snap)):
@@ -266,6 +274,7 @@ class ApprovalIn(BaseModel):
 
 @router.post("/agent/approve/{approval_id}")
 async def approve_tool_call(approval_id: str, payload: ApprovalIn,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """Approve or deny a pending tool call."""
     from ..code_agent import resolve_approval
@@ -273,4 +282,17 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     if not ok:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Approval not found or expired")
+    # SG-0145: approval decisions are durably audited (decision only —
+    # never the tool arguments, which may contain sensitive values).
+    # Audit failure must never break the decision response.
+    try:
+        from ..security_guardrails import audit_row
+        db.add(audit_row(
+            run_id=f"approval:{approval_id}", user_id=user.id,
+            action="code_agent.approval",
+            summary=f"Approval {approval_id} {'approved' if payload.approved else 'denied'} by {user.id}.",
+        ))
+        await db.commit()
+    except Exception:  # noqa: BLE001 — audit must never break the decision
+        pass
     return {"ok": True, "approved": payload.approved}

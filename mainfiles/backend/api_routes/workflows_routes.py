@@ -5,13 +5,26 @@ CRUD for workflows, manual runs, webhook runs (token-authenticated),
 replay, and run inspection (node results = dead letter on failure).
 All routes live on the protected router except the webhook, which is
 authenticated by the per-workflow token in the query string.
+
+Cross-workspace task handling (D-WF-1–D-WF-8, SG-0634–SG-0645):
+manual runs, replays and resumes execute in the background
+(Starlette BackgroundTasks, the media-job pattern) and return 202
+with the run row — the run is pollable from any workspace via the
+single-run GET and the Activity feed (``GET /api/workflow-runs``)
+while it executes, and controllable from any surface via
+pause/resume/cancel/redirect. Node results persist after every node,
+so the checkpoint survives restarts; runs left ``running`` at
+shutdown are marked ``interrupted`` on startup and resume from
+their checkpoint. Webhook runs stay synchronous (external callers
+need the result). Every lifecycle transition and human decision is
+recorded as a WorkflowRunEvent row (audit trail, SG-0640).
 """
 import json
 import secrets
 import uuid
 from datetime import datetime, UTC
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,9 +33,23 @@ from ..auth import get_current_user
 from ..automations import parse_schedule
 from ..contracts import PaginationParams
 from ..database import get_db
-from ..models import Workflow, WorkflowRun
-from ..workflows import WorkflowError, run_workflow_row, validate_definition
+from ..models import Workflow, WorkflowRun, WorkflowRunEvent
+from ..workflows import (
+    WorkflowError,
+    _record_workflow_event,
+    create_resumed_run_row,
+    execute_workflow_run_background,
+    request_workflow_run_cancel,
+    request_workflow_run_pause,
+    run_summary,
+    run_workflow_row,
+    validate_definition,
+)
 from .common import public_router, router
+
+#: All run statuses (used to validate the ?status= filter).
+RUN_STATUSES = {"pending", "running", "succeeded", "failed",
+                "awaiting_input", "paused", "cancelled", "interrupted"}
 
 
 def _wf_out(wf: Workflow) -> dict:
@@ -37,16 +64,66 @@ def _wf_out(wf: Workflow) -> dict:
     }
 
 
-def _run_out(run: WorkflowRun) -> dict:
+def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
+    node_results = json.loads(run.node_results_json or "{}")
+    summary = run_summary(definition or {}, node_results)
     return {
         "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
         "input": json.loads(run.input_json or "{}"),
         "output": json.loads(run.output_json or "{}"),
-        "node_results": json.loads(run.node_results_json or "{}"),
+        "node_results": node_results,
+        # D-WF-8 (SG-0645): derived final summary — completed/failed/
+        # skipped/awaiting_input/pending counts + the blocked node.
+        "summary": summary,
+        "blocked": summary["blocked"],
         "error": run.error, "replay_of": run.replay_of,
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
     }
+
+
+async def _get_owned_workflow(db: AsyncSession, user, workflow_id: str) -> Workflow:
+    wf = await db.get(Workflow, workflow_id)
+    if not wf or wf.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    return wf
+
+
+async def _get_owned_run(db: AsyncSession, user, workflow_id: str,
+                         run_id: str) -> tuple[Workflow, WorkflowRun]:
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    run = await db.get(WorkflowRun, run_id)
+    if not run or run.workflow_id != workflow_id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return wf, run
+
+
+def _definition_of(wf: Workflow) -> dict:
+    return json.loads(wf.definition_json or "{}")
+
+
+async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
+                                background_tasks: BackgroundTasks, user,
+                                *, replay_of: str | None = None,
+                                idempotency_key: str | None = None) -> WorkflowRun:
+    """Create a run row (status running) and queue background execution
+    (D-WF-2). The row exists before the response returns, so the run
+    is pollable from any workspace while it executes."""
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id,
+        user_id=wf.user_id,
+        status="running",
+        input_json=json.dumps(run_input),
+        idempotency_key=idempotency_key,
+        replay_of=replay_of,
+        started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
+    return run
 
 
 class WorkflowIn(BaseModel):
@@ -62,6 +139,15 @@ class RunIn(BaseModel):
 
 class WorkflowPreviewIn(BaseModel):
     definition: dict
+
+
+class ResumeIn(BaseModel):
+    human_input: dict = Field(default_factory=dict)
+    input_patch: dict | None = None
+
+
+class RedirectIn(BaseModel):
+    input_patch: dict
 
 
 @router.post("/workflows/preview")
@@ -120,9 +206,7 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
 @router.get("/workflows/{workflow_id}")
 async def get_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
-    wf = await db.get(Workflow, workflow_id)
-    if not wf or wf.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Workflow not found")
+    wf = await _get_owned_workflow(db, user, workflow_id)
     return _wf_out(wf)
 
 
@@ -131,9 +215,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
                           user=Depends(get_current_user)):
     """Update a workflow; a changed definition bumps the version, so
     runs stay attributable to the definition that produced them."""
-    wf = await db.get(Workflow, workflow_id)
-    if not wf or wf.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Workflow not found")
+    wf = await _get_owned_workflow(db, user, workflow_id)
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
@@ -154,68 +236,223 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
 @router.delete("/workflows/{workflow_id}")
 async def delete_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
-    wf = await db.get(Workflow, workflow_id)
-    if not wf or wf.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Workflow not found")
+    wf = await _get_owned_workflow(db, user, workflow_id)
     await db.delete(wf)
     await db.commit()
     return {"ok": True}
 
 
-@router.post("/workflows/{workflow_id}/run", status_code=201)
-async def run_workflow(workflow_id: str, payload: RunIn, db: AsyncSession = Depends(get_db),
+@router.post("/workflows/{workflow_id}/run", status_code=202)
+async def run_workflow(workflow_id: str, payload: RunIn,
+                       background_tasks: BackgroundTasks,
+                       db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
-    wf = await db.get(Workflow, workflow_id)
-    if not wf or wf.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Workflow not found")
-    run = await run_workflow_row(wf, db, payload.input, idempotency_key=payload.idempotency_key)
-    return _run_out(run)
+    """Start a manual run in the background (D-WF-2, SG-0637).
+
+    Returns 202 with the run row immediately — a slow node never
+    blocks the response — and the run completes in the background;
+    poll ``GET /workflows/{id}/runs/{run_id}`` (or the Activity feed)
+    for live status. An idempotency key that matches a finished run
+    returns that run without re-executing.
+    """
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    definition = _definition_of(wf)
+    if payload.idempotency_key:
+        existing = (await db.execute(
+            select(WorkflowRun).where(
+                WorkflowRun.workflow_id == wf.id,
+                WorkflowRun.idempotency_key == payload.idempotency_key,
+                WorkflowRun.status.in_(["succeeded", "failed"]),
+            )
+        )).scalars().first()
+        if existing:
+            return _run_out(existing, definition)
+    run = await _queue_background_run(
+        db, wf, payload.input, background_tasks, user,
+        idempotency_key=payload.idempotency_key)
+    return _run_out(run, definition)
 
 
 @router.get("/workflows/{workflow_id}/runs")
 async def list_runs(workflow_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
-    wf = await db.get(Workflow, workflow_id)
-    if not wf or wf.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Workflow not found")
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    definition = _definition_of(wf)
     rows = (await db.execute(
         select(WorkflowRun).where(WorkflowRun.workflow_id == workflow_id)
         .order_by(desc(WorkflowRun.started_at))
     )).scalars().all()
-    return {"runs": [_run_out(r) for r in rows]}
+    return {"runs": [_run_out(r, definition) for r in rows]}
+
+
+@router.get("/workflows/{workflow_id}/runs/{run_id}")
+async def get_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
+                  user=Depends(get_current_user)):
+    """Single-run live status (D-WF-1, SG-0634): node results are
+    persisted after every node, so this reflects the run mid-flight,
+    from any workspace."""
+    wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    return _run_out(run, _definition_of(wf))
 
 
 @router.get("/workflow-runs")
 async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
-                                    user=Depends(get_current_user), limit: int = 20):
-    """Return recent run summaries for Activity without workflow inputs or outputs."""
+                                    user=Depends(get_current_user), limit: int = 20,
+                                    status: str | None = None):
+    """Return recent run summaries for Activity without workflow inputs or outputs.
+
+    ``?status=awaiting_input`` lists blocked runs across workspaces
+    (D-WF-7, SG-0641); any other run status filters the same way.
+    """
     params = PaginationParams(limit=limit)
-    rows = await db.execute(
-        select(WorkflowRun.id, Workflow.name, WorkflowRun.status, WorkflowRun.started_at)
+    if status is not None and status not in RUN_STATUSES:
+        raise HTTPException(status_code=422, detail=f"Unknown run status: {status}")
+    query = (
+        select(WorkflowRun.id, Workflow.name, WorkflowRun.status,
+               WorkflowRun.started_at, WorkflowRun.node_results_json,
+               Workflow.definition_json)
         .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
         .where(WorkflowRun.user_id == user.id, Workflow.user_id == user.id)
         .order_by(WorkflowRun.started_at.desc().nulls_last(), WorkflowRun.id.desc())
         .limit(params.limit)
     )
+    if status is not None:
+        query = query.where(WorkflowRun.status == status)
+    rows = await db.execute(query)
     return {"runs": [
-        {"id": run_id, "workflow_name": name, "status": status,
-         "started_at": started_at.isoformat() if started_at else None}
-        for run_id, name, status, started_at in rows
+        {"id": run_id, "workflow_name": name, "status": run_status,
+         "started_at": started_at.isoformat() if started_at else None,
+         "summary": run_summary(json.loads(definition_json or "{}"),
+                                json.loads(node_results_json or "{}"))}
+        for run_id, name, run_status, started_at, node_results_json, definition_json in rows
     ]}
 
 
-@router.post("/workflows/{workflow_id}/runs/{run_id}/replay", status_code=201)
-async def replay_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
+@router.get("/workflows/{workflow_id}/runs/{run_id}/events")
+async def list_run_events(workflow_id: str, run_id: str,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Audit trail for one run (D-WF-6, SG-0640): every lifecycle
+    transition and human decision, in order, with actor + timestamp."""
+    _, run = await _get_owned_run(db, user, workflow_id, run_id)
+    rows = (await db.execute(
+        select(WorkflowRunEvent).where(WorkflowRunEvent.run_id == run.id)
+        .order_by(WorkflowRunEvent.created_at, WorkflowRunEvent.id)
+    )).scalars().all()
+    return {"events": [
+        {"id": r.id, "event": r.event, "detail": r.detail,
+         "created_at": r.created_at.isoformat() if r.created_at else None}
+        for r in rows
+    ]}
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)
+async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Pause a running run (D-WF-4, SG-0635). The pause takes effect
+    at the next node boundary — a node already executing finishes
+    first — and the checkpoint is kept, so the run resumes from
+    there. Returns 202; poll the run until status is ``paused``."""
+    wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    if run.status != "running":
+        raise HTTPException(status_code=409, detail=f"run is {run.status}, not running")
+    request_workflow_run_pause(run.id)
+    await _record_workflow_event(
+        db, run, "run.pause_requested",
+        "Pause requested; takes effect at the next node boundary.")
+    await db.commit()
+    return _run_out(run, _definition_of(wf))
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/cancel", status_code=202)
+async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
-    wf = await db.get(Workflow, workflow_id)
-    if not wf or wf.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Workflow not found")
-    old = await db.get(WorkflowRun, run_id)
-    if not old or old.workflow_id != workflow_id:
-        raise HTTPException(status_code=404, detail="Run not found")
-    run = await run_workflow_row(
-        wf, db, json.loads(old.input_json or "{}"), replay_of=old.id)
-    return _run_out(run)
+    """Cancel a running or paused run (D-WF-4, SG-0635). Takes effect
+    at the next node boundary; completed node outputs are kept and
+    the run ends ``cancelled``. Returns 202; poll until terminal."""
+    wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    if run.status not in ("running", "paused"):
+        raise HTTPException(status_code=409, detail=f"run is {run.status}, not cancellable")
+    request_workflow_run_cancel(run.id)
+    await _record_workflow_event(
+        db, run, "run.cancel_requested",
+        "Cancel requested; takes effect at the next node boundary.")
+    await db.commit()
+    return _run_out(run, _definition_of(wf))
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/resume", status_code=202)
+async def resume_run(workflow_id: str, run_id: str, payload: ResumeIn,
+                     background_tasks: BackgroundTasks,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Resume a paused / awaiting_input / failed / interrupted run
+    from its checkpoint (D-WF-4, SG-0635/0636/0641/0643).
+
+    Succeeded nodes are reused, never re-executed. ``human_input``
+    supplies only the values the blocked node asked for; an optional
+    ``input_patch`` redirects the remaining nodes' input. Creates a
+    new run row linked via ``replay_of`` and executes it in the
+    background; returns 202 with the new run row.
+    """
+    wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    try:
+        new_run = await create_resumed_run_row(
+            wf, db, run,
+            human_input=payload.human_input or None,
+            input_patch=payload.input_patch)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    background_tasks.add_task(execute_workflow_run_background, new_run.id, user.id)
+    return _run_out(new_run, _definition_of(wf))
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/redirect", status_code=202)
+async def redirect_run(workflow_id: str, run_id: str, payload: RedirectIn,
+                       background_tasks: BackgroundTasks,
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Redirect a paused / awaiting-input run (D-WF-4, SG-0635):
+    resume it from its checkpoint with an ``input_patch`` that
+    changes the remaining nodes' input (e.g. a different destination
+    URL or text). The redirect is recorded as its own audit event.
+    A running run must be paused first — redirecting mid-node would
+    change the input of a node already executing.
+    """
+    wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    if run.status not in ("paused", "awaiting_input"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"run is {run.status}; pause it first, then redirect")
+    if not payload.input_patch:
+        raise HTTPException(status_code=422, detail="input_patch must be a non-empty object")
+    try:
+        new_run = await create_resumed_run_row(
+            wf, db, run, input_patch=payload.input_patch)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await _record_workflow_event(
+        db, new_run, "run.redirected",
+        f"Redirected from {run.id}; input patch keys: "
+        f"{', '.join(sorted(payload.input_patch))}.")
+    await db.commit()
+    background_tasks.add_task(execute_workflow_run_background, new_run.id, user.id)
+    return _run_out(new_run, _definition_of(wf))
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/replay", status_code=202)
+async def replay_run(workflow_id: str, run_id: str,
+                     background_tasks: BackgroundTasks,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Replay a run from its original input (full re-execution, unlike
+    resume-from-checkpoint). Creates a new run row linked via
+    ``replay_of`` and executes it in the background; returns 202."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    run = await _queue_background_run(
+        db, wf, json.loads(old.input_json or "{}"), background_tasks, user,
+        replay_of=old.id)
+    return _run_out(run, _definition_of(wf))
 
 
 @public_router.post("/workflows/{workflow_id}/webhook", status_code=201)
@@ -225,7 +462,11 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     the per-workflow token query param, OR an HMAC-SHA256 signature
     of the raw request body (header X-Sangam-Signature: ``sha256=<hex>``)
     using the per-workflow secret. A wrong token/signature returns 404
-    (not 401) so workflow ids cannot be probed for existence."""
+    (not 401) so workflow ids cannot be probed for existence.
+
+    Webhooks stay synchronous (unlike manual runs): external callers
+    need the result in the response.
+    """
     import hashlib
     import hmac as _hmac
 
@@ -248,4 +489,4 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     if not wf.enabled:
         raise HTTPException(status_code=422, detail="Workflow is disabled")
     run = await run_workflow_row(wf, db, payload if isinstance(payload, dict) else {})
-    return _run_out(run)
+    return _run_out(run, _definition_of(wf))

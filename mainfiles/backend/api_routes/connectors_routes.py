@@ -13,7 +13,6 @@ the same value from the request's own base URL when absent.
 import json
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -25,8 +24,12 @@ from .common import router
 
 @router.get("/connectors")
 async def list_connectors(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    rows = (await db.execute(select(ProviderKey))).scalars().all()
-    connected = {r.provider_id for r in rows}
+    from ..provider_keys import list_provider_key_rows
+
+    rows = await list_provider_key_rows(db, user.id)
+    # Own oauth rows only: another account's connected service, and a
+    # legacy (ownerless) oauth row, are not the caller's connection.
+    connected = {r.provider_id for r in rows if r.user_id == user.id}
     return {
         "connectors": [
             {
@@ -62,9 +65,11 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     verified = verify_state(state)
     if not verified:
         raise HTTPException(status_code=403, detail="Invalid or expired state")
-    connector_name, _user_id = verified
+    connector_name, user_id = verified
     if connector_name != name:
         raise HTTPException(status_code=403, detail="State does not match connector")
+    if not user_id:
+        raise HTTPException(status_code=403, detail="Invalid or expired state")
     definition = get_registry().get(name)
     if not definition or not definition.configured:
         raise HTTPException(status_code=422, detail="Connector not configured")
@@ -98,11 +103,19 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
         "expires_at": token_data.get("expires_in"),
         "token_type": token_data.get("token_type", "Bearer"),
     })
-    row = await db.get(ProviderKey, f"oauth:{name}")
+    from ..provider_keys import audit_provider_key, get_owned_provider_key_row
+
+    # Per-account (SG-0094 / SG-0147): the token is stored on the row
+    # owned by the account named in the verified state token — the
+    # user id used to be discarded here, so every OAuth token landed
+    # in one global row usable by any account. A legacy row is left in
+    # place; re-connecting creates an owned row.
+    row = await get_owned_provider_key_row(db, f"oauth:{name}", user_id)
     if row is None:
-        row = ProviderKey(provider_id=f"oauth:{name}")
+        row = ProviderKey(provider_id=f"oauth:{name}", user_id=user_id)
         db.add(row)
     row.api_key = stored  # hybrid property encrypts at rest
+    audit_provider_key(db, user_id=user_id, action="provider_key.set", provider_id=f"oauth:{name}")
     await db.commit()
     return {"connected": True, "connector": name}
 
@@ -110,9 +123,16 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
 @router.delete("/connectors/{name}")
 async def disconnect_connector(name: str, db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    row = await db.get(ProviderKey, f"oauth:{name}")
+    from ..provider_keys import audit_provider_key, delete_provider_key_row, get_owned_provider_key_row
+
+    # Per-account: disconnect deletes only the caller's own row. When
+    # the caller has no row, 404 — even if another account is
+    # connected, which is not the caller's connection to delete.
+    row = await get_owned_provider_key_row(db, f"oauth:{name}", user.id)
     if not row:
         raise HTTPException(status_code=404, detail="Connector not connected")
-    await db.delete(row)
+    db.expunge(row)
+    await delete_provider_key_row(db, f"oauth:{name}", user.id)
+    audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=f"oauth:{name}")
     await db.commit()
     return {"ok": True, "connector": name}

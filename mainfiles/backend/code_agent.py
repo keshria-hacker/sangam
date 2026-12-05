@@ -327,14 +327,15 @@ class CostMeter:
 
 
 async def _llm_with_tools(model_id: str, messages: list[dict],
-                          tools: list[dict], db: Any):
+                          tools: list[dict], db: Any,
+                          user_id: str | None = None):
     """Call the model with tools via Sangam's provider stack (DB keys)."""
     import litellm
     from .providers.key_resolver import resolve_api_key
     from .providers import _resolve_model
 
     provider_id, litellm_id = _resolve_model(model_id)
-    api_key = await resolve_api_key(provider_id, db)
+    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
     if not api_key:
         raise RuntimeError(f"No API key configured for provider '{provider_id}'")
     return await litellm.acompletion(
@@ -382,6 +383,7 @@ def resolve_approval(approval_id: str, approved: bool,
 
 
 async def run_agent(task: str, model_id: str, db: Any,
+                    user_id: str | None = None,
                     tool_names: list[str] | None = None,
                     system_prompt: str = CHAT_AGENT_SYSTEM,
                     max_iterations: int = 8,
@@ -526,7 +528,7 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "unknown or no price per 1K tokens configured; "
                     "continuing without a USD budget check", max_cost_usd)
         try:
-            resp = await _llm_with_tools(model_id, messages, tools, db)
+            resp = await _llm_with_tools(model_id, messages, tools, db, user_id=user_id)
         except Exception as exc:
             yield AgentStep(kind="error", content=f"LLM call failed: {exc}")
             return
@@ -624,10 +626,21 @@ async def run_agent(task: str, model_id: str, db: Any,
                 return
             # Risk-tier policy in front of the approval gate. A blacklist
             # denial wins even under the automatic policy, with the rule
-            # cited; the call is never executed and never gated.
+            # cited; the call is never executed and never gated. The
+            # account's stored per-tool choice (D-WF-9, SG-0639) is
+            # loaded when a db session + user are available; a missing
+            # session degrades to the matrix default, never to a grant.
+            stored_choice = None
+            if db is not None and user_id:
+                try:
+                    from .permission_policy import load_tool_choice
+
+                    stored_choice = await load_tool_choice(db, user_id, fname)
+                except Exception:  # noqa: BLE001 — degrade to matrix default
+                    stored_choice = None
             decision = DEFAULT_POLICY.evaluate(
                 fname, fargs, approval_policy=approval_policy,
-                require_approval=require_approval)
+                require_approval=require_approval, stored_choice=stored_choice)
             if decision.decision == "deny":
                 detail = {"error": decision.reason}
                 if decision.rule_id:
@@ -757,7 +770,8 @@ async def run_agent(task: str, model_id: str, db: Any,
 async def run_code_agent(task: str, model_id: str, db: Any,
                          max_iterations: int = 12, tdd_mode: bool = False,
                          on_usage_detail: Any = None,
-                         require_approval: list[str] | None = None):
+                         require_approval: list[str] | None = None,
+                         user_id: str | None = None):
     """Code Agent loop (tab). Yields AgentStep events."""
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
@@ -768,6 +782,7 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                  "until it passes (GREEN), then refactor. Show test evidence.")
     async for step in run_agent(
         task, model_id, db,
+        user_id=user_id,
         tool_names=CODE_AGENT_TOOLS,
         system_prompt=CODE_AGENT_SYSTEM,
         max_iterations=max_iterations,
