@@ -87,6 +87,21 @@ class IntentSignal(BaseModel):
     needs_separated_explanation: bool = False  # SG-0242
     needs_comparison: bool = False  # SG-0206 (comparison → table layout)
 
+    # Response-quality / chat-behaviour cluster (SG-0488/0489/0495/0496/
+    # 0500/0505): request-side signals for model-output behaviours.
+    # Each flag tells the prompt injector to instruct that behaviour;
+    # the matching checker in response_intelligence/output_eval.py pins
+    # the structural properties of fixture replies. Live-model quality
+    # is NOT claimed from any of these (fixture-limited by design).
+    needs_citation_grounding: bool = False  # SG-0488, SG-0500
+    needs_uncertainty: bool = False  # SG-0489
+    needs_fact_recommendation_split: bool = False  # SG-0495
+    needs_minimal_disclaimers: bool = False  # SG-0496
+    needs_format_preservation: bool = False  # SG-0505
+    # Requested output format ("json" / "table" / "numbered_list" /
+    # "bullet_list" / "code_block"), "" when none was asked for.
+    requested_format: str = ""
+
     # Phase 7: Capability signals (optional hints for orchestration)
     capability_hint: str = "none"  # "none", "tool", "file", "web"
     tool_need: str = "none"  # "none", "possible", "likely"

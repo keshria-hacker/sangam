@@ -305,6 +305,47 @@ def derive_interpretations(user_message: str, guidance: Any) -> list[str]:
     ]
 
 
+# --- Arithmetic detection (SG-0492) -------------------------------------------
+# A calculation may appear anywhere in the message ("Can you verify
+# 12 * 3 + 5 for me?"), not only at the start. Two gates keep it
+# conservative: with an explicit calc verb any single arithmetic
+# expression routes; without one, only a standalone multi-operator,
+# parenthesised, power or modulo expression routes ("The total is
+# 12 + 3" does not). A month name immediately before the expression
+# ("What is March 3/4?") marks it a date, not arithmetic.
+
+_CALC_VERB = re.compile(
+    r"\b(?:what (?:is|are)|calculate|compute|evaluate|verify|work out|how much is)\b"
+)
+_NUMBER = r"\d+(?:\.\d+)?"
+_ARITH_EXPR = re.compile(
+    rf"\(?\s*-?{_NUMBER}\s*(?:(?:\*\*|[%+*/-])\s*\(?\s*-?{_NUMBER}\s*\)?\s*)+"
+)
+_MONTHS = (
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept",
+    "oct", "nov", "dec",
+)
+
+
+def _contains_arithmetic(msg_lower: str) -> bool:
+    """True when the message asks for a bounded arithmetic verification."""
+    has_verb = bool(_CALC_VERB.search(msg_lower))
+    for match in _ARITH_EXPR.finditer(msg_lower):
+        # Date guard: "March 3/4" is a date, not a calculation.
+        before = msg_lower[max(0, match.start() - 12):match.start()]
+        if any(month in before for month in _MONTHS):
+            continue
+        text = match.group(0)
+        operators = re.findall(r"\*\*|[%+*/-]", text)
+        if has_verb:
+            return True
+        if len(operators) >= 2 or "(" in text or "**" in text or "%" in text:
+            return True
+    return False
+
+
 def capability_decide(
     user_message: str,
     enabled_tools: list[ToolDefinition],
@@ -363,10 +404,7 @@ def capability_decide(
     explicit_calculation = re.search(
         r"\b(?:use (?:the )?calculator|verify (?:the |this )?calculation)\b", msg_lower
     )
-    arithmetic_question = re.match(
-        r"^(?:what (?:is|are)|calculate|compute|evaluate|verify)\s+"
-        r"[-+(.\s]*\d+(?:\.\d+)?\s*[+*/-]\s*[-+(.\s]*\d", msg_lower
-    )
+    arithmetic_question = _contains_arithmetic(msg_lower)
     if calculator and (explicit_calculation or arithmetic_question):
         return CapabilityDecision(
             capability_required="tool",

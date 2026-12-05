@@ -441,6 +441,31 @@ def detect_intent_signals(
     if _is_comparison_request(msg_lower):
         signals.needs_comparison = True
 
+    # Response-quality / chat-behaviour cluster (SG-0488/0489/0495/
+    # 0496/0505): request-side signals for model-output behaviours.
+    # Each flag is pinned by a checker in output_eval.py run over
+    # fixture replies; live-model quality is never claimed from these.
+    if any(t in msg_lower for t in config.UNCERTAINTY_TRIGGERS):
+        signals.needs_uncertainty = True
+
+    if any(t in msg_lower for t in config.FACT_RECOMMENDATION_TRIGGERS):
+        signals.needs_fact_recommendation_split = True
+
+    if any(t in msg_lower for t in config.MINIMAL_DISCLAIMER_TRIGGERS):
+        signals.needs_minimal_disclaimers = True
+
+    # Citation grounding (SG-0488/0500): a factual request that asks
+    # for sources must cite only retrieved ids, never invented ones.
+    if signals.needs_citations and _is_factual_request(msg_lower):
+        signals.needs_citation_grounding = True
+
+    # Format preservation (SG-0505): an explicitly requested output
+    # format is recorded so _apply_constraints can honour it.
+    requested_format = _detect_requested_format(msg_lower)
+    if requested_format:
+        signals.needs_format_preservation = True
+        signals.requested_format = requested_format
+
     # Assumption checking (SG-0231): explicit assumption asks, ambiguous
     # requests (already flagged above), and debugging / error-explanation
     # requests, where the cause is unstated and the model must say what it
@@ -668,10 +693,25 @@ def _apply_constraints(guidance: ResponseGuidance) -> None:
     if intent.urgency == "high":
         guidance.constraints["max_tokens"] = config_obj.MAX_TOKENS_URGENCY
 
-    if intent.needs_step_by_step:
+    # Explicitly requested output format (SG-0505) wins over every
+    # inferred layout below: it is applied first, and the three setters
+    # after it only fire when no structure is set yet.
+    if intent.needs_format_preservation and "structure" not in guidance.constraints:
+        _FORMAT_STRUCTURE = {
+            "json": "json",
+            "table": "comparison_table",
+            "numbered_list": "numbered_steps",
+            "bullet_list": "bullet_points",
+            "code_block": "code_block",
+        }
+        structure = _FORMAT_STRUCTURE.get(intent.requested_format or "")
+        if structure:
+            guidance.constraints["structure"] = structure
+
+    if intent.needs_step_by_step and "structure" not in guidance.constraints:
         guidance.constraints["structure"] = "numbered_steps"
 
-    if intent.prefers_bullet_points:
+    if intent.prefers_bullet_points and "structure" not in guidance.constraints:
         guidance.constraints["structure"] = "bullet_points"
 
     # Content-driven layout selection (SG-0206): a comparison request gets
@@ -757,6 +797,24 @@ def _is_comparison_request(msg_lower: str) -> bool:
     return any(t in msg_lower for t in config.COMPARISON_TRIGGERS)
 
 
+def _detect_requested_format(msg_lower: str) -> str:
+    """Return the output format the user explicitly asked for (SG-0505),
+    or "" when none was. JSON first: "as JSON" is unambiguous, while
+    "as a table" also fires the comparison layout — both end at the
+    same table structure, so either detection order is safe there."""
+    if re.search(r"\b(as json|in json|json format|as a json object)\b", msg_lower):
+        return "json"
+    if re.search(r"\b(as a table|in a table|as a markdown table)\b", msg_lower):
+        return "table"
+    if re.search(r"\b(as a numbered list|as numbered steps|numbered list)\b", msg_lower):
+        return "numbered_list"
+    if re.search(r"\b(as bullet points|as a bullet list|in bullet points)\b", msg_lower):
+        return "bullet_list"
+    if re.search(r"\b(as code|in a code block|as a code block|as a fenced code block)\b", msg_lower):
+        return "code_block"
+    return ""
+
+
 def _detect_capability_hint(msg_lower: str, signals: IntentSignal) -> str:
     """Detect high-level capability hint from message and signals."""
     # Explicit file operations
@@ -783,6 +841,9 @@ def _detect_tool_need(msg_lower: str, signals: IntentSignal) -> str:
     """Detect tool need level from message and signals."""
     # High confidence: explicit tool requests
     if any(phrase in msg_lower for phrase in ["list files", "read file", "search web", "execute code", "run code"]):
+        return "likely"
+    # SG-0492: an explicit calculation request needs the calculator.
+    if re.search(r"\b(?:use (?:the )?calculator|calculate|compute|verify (?:the |this )?calculation)\b", msg_lower) and re.search(r"\d", msg_lower):
         return "likely"
     # Medium: context suggests tool but not explicit
     if signals.capability_hint != "none":

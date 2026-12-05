@@ -221,6 +221,25 @@ class ResponseIntelligenceConfig(BaseModel):
         "which one should",
     ]
 
+    # --- Response-quality / chat-behaviour triggers (SG-0488/0489/0495/
+    # 0496/0505) ---
+    # Uncertainty: the user is unsure or asks how confident the answer is.
+    UNCERTAINTY_TRIGGERS: list[str] = [
+        "not sure", "uncertain", "unsure", "might be", "maybe",
+        "i don't know", "i dont know", "how confident", "how sure",
+        "are you sure",
+    ]
+    # Fact/recommendation split: the user asks for advice, not just facts.
+    FACT_RECOMMENDATION_TRIGGERS: list[str] = [
+        "should i", "recommend", "what should", "advice",
+        "best option", "what do you recommend", "which should i",
+    ]
+    # Minimal disclaimers: the user explicitly asks for no caveats.
+    MINIMAL_DISCLAIMER_TRIGGERS: list[str] = [
+        "no disclaimers", "skip the caveats", "no caveats",
+        "just answer", "no hedging", "skip the disclaimer",
+    ]
+
     # --- History Analysis ---
     HISTORY_WINDOW: int = 10
     MIN_HISTORY_FOR_PROFILE: int = 3
@@ -287,4 +306,9 @@ def get_trigger_patterns() -> dict[str, list[str]]:
         "minimal_edit": config.MINIMAL_EDIT_TRIGGERS,
         "preservation": config.PRESERVATION_TRIGGERS,
         "comparison": config.COMPARISON_TRIGGERS,
+        # Response-quality / chat-behaviour cluster (SG-0488/0489/0495/
+        # 0496/0505).
+        "uncertainty": config.UNCERTAINTY_TRIGGERS,
+        "fact_recommendation": config.FACT_RECOMMENDATION_TRIGGERS,
+        "minimal_disclaimer": config.MINIMAL_DISCLAIMER_TRIGGERS,
     }

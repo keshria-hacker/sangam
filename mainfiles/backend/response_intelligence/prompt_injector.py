@@ -81,6 +81,25 @@ def build_system_prompt_additions(guidance: ResponseGuidance) -> list[str]:
     if intent.needs_separated_explanation:
         additions.append("Keep explanation and implementation separate: explain first in prose, then give the code in its own fenced block. Do not interleave code inside the explanation or explanation inside the code.")
 
+    # --- Response-quality / chat-behaviour cluster (SG-0488/0489/0495/
+    # 0496/0505). Each addition is pinned by a checker in output_eval.py
+    # run over fixture replies; live-model quality is never claimed
+    # from these.
+    if intent.needs_citation_grounding:
+        additions.append("Cite only sources that were actually retrieved; never invent a citation id. If no source supports a claim, say so instead of citing one.")
+
+    if intent.needs_uncertainty:
+        additions.append("Say plainly what you do not know; hedge only where the evidence is genuinely thin, and answer directly where it is solid.")
+
+    if intent.needs_fact_recommendation_split:
+        additions.append("Separate facts from recommendations: give the facts first under a Facts heading, then your recommendation under a Recommendation heading; do not present advice as fact.")
+
+    if intent.needs_minimal_disclaimers:
+        additions.append("Do not add disclaimers or caveats unless one is genuinely needed for safety; one brief caveat at most.")
+
+    if intent.needs_format_preservation:
+        additions.append("Preserve the requested output format exactly; do not reformat it into prose.")
+
     if intent.prefers_bullet_points:
         additions.append("Use bullet points for lists and key points. Group related items logically.")
 
@@ -113,6 +132,10 @@ def build_system_prompt_additions(guidance: ResponseGuidance) -> list[str]:
                 additions.append("Use bullet point format for structured content.")
             elif val == "comparison_table":
                 additions.append("Present the comparison as a table: one row per option, columns for the key dimensions, then a one-paragraph recommendation.")
+            elif val == "json":
+                additions.append("Respond in JSON format only: a single valid JSON value, no prose outside it.")
+            elif val == "code_block":
+                additions.append("Give the code in a single fenced code block and keep all explanation outside it.")
         elif key == "include_examples":
             additions.append("Include at least one concrete example per major point.")
         elif key == "cite_sources":

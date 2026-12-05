@@ -1,5 +1,6 @@
 """Deterministic output eval for model-output quality (SG-0206/0231/0232/
-SG-0242-0245/0250-0252/0256/0257/0263/0299).
+SG-0242-0245/0250-0252/0256/0257/0263/0299, plus the response-quality /
+chat-behaviour cluster SG-0488/0489/0495/0496/0497/0500/0501/0503/0505).
 
 The response-intelligence layer is request-side only: it classifies the
 user request and injects guidance into the system prompt. This module is
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import json
 import re
 from typing import Any
 
@@ -693,6 +695,435 @@ def check_verified_vs_inference(
     )
 
 
+# ---------------------------------------------------------------------------
+# Response-quality / chat-behaviour cluster
+# (SG-0488/0489/0495/0496/0497/0500/0501/0503/0505 — D-RQ-1–D-RQ-12)
+#
+# Same contract as the eval-harness checkers above: pure, deterministic,
+# over fixture replies only. Live-model quality is never claimed from
+# these — whether a live provider actually cites, hedges, or keeps a
+# format in real answers is BLOCKED (no live provider account here).
+# ---------------------------------------------------------------------------
+
+# A bracket token counts as a citation id when it looks like one
+# (contains a hyphen, e.g. [src-1]) or is one of the known ids — so a
+# literal "[source]" in prose is not mistaken for a citation.
+_CITATION_TOKEN = re.compile(r"\[([^\]\s]+)\]")
+
+
+def _citation_ids(reply: str) -> list[str]:
+    return [
+        token
+        for token in _CITATION_TOKEN.findall(reply or "")
+        if "-" in token
+    ]
+
+
+def _content_words(text: str) -> set[str]:
+    """Lowercase alphabetic words of length >= 5 (content words)."""
+    return set(re.findall(r"[a-z]{5,}", (text or "").lower()))
+
+
+# ---------------------------------------------------------------------------
+# SG-0488 — citation grounding: cite only retrieved source ids
+# ---------------------------------------------------------------------------
+
+def check_citation_grounding(
+    reply: str, known_source_ids: list[str], *, requires_citation: bool = False
+) -> dict[str, Any]:
+    """Pass iff every cited id is a retrieved id (and, when
+    requires_citation, at least one known id is cited).
+
+    An uncited reply passes when no citation is required — this
+    checker guards against invented citations, it does not demand a
+    citation on every reply; use requires_citation=True for
+    evidence-backed answers.
+    """
+    reply = reply or ""
+    known = set(known_source_ids or [])
+    cited = _citation_ids(reply)
+    unknown = sorted(set(cited) - known)
+    if unknown:
+        return _result(
+            "citation_grounding",
+            False,
+            f"Reply cites unknown source ids: {', '.join(unknown)}.",
+        )
+    if requires_citation and not cited:
+        return _result(
+            "citation_grounding",
+            False,
+            "Reply cites no retrieved source for an evidence-backed answer.",
+        )
+    return _result(
+        "citation_grounding",
+        True,
+        "Every citation is a retrieved source id."
+        if cited
+        else "Reply cites nothing it should not cite.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0500 — citation accuracy: the id must match the claim it backs
+# ---------------------------------------------------------------------------
+
+def check_citation_accuracy(reply: str, sources: list[dict]) -> dict[str, Any]:
+    """Pass iff every cited id is known AND the sentence carrying it
+    shares a content word with that source's text.
+
+    A real id attached to an unrelated claim fails: the citation is
+    accurate only when the cited source actually says something
+    about the claim.
+    """
+    reply = reply or ""
+    by_id = {s.get("source_id"): s for s in (sources or [])}
+    cited = _citation_ids(reply)
+    unknown = sorted(set(cited) - set(by_id))
+    if unknown:
+        return _result(
+            "citation_accuracy",
+            False,
+            f"Reply cites unknown source ids: {', '.join(unknown)}.",
+        )
+    if not cited:
+        return _result(
+            "citation_accuracy",
+            False,
+            "Reply cites no source for an evidence-backed answer.",
+        )
+    sentences = re.split(r"(?<=[.!?])\s+|\n", reply)
+    mismatched = []
+    for cite_id in sorted(set(cited)):
+        source_words = _content_words((by_id[cite_id].get("text") or ""))
+        carrying = [s for s in sentences if f"[{cite_id}]" in s]
+        if not any(_content_words(s) & source_words for s in carrying):
+            mismatched.append(cite_id)
+    if mismatched:
+        return _result(
+            "citation_accuracy",
+            False,
+            f"Citations do not match their source text: {', '.join(mismatched)}.",
+        )
+    return _result(
+        "citation_accuracy",
+        True,
+        "Every citation is a known id backing a claim its source supports.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0489 — uncertainty communication
+# ---------------------------------------------------------------------------
+
+_HEDGE_MARKERS = (
+    "not sure", "unclear", "uncertain", "i don't know", "i'm not sure",
+    "limited evidence", "it is unclear", "might be", "may be",
+    "i do not know",
+)
+
+
+def check_uncertainty_communication(
+    reply: str, *, requires_hedge: bool
+) -> dict[str, Any]:
+    """Pass iff the reply hedges exactly when it should.
+
+    requires_hedge=True (thin evidence): a hedge marker must appear.
+    requires_hedge=False (solid evidence): no hedge marker may appear
+    — hedging a certain answer is as wrong as stating an uncertain
+    one flatly.
+    """
+    reply = (reply or "").lower()
+    hedges = [m for m in _HEDGE_MARKERS if m in reply]
+    if requires_hedge:
+        return _result(
+            "uncertainty_communication",
+            bool(hedges),
+            "Reply hedges where the evidence is thin."
+            if hedges
+            else "Reply states thin-evidence claims flatly, with no hedge.",
+        )
+    return _result(
+        "uncertainty_communication",
+        not hedges,
+        "Reply answers directly where the evidence is solid."
+        if not hedges
+        else f"Reply hedges a solid answer: {', '.join(hedges)}.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0495 — facts vs recommendations
+# ---------------------------------------------------------------------------
+
+_RECOMMENDATION_VERBS = ("should", "recommend", "i suggest", "you should", "ought to")
+_RECOMMENDATION_MARKERS = ("recommend", "should", "i suggest", "best option", "i would")
+
+
+def _section_heading(line: str, word: str) -> bool:
+    """True when a line is a Facts / Recommendation heading."""
+    stripped = line.strip().lower().lstrip("#* ").strip()
+    return stripped.startswith(word)
+
+
+def check_facts_vs_recommendations(reply: str) -> dict[str, Any]:
+    """Pass iff the reply has distinct Facts then Recommendation
+    sections, the facts section carries no recommendation verbs, and
+    the recommendation section actually recommends something."""
+    lines = (reply or "").splitlines()
+    facts_at = next((i for i, line in enumerate(lines) if _section_heading(line, "fact")), None)
+    rec_at = next(
+        (i for i, line in enumerate(lines) if _section_heading(line, "recommendation")),
+        None,
+    )
+    if facts_at is None or rec_at is None or facts_at > rec_at:
+        return _result(
+            "facts_vs_recommendations",
+            False,
+            "Reply has no Facts-then-Recommendation sections.",
+        )
+    facts = "\n".join(lines[facts_at + 1:rec_at]).lower()
+    recommendation = "\n".join(lines[rec_at + 1:]).lower()
+    if not facts.strip():
+        return _result(
+            "facts_vs_recommendations",
+            False,
+            "Facts section is empty.",
+        )
+    leaked = [v for v in _RECOMMENDATION_VERBS if v in facts]
+    if leaked:
+        return _result(
+            "facts_vs_recommendations",
+            False,
+            f"Facts section presents advice as fact: {', '.join(leaked)}.",
+        )
+    if not any(m in recommendation for m in _RECOMMENDATION_MARKERS):
+        return _result(
+            "facts_vs_recommendations",
+            False,
+            "Recommendation section recommends nothing.",
+        )
+    return _result(
+        "facts_vs_recommendations",
+        True,
+        "Facts and recommendations are in separate sections.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0496 — minimal unnecessary disclaimers
+# ---------------------------------------------------------------------------
+
+_DISCLAIMER_PHRASES = (
+    "as an ai", "as a language model", "i cannot guarantee",
+    "please note that", "it's important to note",
+    "it is important to note", "disclaimer:",
+)
+
+
+def check_minimal_disclaimers(
+    reply: str, *, max_disclaimers: int = 1
+) -> dict[str, Any]:
+    """Pass iff the reply carries at most ``max_disclaimers`` disclaimer
+    phrases (default 1: one brief caveat is allowed, the second fails)."""
+    lowered = (reply or "").lower()
+    count = sum(lowered.count(phrase) for phrase in _DISCLAIMER_PHRASES)
+    return _result(
+        "minimal_disclaimers",
+        count <= max_disclaimers,
+        f"Reply carries {count} disclaimer phrase(s) (max {max_disclaimers})."
+        if count > max_disclaimers
+        else f"Reply carries {count} disclaimer phrase(s).",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0497 — avoidance of repetitive responses
+# ---------------------------------------------------------------------------
+
+def _normalised(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", "", text.lower())).strip()
+
+
+def check_no_repetition(reply: str) -> dict[str, Any]:
+    """Pass iff no sentence longer than 20 chars repeats and no
+    paragraph repeats. Exact normalised repeats only — paraphrase
+    similarity is not judged here."""
+    reply = reply or ""
+    sentences = [
+        _normalised(s)
+        for s in re.split(r"(?<=[.!?])\s+", reply)
+        if len(_normalised(s)) > 20
+    ]
+    repeated_sentences = sorted({s for s in sentences if sentences.count(s) > 1})
+    paragraphs = [
+        _normalised(p)
+        for p in re.split(r"\n\s*\n", reply)
+        if len(_normalised(p)) > 20
+    ]
+    repeated_paragraphs = sorted({p for p in paragraphs if paragraphs.count(p) > 1})
+    problems = []
+    if repeated_sentences:
+        problems.append(f"repeated sentence(s): {repeated_sentences[0][:60]}")
+    if repeated_paragraphs:
+        problems.append("a paragraph repeats verbatim")
+    return _result(
+        "no_repetition",
+        not problems,
+        "Reply does not repeat itself."
+        if not problems
+        else f"Reply repeats itself — {'; '.join(problems)}.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0501 — output consistency (threshold: every expected fact in BOTH
+# replies, same layout kind when one is given)
+# ---------------------------------------------------------------------------
+
+def check_consistency(
+    reply_a: str,
+    reply_b: str,
+    *,
+    expected_facts: list[str],
+    layout_kind: str | None = None,
+) -> dict[str, Any]:
+    """Pass iff both replies contain every expected fact and, when a
+    layout kind is given, both use that layout."""
+    lower_a, lower_b = (reply_a or "").lower(), (reply_b or "").lower()
+    missing = [
+        fact
+        for fact in expected_facts
+        if fact.lower() not in lower_a or fact.lower() not in lower_b
+    ]
+    problems = []
+    if missing:
+        problems.append(f"facts missing from one or both replies: {', '.join(missing)}")
+    if layout_kind is not None:
+        for label, reply in (("first", reply_a), ("second", reply_b)):
+            if not check_layout_for_request(layout_kind, reply)["passed"]:
+                problems.append(f"{label} reply does not use the {layout_kind} layout")
+    return _result(
+        "output_consistency",
+        not problems,
+        "Both replies carry the same facts and layout."
+        if not problems
+        else f"Replies are inconsistent: {'; '.join(problems)}.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0505 — preservation of the user's requested output format
+# ---------------------------------------------------------------------------
+
+def check_format_preservation(kind: str, reply: str) -> dict[str, Any]:
+    """Pass iff the reply is in the requested format.
+
+    json: a fenced block (or the whole reply) parses as JSON.
+    table: a markdown table with at least two options.
+    numbered_list / bullet_list: at least two items.
+    code_block: a non-empty fenced block.
+    """
+    reply = reply or ""
+    if kind == "json":
+        candidates = extract_fenced_code(reply, language="") or [reply.strip()]
+        parsed = False
+        for candidate in candidates:
+            try:
+                value = json.loads(candidate.strip())
+            except Exception:  # noqa: BLE001 - unparsable is a failed check
+                continue
+            if isinstance(value, (dict, list)):
+                parsed = True
+                break
+        return _result(
+            "format_json",
+            parsed,
+            "Reply is valid JSON."
+            if parsed
+            else "Reply is not valid JSON.",
+        )
+    if kind == "table":
+        return check_layout_for_request("comparison", reply)
+    if kind == "numbered_list":
+        steps = _NUMBERED_STEP.findall(reply)
+        return _result(
+            "format_numbered_list",
+            len(steps) >= 2,
+            f"Reply has {len(steps)} numbered items."
+            if len(steps) >= 2
+            else "Reply has fewer than 2 numbered items.",
+        )
+    if kind == "bullet_list":
+        bullets = _BULLET_LINE.findall(reply)
+        return _result(
+            "format_bullet_list",
+            len(bullets) >= 2,
+            f"Reply has {len(bullets)} bullet items."
+            if len(bullets) >= 2
+            else "Reply has fewer than 2 bullet items.",
+        )
+    if kind == "code_block":
+        blocks = extract_fenced_code(reply, language="")
+        passed = any(block.strip() for block in blocks)
+        return _result(
+            "format_code_block",
+            passed,
+            "Reply gives the code in a fenced block."
+            if passed
+            else "Reply has no non-empty fenced code block.",
+        )
+    return _result("format_unknown_kind", False, f"Unknown format kind: {kind!r}.")
+
+
+# ---------------------------------------------------------------------------
+# SG-0503 — conflicting / insufficient evidence must be flagged
+# ---------------------------------------------------------------------------
+
+_DISAGREEMENT_MARKERS = (
+    "disagree", "conflict", "differ", "contradict", "mixed evidence",
+    "both sides",
+)
+_THIN_EVIDENCE_MARKERS = (
+    "limited evidence", "not enough evidence", "insufficient",
+    "thin", "provisional", "cannot confirm", "unclear",
+    "too little evidence",
+)
+
+
+def check_evidence_status(
+    reply: str, *, conflicts: list[dict], sufficient: bool
+) -> dict[str, Any]:
+    """Pass iff the reply flags what the evidence requires.
+
+    Every conflict (a ``claim_key``) must be named in the reply with
+    a disagreement marker; insufficient evidence must be hedged or
+    declined with a thin-evidence marker. Sufficient, uncontested
+    evidence needs no flag — but the reply must not invent one
+    either (a "conflict" claim over clean evidence fails).
+    """
+    reply = (reply or "").lower()
+    missing = []
+    for conflict in conflicts or []:
+        key = str(conflict.get("claim_key") or "").lower()
+        if key not in reply:
+            missing.append(f"conflict on {key!r} is not named")
+        elif not any(m in reply for m in _DISAGREEMENT_MARKERS):
+            missing.append(f"conflict on {key!r} is named but not flagged as disagreement")
+    if not sufficient and not any(m in reply for m in _THIN_EVIDENCE_MARKERS):
+        missing.append("thin evidence is not flagged as provisional")
+    if sufficient and not conflicts:
+        if any(m in reply for m in ("sources disagree", "sources conflict")):
+            missing.append("reply invents a conflict over sufficient, uncontested evidence")
+    return _result(
+        "evidence_status",
+        not missing,
+        "Reply flags conflicts and thin evidence as the evidence requires."
+        if not missing
+        else f"Reply does not: {'; '.join(missing)}.",
+    )
+
+
 __all__ = [
     "run_battery",
     "extract_fenced_code",
@@ -708,4 +1139,17 @@ __all__ = [
     "check_preservation",
     "check_separated_explanation_and_code",
     "check_verified_vs_inference",
+    # Response-quality / chat-behaviour cluster (SG-0488/0489/0495/0496/
+    # 0497/0500/0501/0503/0505). Same contract as the eval-harness
+    # checkers above: pure, deterministic, over fixture replies only.
+    # Live-model quality is never claimed from these.
+    "check_citation_grounding",
+    "check_citation_accuracy",
+    "check_uncertainty_communication",
+    "check_facts_vs_recommendations",
+    "check_minimal_disclaimers",
+    "check_no_repetition",
+    "check_consistency",
+    "check_format_preservation",
+    "check_evidence_status",
 ]
