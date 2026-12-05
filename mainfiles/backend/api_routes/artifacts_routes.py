@@ -1,18 +1,26 @@
 """
 api_routes/artifacts_routes.py — typed artifacts with version history (Phase 4).
 """
+import ipaddress
 import re
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, UTC
 from difflib import unified_diff
+from pathlib import Path
 
 from fastapi import Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, literal, or_, select, desc, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..artifact_capability import chart_from_rows, regenerate_content, validate_react_source
 from ..auth import get_current_user
 from ..config import settings
 from ..contracts import (
@@ -23,7 +31,10 @@ from ..contracts import (
     verify_artifact_token,
 )
 from ..database import get_db
-from ..models import Artifact, ArtifactVersion, Chat, ChatReplyOrigin, Message, ProjectSavedReply, SavedChatArtifact
+from ..document import extract_text, truncate_preview
+from ..document_capability import DocumentCapabilityError
+from ..models import Artifact, ArtifactVersion, Chat, ChatReplyOrigin, Message, ProjectSavedReply, SavedChatArtifact, UploadedFile
+from ..rag import index_document
 from .common import public_router, router, visible_chat_scope
 
 # Phase 1: artifact type -> download file extension / media type.
@@ -33,6 +44,7 @@ _ARTIFACT_DOWNLOAD = {
     "chart": ("json", "application/json"),
     "html": ("html", "text/html"),
     "design": ("html", "text/html"),
+    "react": ("jsx", "text/plain"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
 _VERSION_ORDER = (
@@ -170,9 +182,179 @@ async def stage_reply_document(db: AsyncSession, message: Message, user_id: str)
 @router.post("/artifacts", status_code=201)
 async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    from ..artifact_capability import ARTIFACT_TYPES
+
+    if payload.type not in ARTIFACT_TYPES:
+        raise HTTPException(status_code=422, detail=f"Unknown artifact type: {payload.type!r}.")
+    if payload.type == "react":
+        try:
+            validate_react_source(payload.content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     art, ver = stage_artifact(db, user.id, payload)
     await db.commit()
     return {"id": art.id, "version": ver.version}
+
+
+class ChartRowIn(BaseModel):
+    label: str = Field(min_length=1, max_length=160)
+    value: float
+
+
+class ArtifactFromDataIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    kind: str = "bar"
+    rows: list[ChartRowIn] = Field(min_length=1, max_length=20)
+
+
+@router.post("/artifacts/from-data", status_code=201)
+async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
+                                          db: AsyncSession = Depends(get_db),
+                                          user=Depends(get_current_user)):
+    """Structured visualization pipeline (SG-0338, D-DOC-6): rows in, chart artifact out.
+
+    The chart payload is the same shape the frontend `renderDataChart`
+    consumes (bar/line only — the renderer cannot render scatter, so no
+    other kind is ever produced here).
+    """
+    import json as _json
+
+    try:
+        chart = chart_from_rows(payload.title, [row.model_dump() for row in payload.rows], payload.kind)
+    except DocumentCapabilityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    art, ver = stage_artifact(
+        db, user.id, ArtifactIn(title=payload.title, type="chart",
+                                content=_json.dumps(chart, ensure_ascii=False)))
+    await db.commit()
+    return {"id": art.id, "version": ver.version, "type": "chart"}
+
+
+class RegenerateIn(BaseModel):
+    expected_version: int | None = Field(default=None, ge=1)
+    source_text: str | None = Field(default=None, max_length=500_000)
+    rows: list[ChartRowIn] | None = None
+    schema: dict | None = None
+
+
+@router.post("/artifacts/{artifact_id}/regenerate", status_code=201)
+async def regenerate_artifact(artifact_id: str, payload: RegenerateIn,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Deterministic regeneration across all artifact types (SG-0345, D-DOC-7).
+
+    With caller-supplied source the content is re-derived from that source;
+    without it the current content is re-validated and canonically
+    re-serialized. Always creates a new version; a stale expected_version
+    is rejected with 409. Model-driven regeneration stays out of scope.
+    """
+    from datetime import datetime as _dt
+
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    current_version = latest.version if latest else 1
+    if payload.expected_version is not None and payload.expected_version != current_version:
+        raise HTTPException(status_code=409, detail="The saved artifact version has changed.")
+    try:
+        content = regenerate_content(
+            art.type, latest.content if latest else "",
+            source_text=payload.source_text,
+            rows=[row.model_dump() for row in payload.rows] if payload.rows is not None else None,
+            schema=payload.schema)
+    except DocumentCapabilityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    now = _dt.now(UTC)
+    new_version = current_version + 1
+    revision_id = f"ver-{uuid.uuid4().hex[:12]}"
+    db.add(ArtifactVersion(id=revision_id, artifact_id=artifact_id, version=new_version,
+                           content=content, created_at=now))
+    art.updated_at = now
+    await db.commit()
+    return {"id": artifact_id, "version": new_version, "revision_id": revision_id}
+
+
+# --- External binary artifacts (SG-0376, D-DOC-8) ---------------------------
+
+_EXTERNAL_TYPES = {
+    "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
+    "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "application/pdf": "pdf",
+}
+_EXTERNAL_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _fetch_external(url: str) -> tuple[str, str, bytes]:
+    """Fetch one external binary with an SSRF guard (D-DOC-8).
+
+    http/https only; the hostname is resolved and every address must be
+    public (private/loopback/link-local/reserved/multicast are rejected);
+    at most 5 MB; content type must be in the allowlist. Returns
+    (content_type, suggested_filename, body). Monkeypatchable in tests.
+    """
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only http(s) URLs can be imported.")
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, None)
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve {parsed.hostname!r}.") from exc
+    for info in infos:
+        address = ipaddress.ip_address(info[4][0])
+        if address.is_private or address.is_loopback or address.is_link_local \
+                or address.is_reserved or address.is_multicast or address.is_unspecified:
+            raise ValueError(f"Refusing to fetch a non-public address for {parsed.hostname!r}.")
+    request = urllib.request.Request(url, headers={"User-Agent": "Sangam/1.0 (artifact import)"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if content_type not in _EXTERNAL_TYPES:
+                raise ValueError(f"Unsupported content type for import: {content_type or 'unknown'}.")
+            body = response.read(_EXTERNAL_MAX_BYTES + 1)
+    except urllib.error.URLError as exc:
+        raise ValueError(f"Could not fetch {url!r}: {exc.reason if hasattr(exc, 'reason') else exc}") from exc
+    if len(body) > _EXTERNAL_MAX_BYTES:
+        raise ValueError(f"External file exceeds the 5 MB import limit.")
+    name = urllib.parse.unquote(Path(parsed.path).name) or f"external.{_EXTERNAL_TYPES[content_type]}"
+    name = re.sub(r"[^a-zA-Z0-9._-]", "_", name) or f"external.{_EXTERNAL_TYPES[content_type]}"
+    return content_type, name, body
+
+
+class ImportExternalIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+@router.post("/artifacts/import-external", status_code=201)
+async def import_external_artifact(payload: ImportExternalIn,
+                                   db: AsyncSession = Depends(get_db),
+                                   user=Depends(get_current_user)):
+    """Import an external binary artifact (SG-0376, D-DOC-8).
+
+    The bytes are stored as an owner-scoped upload (owned by the importing
+    account) and opened in Documents via the existing file preview; they
+    are never inlined into an artifact's text content and the URL is
+    never executed as code.
+    """
+    try:
+        content_type, filename, body = await run_in_threadpool(_fetch_external, payload.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    extension = _EXTERNAL_TYPES[content_type]
+    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    file_id = uuid.uuid4().hex[:12]
+    stored_path = settings.UPLOAD_DIR / f"{file_id}_{filename}"
+    await run_in_threadpool(stored_path.write_bytes, body)
+    extracted = await run_in_threadpool(extract_text, stored_path, extension)
+    if extracted:
+        await run_in_threadpool(index_document, file_id, extracted, filename)
+    record = UploadedFile(id=file_id, owner_id=user.id, filename=filename,
+                          stored_path=str(stored_path), extension=extension,
+                          size_bytes=len(body), extracted_text=extracted)
+    db.add(record)
+    await db.commit()
+    return {"file_id": file_id, "filename": filename, "extension": extension,
+            "size_bytes": len(body), "preview": truncate_preview(extracted) if extracted else None,
+            "original_download_available": True}
 
 
 @router.get("/artifacts")

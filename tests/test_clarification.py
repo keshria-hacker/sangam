@@ -3321,7 +3321,13 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
 
 
 @pytest.mark.asyncio
-async def test_document_followup_reuses_only_same_provider_and_conversation(auth_client, monkeypatch):
+async def test_document_followup_reuses_across_providers_same_conversation(auth_client, monkeypatch):
+    # SG-0325 (D-DOC-3, 2026-12-05): follow-up file reuse is
+    # provider-independent within one conversation. This test previously
+    # asserted the old provider-prefix gate (same-provider reuse only);
+    # the gate was removed by delegation because a follow-up under a
+    # different provider lost the attached files. Reuse stays bounded
+    # to the same conversation (the no-chat_id scope still gets nothing).
     from backend import llm
     from backend.models import UploadedFile, User
     from backend.providers.base import ModelInfo
@@ -3369,7 +3375,7 @@ async def test_document_followup_reuses_only_same_provider_and_conversation(auth
                   {"model": model}):
         result = await auth_client.post("/api/chat/stream", json={**scope, "messages": messages})
         assert (None, "[DONE]") in _sse_frames(result.text), result.text
-    assert ["Specific document fact" in prompt for prompt in prompts] == [True, True, False, False]
+    assert ["Specific document fact" in prompt for prompt in prompts] == [True, True, True, False]
 
 
 @pytest.mark.asyncio

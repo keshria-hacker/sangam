@@ -218,6 +218,14 @@ from .api_routes.data_analysis_routes import (  # noqa: F401
     create_dataset,
     create_run,
 )
+from .api_routes.document_capability_routes import (  # noqa: F401
+    compare_document_pair,
+    document_segments,
+    extract_structured_document,
+    report_from_documents,
+    summarize_document,
+    synthesize_from_files,
+)
 from .api_routes.models_routes import (  # noqa: F401
     _to_model_info,
     get_models,

@@ -533,9 +533,18 @@ async def chat_stream(  # noqa: PLR0912
                 historical_media[original.saved_image_message_id] = saved[1]
     effective_file_ids = list(dict.fromkeys(payload.file_ids))
     if audio_input is None and payload.chat_id and not effective_file_ids and len(messages) > 1:
+        # SG-0325 (D-DOC-3): follow-up file reuse is provider-independent
+        # within one conversation. The previous provider-prefix gate
+        # (Message.model startswith "<provider>::") dropped attached files
+        # whenever the follow-up used a different provider; reuse is now
+        # bounded to the 10 most recent user messages' attachments,
+        # owner-scoped and RAG-visible only (the select below), and the
+        # reused ids are recorded through provenance.mark_used so the
+        # Inspector shows which files were reused. A fresh attachment
+        # still takes precedence (effective_file_ids is non-empty then).
         saved_attachments = await db.scalars(select(Message.file_ids).where(
             Message.chat_id == chat.id, Message.role == "user",
-            Message.file_ids.is_not(None), Message.model.startswith(f"{model_info.provider_id}::", autoescape=True),
+            Message.file_ids.is_not(None),
         ).order_by(Message.created_at.desc(), Message.id.desc()).limit(10))
         effective_file_ids = list(dict.fromkeys(
             file_id for ids in saved_attachments for file_id in ids.split(",")

@@ -1,0 +1,206 @@
+"""
+api_routes/document_capability_routes.py — document capability API (SG-0316–SG-0328).
+
+Deterministic, provider-free endpoints over the engine in
+``backend/document_capability.py`` (decision D-DOC-1): summarization,
+structured extraction, comparison, report generation, cross-file
+synthesis, and section/page segmentation. Inputs are either an owned
+uploaded file (RAG-visible to the caller) or inline text; over-limit
+input is refused with 422 + a bounded preview (D-DOC-4).
+"""
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..document import truncate_preview
+from ..document_capability import (
+    MAX_DOCUMENT_CHARS,
+    DocumentCapabilityError,
+    build_report,
+    compare_documents,
+    extract_structured,
+    format_citation,
+    segment_document,
+    summarize,
+    synthesize_across_files,
+)
+from ..models import UploadedFile
+from ..rag_visibility import rag_visible_to
+from .common import router
+
+
+class SummarizeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file_id: str | None = None
+    text: str | None = None
+    style: str = "medium"
+    format: str = "paragraph"
+
+
+class ExtractIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file_id: str | None = None
+    text: str | None = None
+    schema: dict
+
+
+class CompareIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file_id_a: str | None = None
+    text_a: str | None = None
+    name_a: str = "A"
+    file_id_b: str | None = None
+    text_b: str | None = None
+    name_b: str = "B"
+
+
+class ReportDocIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file_id: str | None = None
+    text: str | None = None
+    name: str = "Document"
+
+
+class ReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+    documents: list[ReportDocIn] = Field(min_length=1, max_length=20)
+
+
+class SynthesizeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file_ids: list[str] = Field(default_factory=list, max_length=10)
+    texts: list[ReportDocIn] = Field(default_factory=list, max_length=10)
+    question: str = Field(min_length=1, max_length=2000)
+
+
+async def _owned_file_text(db: AsyncSession, file_id: str, user_id: str) -> tuple[str, str]:
+    """Extracted text + filename of a file the caller may use (404 otherwise)."""
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, rag_visible_to(user_id)))
+    if record is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    if not (record.extracted_text or "").strip():
+        raise HTTPException(status_code=422, detail="This file has no extracted text to work with.")
+    return record.extracted_text, record.filename
+
+
+def _resolve_text(text: str | None) -> str:
+    if text is None or not text.strip():
+        raise HTTPException(status_code=422, detail="Provide a file_id or inline text.")
+    if len(text) > MAX_DOCUMENT_CHARS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Document is too large ({len(text):,} characters; limit is "
+                   f"{MAX_DOCUMENT_CHARS:,}). Preview: {truncate_preview(text)}")
+    return text
+
+
+async def _input_text(db: AsyncSession, file_id: str | None, text: str | None,
+                      user_id: str) -> tuple[str, str]:
+    if file_id:
+        extracted, filename = await _owned_file_text(db, file_id, user_id)
+        if len(extracted) > MAX_DOCUMENT_CHARS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Document is too large ({len(extracted):,} characters; limit is "
+                       f"{MAX_DOCUMENT_CHARS:,}). Preview: {truncate_preview(extracted)}")
+        return extracted, filename
+    return _resolve_text(text), "inline text"
+
+
+def _capability_error(exc: DocumentCapabilityError) -> HTTPException:
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/documents/summarize")
+async def summarize_document(payload: SummarizeIn, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    text, name = await _input_text(db, payload.file_id, payload.text, user.id)
+    try:
+        result = summarize(text, payload.style, payload.format)
+    except DocumentCapabilityError as exc:
+        raise _capability_error(exc) from exc
+    return {"source": name, **result}
+
+
+@router.post("/documents/extract-structured")
+async def extract_structured_document(payload: ExtractIn, db: AsyncSession = Depends(get_db),
+                                      user=Depends(get_current_user)):
+    text, name = await _input_text(db, payload.file_id, payload.text, user.id)
+    try:
+        result = extract_structured(text, payload.schema)
+    except DocumentCapabilityError as exc:
+        raise _capability_error(exc) from exc
+    return {"source": name, **result}
+
+
+@router.post("/documents/compare")
+async def compare_document_pair(payload: CompareIn, db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    text_a, name_a = await _input_text(db, payload.file_id_a, payload.text_a, user.id)
+    text_b, name_b = await _input_text(db, payload.file_id_b, payload.text_b, user.id)
+    try:
+        result = compare_documents(text_a, text_b, payload.name_a or name_a, payload.name_b or name_b)
+    except DocumentCapabilityError as exc:
+        raise _capability_error(exc) from exc
+    return result
+
+
+@router.post("/documents/report")
+async def report_from_documents(payload: ReportIn, db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    documents = []
+    for doc in payload.documents:
+        text, name = await _input_text(db, doc.file_id, doc.text, user.id)
+        documents.append({"name": doc.name or name, "text": text})
+    try:
+        return build_report(payload.title, documents)
+    except DocumentCapabilityError as exc:
+        raise _capability_error(exc) from exc
+
+
+@router.post("/documents/synthesize")
+async def synthesize_from_files(payload: SynthesizeIn, db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    if not payload.file_ids and not payload.texts:
+        raise HTTPException(status_code=422, detail="Provide at least one file_id or inline text.")
+    files = []
+    for file_id in payload.file_ids:
+        text, name = await _owned_file_text(db, file_id, user.id)
+        files.append({"name": name, "text": text})
+    for item in payload.texts:
+        files.append({"name": item.name or "inline text", "text": _resolve_text(item.text)})
+    try:
+        return synthesize_across_files(files, payload.question)
+    except DocumentCapabilityError as exc:
+        raise _capability_error(exc) from exc
+
+
+@router.get("/documents/{file_id}/segments")
+async def document_segments(file_id: str, db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """Section/page segmentation of an owned file (D-DOC-2, SG-0324)."""
+    from pathlib import Path
+
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, rag_visible_to(user.id)))
+    if record is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    if not record.stored_path:
+        raise HTTPException(status_code=422, detail="This file has no stored original to segment.")
+    path = Path(record.stored_path)
+    if not path.exists():
+        raise HTTPException(status_code=422, detail="The stored original for this file is missing.")
+    try:
+        segments = segment_document(path, record.extension)
+    except Exception as exc:  # noqa: BLE001 — segmentation must never 500
+        raise HTTPException(status_code=422, detail=f"Could not segment this file: {exc}") from exc
+    citations = [format_citation(record.filename, seg["page"], seg["section"]) for seg in segments]
+    return {"file_id": file_id, "filename": record.filename, "segments": segments,
+            "citations": citations}

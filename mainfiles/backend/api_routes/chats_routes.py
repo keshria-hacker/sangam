@@ -109,7 +109,8 @@ def _generated_artifact_payload(item: dict) -> ArtifactIn:
         kind, language = "diagram", None
     elif kind in ("markdown", "doc", "text") or mime in ("text/markdown", "text/plain"):
         kind = "code" if kind == "code" else "doc"
-    if kind not in ("doc", "diagram", "code", "design"):
+    # SG-0376: generated React artifacts open in Documents like the other types.
+    if kind not in ("doc", "diagram", "code", "design", "react"):
         raise HTTPException(status_code=422, detail="This generated artifact type cannot open in Documents.")
     if kind != "code" or not isinstance(language, str) or not re.fullmatch(r"[a-zA-Z0-9_+.-]{1,32}", language):
         language = None

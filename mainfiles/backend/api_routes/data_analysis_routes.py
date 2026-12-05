@@ -290,6 +290,42 @@ async def rerun(run_id: str, background_tasks: BackgroundTasks,
     return _run_out(run)
 
 
+@router.post("/data-analysis/runs/{run_id}/artifact", status_code=201)
+async def create_run_artifact(run_id: str, db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Data-analysis output pipeline (SG-0340, D-DOC-6): a completed run's
+    output becomes an artifact — a chart artifact from the run's
+    recommended chart, or a doc artifact with the run report when the run
+    produced no chart."""
+    from ..artifact_capability import validate_chart_content
+    from .artifacts_routes import ArtifactIn, stage_artifact
+
+    run = await _get_owned_run(db, run_id, user.id)
+    if run.status != "done" or not run.result_json:
+        raise HTTPException(status_code=409, detail="Run is not finished yet")
+    result = json.loads(run.result_json)
+    dataset = await db.get(DataAnalysisDataset, run.dataset_id)
+    name = dataset.name if dataset else "Analysis"
+    chart = result.get("chart") or {}
+    chart_payload = chart.get("chart") if isinstance(chart, dict) else None
+    if chart_payload:
+        try:
+            clean = validate_chart_content(json.dumps(chart_payload, ensure_ascii=False))
+        except Exception:  # noqa: BLE001 — fall back to the report artifact
+            clean = None
+        if clean is not None:
+            art, ver = stage_artifact(
+                db, user.id, ArtifactIn(title=f"Chart — {name}", type="chart",
+                                        content=json.dumps(clean, ensure_ascii=False)))
+            await db.commit()
+            return {"id": art.id, "version": ver.version, "type": "chart", "run_id": run.id}
+    art, ver = stage_artifact(
+        db, user.id, ArtifactIn(title=f"Analysis — {name}", type="doc",
+                                content=result.get("report", "")))
+    await db.commit()
+    return {"id": art.id, "version": ver.version, "type": "doc", "run_id": run.id}
+
+
 @router.get("/data-analysis/runs/{run_id}/report")
 async def download_report(run_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):

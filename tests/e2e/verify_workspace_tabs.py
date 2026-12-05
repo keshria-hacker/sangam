@@ -9745,6 +9745,64 @@ def verify_data_analysis_workspace(page, url):
         page.unroute('**/api/artifacts**')
 
 
+def verify_document_artifact_capability(page, url):
+    # SG-0335/SG-0336/SG-0338: React artifacts execute in a sandboxed iframe
+    # through the bundled mini-React runtime (no CDN), an interactive app
+    # responds to clicks, structured rows render as a chart through the
+    # existing renderer, and invalid React source shows an error instead
+    # of executing.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+                     '<main><div id="reactTest"></div><div id="chartTest"></div>'
+                     '<div id="badTest"></div><div id="listTest"></div></main>')
+    counter = """function App() {
+      const [count, setCount] = useState(0);
+      return (
+        <div>
+          <h1>Count: {count}</h1>
+          <button onClick={() => setCount(count + 1)}>Increment</button>
+        </div>
+      );
+    }"""
+    page.evaluate('''async (source) => {
+        const {renderReactArtifact} = await import('/js/shared/react_artifact.js');
+        renderReactArtifact(document.getElementById('reactTest'), source);
+    }''', counter)
+    frame = page.frame_locator('iframe.create-react-frame')
+    expect(frame.get_by_role('heading', name='Count: 0')).to_be_visible(timeout=10000)
+    iframe = page.locator('iframe.create-react-frame')
+    assert iframe.get_attribute('sandbox') == 'allow-scripts'
+    frame.get_by_role('button', name='Increment').click()
+    expect(frame.get_by_role('heading', name='Count: 1')).to_be_visible(timeout=10000)
+    page.evaluate('''async () => {
+        const {renderReactArtifact} = await import('/js/shared/react_artifact.js');
+        const list = `function App() {
+          const items = ['Alpha', 'Beta'];
+          return (<ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>);
+        }`;
+        renderReactArtifact(document.getElementById('listTest'), list);
+    }''')
+    list_frame = page.frame_locator('iframe.create-react-frame').nth(1)
+    expect(list_frame.get_by_text('Alpha')).to_be_visible(timeout=10000)
+    expect(list_frame.get_by_text('Beta')).to_be_visible(timeout=10000)
+    page.evaluate('''async () => {
+        const {renderDataChart} = await import('/js/features/chat/data_chart.js');
+        renderDataChart(document.getElementById('chartTest'), JSON.stringify({
+            title: 'Sales', kind: 'bar',
+            rows: [{label: 'Springfield', value: 30750}, {label: 'Shelbyville', value: 21400}]}));
+    }''')
+    expect(page.locator('#chartTest .chart-bar')).to_have_count(2)
+    expect(page.locator('#chartTest')).to_contain_text('Sales')
+    page.evaluate('''async () => {
+        const {renderReactArtifact} = await import('/js/shared/react_artifact.js');
+        renderReactArtifact(document.getElementById('badTest'),
+            "import React from 'react';\\nfunction App() { return <div/>; }");
+    }''')
+    expect(page.locator('#badTest')).to_contain_text('React preview error')
+    assert page.locator('#badTest iframe').count() == 0
+    print('PASS: React artifacts execute sandboxed (counter responds to clicks, lists render), structured rows render as a chart, and invalid React source shows an error instead of executing')
+
+
 def verify_chat_import_picker_no_tab_draft(page, url):
     # SG-0009: the Chat import picker is dialog-scoped — picking a file
     # shows the picker's own status and must NOT mark the Chat tab dirty
@@ -10674,6 +10732,7 @@ def main():
             verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_studio_pipeline_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_data_analysis_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_document_artifact_capability(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_import_picker_no_tab_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_all_registered_tabs_open(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_app_shell_tabs_topbar(page, f'http://127.0.0.1:{server.server_port}/package.json')

@@ -11,6 +11,7 @@ import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { renderDataChart } from '../chat/data_chart.js';
+import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
 
@@ -22,6 +23,7 @@ const TYPE_META = {
   chart:   { label: 'Bar chart',   icon: 'fa-chart-bar',       placeholder: 'Untitled chart' },
   code:    { label: 'Code file', icon: 'fa-code',           placeholder: 'Untitled code file' },
   html:    { label: 'HTML page',   icon: 'fa-globe',           placeholder: 'Untitled page' },
+  react:   { label: 'React component', icon: 'fa-brands fa-react', placeholder: 'Untitled React component' },
   design:  { label: 'Design system', icon: 'fa-palette',       placeholder: 'Untitled design system' },
 };
 
@@ -60,6 +62,11 @@ const TEMPLATES = [
     name: 'HTML starter', icon: 'fa-globe', type: 'html',
     title: 'Landing page',
     content: `<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8"><title>Page</title>\n<style>body{font-family:system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>\n<body>\n<h1>Hello</h1>\n<p>Start here.</p>\n</body>\n</html>`,
+  },
+  {
+    name: 'React starter', icon: 'fa-brands fa-react', type: 'react',
+    title: 'Counter',
+    content: `function App() {\n  const [count, setCount] = useState(0);\n  return (\n    <div>\n      <h1>Count: {count}</h1>\n      <button onClick={() => setCount(count + 1)}>Increment</button>\n    </div>\n  );\n}`,
   },
   {
     name: 'DESIGN.md', icon: 'fa-palette', type: 'design',
@@ -651,6 +658,8 @@ function updatePreview(type, content, previewEl, language) {
       renderDataChart(previewEl, content);
     } else if (type === 'code') {
       renderCodePreview(previewEl, content, language);
+    } else if (type === 'react') {
+      renderReactArtifact(previewEl, content);
     } else if (type === 'html') {
       previewEl.innerHTML = '';
       const frame = document.createElement('iframe');

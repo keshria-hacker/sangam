@@ -88,7 +88,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
 function wireArtifactActions(element, artifact, { source, chart }) {
   const type = chart ? 'chart' : 'artifact';
   const canSaveSource = source && typeof artifact.content === 'string' && artifact.content.trim()
-    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design'].includes(artifact.type)
+    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design', 'react'].includes(artifact.type)
       || ['text/plain', 'text/markdown', 'text/html', 'text/x-mermaid'].includes(artifact.mime));
   const reference = source && artifact.saved_artifact;
   let saved = validArtifactId(reference?.id) && validArtifactRevisionId(reference?.revision_id) ? reference : null;
@@ -527,6 +527,10 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
         chartData = renderDataChart(contentEl, artifact.content);
         renderedCharts.set(contentEl, { content: artifact.content, mime, chart: chartData });
       }
+    } else if (artifact.type === 'react') {
+      import('../../shared/react_artifact.js').then((mod) => {
+        if (contentEl.isConnected) mod.renderReactArtifact(contentEl, artifact.content);
+      }).catch(() => { contentEl.textContent = artifact.content; });
     } else if (mime.startsWith("text/") || artifact.type === "code") {
       contentEl.innerHTML = "<pre><code>" + escapeHtml(artifact.content) + "</code></pre>";
       import("../../shared/markdown.js").then(mod => { mod.enhanceCodeBlocks(contentEl); }).catch(() => {});

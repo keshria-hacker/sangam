@@ -3395,6 +3395,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-code-pre{margin:0; background:var(--bg-elevated); border-radius:var(--radius-sm); padding:12px; overflow:auto;}
 .artifact-source{white-space:pre-wrap; overflow-wrap:anywhere;}
 .create-html-frame{width:100%; height:420px; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:#fff;}
+.create-react-frame{width:100%; height:420px; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:#fff;}
 /* diagram */
 .create-diagram-scroll{max-inline-size:100%; overflow:auto;}
 .create-diagram-text{margin-block:8px;overflow-wrap:anywhere;}

@@ -21,6 +21,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
 import { renderDataChart } from '../chat/data_chart.js';
+import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
 
 console.log('[Module] runs.js loaded');
@@ -676,7 +677,7 @@ function populateArtifactPreview(preview, art) {
   source.setAttribute('aria-label', 'Artifact source');
   source.textContent = art.content || '';
   const markdown = ['doc', 'markdown', 'document', 'text'].includes(art.type);
-  if (!markdown && !['diagram', 'chart', 'code'].includes(art.type)) {
+  if (!markdown && !['diagram', 'chart', 'code', 'react'].includes(art.type)) {
     preview.replaceChildren(source);
     return;
   }
@@ -685,6 +686,8 @@ function populateArtifactPreview(preview, art) {
     rendered.className = 'assistant-response';
     rendered.innerHTML = renderMarkdown(art.content || '');
     finalizeMarkdownRender(rendered);
+  } else if (art.type === 'react') {
+    renderReactArtifact(rendered, art.content);
   } else if (art.type === 'chart') {
     renderDataChart(rendered, art.content);
   } else if (art.type === 'diagram') {
