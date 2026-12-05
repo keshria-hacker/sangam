@@ -42,6 +42,7 @@ from ..response_events import (
 )
 from ..response_intelligence import analyze_request, build_system_prompt_additions
 from ..response_intelligence import config as ri_config
+from ..response_intelligence.current_info import decide_auto_search
 from ..response_postprocessor import post_process_response
 from ..schemas import ChatStreamRequest
 from ..stage_timing import StageTimer
@@ -505,10 +506,20 @@ async def chat_stream(  # noqa: PLR0912
     # surface as a notice inside the stream instead.
     web_context = ""
     web_results: list[websearch.SearchResult] = []
-    search_allowed = payload.web_search and await account_allows_web_search(db, current_user.id)
+    # SG-0286/SG-0287: automatic current-information detection. When
+    # the client did not request search, the detector decides on the
+    # last user message; audio turns never auto-search (the audio
+    # contract forbids web search on those turns). The account setting
+    # (webSearchEnabled) is the opt-out for both paths.
+    last_user = next((m.content for m in reversed(payload.messages) if m.role == "user"), "")
+    auto_search, auto_search_reason = decide_auto_search(
+        last_user, manual_search=payload.web_search,
+        has_audio_input=audio_input is not None,
+    )
+    search_allowed = (payload.web_search or auto_search) and await account_allows_web_search(db, current_user.id)
+    web_search_auto = bool(auto_search and search_allowed)
     if search_allowed:
         try:
-            last_user = next((m.content for m in reversed(payload.messages) if m.role == "user"), "")
             if last_user:
                 results = await websearch.web_search(last_user, max_results=payload.web_search_max_results)
                 web_context = websearch.format_context(last_user, results)
@@ -1029,6 +1040,7 @@ async def chat_stream(  # noqa: PLR0912
                     "output_style": payload.output_style,
                     "task_mode": payload.task_mode,
                     "web_search": search_allowed,
+                    "web_search_auto": web_search_auto,
                     "allow_tools": allow_tools,
                     **({"tool_names": tool_names} if tool_names is not None else {}),
                     "use_saved_memory": chat.use_saved_memory,
@@ -1083,6 +1095,14 @@ async def chat_stream(  # noqa: PLR0912
             try:
                 yield sse_event(chat.id, event="chat_id")
                 yield sse_event(json.dumps(chat.use_saved_memory), event="chat_saved_memory")
+                # SG-0286/SG-0287: tell the client this reply searched
+                # the web automatically (and why), so the user sees the
+                # search was the server's decision, not theirs.
+                if web_search_auto:
+                    yield sse_event(
+                        json.dumps({"auto": True, "reason": auto_search_reason}),
+                        event="web_search_auto",
+                    )
                 if context_notice is not None:
                     yield sse_event(json.dumps(context_notice), event="context_budget")
                 # P1 escalation suggestion (SG-0469/SG-0470): the Phase 6/7

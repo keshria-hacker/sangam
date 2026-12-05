@@ -871,6 +871,7 @@ a.sidebar-footer-btn{text-decoration:none; cursor:pointer;}
 server auto-selected for the Code path or the artifact workspace. */
 .chat-suggestion{display:flex; flex-wrap:wrap; gap:6px; margin-block-start:6px;}
 .chat-suggestion-btn{border-color:var(--accent); color:var(--accent);}
+.chat-auto-search{font-size:12px; color:var(--text-secondary); margin-block-start:6px;}
 .chat-attachment-view{display:grid; gap:12px; padding:16px; align-content:start; min-inline-size:0;}
 .chat-attachment-view h2{font-size:1rem; margin:0; overflow-wrap:anywhere;}
 .chat-attachment-view [role="status"]{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}

@@ -2045,6 +2045,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // as a one-tap chip on the finalized reply. Null when the turn needs
     // no escalation.
     let pendingSuggestion = null;
+    // SG-0286/SG-0287: the route-level `web_search_auto` SSE event for
+    // this turn (reason string), rendered as a small note on the
+    // finalized reply so the user sees the search was automatic.
+    // Null when the turn did not auto-search.
+    let pendingAutoSearch = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2249,6 +2254,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && (parsed.kind === 'code' || parsed.kind === 'artifact')) pendingSuggestion = parsed.kind;
           } catch { /* Ignore a malformed optional suggestion. */ }
+          continue;
+        }
+        if (event === 'web_search_auto') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && parsed.auto) pendingAutoSearch = typeof parsed.reason === 'string' ? parsed.reason : 'current information requested';
+          } catch { /* Ignore a malformed optional auto-search notice. */ }
           continue;
         }
         if (event === 'context_budget') {
@@ -2460,6 +2472,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingSuggestion && !interrupted) {
             appendSuggestionChip(finalNode, pendingSuggestion, userMessage?.content || '');
           }
+          if (pendingAutoSearch && !interrupted) {
+            appendAutoSearchNote(finalNode, pendingAutoSearch);
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2560,6 +2575,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       });
     }
     row.append(button);
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Auto-search notice (SG-0286/SG-0287): a plain note, not a chip —
+   * the search already happened, so there is nothing to tap. It
+   * tells the user why the reply is grounded in web results.
+   */
+  function appendAutoSearchNote(node, reason) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-auto-search')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-auto-search';
+    row.textContent = `Searched the web automatically — ${reason}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }

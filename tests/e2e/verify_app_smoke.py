@@ -6,6 +6,7 @@ Add --zoom-only to run just startup and the keyboard and page zoom check.
 Add --visual-only to compare Chat shell screenshots, or
 --update-visual-baselines to explicitly capture new platform references.
 Add --code-document-only to run the fenced-code Documents interaction.
+Add --auto-search-only to run the automatic web-search check.
 Add --design-preview-only to check live Design previews and downloads.
 Add --perf-only to measure the generation indicator and TTFT with the mock provider.
 No .env, user database, uploads, runtime settings or credentials are copied.
@@ -315,6 +316,46 @@ def verify_chat_escalation_suggestions(page):
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
     expect(reply.locator('.chat-suggestion')).to_have_count(0)
     print('PASS: plain Q&A offers no escalation chip', flush=True)
+
+
+def verify_chat_auto_web_search(page):
+    """SG-0286/SG-0287: ordinary Chat searches the web automatically
+    when the request needs current information — with the Web search
+    toggle OFF — and says so on the reply; a plain question does not
+    search and carries no note. The server-side proof is the fixture
+    search result in the provider prompt (controlled_stream asserts
+    it); the UI proof is the .chat-auto-search note."""
+    composer = page.locator('#messageInput')
+    reply = page.locator('#messages .msg.assistant')
+    # The model catalog loads asynchronously after login; a send
+    # before it resolves is silently dropped ("Model required"), so
+    # wait for the mock model to be selected first (same wait the
+    # perf checks use).
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+    tools = page.locator('#toolsBtn')
+    tools.click()
+    tool_panel = page.get_by_role('group', name='Tools for this message')
+    web_search = tool_panel.get_by_role('checkbox', name='Web search', exact=True)
+    expect(web_search).not_to_be_checked()
+    page.keyboard.press('Escape')
+    expect(tool_panel).to_be_hidden()
+    composer.fill('What happened in the news today in smoke')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(reply.locator('.chat-auto-search')).to_contain_text('Searched the web automatically')
+    print('PASS: news question searches the web automatically with the toggle off and says so', flush=True)
+    page.locator('#newChatBtn').click()
+    # Starting a new chat reloads history; a send during the reload
+    # is silently dropped, so wait until the send button is enabled
+    # again before sending the second turn.
+    expect(page.locator('#sendBtn')).to_be_enabled(timeout=10000)
+    composer.fill('Explain photosynthesis in smoke')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    # The reply must exist first — otherwise "no note" passes vacuously.
+    expect(reply).to_contain_text('Explain photosynthesis in smoke', timeout=10000)
+    expect(reply.locator('.chat-auto-search')).to_have_count(0)
+    print('PASS: plain question does not auto-search and carries no auto-search note', flush=True)
 
 
 def verify_hosted_media_replies(page):
@@ -925,7 +966,7 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
 
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
-                media_only=False, share_only=False, design_only=False, perf_only=False, db_path=None):
+                media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -955,7 +996,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             page.route('**/*', route_local_only)
             pending_models = []
-            focused = visual or code_only or media_only or share_only or design_only or perf_only
+            focused = visual or code_only or media_only or share_only or design_only or perf_only or auto_search_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -996,6 +1037,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             if perf_only:
                 verify_perf_generation_indicator(page)
                 verify_perf_ttft_mock(page)
+                assert not page_errors, page_errors
+                return
+            if auto_search_only:
+                verify_chat_auto_web_search(page)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -5218,6 +5263,7 @@ def main():
     mode.add_argument('--chat-share-only', action='store_true')
     mode.add_argument('--design-preview-only', action='store_true')
     mode.add_argument('--perf-only', action='store_true')
+    mode.add_argument('--auto-search-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -5415,10 +5461,10 @@ def main():
                         '                   for message in kwargs["messages"])\n'
                         '    if prompt == "Verify model tools are skipped for this reply" and kwargs["model_id"] == "mock::smoke-test":\n'
                         '        assert kwargs.get("allow_tools") is False\n'
-                        '    if "Search this smoke turn" in prompt or "Follow up without search" in prompt:\n'
+                        '    if "Search this smoke turn" in prompt or "Follow up without search" in prompt or "What happened in the news today in smoke" in prompt or "Explain photosynthesis in smoke" in prompt:\n'
                         '        search_used = any(message["role"] == "user" and "Smoke search fixture" in message["content"] for message in kwargs["messages"])\n'
                         '        assert not any(message["role"] == "system" and "Smoke search fixture" in message["content"] for message in kwargs["messages"])\n'
-                        '        assert search_used == ("Search this smoke turn" in prompt)\n'
+                        '        assert search_used == ("Search this smoke turn" in prompt or "What happened in the news today in smoke" in prompt)\n'
                         '    if "project source in smoke" in prompt:\n'
                         '        assert kwargs.get("allow_tools") is False\n'
                         '        assert "Editorial memory fixture" in prompt\n'
@@ -5483,9 +5529,9 @@ def main():
                         run_browser(frontend_url, backend_url, artifacts, visual=visual,
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
-                                    design_only=args.design_preview_only, perf_only=args.perf_only, db_path=snapshot / 'smoke.db')
+                                    design_only=args.design_preview_only, perf_only=args.perf_only, auto_search_only=args.auto_search_only, db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
-                                     or args.chat_share_only or args.design_preview_only or args.perf_only)
+                                     or args.chat_share_only or args.design_preview_only or args.perf_only or args.auto_search_only)
                     if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:
