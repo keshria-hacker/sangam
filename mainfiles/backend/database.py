@@ -128,6 +128,10 @@ async def _add_missing_columns(conn: Any) -> None:
         # (New tables — goals, pending_pairings, note_link_index — are
         # covered by create_all; only new columns on existing tables
         # need rows here.)
+        "security_runs": {
+            "browser_cancelled":
+                "ALTER TABLE security_runs ADD COLUMN browser_cancelled BOOLEAN NOT NULL DEFAULT 0",
+        },
         "messages": {
             "tool_calls_json":
                 "ALTER TABLE messages ADD COLUMN tool_calls_json TEXT",

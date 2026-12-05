@@ -391,6 +391,13 @@ function renderLive(bodyEl, snapshot) {
     // via the existing 5s poll — no new timer.
     const liveBadge = run.browser_running
       ? ` <span class="lib-kind" role="status">Live — browser running${run.browser_mode ? ` (${escapeHtml(run.browser_mode)})` : ''}</span>` : '';
+    // SG-0654 (D-BR-4): per-action progress from the driver's progress
+    // file, via the runs/live enrichment — step count + action kind
+    // only, never a URL or typed/extracted text.
+    const liveProgress = run.browser_running && run.browser_progress
+      && Number.isFinite(Number(run.browser_progress.completed))
+      && Number.isFinite(Number(run.browser_progress.total))
+      ? ` <span class="settings-hint">Step ${Number(run.browser_progress.completed)}/${Number(run.browser_progress.total)}: ${escapeHtml(String(run.browser_progress.action || ''))}</span>` : '';
     const liveShot = run.browser_running && run.browser_latest_screenshot
       ? ` <img src="${getApiBaseUrl()}/security/runs/${encodeURIComponent(run.run_id)}/browser/screenshots/${encodeURIComponent(run.browser_latest_screenshot)}?v=${encodeURIComponent(run.updated_at || '')}" alt="Live browser view">` : '';
     // SG-0655: Cancel is offered only for a server record with a
@@ -403,7 +410,7 @@ function renderLive(bodyEl, snapshot) {
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
-      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveShot}${cancelButton}`;
+      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveProgress}${liveShot}${cancelButton}`;
   };
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;

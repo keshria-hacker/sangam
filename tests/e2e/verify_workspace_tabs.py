@@ -4211,7 +4211,14 @@ def verify_live_activity(page, url):
         # screenshot — never a URL or typed/extracted text.
         {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
          'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
-         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z'},
+         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z',
+         # SG-0654 (D-BR-4): per-action progress from the driver's
+         # progress file — the Runs centre shows the step count +
+         # action kind, never the URL (the url field is in the fixture
+         # to prove the UI does not render it).
+         'browser_progress': {'action_index': 1, 'action': 'click', 'selector': '#menu',
+                              'url': 'https://app.example.com/page', 'completed': 2,
+                              'total': 4, 'updated_at': '2026-12-03T10:01:00Z'}},
     ]
     route_pattern = '**/api/runs/live**'
     history_requests = []
@@ -4286,6 +4293,9 @@ def verify_live_activity(page, url):
         expect(live.get_by_text('Finished review')).to_have_count(0)
         # SG-0654: the terminal security run shows via browser_running.
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        # SG-0654 (D-BR-4): the per-action progress line shows the step
+        # count + action kind, never the URL.
+        expect(live.get_by_text('Step 2/4: click', exact=True)).to_be_visible()
         shot = live.locator('img[alt="Live browser view"]')
         expect(shot).to_have_attribute(
             'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot1\.png\?v='))
@@ -4306,7 +4316,14 @@ def verify_live_activity(page, url):
         # the same timer — no new timer is created.
         server_runs[2]['browser_latest_screenshot'] = 'shot2.png'
         server_runs[2]['updated_at'] = '2026-12-03T10:05:00Z'
+        # SG-0654 (D-BR-4): the same poll refreshes the progress line.
+        server_runs[2]['browser_progress'] = {
+            'action_index': 2, 'action': 'type', 'selector': '#name',
+            'url': 'https://app.example.com/page', 'completed': 3, 'total': 4,
+            'updated_at': '2026-12-03T10:06:00Z'}
         page.evaluate('activityTick()')
+        expect(live.get_by_text('Step 3/4: type', exact=True)).to_be_visible()
+        expect(live.get_by_text('Step 2/4: click', exact=True)).to_have_count(0)
         expect(shot).to_have_attribute(
             'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot2\.png\?v='))
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
