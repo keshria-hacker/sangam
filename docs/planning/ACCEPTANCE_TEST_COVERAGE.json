@@ -1997,17 +1997,17 @@
   },
   {
    "feature_id": "SG-0286",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0287",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0288",
@@ -2032,38 +2032,38 @@
   },
   {
    "feature_id": "SG-0291",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0292",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0293",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0294",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0295",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0296",
@@ -5134,11 +5134,11 @@
  ],
  "counts": {
   "total": 733,
-  "implemented": 598,
-  "implemented_with_acceptance_test": 581,
-  "implemented_with_interaction_state": 179,
-  "implemented_with_error_state": 153,
-  "implemented_with_both_states": 81,
+  "implemented": 605,
+  "implemented_with_acceptance_test": 588,
+  "implemented_with_interaction_state": 186,
+  "implemented_with_error_state": 160,
+  "implemented_with_both_states": 88,
   "implemented_with_neither_state": 347,
   "implemented_without_error_state": 445
  }

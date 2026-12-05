@@ -5374,16 +5374,20 @@
   "feature_id": "SG-0286",
   "feature_name": "Automatic detection of requests requiring current information.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/current_info.py",
+   "mainfiles/backend/response_intelligence/current_info_eval.py",
    "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat can search via Research mode or a per-reply control. Universal automatic search selection is not enabled.",
+  "decision": "Implemented 2026-12-05 (D-RB-1): Chat now searches the web automatically when the request needs current information. A deterministic detector (`response_intelligence/current_info.py::needs_current_info`) fires on recency language (latest, today, current, recent, yesterday, breaking, up to date, news, what happened, who won, this week/month/morning, right now, just announced, what's new), explicit web-search verbs (search the web/for/online, web search, look up, google, find information, browse the web) and weather (inherently current, per D-AB-1); suppressors always win — negation (without/no/don't/do not/never search, no web, offline, from memory), file scope (search my files, in this project/codebase, recent files, current project/account/file/directory/balance/code) and first-person history (what did/have i, my schedule/calendar). Bare 'search' alone does not fire; bare 'google' does (matches the existing explicit keyword). Live web-search results stay BLOCKED (no live search exercised here; the browser check uses the fixture search).",
   "acceptance": "Automatic detection of requests requiring current information.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: 48-case labelled eval in tests/test_current_info_eval.py (7 tests) — detection accuracy 48/48, 0 false positives, 0 false negatives (thresholds >= 0.90 / 0); browser check --auto-search-only PASS (verify_chat_auto_web_search, test-results/dec05-rb-auto-search.log) and fails with the route wiring stashed (test-results/dec05-rb-auto-search-baseline.log); Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5391,16 +5395,19 @@
   "feature_id": "SG-0287",
   "feature_name": "Automatic web-search selection.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/response_intelligence/current_info.py",
    "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py"
   ],
   "dependencies": [],
-  "decision": "Chat can search via Research mode or a per-reply control. Universal automatic search selection is not enabled.",
+  "decision": "Implemented 2026-12-05 (D-RB-1): automatic web-search selection is enabled in the chat route. When the client did not request search, the turn carries no audio input, and the account allows web search (the existing `webSearchEnabled` setting is the opt-out), a detector-positive last user message fetches web results exactly as the manual path does; the auto-trigger is disclosed by a `web_search_auto` SSE event (reason) plus a 'Searched the web automatically' note on the reply, and `web_search_auto: true` in the run details. Manual `web_search: true` is unchanged; audio turns never auto-search (the 422 audio contract is preserved); no new endpoint, no admin role. Live web-search results stay BLOCKED (browser check uses the fixture search).",
   "acceptance": "Automatic web-search selection.",
   "tests": [
-   "Evidence in verify_app_smoke.py."
+   "2026-12-05: route tests in tests/test_chat_auto_search.py (5 tests) prove chat_stream calls mocked web search for a detector-positive turn with web_search: false and does not for detector-negative / opt-out (webSearchEnabled false) / audio turns; route-only stash makes exactly the positive test fail (test-results/dec05-rb-baseline-route.log); browser check --auto-search-only PASS with the toggle OFF (test-results/dec05-rb-auto-search.log); Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5459,16 +5466,18 @@
   "feature_id": "SG-0291",
   "feature_name": "Source relevance evaluation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "The research curator prioritizes usable retrieved text. Semantic relevance ranking remains open.",
+  "decision": "Implemented 2026-12-05 (D-RB-2): semantic relevance ranking is closed. `relevance_score` (weighted keyword recall, title counts double) feeds `curator_score` at weight 0.15 — 0.25 saturated the 1.0 cap for every fully-relevant source (a retrieved source's base is already ~0.8) and erased the other dimensions; the ranking eval caught it (7/13 pairs at 0.25, 13/13 at 0.15). `curate_sources` attaches `relevance_score` and `run_job` passes `job.question` as the query; `query=None` preserves the old behaviour exactly.",
   "acceptance": "Source relevance evaluation.",
   "tests": [
-   "Fixture checks deterministic curator-score ordering."
+   "2026-12-05: pairwise ranking eval 13/13 in tests/test_research_behaviour_cluster.py (17 tests) over research_eval.py (fixed now 2026-12-05); relevance-weight mutation 0.15 -> 0.25 drops the eval to 7/13, proving the test is sensitive (test-results/dec05-rb-baseline-weight.log); Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5476,16 +5485,18 @@
   "feature_id": "SG-0292",
   "feature_name": "Comparison of multiple sources.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Implemented 2026-12-05 (D-RB-3): comparison is explicit. `compare_sources` returns the ranked list with a `rank_reasons` list per source plus a `comparison` summary (best per dimension: most relevant / most credible / most recent / primary; counts by credibility level and kind). Ranking rules are recorded in the module docstring: base URL 0.3 + retrieved text 0.5 + length up to 0.2; relevance up to +0.15; credibility authoritative +0.15 / low -0.2; recency <=1y +0.15, <=3y +0.05, >10y -0.1; primary +0.15 / tertiary -0.05; cap 1.0.",
   "acceptance": "Comparison of multiple sources.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "2026-12-05: comparison eval 13/13 in tests/test_research_behaviour_cluster.py (17 tests) — comparison agrees with the scores on every fixture pair; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5493,16 +5504,18 @@
   "feature_id": "SG-0293",
   "feature_name": "Source credibility assessment.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Implemented 2026-12-05 (D-RB-4): `assess_credibility` returns {level, reason} — an explicit `credibility` field wins (authoritative/low; any other non-empty value is 'standard' and blocks the domain rule), else the .gov/.edu/.ac.* domain rule, else 'standard'. `_credibility_bonus` is refactored onto it with unchanged values; `curate_sources` attaches `credibility_level`. No live credibility lookup is invented.",
   "acceptance": "Source credibility assessment.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "2026-12-05: credibility tests in tests/test_research_behaviour_cluster.py (17 tests) — explicit-field, domain-rule and standard cases; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5510,16 +5523,18 @@
   "feature_id": "SG-0294",
   "feature_name": "Preference for primary sources.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Implemented 2026-12-05 (D-RB-5): `assess_source_kind` returns {kind, reason} — an explicit `source_kind` wins, else a `source_type` mapping (official-statement/research-paper/dataset/documentation/press-release/law/standard -> primary; news-article/news/article/blog/review/summary/commentary -> secondary; encyclopedia/aggregator/directory -> tertiary), else 'unknown' (no bonus/penalty, never guessed primary). Primary +0.15 / tertiary -0.05 in `curator_score`; `curate_sources` attaches `source_kind`.",
   "acceptance": "Preference for primary sources.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "2026-12-05: source-kind tests in tests/test_research_behaviour_cluster.py (17 tests) — explicit, source_type-mapping and unknown cases; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5527,16 +5542,18 @@
   "feature_id": "SG-0295",
   "feature_name": "Research synthesis rather than simple copying.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_behaviour_cluster.py",
    "tests/test_batch9_memory_research.py"
   ],
   "dependencies": [],
-  "decision": "Research notes retain source IDs and the report requires sourced claims. Automatic synthesis is limited.",
+  "decision": "Implemented 2026-12-05 (D-RB-6): research reports gain an integrated Synthesis section. `synthesize_learnings` groups learnings by `claim_key` when present (otherwise by first-keyword topic) and writes one paragraph per group citing ALL its sources, built by keyword-level recombination (distinctive content words in first-appearance order, capped at 12) — never by copying a source sentence. `measure_copy` flags a paragraph whose longest verbatim word-run with any single source is >= 8 words or >= half its words. Findings / Evidence status / Sources / Evidence notes and the uncited-claim 422 are unchanged. Live-model synthesis quality stays BLOCKED (only the deterministic structure and its measurement close here).",
   "acceptance": "Research synthesis rather than simple copying.",
   "tests": [
-   "Tests verify reports accept only cited claims and preserve source IDs."
+   "2026-12-05: synthesis eval in tests/test_research_behaviour_cluster.py (17 tests) over research_eval.py fixture learnings (two two-source claims + one singleton) — every multi-source group yields one paragraph citing >= 2 sources with no paragraph a copy (longest verbatim runs 1 word, copy ratios <= 0.09); the stitched-quotes baseline (one paragraph per source, quoting its text) fails both checks, proving the section adds integration rather than restating the Evidence notes; Full isolated suite reconciled in quarters 2,620 passed / 108 skipped / 1 failed (Q1 660/24/0, Q2 571/7/1, Q3 770/0/0, Q4 619/77/0; the 1 Q2 failure is test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route, a client/server TTFT-agreement timing flake under quarter-run contention — the prompt carries no auto-search trigger and the route addition is a microsecond regex scan; it passes standalone, log test-results/isolated-pytest-20261205-105008.log; baseline 2,592 passed / 108 skipped + 29 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded — it errors at collection identically standalone)"
   ],
   "commits": []
  },

@@ -1427,13 +1427,13 @@
   },
   {
    "feature_id": "SG-0286",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0287",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0288",
@@ -1452,28 +1452,28 @@
   },
   {
    "feature_id": "SG-0291",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0292",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0293",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0294",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0295",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0296",
@@ -3667,8 +3667,8 @@
   }
  ],
  "counts": {
-  "Implemented": 581,
-  "Partial": 135,
+  "Implemented": 588,
+  "Partial": 128,
   "Not Verified": 17
  }
 }

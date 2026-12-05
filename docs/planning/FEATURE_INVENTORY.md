@@ -21,8 +21,8 @@ that this file and `FEATURE_INVENTORY.json` are current.
 ## Counts
 
 - Total rows: 733.
-- Implemented: 581.
-- Partial: 135.
+- Implemented: 588.
+- Partial: 128.
 - Missing: 0 — no row is "Not implemented" and
   every row carries evidence (verified by count).
 - Broken: 0 — see the failures file for the verified
@@ -59,4 +59,4 @@ that this file and `FEATURE_INVENTORY.json` are current.
 
 ## Failures recorded for this inventory
 
-(no failures recorded — the verified run was green)
+- `tests/test_performance_cluster.py::test_ttft_and_stage_timings_on_real_stream_route` — Timing flake under quarter-run contention: client-measured TTFT 877.7ms vs server first_text_ms 380ms (497ms gap vs 100ms budget); median/p95 assertions passed. The prompt carries no auto-search trigger and the route addition is a microsecond regex scan; the test passes standalone (test-results/isolated-pytest-20261205-105008.log).
