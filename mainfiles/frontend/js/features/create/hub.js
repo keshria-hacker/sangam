@@ -11,6 +11,7 @@ import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { renderDataChart } from '../chat/data_chart.js';
+import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
 
@@ -22,6 +23,7 @@ const TYPE_META = {
   chart:   { label: 'Bar chart',   icon: 'fa-chart-bar',       placeholder: 'Untitled chart' },
   code:    { label: 'Code file', icon: 'fa-code',           placeholder: 'Untitled code file' },
   html:    { label: 'HTML page',   icon: 'fa-globe',           placeholder: 'Untitled page' },
+  react:   { label: 'React component', icon: 'fa-brands fa-react', placeholder: 'Untitled React component' },
   design:  { label: 'Design system', icon: 'fa-palette',       placeholder: 'Untitled design system' },
 };
 
@@ -60,6 +62,11 @@ const TEMPLATES = [
     name: 'HTML starter', icon: 'fa-globe', type: 'html',
     title: 'Landing page',
     content: `<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8"><title>Page</title>\n<style>body{font-family:system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>\n<body>\n<h1>Hello</h1>\n<p>Start here.</p>\n</body>\n</html>`,
+  },
+  {
+    name: 'React starter', icon: 'fa-brands fa-react', type: 'react',
+    title: 'Counter',
+    content: `function App() {\n  const [count, setCount] = useState(0);\n  return (\n    <div>\n      <h1>Count: {count}</h1>\n      <button onClick={() => setCount(count + 1)}>Increment</button>\n    </div>\n  );\n}`,
   },
   {
     name: 'DESIGN.md', icon: 'fa-palette', type: 'design',
@@ -651,6 +658,8 @@ function updatePreview(type, content, previewEl, language) {
       renderDataChart(previewEl, content);
     } else if (type === 'code') {
       renderCodePreview(previewEl, content, language);
+    } else if (type === 'react') {
+      renderReactArtifact(previewEl, content);
     } else if (type === 'html') {
       previewEl.innerHTML = '';
       const frame = document.createElement('iframe');
@@ -685,6 +694,11 @@ const CREATE_SUBVIEWS = [
   // Batch 11: Studio is a SECTION inside Create (not a destination):
   // one pipeline panel for image/audio/diagram/design stages.
   { id: 'studio',    label: 'Studio',     icon: 'fa-clapperboard' },
+  // Data-analysis workspace (SG-0701–SG-0710): a SECTION inside Create
+  // (not a registry tab) so code, document and data editing share one
+  // hub; datasets, cleaning, statistics and charts live next to the
+  // document/code editors.
+  { id: 'data',      label: 'Data',       icon: 'fa-table' },
 ];
 
 /** Merged Create page — the rail 'Create' entry renders this. */
@@ -773,6 +787,10 @@ async function renderCreateSubview(container, id) {
       const { renderStudioSection } = await import('../media/studio.js');
       if (!container.isConnected) return;
       await renderStudioSection(container);
+    } else if (id === 'data') {
+      const { renderDataSection } = await import('./data_analysis.js');
+      if (!container.isConnected) return;
+      return renderDataSection(container);
     }
   } catch (err) {
     container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;

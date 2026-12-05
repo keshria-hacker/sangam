@@ -196,11 +196,22 @@ export function getProviderInfo(providerId) {
 
 export function getModelCapabilityLabels(model) {
   const caps = model.capabilities || {};
+  // SG-0040: the selector shows the full truthful capability set the catalog
+  // already carries, with the same labels as the Models workspace
+  // (catalog.js CAPABILITY_LABELS). `streaming` is True for every model and
+  // `chat_image_input` is always accompanied by `vision`, so neither is a
+  // discriminating indicator here.
   return [
     modelSupportsReasoning(model) && 'Reasoning',
     caps.vision && 'Vision',
     caps.tools && 'Tool calling',
     caps.chart_tools && !caps.tools && 'Chart generation',
+    caps.chat_image_output && 'Image replies',
+    caps.chat_audio_output && 'Audio replies',
+    caps.chat_audio_input && 'WAV input',
+    caps.structured_output && 'Structured output',
+    caps.documents && 'Documents',
+    caps.citations && 'Citations',
   ].filter(Boolean);
 }
 

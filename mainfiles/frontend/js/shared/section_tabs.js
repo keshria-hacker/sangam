@@ -1,7 +1,16 @@
 let nextSectionTabListId = 0;
 
-/** Wire tabs whose content loads on activation. Each panel keeps its own mount. */
-export function wireSectionTabs(tabList, host, key, activate) {
+/** Wire tabs whose content loads on activation. Each panel keeps its own mount.
+ * Manual activation is the default: arrow keys move focus only, and Enter /
+ * Space / click activates — the APG recommendation when a panel is slow to
+ * render or activation has side effects. Pass
+ * `{ activation: 'automatic' }` only when the panels switch instantly (their
+ * content is already loaded), so arrow keys both move focus and activate the
+ * tab they land on. Library opts in; Work, Agents, Code Agent and Create
+ * stay manual (async mounts, and Create can pop a discard-confirm when
+ * leaving a dirty document). */
+export function wireSectionTabs(tabList, host, key, activate, options = {}) {
+  const automatic = options.activation === 'automatic';
   const tabs = Array.from(tabList.querySelectorAll(':scope > [role="tab"]'));
   const panels = new Map();
   const prefix = `section-tabs-${++nextSectionTabListId}`;
@@ -42,6 +51,7 @@ export function wireSectionTabs(tabList, host, key, activate) {
     event.stopPropagation();
     setTabStop(tabs[next]);
     tabs[next].focus();
+    if (automatic) activate(tabs[next].dataset[key]);
   });
 
   tabList.addEventListener('focusout', (event) => {

@@ -287,9 +287,20 @@ function renderMessage() {
     ? `<div class="insp-evidence"><h5>${heading} (${entries.length})</h5>` + entries.map((source) => {
       const title = escapeHtml(source.title || source.label || 'Source');
       const url = webLink(source.url);
+      // SG-0086 Gap 9: the excerpt is evidence too — Chat renders the same
+      // citation behind a "Preview source" disclosure, but the Inspector
+      // showed the title and link only, so a keyboard/screen-reader user
+      // inspecting a message never got the excerpt text. Same field order
+      // and 2400-character slice as citationMarkup in message_view.js;
+      // a source with no excerpt text gets no disclosure (nothing to
+      // expose). The Inspector re-renders only on selection/show/hide,
+      // so the native disclosure needs no open-state preservation.
+      const excerpt = [source.content, source.snippet, source.text, source.reason]
+        .find((value) => typeof value === 'string' && value.trim());
       return `<div class="insp-ev-item"><strong>${title}</strong>
         ${label ? `<span>${label(source)}</span>` : ''}
         ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
+        ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}
       </div>`;
     }).join('') + '</div>' : '';
   const citeHtml = sourceRows(citations, 'Citations');

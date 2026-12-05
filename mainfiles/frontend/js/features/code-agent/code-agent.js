@@ -11,6 +11,22 @@ import { appendStep, clearLog } from '../../shared/runlog.js';
 
 console.log('[Module] code-agent.js loaded');
 
+// Pending task for the Chat escalation (SG-0469): set by
+// openCodeAgentWithTask() before the tab opens; consumed once by
+// renderCodeAgentView() into #caTask.
+let pendingCodeTask = null;
+
+/**
+ * Open the Code tab with a task prefilled (Chat "Open in Code Agent"
+ * escalation, SG-0469). The task is not submitted — the user reviews it
+ * and presses Run.
+ */
+export async function openCodeAgentWithTask(task) {
+  pendingCodeTask = typeof task === 'string' ? task : '';
+  const { showToolSection } = await import('../tabs/tabs.js');
+  showToolSection('work', 'code');
+}
+
 /**
  * Render the Code Agent into a tab body.
  */
@@ -57,6 +73,10 @@ async function renderCodeAgentView(bodyEl) {
   const logEl = bodyEl.querySelector('#caLog');
   const iterationsEl = bodyEl.querySelector('#caIters');
   const tddEl = bodyEl.querySelector('#caTdd');
+  if (pendingCodeTask) {
+    taskEl.value = pendingCodeTask;
+    pendingCodeTask = null;
+  }
   const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked]);
   let completedSignature = null;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(taskEl.value.trim()) && signature() !== completedSignature);

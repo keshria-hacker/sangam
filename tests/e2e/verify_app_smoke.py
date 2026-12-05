@@ -160,6 +160,48 @@ def verify_code_document_action(page):
     print('PASS: fenced Chat code reopens the same document after reload and keeps the draft through save failure and retry', flush=True)
 
 
+def verify_chat_escalation_suggestions(page):
+    """SG-0469/SG-0481/SG-0470/SG-0485: the server's capability decision
+    surfaces in Chat as a one-tap chip — code requests offer "Open in
+    Code Agent" (prefilled task, run starts), document requests offer
+    "Open as artifact" (saved document opens in Documents), plain Q&A
+    offers no chip."""
+    composer = page.locator('#messageInput')
+    reply = page.locator('#messages .msg.assistant')
+    composer.fill('Write a Python function to sort a list')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    code_chip = reply.get_by_role('button', name='Open this request in the Code Agent')
+    expect(code_chip).to_be_visible()
+    code_chip.click()
+    expect(page.locator('#caTask')).to_have_value('Write a Python function to sort a list')
+    page.locator('#caRun').click()
+    expect(page.locator('#caLog')).not_to_contain_text('Nothing runs until you press Run', timeout=10000)
+    # No Stop click: with the mock provider the run finishes before a
+    # click can land, and the cleared log already proves the run started.
+    print('PASS: coding request offers Open in Code Agent, prefills the task, and starts a run', flush=True)
+    page.locator('#mainTab').click()
+    page.locator('#newChatBtn').click()
+    composer.fill('Write a project status report')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    artifact_chip = reply.get_by_role('button', name='Save this reply as a document artifact')
+    expect(artifact_chip).to_be_visible()
+    with page.expect_response(lambda response: response.url.endswith('/document')
+                              and response.request.method == 'POST') as saved:
+        artifact_chip.click()
+    assert saved.value.status == 200
+    expect(page.locator('[role="tabpanel"]:visible')).to_contain_text('Smoke test reply')
+    print('PASS: document request offers Open as artifact and opens the saved reply in Documents', flush=True)
+    page.locator('#mainTab').click()
+    page.locator('#newChatBtn').click()
+    composer.fill('What is the capital of France?')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(reply.locator('.chat-suggestion')).to_have_count(0)
+    print('PASS: plain Q&A offers no escalation chip', flush=True)
+
+
 def verify_hosted_media_replies(page):
     composer_image = page.locator('#messageInput')
     generated_reply = page.locator('#messages .msg.assistant')
@@ -241,8 +283,12 @@ def verify_hosted_media_replies(page):
         else:
             dialog.dismiss()
 
-    page.once('dialog', lambda dialog: confirm_audio(dialog, accepted=False))
-    page.locator('#sendBtn').click()
+    # SG-0429 note (2026-12-05): the old `page.once` + immediate assert
+    # raced the confirm dialog — on a fast run the assert ran before
+    # the dialog opened. Wait for the dialog explicitly instead.
+    with page.expect_event('dialog') as first_dialog:
+        page.locator('#sendBtn').click()
+    confirm_audio(first_dialog.value, accepted=False)
     expect(composer_image).to_have_value('Create the hosted audio reply fixture')
     expect(page.locator('#fileChips')).to_contain_text('original recording.wav')
     expect(reply_format).to_have_value('audio')
@@ -816,6 +862,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if code_only:
                 verify_code_document_action(page)
+                verify_chat_escalation_suggestions(page)
                 assert not page_errors, page_errors
                 return
             if media_only:
@@ -2674,6 +2721,18 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(chart.get_by_role('cell', name='-3', exact=True)).to_be_visible()
             expect(chart.locator('.chart-bar.negative')).to_have_count(1)
             expect(chart.locator('.chart-track').first.locator('.chart-bar')).to_have_css('position', 'absolute')
+            bar_container = chart.locator('xpath=..')
+            bar_select = bar_container.get_by_role('combobox', name='Highlight bar')
+            bar_select.press('Home')
+            bar_select.press('ArrowDown')
+            expect(bar_container.get_by_role('status').filter(has_text='Orchard: 6')).to_be_visible()
+            expect(bar_container.locator('.chart-bar.selected')).to_have_count(1)
+            bar_filter = bar_container.get_by_role('searchbox', name='Filter chart data')
+            bar_filter.fill('orch')
+            expect(chart.get_by_role('rowheader')).to_have_text(['Orchard'])
+            expect(bar_container.get_by_role('status').filter(has_text='1 of 3 values')).to_be_visible()
+            bar_filter.clear()
+            expect(chart.get_by_role('rowheader')).to_have_text(['Orchard', 'Garden', 'Ponds'])
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             chart_chat = page.evaluate('''async () => {
                 const {getActiveChatId} = await import('/js/core/state.js');
@@ -3688,7 +3747,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#sendBtn').click()
             expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
             composer.fill('An unsent draft during continuation')
-            page.locator('#stopBtn').click()
+            # SG-0429: Stop must abort the in-flight stream request
+            # itself (the server-side fixture stalls this stream for
+            # 30s after the first chunk), not merely hide the button.
+            with page.expect_event('requestfailed') as aborted:
+                page.locator('#stopBtn').click()
+            assert aborted.value.url.endswith('/api/chat/stream'), aborted.value.url
             continue_reply = page.get_by_role('button', name='Continue reply')
             expect(continue_reply).to_be_visible()
             assert page.evaluate('''async () => (await import('/js/core/state.js')).getActiveChatId()''') is None
@@ -4100,7 +4164,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune.click()
             expect(tuning.get_by_role('combobox', name='Output style')).to_be_disabled()
             expect(tuning.get_by_role('combobox', name='Thinking block')).to_be_enabled()
-            expect(tuning).to_contain_text('This mode uses its own settings.')
+            # P1 capability routing (SG-0463/0466/0467): Agent Tune states
+            # the fixed settings that actually run instead of the old
+            # "uses its own settings" line; the smoke expectation was
+            # never updated when that wording changed (2026-12-05).
+            expect(tuning).to_contain_text(
+                'Agent mode uses provider-default temperature and reply limit.')
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').click()
             tune.click()
@@ -4698,6 +4767,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert page.evaluate("Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
             page.locator('#tabAdd').click()
             verify_code_document_action(page)
+            verify_chat_escalation_suggestions(page)
             composer.fill('')
             page.locator('#newChatBtn').click()
             composer.fill('')
@@ -4936,6 +5006,73 @@ def verify_workspace_browser_zoom(page):
         setup_action.focus()
         expect(setup_action).to_be_in_viewport()
         expect(page.locator('#sendBtn')).to_be_in_viewport()
+        # SG-0086 200% zoom beyond Chat/Projects: the same zoom level must
+        # keep the next highest-value surfaces usable — no page-level
+        # horizontal overflow, primary controls visible and not clipped
+        # past the right edge. Analytics is the Settings > Usage sub-page
+        # (flag-gated, so enable it first, as the analytics smoke checks do).
+        page.evaluate('''async () => {
+            const {apiPost} = await import('/js/shared/http.js');
+            await apiPost('/features/analytics', {enabled: true});
+        }''')
+
+        def assert_zoom_surface(label):
+            measured = page.evaluate('''() => ({
+                vw: innerWidth,
+                docScroll: document.documentElement.scrollWidth,
+                bodyScroll: document.body.scrollWidth,
+            })''')
+            assert measured['docScroll'] <= measured['vw'], (label, measured)
+            assert measured['bodyScroll'] <= measured['vw'], (label, measured)
+
+        def open_picker_tab(selector):
+            page.locator('#tabAdd').click()
+            page.locator(selector).click()
+
+        def assert_control_fits(locator, label):
+            expect(locator).to_be_visible()
+            box = locator.bounding_box()
+            assert box and box['x'] >= 0 and box['x'] + box['width'] <= page.evaluate('innerWidth'), (label, box)
+
+        open_picker_tab('[data-tab-tool="library.templates"]')
+        expect(page.get_by_role('heading', name='Prompt templates')).to_be_visible()
+        assert_control_fits(page.locator('[data-copy-tpl]').first, 'Library Copy at 200% zoom')
+        assert_zoom_surface('Library at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Library templates usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-tool="knowledge.research"]')
+        question = page.get_by_role('textbox', name='Research question')
+        assert_control_fits(question, 'Research question at 200% zoom')
+        assert_control_fits(page.get_by_role('button', name='Run research'), 'Research Run at 200% zoom')
+        assert_zoom_surface('Research at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Research usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-tool="work.activity"]')
+        assert_control_fits(
+            page.get_by_role('button', name='Refresh runs and artifacts'), 'Runs Refresh at 200% zoom')
+        assert_control_fits(page.get_by_role('searchbox', name='Search run title'), 'Runs search at 200% zoom')
+        assert_zoom_surface('Runs centre at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps the Runs centre usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-page="settings"]')
+        # #spResetAll, not a name match: in the real app Font Awesome loads,
+        # so the reset icon's glyph joins the button's accessible name and
+        # an exact "Reset all" name match finds nothing (the fragment check,
+        # without the icon font, matches by name).
+        settings_reset = page.locator('#spResetAll')
+        assert_control_fits(settings_reset, 'Settings Reset all at 200% zoom')
+        assert_zoom_surface('Settings at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Settings usable with no page overflow', flush=True)
+        page.evaluate('''async () => {
+            const tabs = await import('/js/features/tabs/tabs.js');
+            tabs.showToolSection('settings', 'usage');
+        }''')
+        usage_refresh = page.get_by_role('button', name='Refresh usage')
+        assert_control_fits(usage_refresh, 'Analytics Refresh at 200% zoom')
+        assert_control_fits(page.get_by_label('Usage date range'), 'Analytics range at 200% zoom')
+        assert_zoom_surface('Analytics at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps Analytics (Settings > Usage) usable with no page overflow', flush=True)
+        open_picker_tab('[data-tab-page="knowledge"]')
+        expect(page.locator('#knowledge, [data-knowledge], #knGraph, #knGraphEmpty').first).to_be_visible()
+        assert_zoom_surface('Knowledge at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps the Knowledge page usable with no page overflow', flush=True)
     finally:
         zoom(1)
     project_tab.press('Enter')

@@ -307,6 +307,24 @@ export function trapFocus(element) {
 }
 
 /**
+ * Whether smooth scrolling should be suppressed (SG-0033).
+ *
+ * CSS `@media (prefers-reduced-motion: reduce)` only governs the CSS
+ * `scroll-behavior` property — it does NOT change a JS
+ * `scrollIntoView({ behavior: 'smooth' })` call. Callers that scroll
+ * from JS must ask here and use 'auto' when this returns true.
+ * True when the OS preference is reduce OR the user turned on the
+ * in-app reduce-motion setting (appearance.js mirrors it onto
+ * `data-reduce-motion` on <body>).
+ */
+export function prefersReducedMotion() {
+  try {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+  } catch { /* matchMedia unavailable (non-browser env) — fall through. */ }
+  return typeof document !== 'undefined' && !!document.body?.hasAttribute('data-reduce-motion');
+}
+
+/**
  * Create an element with attributes and children.
  * @param {string} tag - Tag name
  * @param {Object} props - Properties: class, id, dataset, style, etc.

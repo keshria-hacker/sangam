@@ -18,6 +18,7 @@ import {
   getSettingsSaveState, retrySettingsSave,
 } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
+import { trapFocus } from '../../shared/focus_trap.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
   renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
@@ -638,7 +639,11 @@ export function renderSettingsPage(bodyEl) {
           <button class="btn-danger" type="button" data-sp-confirm>Reset all</button>
         </div>
       </div>`;
-    const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+    const close = () => {
+      releaseTrap();
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+    };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     overlay.querySelector('[data-sp-cancel]').addEventListener('click', close);
@@ -651,6 +656,12 @@ export function renderSettingsPage(bodyEl) {
     });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
+    // SG-0033: trap Tab inside the dialog (shared/focus_trap.js, not the
+    // weaker utils.js trapFocus which has no restore) and restore focus
+    // to the opener on every close path — all four funnel through close().
+    // The trap focuses the first control (Cancel) on open; keep the
+    // explicit focus too so it lands synchronously.
+    const releaseTrap = trapFocus(overlay);
     overlay.querySelector('[data-sp-cancel]').focus();
   }
   bodyEl.querySelector('#spResetAll').addEventListener('click', showResetAllConfirm);

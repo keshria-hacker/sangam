@@ -10,7 +10,10 @@
  * so, and every action hits a real endpoint.
  *
  * Accessibility: semantic headings, labelled buttons, list roles, and
- * text empty states (no icon-only controls).
+ * text empty states (no icon-only controls). Live-run transitions
+ * (needs-you, terminal) are announced once in the sr-only
+ * #runsLiveStatus region — see diffLiveRuns; a bare 5s poll refresh
+ * announces nothing.
  */
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
@@ -18,7 +21,8 @@ import { escapeHtml } from '../../shared/utils.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
 import { renderDataChart } from '../chat/data_chart.js';
-import { getActiveJobs, onJobsChange } from '../../core/jobs.js';
+import { renderReactArtifact } from '../../shared/react_artifact.js';
+import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
 
 console.log('[Module] runs.js loaded');
 
@@ -88,6 +92,7 @@ export function renderRunsTab(bodyEl) {
     <section class="library" aria-labelledby="runsTitle">
       <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs centre</h2>
       <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs and artifacts">Refresh</button>
+      <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>
       <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="historyTitle">Run history</h3>
@@ -275,12 +280,107 @@ async function refreshLive(bodyEl, snapshot) {
   renderLive(bodyEl, snapshot);
 }
 
+// SG-0033: Runs-centre poll announcements. The 5s poll refreshes the
+// live list, but a screen-reader user hears nothing when a run
+// finishes: the live endpoint only returns non-terminal records
+// (active_only=true), so a run reaching a terminal state simply
+// disappears from the next poll, and the poll response carries no
+// terminal status for it. renderLive diffs the rendered list against
+// the previous one and announces each transition once, in the tab's
+// persistent sr-only #runsLiveStatus region (mirroring media.js
+// announceJobOutcome / #mjCreateStatus and Design Studio's
+// #dsRunStatus) plus a toast — never from a bare list refresh, which
+// returns the same list and announces nothing. The first render seeds
+// the previous list silently: runs already live before the tab opened
+// are not transitions. Only the region's text changes, so focus is
+// never moved. Announced, once each:
+// - a still-live run moving to needs-you ("needs attention");
+// - a local job leaving the live list: its literal terminal status
+//   (done / failed / stopped) is read from the jobs store, no fetch;
+// - a server run leaving the live list: one GET /runs/{id} lookup
+//   resolves its literal durable status; a run with no durable row
+//   (e.g. a RunStore-only security run) falls back to the
+//   disappearance itself — the live endpoint drops only terminal
+//   records and ended browser runs, so a requested cancel means
+//   cancelled, otherwise finished. New runs appearing and
+//   pending→running progress are deliberately silent.
+const TERMINAL_LOCAL_STATUSES = new Set(['done', 'failed', 'stopped']);
+
+function announceRunOutcome(bodyEl, title, key, statusText, toastType, toastTitle) {
+  const region = bodyEl.querySelector('#runsLiveStatus');
+  const text = `Run ${title} (${key}) ${statusText}.`;
+  if (region) region.textContent = text;
+  showToast({ type: toastType, title: toastTitle, message: text });
+}
+
+async function resolveServerTerminal(bodyEl, snapshot, key, title, browserCancelRequested) {
+  let statusText = null;
+  try {
+    const run = await (await apiFetch(`/runs/${encodeURIComponent(key)}`, { signal: snapshot.controller.signal })).json();
+    if (typeof run?.status === 'string' && run.status) statusText = run.status;
+  } catch { /* fall through to the disappearance fallback below */ }
+  if (!bodyEl.isConnected || liveSnapshots.get(bodyEl) !== snapshot) return;
+  if (statusText) {
+    announceRunOutcome(bodyEl, title, key, statusText,
+      statusText === 'failed' ? 'error' : 'success',
+      statusText === 'failed' ? 'Run failed' : 'Run finished');
+  } else if (browserCancelRequested) {
+    announceRunOutcome(bodyEl, title, key, 'cancelled', 'info', 'Browser run cancelled');
+  } else {
+    announceRunOutcome(bodyEl, title, key, 'finished', 'success', 'Run finished');
+  }
+}
+
+function diffLiveRuns(bodyEl, snapshot, runs) {
+  const current = new Map();
+  for (const run of runs) {
+    const key = run.run_id || run.id;
+    if (!key) continue;
+    current.set(key, {
+      title: run.title || run.kind || 'Run',
+      state: run.state,
+      browserCancelRequested: Boolean(run.browser_cancel_requested),
+    });
+  }
+  const previous = snapshot.prevLive;
+  if (!previous) { snapshot.prevLive = current; return; }
+  snapshot.announcedTerminal ??= new Set();
+  for (const [key, prev] of previous) {
+    const now = current.get(key);
+    if (now) {
+      // Still live: only a move to needs-you is announcement-worthy
+      // (it needs the user); pending→running progress is not.
+      if (now.state === 'needs-you' && prev.state !== 'needs-you') {
+        announceRunOutcome(bodyEl, now.title, key, 'needs attention', 'info', 'Run needs attention');
+      }
+      continue;
+    }
+    if (snapshot.announcedTerminal.has(key)) continue;
+    snapshot.announcedTerminal.add(key);
+    // A local job that finished stays in the jobs store with its
+    // literal terminal status — no fetch needed.
+    const local = getJobs().find((job) => job.id === key);
+    if (local && TERMINAL_LOCAL_STATUSES.has(local.status)) {
+      announceRunOutcome(bodyEl, prev.title, key, local.status,
+        local.status === 'failed' ? 'error' : local.status === 'done' ? 'success' : 'info',
+        local.status === 'failed' ? 'Run failed' : local.status === 'done' ? 'Run finished' : 'Run stopped');
+      continue;
+    }
+    if (local) continue; // Local job left the live list without a
+    // terminal status in the store: nothing honest to name.
+    void resolveServerTerminal(bodyEl, snapshot, key, prev.title, prev.browserCancelRequested);
+  }
+  snapshot.prevLive = current;
+}
+
 function renderLive(bodyEl, snapshot) {
   if (!bodyEl.isConnected || snapshot.controller.signal.aborted || liveSnapshots.get(bodyEl) !== snapshot) return;
   const wrap = bodyEl.querySelector('#liveRuns');
   if (!wrap) return;
   const local = getActiveJobs().map((job) => ({ ...job, state: job.status, cost_usd: job.cost }));
   const runs = [...local, ...snapshot.runs];
+  // SG-0033: announce live-run transitions once (see diffLiveRuns).
+  diffLiveRuns(bodyEl, snapshot, runs);
   const renderRun = (run) => {
     const title = escapeHtml(run.title || run.kind || 'Run');
     const progress = Number(run.progress);
@@ -291,6 +391,13 @@ function renderLive(bodyEl, snapshot) {
     // via the existing 5s poll — no new timer.
     const liveBadge = run.browser_running
       ? ` <span class="lib-kind" role="status">Live — browser running${run.browser_mode ? ` (${escapeHtml(run.browser_mode)})` : ''}</span>` : '';
+    // SG-0654 (D-BR-4): per-action progress from the driver's progress
+    // file, via the runs/live enrichment — step count + action kind
+    // only, never a URL or typed/extracted text.
+    const liveProgress = run.browser_running && run.browser_progress
+      && Number.isFinite(Number(run.browser_progress.completed))
+      && Number.isFinite(Number(run.browser_progress.total))
+      ? ` <span class="settings-hint">Step ${Number(run.browser_progress.completed)}/${Number(run.browser_progress.total)}: ${escapeHtml(String(run.browser_progress.action || ''))}</span>` : '';
     const liveShot = run.browser_running && run.browser_latest_screenshot
       ? ` <img src="${getApiBaseUrl()}/security/runs/${encodeURIComponent(run.run_id)}/browser/screenshots/${encodeURIComponent(run.browser_latest_screenshot)}?v=${encodeURIComponent(run.updated_at || '')}" alt="Live browser view">` : '';
     // SG-0655: Cancel is offered only for a server record with a
@@ -303,7 +410,7 @@ function renderLive(bodyEl, snapshot) {
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
-      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveShot}${cancelButton}`;
+      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveProgress}${liveShot}${cancelButton}`;
   };
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
@@ -577,7 +684,7 @@ function populateArtifactPreview(preview, art) {
   source.setAttribute('aria-label', 'Artifact source');
   source.textContent = art.content || '';
   const markdown = ['doc', 'markdown', 'document', 'text'].includes(art.type);
-  if (!markdown && !['diagram', 'chart', 'code'].includes(art.type)) {
+  if (!markdown && !['diagram', 'chart', 'code', 'react'].includes(art.type)) {
     preview.replaceChildren(source);
     return;
   }
@@ -586,6 +693,8 @@ function populateArtifactPreview(preview, art) {
     rendered.className = 'assistant-response';
     rendered.innerHTML = renderMarkdown(art.content || '');
     finalizeMarkdownRender(rendered);
+  } else if (art.type === 'react') {
+    renderReactArtifact(rendered, art.content);
   } else if (art.type === 'chart') {
     renderDataChart(rendered, art.content);
   } else if (art.type === 'diagram') {

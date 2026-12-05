@@ -8,7 +8,7 @@
  */
 import { apiFetch, apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] library.js loaded');
@@ -120,7 +120,12 @@ export function renderLibrary(bodyEl) {
     state.activeTab = section;
     tabs.panel(section).append(content);
     renderTab(bodyEl, state);
-  });
+  }, { activation: 'automatic' }); // SG-0033 decision 2026-12-04: Library panels
+  // render synchronously from already-fetched state (Prompts are static), so
+  // arrow keys activate as well as move focus — the APG recommendation for
+  // instantly-switching panels. The other wireSectionTabs tablists stay
+  // manual: their panels mount asynchronously, and Create can confirm a
+  // discard when leaving a dirty document.
   tabs.panel(state.activeTab).append(content);
   return loadExtensions(bodyEl, state);
 }
@@ -317,7 +322,7 @@ function renderSkills(wrap, state) {
   wrap.querySelector('[data-lib-scan]')?.addEventListener('click', () => {
     const advanced = wrap.querySelector('[data-lib-advanced]');
     if (advanced) advanced.open = true;
-    wrap.querySelector('#libSkillsV2')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    wrap.querySelector('#libSkillsV2')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
   });
   // Phase 7: SKILL.md preview + risk scan + version pin
   wrap.querySelectorAll('[data-preview]').forEach((btn) => {

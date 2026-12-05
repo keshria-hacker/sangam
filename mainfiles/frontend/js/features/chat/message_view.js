@@ -88,7 +88,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
 function wireArtifactActions(element, artifact, { source, chart }) {
   const type = chart ? 'chart' : 'artifact';
   const canSaveSource = source && typeof artifact.content === 'string' && artifact.content.trim()
-    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design'].includes(artifact.type)
+    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design', 'react'].includes(artifact.type)
       || ['text/plain', 'text/markdown', 'text/html', 'text/x-mermaid'].includes(artifact.mime));
   const reference = source && artifact.saved_artifact;
   let saved = validArtifactId(reference?.id) && validArtifactRevisionId(reference?.revision_id) ? reference : null;
@@ -418,7 +418,36 @@ export function replaceLiveReply(live, final) {
     });
     toolViews.push({ next, open, controls });
   }
+  // SG-0086 reasoning finalisation: the live Thinking section is the only
+  // evidence block the final node never rebuilds — buildMessageNode renders
+  // tool calls, citations and artifacts from the saved message, but the
+  // reasoning trace is ephemeral (not stored in message history), so the
+  // swap used to drop it whole: content, open/closed state, scroll and
+  // focus all vanished the moment the reply finalised. Transplant the live
+  // section like the chart pattern transplants live chart content below,
+  // then run the final render pass over its markdown: while streaming it
+  // only ever got syntax highlighting, so its tables, math and diagrams
+  // never received the row-header / scroll-region / text-view treatment
+  // the reply body gets in buildMessageNode. Finalising here — once, on
+  // complete content — is safe because the per-delta re-render in
+  // showReasoningInNode replaces the content wholesale. A reload still
+  // has no reasoning to show (nothing is persisted); only the in-session
+  // finalisation is preserved.
+  let reasoningView = null;
+  const liveReasoning = live.querySelector('.msg-reasoning');
+  if (liveReasoning && !final.querySelector('.msg-reasoning')) {
+    reasoningView = { section: liveReasoning, focused: liveReasoning.contains(active) ? active : null };
+  }
   live.replaceWith(final);
+  if (reasoningView) {
+    const body = final.querySelector('.msg-body');
+    const ref = body?.querySelector('article.assistant-response');
+    if (body) body.insertBefore(reasoningView.section, ref || null);
+    else final.prepend(reasoningView.section);
+    const reasoningContent = reasoningView.section.querySelector('.msg-reasoning-content');
+    if (reasoningContent) finalizeMarkdownRender(reasoningContent);
+    reasoningView.focused?.focus({ preventScroll: true });
+  }
   for (const { next, view } of citationViews) restoreCitationInteraction(next, view);
   for (const { next, content, plot, left, focused } of chartViews) {
     next.replaceWith(content);
@@ -498,6 +527,10 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
         chartData = renderDataChart(contentEl, artifact.content);
         renderedCharts.set(contentEl, { content: artifact.content, mime, chart: chartData });
       }
+    } else if (artifact.type === 'react') {
+      import('../../shared/react_artifact.js').then((mod) => {
+        if (contentEl.isConnected) mod.renderReactArtifact(contentEl, artifact.content);
+      }).catch(() => { contentEl.textContent = artifact.content; });
     } else if (mime.startsWith("text/") || artifact.type === "code") {
       contentEl.innerHTML = "<pre><code>" + escapeHtml(artifact.content) + "</code></pre>";
       import("../../shared/markdown.js").then(mod => { mod.enhanceCodeBlocks(contentEl); }).catch(() => {});
@@ -512,11 +545,19 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
 
 /**
  * Static HTML for persisted msg.media attachments (MediaAttachment list).
+ *
+ * Legacy migration Phase 5 (SG-0094/SG-0147): the unscoped
+ * ``GET /media/{id}`` route is owner-required, so a stored image
+ * is fetched through the chat attachment route (which checks the
+ * caller can see the referencing message) whenever the caller
+ * passes that scoped ``path``; the bare ``/media/{id}`` URL is
+ * only the fallback for images rendered outside a message
+ * (composer chip, studio), where the bytes belong to the viewer.
  */
-export async function loadChatImage(image, id) {
+export async function loadChatImage(image, id, path) {
   if (!/^[a-f0-9]{12}$/.test(id)) return;
   try {
-    const blob = await (await apiFetch(`/media/${id}`)).blob();
+    const blob = await (await apiFetch(path || `/media/${id}`)).blob();
     if (!image.isConnected || !blob.type.startsWith('image/')) return;
     const url = URL.createObjectURL(blob);
     const release = () => URL.revokeObjectURL(url);
@@ -594,10 +635,16 @@ function wireInlineChatAudio(item, media, chatId, messageId) {
   });
 }
 
-export function mediaHtml(msg) {
+export function mediaHtml(msg, { chatId, messageId } = {}) {
   if (!msg.media || msg.media.length === 0) return "";
+  // Phase 5: stored media in a message is served through the
+  // chat attachment route (chat-scoped; legacy rows stay
+  // reachable there), not the unscoped /media/{id} URL, which
+  // is owner-required now. Non-stored URLs are left untouched.
+  const scopedPath = (id) => (validId(chatId) && validId(messageId) && /^[a-f0-9]{12}$/.test(id || '')
+    ? `/chats/${chatId}/messages/${messageId}/attachments/${id}` : null);
   return '<div class="msg-media">' + msg.media.map((m) => {
-    const url = escapeHtml(m.url || "");
+    const url = escapeHtml(scopedPath(m.id) || m.url || "");
     const label = escapeHtml(m.filename || m.kind);
     if (m.generated === true) {
       if (m.kind === 'audio') return `<div class="media-item generated-chat-audio">
@@ -792,7 +839,7 @@ function buildMessageNode(msg, {
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content" aria-live="polite">${escapeHtml(msg.content)}</div>
-        ${mediaHtml(msg)}
+        ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
           <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
@@ -821,7 +868,10 @@ function buildMessageNode(msg, {
     const labels = labelMarkup(msg.labels);
     if (labels) node.querySelector('.msg-body')?.insertAdjacentHTML('beforeend', labels);
     for (const image of node.querySelectorAll('img[data-chat-image-id]')) {
-      loadChatImage(image, image.dataset.chatImageId);
+      const id = image.dataset.chatImageId;
+      const scoped = validId(chatId) && validId(msg.id) && /^[a-f0-9]{12}$/.test(id || '')
+        ? `/chats/${chatId}/messages/${msg.id}/attachments/${id}` : null;
+      loadChatImage(image, id, scoped);
     }
 
     var editBtn = node.querySelector(".msg-edit-btn");
@@ -952,7 +1002,7 @@ function buildMessageNode(msg, {
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}
       ${reloadArtifacts.length ? '<div class="msg-artifacts"></div>' : ''}
-      ${mediaHtml(msg)}
+      ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
@@ -1221,6 +1271,14 @@ function buildMessageNode(msg, {
         + (changes ? `<p>What changed:</p><ul>${changes}</ul>` : '<p>No changes: the text was already plain.</p>')
         + `<button class="msg-action-btn quality-copy-btn" type="button"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy rewrite</button>`
         + `<p>The original message above is unchanged — copy the rewrite only if you want it.</p></div>`;
+      // SG-0086 rewrite finalisation: the rewritten text is a finished
+      // render, but it never got the final pass the reply body gets in
+      // buildMessageNode — its tables had no row headers or scroll
+      // regions, its wide equations had no focusable region or distinct
+      // Copy LaTeX name, and its diagrams had no text view. Run that
+      // pass once here, on the complete rewrite.
+      const rewriteArticle = panel.querySelector('.assistant-response');
+      if (rewriteArticle) finalizeMarkdownRender(rewriteArticle);
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
         navigator.clipboard.writeText(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });

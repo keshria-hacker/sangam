@@ -31,6 +31,7 @@ export async function renderCompareTab(bodyEl) {
         </div>
       </div>
       <p id="cmpStatus" class="settings-hint" role="status"></p>
+      <p class="settings-hint" data-cmp-reply-cap>Replies are capped at 500 tokens for a fair comparison.</p>
       <p class="settings-hint" data-cmp-vote-note hidden>An Arena vote records one pair of models and up to 500 characters of the prompt.</p>
       <div class="cmp-results hidden" id="cmpResults"></div>
       <div class="cmp-arena">
@@ -346,7 +347,7 @@ export async function renderCompareTab(bodyEl) {
       }
       lbEl.innerHTML = `
         <table class="cmp-lb" aria-label="Arena leaderboard">
-          <thead><tr><th>Model</th><th>Wins</th><th>Losses</th><th>Win rate</th></tr></thead>
+          <thead><tr><th scope="col">Model</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead>
           <tbody>${board.map((r) => `
             <tr><th scope="row">${escapeHtml(r.model)}</th><td>${Number(r.wins)}</td><td>${Number(r.losses)}</td>
             <td>${(Number(r.win_rate) * 100).toFixed(1)}%</td></tr>`).join('')}</tbody>

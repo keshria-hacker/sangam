@@ -29,7 +29,7 @@ export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Workflows</h2>
-      <p class="settings-hint">Typed DAG nodes: text, transform, retrieve, memory_save, http_fetch. No arbitrary code nodes. Runs are idempotent by key, replayable, and keep failed nodes as dead letters.</p>
+      <p class="settings-hint">Typed DAG nodes: text, transform, retrieve, memory_save, http_fetch. No arbitrary code nodes. Runs execute in the background and are idempotent by key; pause, resume, cancel, or redirect them from the runs list below, and resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p>
       <section data-workflow-create>
         <h3>Create workflow</h3>
         <div class="kn-mem-controls">
@@ -202,6 +202,9 @@ async function loadWorkflows(bodyEl) {
           draft.submitted = submitted;
           syncRunDrafts(state);
           setRunStatus(state, id, `Run ${data.status}.`);
+          // Background run (D-WF-2): the 202 response only starts it;
+          // poll the single-run endpoint for the live outcome.
+          if (data.id && data.status === 'running') void pollRun(bodyEl, workflow, data.id);
           if (state.selection?.id === id && box.isConnected) void loadRuns(bodyEl, workflow);
         } catch (err) {
           setRunStatus(state, id, `Run request failed: ${err?.message || String(err)}`);
@@ -259,7 +262,7 @@ function syncRunControls(state) {
     if (status.textContent !== message) status.textContent = message;
   }
   const id = state.selection?.id;
-  for (const button of state.history.querySelectorAll('.wf-replay-btn')) button.disabled = state.pending.has(id);
+  for (const button of state.history.querySelectorAll('.wf-replay-btn, .wf-pause-btn, .wf-cancel-btn, .wf-resume-btn, .wf-redirect-btn')) button.disabled = state.pending.has(id);
   const status = state.history.querySelector('[data-wf-history-status]');
   if (status && status.textContent !== (state.status.get(id) || '')) status.textContent = state.status.get(id) || '';
   const canvasRun = state.canvas.querySelector('#wfCanvasRunBtn');
@@ -279,11 +282,38 @@ function beginWorkflowRun(state, id, message) {
   };
 }
 
+// Poll one background run until it reaches a terminal (or paused /
+// awaiting-input) state, then refresh the runs list (D-WF-2, SG-0634).
+// Stops silently when the tab is closed, the run disappears, or the
+// poll budget (2 minutes) runs out.
+async function pollRun(bodyEl, workflow, runId) {
+  const state = workflowViews.get(bodyEl);
+  const workflowId = workflow.id;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (!bodyEl.isConnected) return;
+    let data;
+    try {
+      const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}`);
+      if (!res.ok) return;
+      data = await res.json();
+    } catch {
+      return;
+    }
+    if (!bodyEl.isConnected) return;
+    if (state.selection?.id === workflowId) setRunStatus(state, workflowId, `Run ${data.status}.`);
+    if (['succeeded', 'failed', 'cancelled', 'awaiting_input', 'paused', 'interrupted'].includes(data.status)) {
+      if (state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
+      return;
+    }
+  }
+}
+
 async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
   const state = workflowViews.get(bodyEl);
   const { history: box, title } = state;
   const { id: workflowId, name } = workflow;
-  const selection = { id: workflowId };
+  const selection = { id: workflowId, name };
   const moved = state.selection?.id !== workflowId;
   state.selection = selection;
   title.textContent = `Workflow runs · ${name}`;
@@ -297,9 +327,34 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
     const markup = runs.map((r) => {
       const nodes = Object.entries(r.node_results || {}).map(([nid, nr]) =>
         `${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.error ? ` — ${escapeHtml(nr.error.slice(0, 120))}` : ''}`).join('<br>');
+      const summary = r.summary
+        ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
+        : '';
+      const blocked = r.blocked
+        ? `<br>Blocked on ${escapeHtml(r.blocked.node_id)}: ${escapeHtml(r.blocked.prompt.slice(0, 200))}` : '';
+      // Controls (D-WF-4, SG-0635): running runs pause/cancel; paused,
+      // failed and interrupted runs resume from their checkpoint;
+      // awaiting-input runs resume with the value the node asked for;
+      // paused / awaiting-input runs redirect with a new input patch.
+      let controls = `<button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>`;
+      if (r.status === 'running') {
+        controls += ` <button class="btn-secondary wf-pause-btn" data-run="${escapeHtml(r.id)}">Pause</button>`
+          + ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}">Cancel</button>`;
+      }
+      if (['paused', 'failed', 'interrupted'].includes(r.status)) {
+        controls += ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
+      }
+      if (r.status === 'awaiting_input') {
+        controls += ` <input type="text" class="provider-key-input wf-human-input" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Human input for blocked node" style="flex:1">`
+          + ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
+      }
+      if (['paused', 'awaiting_input'].includes(r.status)) {
+        controls += ` <input type="text" class="provider-key-input wf-redirect-input" data-run="${escapeHtml(r.id)}" placeholder='Redirect input JSON, e.g. {"name": "Bo"}' aria-label="Redirect input JSON" style="flex:1">`
+          + ` <button class="btn-secondary wf-redirect-btn" data-run="${escapeHtml(r.id)}">Redirect</button>`;
+      }
       return `<div class="kn-mem">
-        <span class="kn-mem-content"><strong>${escapeHtml(r.status)}</strong>${r.error ? ` — ${escapeHtml(r.error.slice(0, 120))}` : ''}<br>${nodes}</span>
-        <button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>
+        <span class="kn-mem-content"><strong>${escapeHtml(r.status)}</strong>${r.error ? ` — ${escapeHtml(r.error.slice(0, 120))}` : ''}${summary ? `<br>${escapeHtml(summary)}` : ''}${blocked}<br>${nodes}</span>
+        ${controls}
       </div>`;
     }).join('');
     box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status></p>
@@ -309,6 +364,34 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       title.tabIndex = -1;
       title.focus({ preventScroll: true });
     }
+    // Live refresh (D-WF-1, SG-0634): while any run is executing,
+    // reload the list so node status updates without a manual refresh.
+    if (runs.some((r) => r.status === 'running')) {
+      setTimeout(() => {
+        if (ownsHistory()) void loadRuns(bodyEl, workflow);
+      }, 3000);
+    }
+    const controlAction = async (btn, path, body, verb) => {
+      const release = beginWorkflowRun(state, workflowId, `${verb}…`);
+      if (!release) return;
+      try {
+        const res = await apiFetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body || {}),
+        });
+        const payload = await res.json();
+        if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`);
+        setRunStatus(state, workflowId, `${verb} ${payload.status}.`);
+        if (payload.id && payload.status === 'running') void pollRun(bodyEl, workflow, payload.id);
+      } catch (err) {
+        setRunStatus(state, workflowId, `${verb} request failed: ${err?.message || String(err)}`);
+        return;
+      } finally {
+        release();
+      }
+      if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
+    };
     box.querySelectorAll('.wf-replay-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const release = beginWorkflowRun(state, workflowId, 'Replaying run…');
@@ -319,6 +402,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
             { method: 'POST' },
           )).json();
           setRunStatus(state, workflowId, `Replay ${data.status}.`);
+          if (data.id && data.status === 'running') void pollRun(bodyEl, workflow, data.id);
         } catch (err) {
           setRunStatus(state, workflowId, `Replay request failed: ${err?.message || String(err)}`);
           return;
@@ -326,6 +410,55 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
           release();
         }
         if (box.isConnected && state.selection?.id === workflowId) void loadRuns(bodyEl, workflow, { restoreReplay: true });
+      });
+    });
+    box.querySelectorAll('.wf-pause-btn').forEach((btn) => {
+      btn.addEventListener('click', () => controlAction(
+        btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/pause`,
+        null, 'Pausing run'));
+    });
+    box.querySelectorAll('.wf-cancel-btn').forEach((btn) => {
+      btn.addEventListener('click', () => controlAction(
+        btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/cancel`,
+        null, 'Cancelling run'));
+    });
+    box.querySelectorAll('.wf-resume-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const runId = btn.dataset.run;
+        const run = runs.find((x) => x.id === runId);
+        let humanInput = {};
+        if (run?.status === 'awaiting_input' && run?.blocked) {
+          const field = box.querySelector(`.wf-human-input[data-run="${runId}"]`);
+          const value = field?.value ?? '';
+          if (!value.trim()) {
+            field?.setAttribute('aria-invalid', 'true');
+            field?.focus();
+            return;
+          }
+          humanInput = { [run.blocked.node_id]: value };
+        }
+        controlAction(
+          btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/resume`,
+          { human_input: humanInput }, 'Resuming run');
+      });
+    });
+    box.querySelectorAll('.wf-redirect-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const runId = btn.dataset.run;
+        const field = box.querySelector(`.wf-redirect-input[data-run="${runId}"]`);
+        let inputPatch;
+        try {
+          inputPatch = JSON.parse(field?.value || '');
+          if (!inputPatch || typeof inputPatch !== 'object' || Array.isArray(inputPatch)) throw new Error();
+        } catch {
+          field?.setAttribute('aria-invalid', 'true');
+          setRunStatus(state, workflowId, 'Use a JSON object for the redirect input.');
+          field?.focus();
+          return;
+        }
+        controlAction(
+          btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/redirect`,
+          { input_patch: inputPatch }, 'Redirecting run');
       });
     });
   } catch {
@@ -598,6 +731,7 @@ async function openCanvas(bodyEl, workflowId) {
         lastResults = data.node_results || null;
         showStatus(`Run ${data.status}.`);
         setRunStatus(state, workflowId, `Run ${data.status}.`);
+        if (data.id && data.status === 'running') void pollRun(bodyElScope, { id: workflowId, name: wfObj.name }, data.id);
         render();
         if (state.selection?.id === workflowId) void loadRuns(bodyElScope, workflow);
       } catch (err) {

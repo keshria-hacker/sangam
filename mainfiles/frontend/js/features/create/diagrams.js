@@ -15,7 +15,7 @@
 import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
-import { renderMermaidSvg } from '../../shared/markdown.js';
+import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
 
 console.log('[Module] create/diagrams.js loaded');
 
@@ -50,6 +50,11 @@ async function renderPreview(root) {
   const seq = ++renderSeq;
   previewIds.set(root, seq);
   preview.replaceChildren();
+  // The text view is derived from the source, not the render, so it is
+  // updated before the Mermaid check: it stays available when the CDN is
+  // missing and when the source fails to render.
+  const textEl = root.querySelector('[data-diag-text]');
+  if (textEl) textEl.innerHTML = mermaidDiagramText(code);
   if (!window.mermaid) {
     preview.innerHTML = '<p class="settings-hint">Mermaid is not loaded yet (CDN) — the source below is still editable and lint still runs.</p>';
     return;
@@ -107,6 +112,7 @@ export async function renderDiagramsSection(bodyEl) {
       <div data-diag-lint-out role="status"></div>
       <div data-diag-import-out role="status"></div>
       <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+      <div data-diag-text></div>
     </div>`;
 
   const picker = bodyEl.querySelector('[data-diag-picker]');
