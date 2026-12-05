@@ -1991,16 +1991,17 @@
   "feature_id": "SG-0101",
   "feature_name": "Install, disable, update and remove skills with clear trust and dependency checks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/skills_v2_routes.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/verify.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Local install, scan, preview and pack enable/disable exist. A unified update and removal flow remains open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-2): unified update + removal flow — POST /skills/{name}/update (404 when not installed; 403 when the installed hash mismatches the lock, re-install via /install is the recovery; 409 when the source names a different skill; returns previous_version/version/hash/changed/scan) and DELETE /skills/{name} (404 when not installed; 409 for bundled pack skills — disable the pack instead — and while another installed skill depends on it, naming the dependents, no force flag; deletes the dir + lock entry). Both invalidate pending approval-gated runs for the skill (gate resolved denied for its owner, so the old approval id 404s instead of executing changed code). No frontend change; the Library UI is untouched.",
   "acceptance": "Install, disable, update and remove skills with clear trust and dependency checks.",
   "tests": [
-   "Tests cover dry-run, lock hashes and blocked execution after a hash mismatch."
+   "Install -> update (changed, version 1.0.0 -> 1.0.1) -> unchanged update (changed=False) -> remove round-trip; update blocked on tampered install (403); update naming a different skill (409); remove blocked by dependents (409 naming them) then allowed; remove of a pack skill (409); update invalidates a pending run (old approval id 404s)."
   ],
   "commits": []
  },
@@ -2008,16 +2009,20 @@
   "feature_id": "SG-0102",
   "feature_name": "Use tool schemas and permissions rather than assuming every skill can run in every environment.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/skills/registry.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/executor.py",
+   "mainfiles/backend/skills/router.py",
+   "mainfiles/backend/skills/api_skills.py",
+   "mainfiles/backend/skills/verify.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Skill definitions expose schemas and declared tools. Runtime and approval tests cover selected tool-gated skills.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-3): cross-runtime tool acceptance in two layers — registry.check_runtime_tools(skill, available_tools) + default_runtime_tools() (the 12 pinned builtin tool names unioned with live tool-registry names; a skill declaring no allowed_tools is unconstrained); SkillExecutor.execute refuses before any model call naming the missing tools, SkillRouter.execute/chain and POST /skills/execute + /skills/chain accept an optional available_tools (default = the full runtime universe); run_skill_checks gains a \"runtime-tools\" check failing declared tools the runtime cannot offer. Whether a live provider runtime offers a given tool is a deployment fact, out of scope, not a blocked slice.",
   "acceptance": "Use tool schemas and permissions rather than assuming every skill can run in every environment.",
   "tests": [
-   "The suite verifies explicit approval and hash checking on skill scripts. Cross-runtime tool acceptance remains open."
+   "Runtime matrix: same skill across full-universe / chat-only / empty fixtures — refused naming phantom_tool with zero model calls, allowed when the tool is named, unconstrained when no tools are declared; run_skill_checks runtime-tools fails a phantom-tool skill and passes a web_search skill."
   ],
   "commits": []
  },
@@ -2025,16 +2030,17 @@
   "feature_id": "SG-0103",
   "feature_name": "Support reusable multi-step skill workflows with typed inputs and outputs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/skills/api_skills.py",
-   "tests/test_phase3_workflows.py"
+   "mainfiles/backend/workflows.py",
+   "mainfiles/backend/qa/devqa.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The skill API supports chained calls and the workflow runner has typed node definitions. End-to-end typed skill I/O needs more coverage.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-4): new workflow skill node type — config.skill (required), config.params (template-rendered), config.output_type (string/integer/number/boolean/object/array); params validated against the skill's declared parameter schema by the executor and a coercion failure fails the node with a dead letter (downstream nodes skipped, existing failure semantics); the devqa node catalogue covers the new type. Live-model quality of a skill's typed output in a real reply stays BLOCKED.",
   "acceptance": "Support reusable multi-step skill workflows with typed inputs and outputs.",
   "tests": [
-   "Workflow API tests verify validated node types and execution order."
+   "tests/test_skills_cluster.py (test_workflow_skill_node_typed_flow, test_workflow_skill_node_output_type_mismatch_fails_node, test_workflow_skill_node_param_type_mismatch_fails_node, test_workflow_skill_node_validation): end-to-end through execute_definition with a real SkillExecutor (fake registry + stubbed model call) — skill A returns \"42\" with output_type integer -> skill B receives integer 42 and returns 84; output type mismatch (\"not-a-number\" as integer) fails the node and skips downstream; param type mismatch fails the node with no model call; validate_definition rejects an unknown output_type and a missing config.skill."
   ],
   "commits": []
  },
@@ -2093,16 +2099,20 @@
   "feature_id": "SG-0107",
   "feature_name": "Enable agent task templates for code review, research, debugging, testing, docs and project planning.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/skills/templates.py",
    "mainfiles/backend/skills/registry.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/packs/engineering/skills/code-review/SKILL.md",
+   "mainfiles/backend/skills/packs/engineering/skills/tdd/SKILL.md",
+   "mainfiles/config/skills/docs-writing/SKILL.md",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Bundled skills and agent plans have typed inputs and selected budget controls. Full template and runtime coverage remains open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-5/D-SK-6): agent task templates in skills/templates.py — code review -> code-review, research -> literature-review, debugging -> debugging, testing -> tdd, docs -> docs-writing (new bundled skill under mainfiles/config/skills/), project planning -> sdd-workflow — each with typed inputs and default budgets (testing 12 iterations, docs 3 tools, the rest 8/5, 60s timeout); resolve_template validates params against the skill's declared schema with the executor's validation model. Fixed the build_prompt {{param}} bug: str.format rendered {{topic}} as literal {topic}, so typed inputs never reached the model — known params are now plain-substituted after the .format pass (braces inside values are never re-interpreted; unknown placeholders left untouched). code-review gains code (required) + focus, tdd gains feature (required) + language, both referenced in their bodies. Live-model quality of template execution stays BLOCKED.",
   "acceptance": "Enable agent task templates for code review, research, debugging, testing, docs and project planning.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "Per-template tests: all six resolve with typed inputs and the rendered prompt contains the supplied values; unknown template, missing required param and wrong-typed param all raise ValueError; every template skill passes run_skill_checks with 0 failures; build_prompt substitution proven for debugging/literature-review/sdd-workflow and unknown placeholders left untouched."
   ],
   "commits": []
  },
@@ -2110,16 +2120,16 @@
   "feature_id": "SG-0108",
   "feature_name": "Limit recursion, concurrency, tool budget and retry loops in agent skill execution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/skills/registry.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/executor.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Bundled skills and agent plans have typed inputs and selected budget controls. Full template and runtime coverage remains open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-7): runtime limits enforced in SkillExecutor — dependency depth cap 5 (a deeper nesting, including an A<->B cycle, returns a structured depth error without calling the model); concurrency semaphore 4 around the model call only (a parent can never deadlock on a child); retry attempts 3 pinned by counting test (CancelledError never retried, proven by the agent-behaviour cancellation test); chain cap 20 refused up front with a single error and nothing executed. Tool budget (max_tools_per_run, test_tool_budget_stops_firing) and the per-run injection budget (progressive_injection tests in test_deep_skills.py) are cited as existing proof, not re-proven.",
   "acceptance": "Limit recursion, concurrency, tool budget and retry loops in agent skill execution.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "tests/test_skills_cluster.py (test_skill_depth_cap_and_cycle_terminate, test_skill_concurrency_cap, test_skill_retry_cap_counts_attempts, test_skill_chain_step_cap): depth cap on a 7-deep chain and on an A<->B cycle (both terminate with a depth error; the cycle makes zero model calls); 8 parallel executions with a slow stubbed model call, max 4 in flight, all succeed; transient model failure retried exactly 3 times then errors; 21-step chain executes nothing, 20-step chain runs."
   ],
   "commits": []
  },
@@ -2165,16 +2175,17 @@
   "feature_id": "SG-0111",
   "feature_name": "Make skill failures visible and recoverable without corrupting application state.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/skills_v2_routes.py",
-   "tests/test_batch5_skills.py"
+   "mainfiles/backend/skills/executor.py",
+   "tests/test_skills_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Skill checks and runs expose errors and approval states. Comprehensive redacted logging and recovery remain open.",
+  "decision": "Implemented 2026-12-05 (skills cluster, D-SK-8): failure visibility + recovery proven for the three recovery paths that exist — a failing script run surfaces returncode + redacted stderr, leaves the skill directory and lock hash byte-identical, and recovers via the SG-0101 update endpoint (corrected source, new approval, re-run succeeds; the old approval cannot be replayed against changed code); a failing chain step records a structured error (context carries {skill}_error, never a partial result), a downstream step can observe it through a declared param, and a corrected re-run succeeds with the router history holding both runs; secrets in a failing script's stderr and in a failing model-call error are redacted before return (the one shared redaction vocabulary). No persisted skill-run log store is claimed (security batch D-S4: the returned result plus app-log lines are the log).",
   "acceptance": "Make skill failures visible and recoverable without corrupting application state.",
   "tests": [
-   "Evidence in test_batch5_skills.py."
+   "API recovery round-trip (failing script -> state intact -> update to fixed source -> run succeeds); chain failure visible downstream + corrected retry succeeds with history holding both; script stderr redaction (api_key value never returned); executor error redaction."
   ],
   "commits": []
  },

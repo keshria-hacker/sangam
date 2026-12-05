@@ -866,7 +866,10 @@ The `SkillRegistry` class:
 2. Parses YAML front matter + body
 3. Validates parameters, categories, invocation types
 4. Supports dependency resolution (`resolve()` — DFS traversal with cycle detection)
-5. Supports parameterized prompt building (`build_prompt()`)
+5. Supports parameterized prompt building (`build_prompt()` — `{{param}}` placeholders in the body are substituted with the typed values after the `str.format` pass, so braces inside a value are never re-interpreted as format fields; unknown placeholders are left untouched)
+6. Cross-runtime tool acceptance (`check_runtime_tools()` / `default_runtime_tools()`): a skill's declared `allowed_tools` are checked against the tools the runtime offers (the 12 pinned builtin names unioned with the live tool-registry names); a skill declaring no tools is unconstrained. `run_skill_checks` fails a skill whose declared tools the runtime cannot offer ("runtime-tools" check).
+
+Agent task templates live in `skills/templates.py` (`AGENT_TASK_TEMPLATES`): code review → `code-review`, research → `literature-review`, debugging → `debugging`, testing → `tdd`, docs → `docs-writing`, project planning → `sdd-workflow`. Each template maps to one bundled skill with typed inputs plus default budgets (`max_iterations`, `max_tools_per_run`, `timeout_seconds`); `resolve_template()` validates params against the skill's declared schema with the executor's validation model and renders the prompt.
 
 ### 9.4 Skill Router
 
@@ -875,6 +878,8 @@ The `SkillRouter` handles execution:
 2. **Build prompt** — substitute parameters into the template
 3. **Execute** — call the model with the skill prompt (uses default model from `default_model_id()`)
 4. **Chain** — run multiple skills sequentially, passing context between them
+
+Runtime limits (enforced in `SkillExecutor`, not merely declared): dependency depth cap 5 (a deeper nesting — including a dependency cycle — returns a structured depth error without calling the model); at most 4 concurrent model calls (semaphore around the model call only, so a parent can never deadlock on a child); at most 3 attempts for transient model failures (tenacity retry); at most 20 steps per chain (longer chains are refused up front and execute nothing). Tool budget (`max_tools_per_run`) and the per-run injection budget live in the code-agent loop and `progressive_injection`. A skill whose declared tools are not offered by the runtime is refused before any model call, with the missing tools named; `/skills/execute` and `/skills/chain` accept an optional `available_tools` to narrow the runtime universe.
 
 ### 9.5 Skill API Endpoints
 
@@ -886,6 +891,10 @@ The `SkillRouter` handles execution:
 | `/api/skills/execute` | POST | Execute a skill with parameters |
 | `/api/skills/auto-suggest` | POST | Suggest skills based on context |
 | `/api/skills/chain` | POST | Execute a chain of skills sequentially |
+| `/api/skills/{name}/update` | POST | Update an installed skill in place from a source dir (403 when the installed hash mismatches the lock, 409 when the source names a different skill; pending approval-gated runs for the skill are invalidated) |
+| `/api/skills/{name}` | DELETE | Remove an installed skill (409 for bundled pack skills — disable the pack instead — and while another installed skill depends on it, naming the dependents; deletes the dir + lock entry and invalidates pending runs) |
+
+Workflows have a `skill` node type (`config.skill`, `config.params` rendered as templates, `config.output_type` in `string|integer|number|boolean|object|array`): params are validated against the skill's declared schema by the executor, and a result that cannot coerce to the declared output type fails the node with a dead letter.
 
 ### 9.6 Frontend Skills Browser
 
@@ -1457,6 +1466,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/skills/verify` | Yes | Recompute lockfile hashes (OK/MISMATCH per skill) |
 | POST | `/api/skills/{name}/scan` | Yes | Server-side supply-chain / injection scan |
 | POST | `/api/skills/{name}/run` | Yes | Review a skill script and its arguments, then run that version once after the owning account approves. Changes to the script contents require review again. |
+| POST | `/api/skills/{name}/update` | Yes | Update an installed skill in place (403 on hash mismatch, 409 on name mismatch; invalidates pending runs) |
+| DELETE | `/api/skills/{name}` | Yes | Remove an installed skill (409 for pack skills or while dependents exist) |
 | POST | `/api/skills/packs/{pack}/pin` | Yes | Pin a skill pack version (packs-lock.json) |
 | DELETE | `/api/skills/packs/{pack}/pin` | Yes | Unpin a skill pack |
 | POST | `/api/skills/recommend` | Yes | Stack-aware skill recommendations |

@@ -30,9 +30,10 @@ from urllib.parse import urlparse
 # 1. Workflow node catalogue + workflow depth-style app templates (node catalogue + workflow depth)
 # ---------------------------------------------------------------------------
 # The catalogue describes the CLOSED node set the engine actually runs
-# (workflows.NODE_TYPES, plus the Batch 12 human_input node). It does not
-# invent node types: fan-out is already expressible as DAG edges (one node
-# feeding several downstream nodes), and a sub-flow is a workflow run
+# (workflows.NODE_TYPES, including the Batch 12 human_input node and
+# the skills-cluster skill node). It does not invent node types:
+# fan-out is already expressible as DAG edges (one node feeding
+# several downstream nodes), and a sub-flow is a workflow run
 # referenced by id — both are documented in the catalogue notes rather
 # than added as fake executable types.
 
@@ -70,6 +71,11 @@ NODE_CATALOGUE: dict[str, dict] = {
                            "awaiting_input until the user submits, then resumes. "
                            "Resume replays the workflow from its original input "
                            "(documented limitation: non-idempotent nodes re-run)."},
+    "skill": {"inputs": ["skill", "params?", "output_type?"], "outputs": ["typed value"],
+              "desc": "Run one registered skill with typed inputs (params validated "
+                      "against the skill's declared schema) and a typed output "
+                      "(string/integer/number/boolean/object/array; a coercion "
+                      "failure fails the node)."},
 }
 
 
