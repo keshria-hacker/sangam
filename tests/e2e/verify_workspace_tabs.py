@@ -11928,6 +11928,424 @@ def verify_feedback_states_matrix(page, url):
         page.unroute('**/api/engineering**', route_engineering)
 
 
+def verify_agents_knowledge_sources(page, url):
+    # D-WF2-2/3/4 (SG-0720): the Agent Hub shows a Knowledge sources
+    # section on an existing agent, lists attached sources, attaches a
+    # caller-owned file (POST captured, card appears), and detaches it
+    # (DELETE captured, empty state returns). Retrieval scoping and the
+    # run wiring are proven by tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="hubTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    agent = {'id': 'agent-1', 'name': 'Reviewer', 'description': 'Reviews code',
+             'tool_names': [], 'approval_policy': 'default'}
+    sources = []
+    calls = []
+
+    def route_agents(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/agents' and method == 'GET':
+            route.fulfill(json=[agent])
+        elif path == '/agents/agent-1' and method == 'GET':
+            route.fulfill(json=agent)
+        elif path == '/agents/agent-1/knowledge-sources' and method == 'GET':
+            route.fulfill(json={'knowledge_sources': list(sources)})
+        elif path == '/agents/agent-1/knowledge-sources' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'id': 'ks-1', 'kind': body.get('kind'), 'ref': body.get('ref')}
+            sources.append(row)
+            calls.append(('attach', body))
+            route.fulfill(json=row)
+        elif path == '/agents/agent-1/knowledge-sources/ks-1' and method == 'DELETE':
+            sources.clear()
+            calls.append(('detach', {}))
+            route.fulfill(status=204)
+        elif path == '/files':
+            route.fulfill(json={'files': [{'id': 'file-1', 'filename': 'spec.md'}]})
+        elif path == '/projects':
+            route.fulfill(json={'projects': []})
+        elif path == '/notebooks':
+            route.fulfill(json={'notebooks': []})
+        elif path == '/models':
+            route.fulfill(json={'models': []})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_agents)
+    try:
+        page.evaluate('''async () => {
+            const {renderAgentHub} = await import('/js/features/agents/hub.js');
+            await renderAgentHub(document.querySelector('#hubTest'));
+        }''')
+        root = page.locator('#hubTest')
+        card = root.locator('.hub-card', has_text='Reviewer')
+        expect(card).to_have_count(1)
+        card.get_by_role('button', name='Edit', exact=True).click()
+        expect(root.get_by_text('Knowledge sources')).to_be_visible()
+        expect(root).to_contain_text('No knowledge sources attached yet.')
+        expect(root.locator('[data-knowledge-ref] option[value="file-1"]')).to_have_count(1)
+        root.get_by_label('Source', exact=True).select_option('file-1')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/knowledge-sources')):
+            root.get_by_role('button', name='Attach').click()
+        expect(page.locator('#toastContainer .toast.success')).to_contain_text('Knowledge source attached')
+        expect(root.locator('[data-knowledge-list]')).to_contain_text('file-1')
+        print('PASS: the Agent Hub attaches a caller-owned file as a knowledge source')
+        with page.expect_request(lambda req: req.method == 'DELETE' and 'knowledge-sources/ks-1' in req.url):
+            root.locator('[data-knowledge-list]').get_by_role('button', name='Remove').click()
+        expect(root).to_contain_text('No knowledge sources attached yet.')
+        assert calls == [('attach', {'kind': 'file', 'ref': 'file-1'}), ('detach', {})], calls
+        print('PASS: the Agent Hub detaches a knowledge source and restores the empty state')
+    finally:
+        page.unroute('**/api/**', route_agents)
+
+
+def verify_prompt_library(page, url):
+    # D-WF2-5/6 (SG-0722): the Library "My prompts" section renders
+    # saved prompts, search + category filter narrow the list, the
+    # New-prompt form creates one, "Use in chat" records a use, Delete
+    # removes one (confirm accepted), and "Save as prompt" on a user
+    # message saves it with the first line as the title.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="libTest"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    prompts = [{'id': 'p-1', 'title': 'Review checklist', 'body': 'Review the diff for risks.',
+                'category': 'review', 'tags': ['code'], 'use_count': 2,
+                'created_at': '2026-12-05T10:00:00Z', 'updated_at': '2026-12-05T10:00:00Z'}]
+    calls = []
+
+    def route_prompts(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        method = route.request.method
+        if path == '/prompts' and method == 'GET':
+            q = re.search(r'(?:^|&)q=([^&]*)', query)
+            cat = re.search(r'(?:^|&)category=([^&]*)', query)
+            rows = list(prompts)
+            if q:
+                needle = q.group(1).lower()
+                rows = [p for p in rows if needle in p['title'].lower()
+                        or needle in p['body'].lower()
+                        or any(needle in t.lower() for t in p.get('tags', []))]
+            if cat and cat.group(1):
+                rows = [p for p in rows if p['category'] == cat.group(1)]
+            route.fulfill(json={'prompts': rows})
+        elif path == '/prompts' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'id': 'p-2', **body, 'use_count': 0,
+                   'created_at': '2026-12-05T10:00:00Z', 'updated_at': '2026-12-05T10:00:00Z'}
+            prompts.append(row)
+            calls.append(('create', body))
+            route.fulfill(status=201, json=row)
+        elif path == '/prompts/p-1/use' and method == 'POST':
+            prompts[0]['use_count'] += 1
+            calls.append(('use', {'id': 'p-1'}))
+            route.fulfill(json={'body': prompts[0]['body'], 'use_count': prompts[0]['use_count']})
+        elif path == '/prompts/p-2' and method == 'DELETE':
+            prompts[:] = [p for p in prompts if p['id'] != 'p-2']
+            calls.append(('delete', {'id': 'p-2'}))
+            route.fulfill(status=204)
+        else:
+            route.fulfill(json={'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})
+
+    page.route('**/api/**', route_prompts)
+    try:
+        page.evaluate('''async () => {
+            const {renderLibrarySection} = await import('/js/features/library/library.js');
+            await renderLibrarySection(document.querySelector('#libTest'), 'templates');
+        }''')
+        root = page.locator('#libTest')
+        expect(root.locator('#libMyPrompts')).to_be_visible()
+        expect(root.get_by_label('Search my prompts')).to_be_visible()
+        review_card = root.locator('.lib-card', has_text='Review checklist')
+        expect(review_card).to_have_count(1)
+        expect(review_card).to_contain_text('Used 2×')
+        search = root.get_by_label('Search my prompts')
+        search.fill('zzz')
+        expect(root.locator('[data-prompt-list]')).to_contain_text('No saved prompts yet')
+        search.fill('review')
+        expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
+        print('PASS: the prompt library searches saved prompts')
+        search.fill('')
+        expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
+        root.get_by_role('button', name='New prompt').click()
+        form = root.locator('[data-prompt-form]')
+        form.locator('[name="title"]').fill('Triage note')
+        form.locator('[name="body"]').fill('Triage the inbox daily.')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts')):
+            form.get_by_role('button', name='Save prompt').click()
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
+        print('PASS: the prompt library creates a saved prompt from its form')
+        root.get_by_label('Filter by category').select_option('review')
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(0)
+        expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
+        root.get_by_label('Filter by category').select_option('')
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
+        print('PASS: the prompt library filters by category')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts/p-1/use')):
+            review_card.get_by_role('button', name='Use in chat').click()
+        print('PASS: "Use in chat" records a prompt use')
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_request(lambda req: req.method == 'DELETE' and req.url.endswith('/prompts/p-2')):
+            root.locator('.lib-card', has_text='Triage note').get_by_role('button', name='Delete prompt').click()
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(0)
+        print('PASS: the prompt library deletes a saved prompt')
+        page.evaluate('''async () => {
+            const {createChatWorkspaceState} = await import('/js/core/state.js');
+            const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+            const state = createChatWorkspaceState();
+            const noop = () => {};
+            const renderMessage = createMessageRenderer({
+                ...state,
+                getSelectedModel: () => null,
+                editMessage: () => true,
+                regenerate: noop, continueResponse: noop,
+                branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+                openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+                resolveMessageModel: () => null, getProjectId: () => null,
+                saveProjectReply: noop,
+            });
+            state.setMessages([
+                {role: 'user', id: 'u1', content: 'Ship it Friday\\nSecond line here.', created_at: '2026-12-05T10:00:00Z'},
+            ]);
+            document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+        }''')
+        msg = page.locator('#messages > .msg')
+        expect(msg).to_have_count(1)
+        msg.locator('.msg-more-btn').click()
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts')):
+            msg.locator('.save-prompt-msg-btn').click()
+        expect(page.locator('#toastContainer .toast.success').last).to_contain_text('Saved to Prompt library')
+        assert calls[-1] == ('create', {'title': 'Ship it Friday',
+                                        'body': 'Ship it Friday\nSecond line here.',
+                                        'category': 'general'}), calls
+        print('PASS: "Save as prompt" saves a user message to the prompt library')
+    finally:
+        page.unroute('**/api/**', route_prompts)
+
+
+def verify_scheduled_briefings(page, url):
+    # D-WF2-7/8/9 (SG-0724): a briefing automation's card offers a
+    # Deliveries list (latest delivery + "Open briefing chat"), Run now
+    # delivers one, and the automation form offers the Briefing action
+    # with include checkboxes that submit as config.include. Digest
+    # contents are proven by tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="autoTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    autos = [{'id': 'auto-1', 'name': 'Morning brief', 'trigger': 'daily', 'action': 'briefing',
+              'enabled': True, 'config': {'include': ['tasks', 'workflows']},
+              'last_run': None, 'next_run': None}]
+    briefings = [{'id': 'b-1', 'title': 'Briefing: Morning brief',
+                  'content': 'Open tasks (1): Write release notes.',
+                  'chat_id': 'chat-1', 'created_at': '2026-12-05T09:00:00Z'}]
+    calls = []
+
+    def route_automations(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/automations' and method == 'GET':
+            route.fulfill(json={'automations': list(autos)})
+        elif path == '/automations' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'id': 'auto-2', **body, 'last_run': None, 'next_run': None}
+            autos.append(row)
+            calls.append(('create', body))
+            route.fulfill(status=201, json=row)
+        elif path == '/automations/auto-1/run' and method == 'POST':
+            calls.append(('run', {'id': 'auto-1'}))
+            route.fulfill(json={'ok': True, 'briefing_id': 'b-2', 'chat_id': 'chat-2',
+                                'counts': {'tasks': 1, 'workflows': 0, 'files': 0, 'chats': 0}})
+        elif path == '/automations/auto-1/briefings' and method == 'GET':
+            route.fulfill(json={'briefings': list(briefings)})
+        elif path == '/models':
+            route.fulfill(json={'models': []})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_automations)
+    try:
+        page.evaluate('''async () => {
+            const {renderAutomations} = await import('/js/features/automations/ui.js');
+            await renderAutomations(document.querySelector('#autoTest'));
+        }''')
+        root = page.locator('#autoTest')
+        card = root.locator('.hub-card', has_text='Morning brief')
+        expect(card).to_have_count(1)
+        card.get_by_role('button', name='Deliveries').click()
+        deliveries = root.locator('#autoDeliveries')
+        expect(deliveries).to_contain_text('Briefing deliveries — Morning brief')
+        expect(deliveries).to_contain_text('Briefing: Morning brief')
+        expect(deliveries.get_by_role('button', name='Open briefing chat')).to_have_count(1)
+        deliveries.get_by_role('button', name='Open briefing chat').click()
+        expect(deliveries).to_contain_text('Briefing: Morning brief')
+        print('PASS: a briefing automation lists its deliveries with an open-chat action')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations/auto-1/run')):
+            card.get_by_role('button', name='Run now').click()
+        print('PASS: Run now delivers a scheduled briefing')
+        root.get_by_role('button', name='New automation').click()
+        form = root.locator('#autoForm')
+        form.locator('[name="name"]').fill('Evening brief')
+        form.locator('[name="action"]').select_option('briefing')
+        expect(form.get_by_label('Open tasks')).to_be_visible()
+        expect(form.get_by_label('Workflow runs needing attention')).to_be_visible()
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations')):
+            form.get_by_role('button', name='Create').click()
+        expect(root.locator('.hub-card', has_text='Evening brief')).to_have_count(1)
+        assert calls[-1][0] == 'create'
+        assert calls[-1][1]['action'] == 'briefing'
+        assert calls[-1][1]['config']['include'] == ['tasks', 'workflows', 'files', 'chats'], calls
+        print('PASS: the automation form creates a briefing with all digest sections included')
+    finally:
+        page.unroute('**/api/**', route_automations)
+
+
+def verify_project_members(page, url):
+    # D-WF2-10/11/12 (SG-0732): a project's Sharing section lists its
+    # members, the owner can share with an account by username (POST
+    # captured, member appears), and Remove revokes the grant (DELETE
+    # captured, empty state returns). The shared filter requests
+    # ?shared=true. Roles and revocation are proven by
+    # tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    members = []
+    calls = []
+
+    def project_route(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path in ('/projects?archived=false', '/projects?shared=true'):
+            route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Shared project'}]})
+        elif path == '/projects/proj-1' and method == 'GET':
+            route.fulfill(json={'id': 'proj-1', 'name': 'Shared project', 'instructions': None,
+                                'default_model': None, 'allow_model_tools': True,
+                                'use_conversation_memory': True, 'archive_retention_days': 30,
+                                'archived_at': None, 'settings_revision': 'abc',
+                                'role': 'owner', 'chats': [], 'files': [], 'documents': [],
+                                'notes': [], 'webpages': [], 'source_settings': {}})
+        elif path == '/projects/proj-1/members' and method == 'GET':
+            route.fulfill(json={'members': list(members)})
+        elif path == '/projects/proj-1/members' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'user_id': 'user-2', 'username': body.get('username'), 'role': body.get('role'),
+                   'granted_by': 'owner', 'created_at': '2026-12-05T10:00:00Z'}
+            members.append(row)
+            calls.append(('add', body))
+            route.fulfill(status=201, json=row)
+        elif path == '/projects/proj-1/members/user-2' and method == 'DELETE':
+            members.clear()
+            calls.append(('remove', {'user_id': 'user-2'}))
+            route.fulfill(status=204)
+        else:
+            route.fulfill(json={'items': [], 'files': [], 'notes': [], 'webpages': [], 'artifacts': []})
+
+    page.route('**/api/**', project_route)
+    try:
+        page.evaluate('''async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            await renderProjectsWorkspace(document.querySelector('#projectsTest'));
+        }''')
+        root = page.locator('#projectsTest')
+        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker.select_option('proj-1')
+        expect(root.get_by_role('heading', name='Sharing')).to_be_visible()
+        expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
+        root.get_by_label('Share with (username)').fill('teammate')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/members')):
+            root.get_by_role('button', name='Share project').click()
+        expect(root.locator('[data-sharing-list]')).to_contain_text('teammate')
+        print('PASS: the project Sharing section grants access by username')
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_request(lambda req: req.method == 'DELETE' and 'members/user-2' in req.url):
+            root.get_by_role('button', name='Remove teammate from this project').click()
+        expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
+        assert calls == [('add', {'username': 'teammate', 'role': 'viewer'}),
+                          ('remove', {'user_id': 'user-2'})], calls
+        print('PASS: the project Sharing section revokes a member')
+        with page.expect_request(lambda req: req.url.endswith('/projects?shared=true')):
+            root.get_by_label('Show projects shared with me').check()
+        print('PASS: the shared filter lists projects shared with the caller')
+    finally:
+        page.unroute('**/api/**', project_route)
+
+
+def verify_proactive_suggestions(page, url):
+    # D-WF2-14/15 (SG-0733): Home renders "Suggested next steps" from
+    # GET /suggestions in workflow > eval > task order, Dismiss removes
+    # a row and records it in localStorage, and Open does not crash the
+    # page. Suggestion computation is proven by
+    # tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="homeTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.evaluate("localStorage.removeItem('sangam-dismissed-suggestions')")
+    suggestions = [
+        {'id': 'workflow_attention:wf-1:failed', 'kind': 'workflow_attention',
+         'title': 'Deploy pipeline failed', 'detail': 'Workflow "Deploy pipeline" needs attention',
+         'action': {'type': 'open_workflow_run', 'workflow_id': 'wf-1', 'run_id': 'run-1'},
+         'updated_at': '2026-12-05T10:00:00Z'},
+        {'id': 'eval_awaiting_approval:eval-1:unapproved', 'kind': 'eval_awaiting_approval',
+         'title': 'Eval "Routing cost" awaiting approval', 'detail': 'Approve the eval task to run it',
+         'action': {'type': 'open_eval_task', 'task_id': 'eval-1'},
+         'updated_at': '2026-12-05T09:30:00Z'},
+        {'id': 'task_open:task-1:todo', 'kind': 'task_open',
+         'title': 'Write release notes', 'detail': 'Task is open',
+         'action': {'type': 'open_task', 'task_id': 'task-1'},
+         'updated_at': '2026-12-05T09:00:00Z'},
+    ]
+
+    def route_home(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/features':
+            route.fulfill(json={'features': {}})
+        elif path.startswith('/chats'):
+            route.fulfill(json=[])
+        elif path == '/suggestions':
+            route.fulfill(json={'suggestions': suggestions})
+        elif path == '/providers':
+            route.fulfill(json=[])
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_home)
+    try:
+        page.evaluate('''async () => {
+            const {renderHome} = await import('/js/features/home/home.js');
+            await renderHome(document.querySelector('#homeTest'));
+        }''')
+        root = page.locator('#homeTest')
+        expect(root.get_by_role('heading', name='Suggested next steps')).to_be_visible()
+        rows = root.locator('#homeSuggestions [data-suggestion]')
+        expect(rows).to_have_count(3)
+        assert [r.get_attribute('data-suggestion') for r in rows.all()] == [
+            'workflow_attention:wf-1:failed',
+            'eval_awaiting_approval:eval-1:unapproved',
+            'task_open:task-1:todo',
+        ]
+        print('PASS: Home suggests next steps in workflow > eval > task order')
+        task_row = rows.nth(2)
+        task_row.get_by_role('button', name='Dismiss suggestion').click()
+        expect(root.locator('#homeSuggestions [data-suggestion]')).to_have_count(2)
+        dismissed = page.evaluate("JSON.parse(localStorage.getItem('sangam-dismissed-suggestions') || '[]')")
+        assert dismissed == ['task_open:task-1:todo'], dismissed
+        print('PASS: dismissing a suggestion removes it and records the dismissal')
+        rows.nth(0).get_by_role('button', name='Open').click()
+        expect(root.locator('#homeSuggestions [data-suggestion]')).to_have_count(2)
+        print('PASS: opening a suggestion does not crash the page')
+    finally:
+        page.unroute('**/api/**', route_home)
+
+
 def _load_markdown_libs(page):
     # Same pinned vendor libs verify_rich_chat_replies uses: without
     # marked/DOMPurify, renderMarkdown falls back to escaped plain
@@ -12708,6 +13126,11 @@ def main():
             verify_response_action_parity(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_feedback_thumbs_down(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_feedback_states_matrix(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agents_knowledge_sources(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_prompt_library(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_scheduled_briefings(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_members(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_proactive_suggestions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_long_run_heap(page, f'http://127.0.0.1:{server.server_port}/package.json')

@@ -11,6 +11,7 @@ export async function renderProjectsWorkspace(body) {
       <h2>Projects</h2>
       <label>Project <select class="provider-key-input"></select></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
+      <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
       <form data-project-editor>
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
@@ -42,6 +43,19 @@ export async function renderProjectsWorkspace(body) {
         <label><input type="checkbox" data-export-source-text> Include saved source text</label>
         <button type="button" class="btn-secondary" data-archive>Archive project</button>
         <button type="button" class="btn-secondary" data-delete-project aria-haspopup="dialog">Delete project…</button>
+        <section data-project-sharing>
+          <h3>Sharing</h3>
+          <p class="settings-hint" data-sharing-status role="status"></p>
+          <ul data-sharing-list></ul>
+          <form data-sharing-add>
+            <label>Share with (username) <input class="provider-key-input" maxlength="64" required></label>
+            <label>Role <select class="provider-key-input">
+              <option value="viewer">Viewer — can read</option>
+              <option value="editor">Editor — can rename and edit instructions</option>
+            </select></label>
+            <button type="submit" class="btn-secondary">Share project</button>
+          </form>
+        </section>
         <section data-project-plan aria-label="Project plan"></section>
         <form data-search>
           <label>Search project sources <input type="search" class="provider-key-input" maxlength="200" required></label>
@@ -107,6 +121,7 @@ export async function renderProjectsWorkspace(body) {
     </section>`;
   const projects = body.querySelector('select');
   const showArchived = body.querySelector('[data-show-archived]');
+  const showShared = body.querySelector('[data-show-shared]');
   const editor = body.querySelector('[data-project-editor]');
   const importForm = body.querySelector('[data-project-import]');
   const importFile = importForm.querySelector('input');
@@ -124,6 +139,12 @@ export async function renderProjectsWorkspace(body) {
   const members = body.querySelector('[data-project-members]');
   const archive = members.querySelector('[data-archive]');
   const deleteProject = members.querySelector('[data-delete-project]');
+  // SG-0732: project sharing (live membership).
+  const sharing = members.querySelector('[data-project-sharing]');
+  const sharingStatus = sharing.querySelector('[data-sharing-status]');
+  const sharingList = sharing.querySelector('[data-sharing-list]');
+  const sharingAdd = sharing.querySelector('[data-sharing-add]');
+  let currentRole = 'owner';
   const plan = createProjectPlan(members.querySelector('[data-project-plan]'), markDraft);
   const search = members.querySelector('[data-search]');
   const searchInput = search.querySelector('input');
@@ -315,11 +336,47 @@ export async function renderProjectsWorkspace(body) {
   }
 
   async function loadProjects(id = '', archived = showArchived.checked) {
-    const { projects: rows } = await (await apiGet(`/projects?archived=${archived}`)).json();
+    // SG-0732: the shared filter lists projects shared with the caller.
+    const path = showShared.checked ? '/projects?shared=true' : `/projects?archived=${archived}`;
+    const { projects: rows } = await (await apiGet(path)).json();
     if (!body.isConnected) return;
-    fillOptions(projects, archived ? 'Choose an archived project' : 'New project',
+    fillOptions(projects, showShared.checked ? 'Choose a shared project' : archived ? 'Choose an archived project' : 'New project',
       rows.map((project) => [project.id, project.name]));
     projects.value = id;
+  }
+
+  // SG-0732: load a project's members; only the owner sees the add form.
+  async function loadSharing(id, role) {
+    sharingAdd.hidden = role !== 'owner';
+    try {
+      const { members: rows } = await (await apiGet(`/projects/${encodeURIComponent(id)}/members`)).json();
+      sharingStatus.textContent = rows.length ? '' : 'Not shared with anyone yet.';
+      sharingList.replaceChildren(...rows.map((member) => {
+        const item = document.createElement('li');
+        item.textContent = `${member.username} — ${member.role}`;
+        if (role === 'owner') {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'btn-secondary btn-sm hub-danger';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', `Remove ${member.username} from this project`);
+          remove.addEventListener('click', async () => {
+            if (!confirm(`Remove ${member.username} from this project?`)) return;
+            try {
+              await apiFetch(`/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(member.user_id)}`, { method: 'DELETE' });
+              await loadSharing(id, role);
+            } catch (error) {
+              sharingStatus.textContent = error.message;
+            }
+          });
+          item.append(' ', remove);
+        }
+        return item;
+      }));
+    } catch (error) {
+      sharingStatus.textContent = `Could not load sharing: ${error.message}`;
+      sharingList.replaceChildren();
+    }
   }
 
   function action(label, handler) {
@@ -493,6 +550,11 @@ export async function renderProjectsWorkspace(body) {
     searchList.replaceChildren();
     if (!id) {
       status.textContent = '';
+      // SG-0732: no project selected — the editor creates a new one.
+      currentRole = 'owner';
+      editor.inert = false;
+      archive.hidden = false;
+      deleteProject.hidden = false;
       return;
     }
     status.textContent = 'Loading project…';
@@ -500,6 +562,14 @@ export async function renderProjectsWorkspace(body) {
       const project = await (await apiGet(`/projects/${encodeURIComponent(id)}`)).json();
       if (request !== current || !members.isConnected) return;
       if (!preserveEditor) setEditor(project);
+      // SG-0732: the caller's role on this project governs the editor
+      // (viewers cannot edit; editors send only the fields they may
+      // change) and the owner-only buttons.
+      currentRole = project.role || 'owner';
+      editor.inert = currentRole === 'viewer';
+      archive.hidden = currentRole !== 'owner';
+      deleteProject.hidden = currentRole !== 'owner';
+      await loadSharing(id, currentRole);
       sourceSettings = project.source_settings || {};
       archive.textContent = project.archived_at ? 'Restore project' : 'Archive project';
       newChat.hidden = Boolean(project.archived_at);
@@ -601,6 +671,46 @@ export async function renderProjectsWorkspace(body) {
       showArchived.disabled = projects.disabled = false;
     }
   });
+  // SG-0732: the shared filter reloads the project list from ?shared=true.
+  showShared.addEventListener('change', async () => {
+    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
+      showShared.checked = !showShared.checked;
+      return;
+    }
+    showShared.disabled = projects.disabled = true;
+    const previous = selected;
+    selected = '';
+    await showProject('');
+    try { await loadProjects(); }
+    catch (error) {
+      showShared.checked = !showShared.checked;
+      selected = previous;
+      await showProject(selected);
+      status.textContent = error.message;
+    } finally {
+      showShared.disabled = projects.disabled = false;
+    }
+  });
+  // SG-0732: share the selected project with another account by username.
+  sharingAdd.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    if (!id) return;
+    const username = sharingAdd.querySelector('input').value.trim();
+    const role = sharingAdd.querySelector('select').value;
+    if (!username) return;
+    try {
+      await apiFetch(`/projects/${encodeURIComponent(id)}/members`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, role }),
+      });
+      sharingAdd.reset();
+      sharingStatus.textContent = '';
+      await loadSharing(id, currentRole);
+    } catch (error) {
+      sharingStatus.textContent = error.message;
+    }
+  });
   editor.addEventListener('input', markDraft);
   uploadFile.addEventListener('change', markMemberDrafts);
   chatTitle.addEventListener('input', markMemberDrafts);
@@ -651,8 +761,13 @@ export async function renderProjectsWorkspace(body) {
   editor.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (save.disabled || importing || pending || projects.disabled || reloadSettings.disabled) return;
-    const payload = { ...editorValues(), name: name.value.trim(), instructions: instructions.value.trim() || null,
-      default_model: defaultModel.value || null, memory: memory.value.trim() || null };
+    // SG-0732: an editor member sends only the fields they may change;
+    // the server still enforces the restriction (403 otherwise).
+    const payload = currentRole === 'editor'
+      ? { name: name.value.trim(), instructions: instructions.value.trim() || null,
+          default_model: defaultModel.value || null }
+      : { ...editorValues(), name: name.value.trim(), instructions: instructions.value.trim() || null,
+          default_model: defaultModel.value || null, memory: memory.value.trim() || null };
     const id = projects.value;
     if (id && settingsRevision) payload.expected_settings_revision = settingsRevision;
     save.disabled = projects.disabled = showArchived.disabled = name.disabled = instructions.disabled

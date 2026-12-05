@@ -254,10 +254,14 @@ async function openForm(bodyEl, agent) {
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
         <button type="button" class="btn-secondary btn-sm" id="hubFormCancel">Cancel</button>
       </div>
-    </form>`;
+    </form>
+    <div id="hubKnowledge"></div>`;
   // Fill the model list after the form is visible — discovery can be slow or
   // blocked, and the form must never wait on it to appear.
   const form = wrap.querySelector('#hubForm');
+  // SG-0720: knowledge sources live outside the form so their controls
+  // never pollute the form's draft fingerprint or submit payload.
+  loadAgentKnowledge(wrap.querySelector('#hubKnowledge'), isEdit ? agent.id : null);
   const cancel = form.querySelector('#hubFormCancel');
   const fingerprint = () => JSON.stringify([...new FormData(form)]);
   const baseline = fingerprint();
@@ -322,6 +326,105 @@ async function openForm(bodyEl, agent) {
 }
 
 const activeRunPanels = new WeakMap();
+
+// --- Per-assistant knowledge sources (SG-0720) ---
+//
+// Attach the agent's own files, projects, or notebooks; the run
+// prepends their excerpts to the system prompt. Only the caller's own
+// sources can be attached (the server enforces it).
+
+async function loadAgentKnowledge(container, agentId) {
+  if (!container) return;
+  if (!agentId) {
+    container.innerHTML = '<p class="settings-hint">Save the agent first, then attach files, projects, or notebooks as knowledge sources.</p>';
+    return;
+  }
+  container.innerHTML = `
+    <fieldset class="hub-tools-field"><legend>Knowledge sources</legend>
+      <div data-knowledge-list><p class="settings-hint">Loading…</p></div>
+      <div class="lib-prompt-controls">
+        <select class="provider-key-input" data-knowledge-kind aria-label="Source type">
+          <option value="file">File</option>
+          <option value="project">Project</option>
+          <option value="notebook">Notebook</option>
+        </select>
+        <select class="provider-key-input" data-knowledge-ref aria-label="Source"></select>
+        <button type="button" class="btn-secondary btn-sm" data-knowledge-attach>Attach</button>
+      </div>
+      <p class="settings-hint">Attached sources are read into the agent's runs as context.</p>
+    </fieldset>`;
+  const list = container.querySelector('[data-knowledge-list]');
+  const kindSel = container.querySelector('[data-knowledge-kind]');
+  const refSel = container.querySelector('[data-knowledge-ref]');
+
+  async function loadOptions(kind) {
+    const endpoints = {
+      file: ['/files', (d) => (d.files || []).map((f) => [f.id, f.filename])],
+      project: ['/projects', (d) => (d.projects || []).map((p) => [p.id, p.name])],
+      notebook: ['/notebooks', (d) => (d.notebooks || []).map((n) => [n.id, n.name])],
+    };
+    const [path, pick] = endpoints[kind];
+    try {
+      const data = await (await apiFetch(path)).json();
+      const options = pick(data);
+      refSel.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+      if (!options.length) refSel.replaceChildren(new Option(`No ${kind}s yet`, ''));
+    } catch {
+      refSel.replaceChildren(new Option(`Could not load ${kind}s`, ''));
+    }
+  }
+
+  async function refresh() {
+    try {
+      const { knowledge_sources: sources } = await (await apiFetch(`/agents/${encodeURIComponent(agentId)}/knowledge-sources`)).json();
+      if (!sources.length) {
+        list.innerHTML = '<p class="settings-hint">No knowledge sources attached yet.</p>';
+      } else {
+        list.innerHTML = sources.map((s) => `
+          <div class="lib-card" data-id="${escapeHtml(s.id)}">
+            <div class="lib-card-head"><strong>${escapeHtml(s.kind)}</strong><span class="lib-kind">${escapeHtml(s.ref)}</span></div>
+            <div class="lib-card-foot">
+              <button type="button" class="btn-secondary btn-sm hub-danger" data-knowledge-remove>Remove</button>
+            </div>
+          </div>`).join('');
+        list.querySelectorAll('.lib-card').forEach((card) => {
+          card.querySelector('[data-knowledge-remove]')?.addEventListener('click', async () => {
+            try {
+              await apiFetch(`/agents/${encodeURIComponent(agentId)}/knowledge-sources/${encodeURIComponent(card.dataset.id)}`, { method: 'DELETE' });
+              showToast({ type: 'success', title: 'Knowledge source removed' });
+              await refresh();
+            } catch (err) {
+              showToast({ type: 'error', title: 'Remove failed', message: err?.message });
+            }
+          });
+        });
+      }
+    } catch (err) {
+      list.innerHTML = `<p class="settings-hint">Could not load knowledge sources: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  }
+
+  kindSel.addEventListener('change', () => loadOptions(kindSel.value));
+  container.querySelector('[data-knowledge-attach]')?.addEventListener('click', async () => {
+    const ref = refSel.value;
+    if (!ref) {
+      showToast({ type: 'error', title: 'Choose a source to attach' });
+      return;
+    }
+    try {
+      await apiFetch(`/agents/${encodeURIComponent(agentId)}/knowledge-sources`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: kindSel.value, ref }),
+      });
+      showToast({ type: 'success', title: 'Knowledge source attached' });
+      await refresh();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Attach failed', message: err?.message });
+    }
+  });
+  await loadOptions(kindSel.value);
+  await refresh();
+}
 
 function openRunPanel(bodyEl, target) {
   const wrap = bodyEl.querySelector('#hubRunWrap');

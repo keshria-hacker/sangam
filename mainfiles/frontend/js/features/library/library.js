@@ -6,7 +6,7 @@
  * There is currently no backend install/delete endpoint, so those actions are
  * honestly unavailable (not fake buttons).
  */
-import { apiFetch, apiGet, apiPost, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
@@ -716,6 +716,174 @@ function skillMetadata(skill) {
     `<dt>${label}</dt><dd>${escapeHtml(String(value))}</dd>`).join('') + '</dl>';
 }
 
+// --- Personal prompt library (SG-0722) ---
+//
+// The caller's own saved prompts: search, category filter, save, edit,
+// delete, and "Use in chat" (prefills a new chat and bumps use_count).
+// The static PROMPT_TEMPLATES above stay as starter templates.
+
+async function loadMyPrompts(container) {
+  if (!container) return;
+  const state = { q: '', category: '', editing: null };
+  container.innerHTML = `
+    <div class="lib-prompt-controls">
+      <input type="search" class="provider-key-input" data-prompt-search placeholder="Search my prompts…" aria-label="Search my prompts">
+      <select class="provider-key-input" data-prompt-category aria-label="Filter by category">
+        <option value="">All categories</option>
+      </select>
+      <button type="button" class="btn-secondary btn-sm" data-prompt-new>New prompt</button>
+    </div>
+    <form class="hub-form" data-prompt-form hidden>
+      <h4 data-prompt-form-title>New prompt</h4>
+      <label>Title<input type="text" name="title" required maxlength="200" class="provider-key-input"></label>
+      <label>Category<input type="text" name="category" maxlength="64" class="provider-key-input" placeholder="general"></label>
+      <label>Tags (comma-separated)<input type="text" name="tags" class="provider-key-input" placeholder="review, code"></label>
+      <label>Prompt<textarea name="body" rows="4" required class="provider-key-input"></textarea></label>
+      <div class="hub-form-actions">
+        <button type="submit" class="btn-primary btn-sm">Save prompt</button>
+        <button type="button" class="btn-secondary btn-sm" data-prompt-cancel>Cancel</button>
+      </div>
+    </form>
+    <div class="lib-grid" data-prompt-list><p class="settings-hint">Loading…</p></div>`;
+
+  const search = container.querySelector('[data-prompt-search]');
+  const categorySel = container.querySelector('[data-prompt-category]');
+  const list = container.querySelector('[data-prompt-list]');
+  const form = container.querySelector('[data-prompt-form]');
+
+  async function refresh() {
+    try {
+      const params = new URLSearchParams();
+      if (state.q) params.set('q', state.q);
+      if (state.category) params.set('category', state.category);
+      const query = params.toString();
+      const { prompts } = await (await apiGet(`/prompts${query ? `?${query}` : ''}`)).json();
+      const categories = [...new Set(prompts.map((p) => p.category || 'general'))].sort();
+      const current = state.category;
+      categorySel.replaceChildren(
+        new Option('All categories', ''),
+        ...categories.map((c) => new Option(c, c)),
+      );
+      categorySel.value = current;
+      if (!prompts.length) {
+        list.innerHTML = '<p class="settings-hint">No saved prompts yet — save one from Chat or create one here.</p>';
+        return;
+      }
+      list.innerHTML = prompts.map((p) => `
+        <div class="lib-card" data-id="${escapeHtml(p.id)}">
+          <div class="lib-card-head">
+            <strong>${escapeHtml(p.title)}</strong>
+            <span class="lib-kind">${escapeHtml(p.category || 'general')}</span>
+          </div>
+          <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
+          <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}</div>
+          <div class="lib-card-foot">
+            <button class="btn-secondary btn-sm" data-prompt-use><i class="fa-regular fa-comment"></i> Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-copy><i class="fa-regular fa-copy"></i> Copy</button>
+            <button class="btn-secondary btn-sm" data-prompt-edit>Edit</button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del aria-label="Delete prompt"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>`).join('');
+      list.querySelectorAll('.lib-card').forEach((card) => {
+        const prompt = prompts.find((x) => x.id === card.dataset.id);
+        if (!prompt) return;
+        card.querySelector('[data-prompt-use]')?.addEventListener('click', async () => {
+          try {
+            await apiPost(`/prompts/${encodeURIComponent(prompt.id)}/use`, {});
+            const tabs = await import('../tabs/tabs.js');
+            tabs.switchTab('main');
+            const chat = await import('../chat/chat.js');
+            await chat.startNewChatWithText(prompt.body);
+          } catch {
+            showToast({ type: 'error', title: 'Could not open chat' });
+          }
+        });
+        card.querySelector('[data-prompt-copy]')?.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(prompt.body);
+            showToast({ type: 'success', title: `Copied: ${prompt.title}` });
+          } catch {
+            showToast({ type: 'error', title: 'Copy failed' });
+          }
+        });
+        card.querySelector('[data-prompt-edit]')?.addEventListener('click', () => {
+          state.editing = prompt;
+          form.hidden = false;
+          form.querySelector('[data-prompt-form-title]').textContent = 'Edit prompt';
+          form.elements.title.value = prompt.title;
+          form.elements.category.value = prompt.category || '';
+          form.elements.tags.value = (prompt.tags || []).join(', ');
+          form.elements.body.value = prompt.body;
+          form.elements.title.focus();
+        });
+        card.querySelector('[data-prompt-del]')?.addEventListener('click', async () => {
+          if (!confirm(`Delete prompt "${prompt.title}"?`)) return;
+          try {
+            await apiDelete(`/prompts/${encodeURIComponent(prompt.id)}`);
+            showToast({ type: 'success', title: 'Prompt deleted' });
+            await refresh();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Delete failed', message: err?.message });
+          }
+        });
+      });
+    } catch (err) {
+      list.innerHTML = `<p class="settings-hint">Could not load prompts: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  }
+
+  search.addEventListener('input', () => {
+    state.q = search.value.trim();
+    void refresh();
+  });
+  categorySel.addEventListener('change', () => {
+    state.category = categorySel.value;
+    void refresh();
+  });
+  container.querySelector('[data-prompt-new]')?.addEventListener('click', () => {
+    state.editing = null;
+    form.hidden = false;
+    form.querySelector('[data-prompt-form-title]').textContent = 'New prompt';
+    form.reset();
+    form.elements.title.focus();
+  });
+  container.querySelector('[data-prompt-cancel]')?.addEventListener('click', () => {
+    form.hidden = true;
+    form.reset();
+    state.editing = null;
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      title: (fd.get('title') || '').trim(),
+      body: fd.get('body') || '',
+      category: (fd.get('category') || '').trim() || 'general',
+      tags: String(fd.get('tags') || '').split(',').map((t) => t.trim()).filter(Boolean),
+    };
+    if (!payload.title || !payload.body.trim()) {
+      showToast({ type: 'error', title: 'Title and prompt text are required' });
+      return;
+    }
+    try {
+      if (state.editing) {
+        await apiPut(`/prompts/${encodeURIComponent(state.editing.id)}`, payload);
+        showToast({ type: 'success', title: 'Prompt updated' });
+      } else {
+        await apiPost('/prompts', payload);
+        showToast({ type: 'success', title: 'Prompt saved' });
+      }
+      form.hidden = true;
+      form.reset();
+      state.editing = null;
+      await refresh();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Save failed', message: err?.message });
+    }
+  });
+  await refresh();
+}
+
 function renderTemplates(wrap) {
   // UI-simplify: "Use in chat" reuses chat.js startNewChatWithText
   // (new chat, composer prefilled, not sent); Copy stays as well.
@@ -736,10 +904,12 @@ function renderTemplates(wrap) {
       </div>
     </div>`;
   wrap.innerHTML = `
+    <div class="lib-section" id="libMyPrompts"><h4>My prompts</h4><div class="loading">Loading…</div></div>
     <div class="lib-section"><h4>Artifact templates</h4>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
     <div class="lib-section"><h4>Prompt templates</h4>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;
+  loadMyPrompts(wrap.querySelector('#libMyPrompts'));
   const all = [...ARTIFACT_TEMPLATES, ...PROMPT_TEMPLATES];
   wrap.querySelectorAll('[data-use-tpl]').forEach((b) => {
     b.addEventListener('click', async () => {

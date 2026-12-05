@@ -10,9 +10,9 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..automations import parse_schedule, validate_automation
+from ..automations import parse_schedule, validate_automation, validate_briefing_config
 from ..database import get_db
-from ..models import Automation
+from ..models import Automation, BriefingDelivery
 from .common import router
 
 
@@ -30,6 +30,10 @@ async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(ge
     err = validate_automation(payload.trigger, payload.action)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    if payload.action == "briefing":
+        err = validate_briefing_config(payload.config)
+        if err:
+            raise HTTPException(status_code=422, detail=err)
     auto = Automation(
         id=f"auto-{uuid.uuid4().hex[:12]}",
         user_id=user.id,
@@ -88,6 +92,10 @@ async def update_automation(automation_id: str, payload: AutomationIn,
     err = validate_automation(payload.trigger, payload.action)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    if payload.action == "briefing":
+        err = validate_briefing_config(payload.config)
+        if err:
+            raise HTTPException(status_code=422, detail=err)
     auto.name = payload.name[:200]
     auto.trigger = payload.trigger
     auto.action = payload.action
@@ -107,6 +115,27 @@ async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_d
     await db.delete(auto)
     await db.commit()
     return {"ok": True}
+
+
+@router.get("/automations/{automation_id}/briefings")
+async def list_briefings(automation_id: str, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """List the delivered briefings for the caller's automation (SG-0724)."""
+    auto = await db.get(Automation, automation_id)
+    if not auto or auto.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Automation not found")
+    rows = (await db.execute(
+        select(BriefingDelivery).where(
+            BriefingDelivery.automation_id == automation_id,
+            BriefingDelivery.user_id == user.id)
+        .order_by(desc(BriefingDelivery.created_at))
+    )).scalars().all()
+    return {"briefings": [
+        {"id": b.id, "automation_id": b.automation_id, "title": b.title,
+         "content": b.content, "chat_id": b.chat_id,
+         "created_at": b.created_at.isoformat() if b.created_at else None}
+        for b in rows
+    ]}
 
 
 @router.post("/automations/{automation_id}/run")

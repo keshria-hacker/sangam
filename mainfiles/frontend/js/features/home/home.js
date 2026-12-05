@@ -60,6 +60,10 @@ export async function renderHome(bodyEl) {
         <div id="homeRecent" class="home-recent"><div class="loading">Loading…</div></div>
       </section>
       <section class="home-section">
+        <h3><i class="fa-solid fa-list-check"></i> Suggested next steps</h3>
+        <div id="homeSuggestions" class="home-recent"><div class="loading">Loading…</div></div>
+      </section>
+      <section class="home-section">
         <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Suggested starts</h3>
         <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
       </section>
@@ -127,6 +131,57 @@ export async function renderHome(bodyEl) {
   recentEl.querySelectorAll('[data-job]').forEach((btn) => {
     btn.addEventListener('click', () => showToolSection('work', 'activity'));
   });
+
+  // --- Suggested next steps (SG-0733): proactive, non-intrusive —
+  // unfinished work across workflows, eval approvals, and tasks.
+  // Dismissal is client-side; a status change re-surfaces the item
+  // because the suggestion id includes its status.
+  const suggestionsEl = bodyEl.querySelector('#homeSuggestions');
+  const dismissedKey = 'sangam-dismissed-suggestions';
+  const dismissed = new Set(JSON.parse(localStorage.getItem(dismissedKey) || '[]'));
+  try {
+    const { suggestions } = await (await apiFetch('/suggestions')).json();
+    const visible = (suggestions || []).filter((s) => !dismissed.has(s.id));
+    if (!visible.length) {
+      suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+    } else {
+      suggestionsEl.innerHTML = visible.map((s) => `
+        <div class="home-row" data-suggestion="${escapeHtml(s.id)}">
+          <i class="fa-solid ${s.kind === 'workflow_attention' ? 'fa-diagram-project' : s.kind === 'eval_awaiting_approval' ? 'fa-clipboard-check' : 'fa-list-check'}"></i>
+          <span class="home-row-title">${escapeHtml(s.title)}</span>
+          <span class="home-row-meta">${escapeHtml(s.detail || '')}</span>
+          <button type="button" class="btn-secondary btn-sm" data-suggestion-open>Open</button>
+          <button type="button" class="btn-secondary btn-sm" data-suggestion-dismiss aria-label="Dismiss suggestion">Dismiss</button>
+        </div>`).join('');
+      suggestionsEl.querySelectorAll('[data-suggestion]').forEach((row) => {
+        const suggestion = visible.find((s) => s.id === row.dataset.suggestion);
+        row.querySelector('[data-suggestion-open]')?.addEventListener('click', async () => {
+          try {
+            if (suggestion?.action?.type === 'open_workflow_run') {
+              showTool('work.workflows');
+            } else if (suggestion?.action?.type === 'open_eval_task') {
+              showTool('work.agents');
+            } else {
+              const chat = await import('../chat/chat.js');
+              await chat.startNewChatWithText(`Continue this task: ${suggestion?.title || ''}`);
+            }
+          } catch {
+            showToast({ type: 'error', title: 'Could not open the suggestion' });
+          }
+        });
+        row.querySelector('[data-suggestion-dismiss]')?.addEventListener('click', () => {
+          dismissed.add(row.dataset.suggestion);
+          try {
+            localStorage.setItem(dismissedKey, JSON.stringify([...dismissed]));
+          } catch { /* private mode — dismissal lasts for this view only */ }
+          row.remove();
+          if (!suggestionsEl.querySelector('[data-suggestion]')) {
+            suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+          }
+        });
+      });
+    }
+  } catch { /* offline — hide the section quietly */ suggestionsEl.innerHTML = ''; }
 
   // --- Setup status: provider check ---
   const setupEl = bodyEl.querySelector('#homeSetup');

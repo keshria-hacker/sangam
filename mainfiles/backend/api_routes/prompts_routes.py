@@ -1,0 +1,161 @@
+"""
+api_routes/prompts_routes.py — personal prompt library (SG-0722, D-WF2-5).
+
+The caller's own saved prompts: create, list (search + category
+filter), read, update, delete, and "use" (returns the body for
+insertion into Chat and bumps use_count). Owner-scoped everywhere:
+another account's prompt is a 404, never a leak. The static
+PROMPT_TEMPLATES in the Library frontend stay as starter templates;
+this module is the personal manager built on top of them.
+"""
+import json
+
+from fastapi import Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..models import SavedPrompt
+from .common import router
+
+MAX_PROMPT_TITLE = 200
+MAX_PROMPT_BODY = 100_000
+MAX_PROMPT_CATEGORY = 64
+MAX_PROMPT_TAGS = 20
+
+
+class PromptIn(BaseModel):
+    title: str = Field(min_length=1, max_length=MAX_PROMPT_TITLE)
+    body: str = Field(min_length=1, max_length=MAX_PROMPT_BODY)
+    category: str | None = Field(default=None, max_length=MAX_PROMPT_CATEGORY)
+    tags: list[str] | None = None
+
+
+def _tags_out(prompt: SavedPrompt) -> list[str]:
+    try:
+        tags = json.loads(prompt.tags) if prompt.tags else []
+    except (ValueError, TypeError):
+        tags = []
+    return [t for t in tags if isinstance(t, str)]
+
+
+def _out(prompt: SavedPrompt) -> dict:
+    return {
+        "id": prompt.id,
+        "title": prompt.title,
+        "body": prompt.body,
+        "category": prompt.category or "general",
+        "tags": _tags_out(prompt),
+        "use_count": int(prompt.use_count or 0),
+        "created_at": prompt.created_at.isoformat() if prompt.created_at else None,
+        "updated_at": prompt.updated_at.isoformat() if prompt.updated_at else None,
+    }
+
+
+def _clean_tags(tags: list[str] | None) -> list[str]:
+    cleaned = []
+    for tag in tags or []:
+        tag = str(tag).strip()[:32]
+        if tag and tag not in cleaned:
+            cleaned.append(tag)
+        if len(cleaned) >= MAX_PROMPT_TAGS:
+            break
+    return cleaned
+
+
+async def _get_owned(prompt_id: str, user_id: str, db: AsyncSession) -> SavedPrompt:
+    prompt = await db.get(SavedPrompt, prompt_id)
+    if not prompt or prompt.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Prompt not found")
+    return prompt
+
+
+@router.get("/prompts")
+async def list_prompts(q: str | None = Query(default=None, max_length=200),
+                       category: str | None = Query(default=None, max_length=MAX_PROMPT_CATEGORY),
+                       db: AsyncSession = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    """List the caller's saved prompts, newest first.
+
+    ``q`` matches title, body, or tags (case-insensitive substring);
+    ``category`` is an exact match.
+    """
+    stmt = select(SavedPrompt).where(SavedPrompt.user_id == current_user.id)
+    if category:
+        stmt = stmt.where(SavedPrompt.category == category.strip())
+    if q:
+        needle = f"%{q.strip().lower()}%"
+        from sqlalchemy import func
+        stmt = stmt.where(or_(
+            func.lower(SavedPrompt.title).like(needle),
+            func.lower(SavedPrompt.body).like(needle),
+            func.lower(SavedPrompt.tags).like(needle),
+        ))
+    rows = (await db.execute(stmt.order_by(
+        SavedPrompt.updated_at.desc(), SavedPrompt.id.desc()))).scalars().all()
+    return {"prompts": [_out(r) for r in rows]}
+
+
+@router.post("/prompts", status_code=201)
+async def create_prompt(payload: PromptIn, db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Save a prompt to the caller's library."""
+    prompt = SavedPrompt(
+        user_id=current_user.id,
+        title=payload.title.strip(),
+        body=payload.body,
+        category=(payload.category or "general").strip() or "general",
+        tags=json.dumps(_clean_tags(payload.tags)),
+    )
+    db.add(prompt)
+    await db.commit()
+    await db.refresh(prompt)
+    return _out(prompt)
+
+
+@router.get("/prompts/{prompt_id}")
+async def get_prompt(prompt_id: str, db: AsyncSession = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    return _out(await _get_owned(prompt_id, current_user.id, db))
+
+
+@router.put("/prompts/{prompt_id}")
+async def update_prompt(prompt_id: str, payload: PromptIn,
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    prompt = await _get_owned(prompt_id, current_user.id, db)
+    prompt.title = payload.title.strip()
+    prompt.body = payload.body
+    prompt.category = (payload.category or "general").strip() or "general"
+    prompt.tags = json.dumps(_clean_tags(payload.tags))
+    await db.commit()
+    await db.refresh(prompt)
+    return _out(prompt)
+
+
+@router.delete("/prompts/{prompt_id}")
+async def delete_prompt(prompt_id: str, db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    prompt = await _get_owned(prompt_id, current_user.id, db)
+    await db.delete(prompt)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/prompts/{prompt_id}/use")
+async def use_prompt(prompt_id: str, db: AsyncSession = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    """Record one "Use in chat" insertion and return the body.
+
+    The frontend prefills a new chat with the returned body; the
+    count is the reuse signal, not a send — nothing is sent until the
+    user submits the chat.
+    """
+    prompt = await _get_owned(prompt_id, current_user.id, db)
+    prompt.use_count = int(prompt.use_count or 0) + 1
+    await db.commit()
+    await db.refresh(prompt)
+    return {"id": prompt.id, "title": prompt.title, "body": prompt.body,
+            "use_count": prompt.use_count}

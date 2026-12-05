@@ -885,7 +885,9 @@ function buildMessageNode(msg, {
   const chatId = getActiveChatId?.();
 
   if (isUser) {
-    const hasMoreActions = branchMessage || quoteMessage || openMessageLabels || copyMessageLink || exportMessage || shareAction;
+    // SG-0722: "Save as prompt" is always available on the user's own
+    // messages, so the More menu is always rendered for user messages.
+    const hasMoreActions = true;
     const node = document.createElement('div');
     node.className = 'msg user';
     node.dataset.id = msg.id || '';
@@ -910,6 +912,7 @@ function buildMessageNode(msg, {
             ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
             ${shareAction}
             ${exportMessage ? '<button type="button" class="msg-action-btn export-msg-btn">Download Markdown</button>' : ''}
+            <button type="button" class="msg-action-btn save-prompt-msg-btn">Save as prompt</button>
           </div>` : ''}
         </div>
       </div>`;
@@ -922,6 +925,21 @@ function buildMessageNode(msg, {
     node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
     node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
     node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
+    // SG-0722: save this prompt to the personal prompt library.
+    node.querySelector('.save-prompt-msg-btn')?.addEventListener('click', async () => {
+      const text = (msg.content || '').trim();
+      if (!text) {
+        showToast({ type: 'error', title: 'Nothing to save' });
+        return;
+      }
+      const title = text.split('\n')[0].trim().slice(0, 40) || 'Saved prompt';
+      try {
+        await apiPost('/prompts', { title, body: text, category: 'general' });
+        showToast({ type: 'success', title: 'Saved to Prompt library' });
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not save prompt', message: error?.message || String(error) });
+      }
+    });
     const labels = labelMarkup(msg.labels);
     if (labels) node.querySelector('.msg-body')?.insertAdjacentHTML('beforeend', labels);
     for (const image of node.querySelectorAll('img[data-chat-image-id]')) {
