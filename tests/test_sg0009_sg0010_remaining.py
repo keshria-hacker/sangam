@@ -165,11 +165,20 @@ def test_workflow_run_completes_after_submit(tmp_path, monkeypatch):
     r = client.post("/api/workflows", json=_WORKFLOW, headers=h)
     assert r.status_code == 201, r.text
     wid = r.json()["id"]
-    # The run executes synchronously in the request and persists;
-    # there is no abort handle, so a tab close cannot cancel it.
+    # The run executes in the background (202) and persists; the tab
+    # polls the single-run GET for live status, and the run can be
+    # paused/cancelled from any surface (see test_workflow_task_controls.py).
+    import time as _time
+
     r = client.post(f"/api/workflows/{wid}/run", json={"input": {"name": "Ada"}}, headers=h)
-    assert r.status_code == 201, r.text
+    assert r.status_code == 202, r.text
     run = r.json()
+    assert run["status"] == "running"
+    for _ in range(50):
+        run = client.get(f"/api/workflows/{wid}/runs/{run['id']}", headers=h).json()
+        if run["status"] in ("succeeded", "failed"):
+            break
+        _time.sleep(0.2)
     assert run["status"] == "succeeded" and run["output"]["shout"] == "HELLO ADA"
     runs = client.get(f"/api/workflows/{wid}/runs", headers=h).json()["runs"]
     assert any(x["id"] == run["id"] and x["status"] == "succeeded" for x in runs)

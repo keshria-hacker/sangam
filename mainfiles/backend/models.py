@@ -562,6 +562,13 @@ class WorkflowRun(Base):
     {status: succeeded|failed|skipped, output, error, attempts}.
     A failed run's failed node entry is its dead letter: the run is
     kept, the error is recorded, and replay re-runs from the input.
+
+    Statuses: pending|running|succeeded|failed|awaiting_input|paused|
+    cancelled|interrupted. ``paused``/``awaiting_input``/``failed``/
+    ``interrupted`` runs are resumable from their checkpoint (resume
+    reuses succeeded nodes, never re-executes them); ``cancelled`` is
+    terminal. ``interrupted`` is written by startup reconciliation
+    for runs left ``running`` when the process died (D-WF-5).
     """
 
     __tablename__ = "workflow_runs"
@@ -569,7 +576,7 @@ class WorkflowRun(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|succeeded|failed
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|succeeded|failed|awaiting_input|paused|cancelled|interrupted
     input_json: Mapped[str] = mapped_column(Text, default="{}")
     output_json: Mapped[str] = mapped_column(Text, default="{}")
     node_results_json: Mapped[str] = mapped_column(Text, default="{}")
@@ -578,6 +585,51 @@ class WorkflowRun(Base):
     replay_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class WorkflowRunEvent(Base):
+    """One lifecycle transition or human decision for a workflow run
+    (D-WF-6, SG-0640 audit trail).
+
+    Events: run.started, run.paused, run.resumed, run.cancelled,
+    run.redirected, run.awaiting_input, run.interrupted,
+    run.succeeded, run.failed. Per-node outcomes are NOT duplicated
+    here — they live in WorkflowRun.node_results_json (persisted
+    incrementally); together the event log + node results are the
+    complete action-and-decision trail, each entry carrying the actor
+    (user_id) and timestamp. Owner-scoped like the run itself.
+    """
+
+    __tablename__ = "workflow_run_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(32), index=True)
+    workflow_id: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    event: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class ToolPermission(Base):
+    """One persisted per-tool permission choice (D-WF-9, SG-0639).
+
+    ``choice`` is one of "ask" | "allow_always" | "deny_always".
+    "Allow once" is deliberately NOT stored: it is the per-call
+    approval decision in the agent loop. Precedence in
+    RiskPolicy.evaluate: blacklist deny > deny_always > allow_always
+    > whitelist > policy default — a stored allow never skips a
+    blacklist denial. One row per (user, tool); setting a choice
+    upserts. Owner-scoped: only the owning account reads/writes it.
+    """
+
+    __tablename__ = "tool_permissions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str] = mapped_column(String(64), index=True)
+    choice: Mapped[str] = mapped_column(String(16), default="ask")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
 class MediaJob(Base):

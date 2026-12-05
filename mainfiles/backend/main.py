@@ -249,6 +249,17 @@ def create_app() -> FastAPI:
         from .workflows import start_workflow_scheduler
 
         _scheduler_task = _asyncio.create_task(start_workflow_scheduler())
+        # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
+        # process died are marked ``interrupted`` with their checkpoint
+        # preserved for resume. Best-effort — startup never fails on it.
+        try:
+            from .workflows import reconcile_interrupted_workflow_runs
+
+            _interrupted = await reconcile_interrupted_workflow_runs()
+            if _interrupted:
+                logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()

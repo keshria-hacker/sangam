@@ -626,10 +626,21 @@ async def run_agent(task: str, model_id: str, db: Any,
                 return
             # Risk-tier policy in front of the approval gate. A blacklist
             # denial wins even under the automatic policy, with the rule
-            # cited; the call is never executed and never gated.
+            # cited; the call is never executed and never gated. The
+            # account's stored per-tool choice (D-WF-9, SG-0639) is
+            # loaded when a db session + user are available; a missing
+            # session degrades to the matrix default, never to a grant.
+            stored_choice = None
+            if db is not None and user_id:
+                try:
+                    from .permission_policy import load_tool_choice
+
+                    stored_choice = await load_tool_choice(db, user_id, fname)
+                except Exception:  # noqa: BLE001 — degrade to matrix default
+                    stored_choice = None
             decision = DEFAULT_POLICY.evaluate(
                 fname, fargs, approval_policy=approval_policy,
-                require_approval=require_approval)
+                require_approval=require_approval, stored_choice=stored_choice)
             if decision.decision == "deny":
                 detail = {"error": decision.reason}
                 if decision.rule_id:

@@ -379,9 +379,18 @@ def test_workflow_pause_and_resume_endpoints(tmp_path, monkeypatch):
     assert wf.status_code == 201, wf.text
     wid = wf.json()["id"]
     run = client.post(f"/api/workflows/{wid}/run", json={"input": {}}, headers=h)
-    assert run.status_code == 201, run.text
-    assert run.json()["status"] == "awaiting_input"
+    assert run.status_code == 202, run.text
+    assert run.json()["status"] == "running"
     rid = run.json()["id"]
+    # Poll to the blocked state (background execution).
+    import time as _time
+
+    for _ in range(50):
+        state = client.get(f"/api/workflows/{wid}/runs/{rid}", headers=h).json()
+        if state["status"] == "awaiting_input":
+            break
+        _time.sleep(0.2)
+    assert state["status"] == "awaiting_input"
     resumed = client.post(f"/api/devqa/workflows/{wid}/runs/{rid}/resume",
                           json={"human_input": {"gate": "yes"}}, headers=h)
     assert resumed.status_code == 201, resumed.text

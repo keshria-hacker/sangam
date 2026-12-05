@@ -2913,6 +2913,108 @@ def verify_workflow_drafts(page, url):
         page.unroute(route_pattern, workflow_route)
 
 
+def verify_workflow_task_controls(page, url):
+    """SG-0634/0635: the Workflows tab shows live run status with a
+    per-step summary, and Pause / Resume / Cancel / Redirect controls
+    per run state (running pauses/cancels, paused/failed resumes,
+    awaiting-input resumes with the value the node asked for, paused
+    redirects with a new input patch)."""
+    page.goto(url)
+    page.set_content('<main id="workflowTest"></main>')
+    pending_pause = []
+    pending_cancel = []
+    pending_resume = []
+    pending_redirect = []
+    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'}]
+    definition = {'nodes': [{'id': 'first', 'type': 'text', 'config': {'template': 'Initial'}},
+                            {'id': 'second', 'type': 'text', 'config': {}}], 'edges': []}
+    runs = [
+        {'id': 'wfr-run', 'status': 'running', 'error': None,
+         'node_results': {'first': {'status': 'succeeded', 'output': 'Initial', 'error': None, 'attempts': 1}},
+         'summary': {'total': 2, 'completed': 1, 'failed': 0, 'skipped': 0,
+                     'awaiting_input': 0, 'pending': 1, 'blocked': None}, 'blocked': None},
+        {'id': 'wfr-paused', 'status': 'paused', 'error': None,
+         'node_results': {'first': {'status': 'succeeded', 'output': 'Initial', 'error': None, 'attempts': 1}},
+         'summary': {'total': 2, 'completed': 1, 'failed': 0, 'skipped': 0,
+                     'awaiting_input': 0, 'pending': 1, 'blocked': None}, 'blocked': None},
+        {'id': 'wfr-blocked', 'status': 'awaiting_input', 'error': None,
+         'node_results': {'gate': {'status': 'awaiting_input', 'output': None,
+                                   'error': None, 'attempts': 1, 'prompt': 'Approve?'}},
+         'summary': {'total': 2, 'completed': 1, 'failed': 0, 'skipped': 0,
+                     'awaiting_input': 1, 'pending': 0,
+                     'blocked': {'node_id': 'gate', 'prompt': 'Approve?'}},
+         'blocked': {'node_id': 'gate', 'prompt': 'Approve?'}},
+        {'id': 'wfr-failed', 'status': 'failed', 'error': 'boom',
+         'node_results': {'first': {'status': 'failed', 'output': None, 'error': 'boom', 'attempts': 1}},
+         'summary': {'total': 2, 'completed': 0, 'failed': 1, 'skipped': 1,
+                     'awaiting_input': 0, 'pending': 0, 'blocked': None}, 'blocked': None},
+    ]
+
+    def workflow_route(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/wfr-run/pause'):
+            pending_pause.append(route)
+        elif request.method == 'POST' and request.url.endswith('/wfr-run/cancel'):
+            pending_cancel.append(route)
+        elif request.method == 'POST' and request.url.endswith('/resume'):
+            pending_resume.append(route)
+        elif request.method == 'POST' and request.url.endswith('/redirect'):
+            pending_redirect.append(route)
+        elif request.url.endswith('/wf-one/runs'):
+            route.fulfill(json={'runs': runs})
+        elif request.url.endswith(('/wf-one', '/wf-two')):
+            route.fulfill(json={**items[0], 'definition': definition, 'version': 1})
+        elif request.url.endswith('/workflows') and request.method == 'GET':
+            route.fulfill(json={'workflows': items})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/workflows**'
+    page.route(route_pattern, workflow_route)
+    try:
+        page.evaluate('''async () => {
+          const {renderWorkflowsTab} = await import('/js/features/workflows/workflows.js');
+          await renderWorkflowsTab(document.getElementById('workflowTest'));
+        }''')
+        first_row = page.get_by_role('group', name='First workflow')
+        first_row.get_by_role('button', name='Runs').click()
+        history = page.get_by_role('region', name='Workflow runs · First workflow')
+        expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
+        expect(history).to_contain_text('Blocked on gate: Approve?')
+        expect(history.get_by_role('button', name='Pause', exact=True)).to_be_visible()
+        expect(history.get_by_role('button', name='Cancel', exact=True)).to_be_visible()
+        expect(history.get_by_role('button', name='Resume', exact=True).first).to_be_visible()
+        expect(history.get_by_role('button', name='Redirect', exact=True).first).to_be_visible()
+        expect(history.get_by_role('textbox', name='Human input for blocked node')).to_be_visible()
+        print('PASS: Workflow runs show live status, summary, blocked node and per-state controls')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-run/pause'):
+            history.get_by_role('button', name='Pause', exact=True).click()
+        pending_pause[0].fulfill(json={'id': 'wfr-run', 'status': 'paused'})
+        expect(first_row.get_by_role('status')).to_have_text('Pausing run paused.')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-run/cancel'):
+            history.get_by_role('button', name='Cancel', exact=True).click()
+        pending_cancel[0].fulfill(json={'id': 'wfr-run', 'status': 'cancelled'})
+        expect(first_row.get_by_role('status')).to_have_text('Cancelling run cancelled.')
+        print('PASS: Workflow pause and cancel issue control requests and report the outcome')
+        redirect_input = history.get_by_role('textbox', name='Redirect input JSON').first
+        redirect_input.fill('{"name": "Bo"}')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-paused/redirect'):
+            history.get_by_role('button', name='Redirect', exact=True).first.click()
+        assert pending_redirect[0].request.post_data_json == {'input_patch': {'name': 'Bo'}}
+        pending_redirect[0].fulfill(json={'id': 'wfr-new', 'status': 'running'})
+        expect(first_row.get_by_role('status')).to_have_text('Redirecting run running.')
+        human_input = history.get_by_role('textbox', name='Human input for blocked node')
+        human_input.fill('yes')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-blocked/resume'):
+            history.get_by_role('button', name='Resume', exact=True).nth(1).click()
+        assert pending_resume[0].request.post_data_json == {'human_input': {'gate': 'yes'}}
+        pending_resume[0].fulfill(json={'id': 'wfr-new2', 'status': 'succeeded'})
+        expect(first_row.get_by_role('status')).to_have_text('Resuming run succeeded.')
+        print('PASS: Workflow redirect sends the input patch and blocked resume sends only the needed value')
+    finally:
+        page.unroute(route_pattern, workflow_route)
+
+
 def verify_design_draft_ownership(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})

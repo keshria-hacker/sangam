@@ -526,8 +526,15 @@ def test_workflow_retrieve_with_deleted_file_returns_surviving_chunks_only(clien
         # edits the workflow.
         r = client.post(f"/api/workflows/{wf_id}/run",
                         json={"input": {"q": "quokka"}}, headers=h_alice)
-        assert r.status_code == 201, r.text
+        assert r.status_code == 202, r.text
         run = r.json()
+        import time as _time
+
+        for _ in range(50):
+            run = client.get(f"/api/workflows/{wf_id}/runs/{run['id']}", headers=h_alice).json()
+            if run["status"] in ("succeeded", "failed"):
+                break
+            _time.sleep(0.2)
         assert run["status"] == "succeeded", run
         assert run["error"] is None
         assert _citation_file_ids(run) == {FILE_B}

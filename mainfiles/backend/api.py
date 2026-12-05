@@ -127,15 +127,23 @@ from .api_routes.notebooks_routes import (  # noqa: F401
     update_notebook,
 )
 from .api_routes.workflows_routes import (  # noqa: F401
+    cancel_run,
     create_workflow,
     delete_workflow,
+    get_run,
     get_workflow,
+    list_recent_workflow_runs,
+    list_run_events,
     list_runs,
     list_workflows,
+    pause_run,
+    redirect_run,
     replay_run,
+    resume_run,
     run_workflow,
     webhook_run,
 )
+from .api_routes import permissions_routes  # noqa: F401
 # Batch 12: importing the module registers all /devqa/* endpoints.
 from .api_routes import devqa_routes  # noqa: F401
 from .api_routes import chat_share_routes  # noqa: F401
