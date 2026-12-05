@@ -3484,16 +3484,18 @@
   "feature_id": "SG-0178",
   "feature_name": "Adaptive technical depth based on user knowledge.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "mainfiles/backend/response_intelligence/proficiency.py",
+   "mainfiles/backend/response_intelligence/proficiency_eval.py",
+   "tests/test_proficiency_eval.py"
   ],
   "dependencies": [],
-  "decision": "Technical depth uses heuristics from requests and conversation context. General proficiency inference is unverified.",
+  "decision": "Per-conversation proficiency inference drives technical depth: infer_proficiency (response_intelligence/proficiency.py) scores explicit self-stated level (decides outright, most recent wins), terminology density, and prior topic depth (code fences, long questions, repeated topics, detail triggers) from this chat's own user turns only — nothing stored across chats or accounts; expert maps to high depth and beginner to low depth in analyze_request, only when no explicit TECH_LOW/HIGH trigger fired, intermediate leaves depth auto. The proficiency eval clears its thresholds (17/17, 0 false confident calls on the ambiguous slice). Live-provider depth adaptation stays BLOCKED.",
   "acceptance": "Adaptive technical depth based on user knowledge.",
   "tests": [
-   "Tests cover code context and user preferences."
+   "tests/test_proficiency_eval.py: eval 17/17 (6 beginner, 6 expert, 5 intermediate) with 0 false confident calls; explicit level decides outright and most recent wins; assistant turns never read; analyze_request drives low/high/auto depth and explicit triggers win over inference.",
+   "tests/test_response_intelligence.py: profile carries proficiency_level + proficiency_evidence."
   ],
   "commits": []
  },
@@ -3569,16 +3571,19 @@
   "feature_id": "SG-0183",
   "feature_name": "Follow-up understanding (“why?”, “continue”, “fix it”, “explain more”).",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "mainfiles/backend/response_intelligence/corrective_resolution.py",
+   "mainfiles/backend/response_intelligence/corrective_resolution_eval.py",
+   "tests/test_corrective_resolution_eval.py"
   ],
   "dependencies": [],
-  "decision": "Contextual follow-up classification and reply continuation are tested. General corrective-reference resolution remains unverified.",
+  "decision": "Corrective-reference resolution is deterministic and testable: corrective_resolution.py resolves 'fix it' / 'that part is wrong' / 'step 2 is wrong' to one unit (fenced code block, numbered step, or paragraph) of the most recent assistant turn; a bare correction resolves only with exactly one unit, an ordinal resolves to the nth unit of the named kind, and an out-of-range ordinal or a bare correction against several units flags '[corrective reference unresolved: ... — ask the user which part they mean ...]' instead of guessing. The chat stream applies the corrective expansion first (precedence over the deictic expander — 'fix it' matches both, and the correction target is the assistant's reply); the stored message keeps the original text. The flag says 'unresolved', never 'unclear', because 'unclear' is an ambiguity trigger and intercepted the turn at the clarification gate. The corrective eval clears its thresholds (20/20, 0 false resolutions on the ambiguous slice). Live-provider correction behaviour stays BLOCKED.",
   "acceptance": "Follow-up understanding (“why?”, “continue”, “fix it”, “explain more”).",
   "tests": [
-   "Fixtures cover a follow-up with history. Browser checks stopped reply continuation."
+   "tests/test_corrective_resolution_eval.py: eval 20/20 (11 resolved, 5 unclear-flag, 4 unchanged) with 0 false resolutions; unit numbering is within-kind.",
+   "tests/test_chat_behaviour_cluster.py: 'Step 2 is wrong' reaches the provider with the resolved step and the stored text keeps the original; 'fix it' takes corrective precedence over deictic expansion; an ambiguous correction reaches the provider with the unresolved flag, never a guessed step.",
+   "tests/test_response_intelligence.py: has_corrective_reference flag + prompt line."
   ],
   "commits": []
  },
