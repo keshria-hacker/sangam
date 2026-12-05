@@ -615,3 +615,52 @@ class ArenaResult(Base):
     loser_model: Mapped[str] = mapped_column(String(200))
     models_compared: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class DataAnalysisDataset(Base):
+    """Owner-scoped dataset for the data-analysis workspace (SG-0701–SG-0710).
+
+    Created from pasted CSV text (bounded: 1 MB / 10,000 rows / 50
+    columns, enforced by the engine). File-backed datasets (pick an
+    owned uploaded CSV) are a recorded follow-up, not stored here.
+    """
+
+    __tablename__ = "data_analysis_datasets"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    csv_text: Mapped[str] = mapped_column(Text)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    row_count: Mapped[int] = mapped_column(default=0)
+    columns_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class DataAnalysisRun(Base):
+    """One stepwise analysis run over a dataset (SG-0701–SG-0710).
+
+    ``spec_json`` is the run spec (ops + optional claim); ``method_json``
+    records method, parameters and assumptions for reproducibility
+    (SG-0707); ``steps_json`` holds per-step status + partial results so
+    the frontend can poll live progress (SG-0710); ``result_json`` holds
+    the full deterministic result once the run is done, and
+    ``result_sha256`` lets a rerun prove it reproduced the same result.
+    Status: running | done | failed.
+    """
+
+    __tablename__ = "data_analysis_runs"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    dataset_id: Mapped[str] = mapped_column(
+        ForeignKey("data_analysis_datasets.id", ondelete="CASCADE"), index=True)
+    spec_json: Mapped[str] = mapped_column(Text, default="{}")
+    method_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    steps_json: Mapped[str] = mapped_column(Text, default="{}")
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))

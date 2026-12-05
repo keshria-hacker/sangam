@@ -685,6 +685,11 @@ const CREATE_SUBVIEWS = [
   // Batch 11: Studio is a SECTION inside Create (not a destination):
   // one pipeline panel for image/audio/diagram/design stages.
   { id: 'studio',    label: 'Studio',     icon: 'fa-clapperboard' },
+  // Data-analysis workspace (SG-0701–SG-0710): a SECTION inside Create
+  // (not a registry tab) so code, document and data editing share one
+  // hub; datasets, cleaning, statistics and charts live next to the
+  // document/code editors.
+  { id: 'data',      label: 'Data',       icon: 'fa-table' },
 ];
 
 /** Merged Create page — the rail 'Create' entry renders this. */
@@ -773,6 +778,10 @@ async function renderCreateSubview(container, id) {
       const { renderStudioSection } = await import('../media/studio.js');
       if (!container.isConnected) return;
       await renderStudioSection(container);
+    } else if (id === 'data') {
+      const { renderDataSection } = await import('./data_analysis.js');
+      if (!container.isConnected) return;
+      return renderDataSection(container);
     }
   } catch (err) {
     container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;

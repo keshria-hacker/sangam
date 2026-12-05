@@ -214,6 +214,10 @@ from .api_routes.learn_routes import (  # noqa: F401
 from .api_routes.analytics_routes import (  # noqa: F401
     analytics_stats,
 )
+from .api_routes.data_analysis_routes import (  # noqa: F401
+    create_dataset,
+    create_run,
+)
 from .api_routes.models_routes import (  # noqa: F401
     _to_model_info,
     get_models,

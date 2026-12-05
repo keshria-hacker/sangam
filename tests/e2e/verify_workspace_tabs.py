@@ -9570,6 +9570,181 @@ def verify_studio_pipeline_job_close(page, url):
         page.unroute(route_pattern, route_media)
 
 
+def verify_data_analysis_workspace(page, url):
+    # SG-0701–SG-0710: the data-analysis workspace. A pasted CSV loads
+    # with a preview (sample rows, row count, estimated cells); a large
+    # dataset asks for confirmation before the run starts; the run's
+    # artifact pane updates live as successive polls return further
+    # steps; downloads and "Insert results into a document" appear on
+    # completion; and the Data section renders inside the Create hub
+    # next to Documents/Code (SG-0709).
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+                     '<main id="daTest"></main><div id="toastContainer"></div>')
+    preview = {'row_count': 6000,
+               'columns': [{'name': 'city', 'kind': 'text'},
+                           {'name': 'population', 'kind': 'numeric'},
+                           {'name': 'area', 'kind': 'numeric'}],
+               'sample_rows': [{'city': 'Springfield', 'population': 30750, 'area': 12.5}],
+               'estimated_cells': 18000, 'confirm_required': True,
+               'warnings': ['Large dataset (6000 rows, 18000 estimated cells): confirm before running.']}
+    dataset = {'id': 'ds-1', 'name': 'Big cities', 'row_count': 6000,
+               'columns': preview['columns'], 'source_sha256': 'abc123',
+               'preview': preview}
+    stats = {'columns': {'population': {'count': 3, 'mean': 19437.5, 'median': 18600.0,
+                                        'stdev': 10489.0, 'min': 9800, 'max': 30750,
+                                        'sum': 58312.5},
+                        'area': {'count': 3, 'mean': 8.9167, 'median': 9.0,
+                                 'stdev': 2.75, 'min': 5.5, 'max': 12.5, 'sum': 26.75}},
+             'correlations': [{'x': 'population', 'y': 'area', 'value': 0.99}]}
+    chart = {'kind': 'bar',
+             'reason': "Column 'city' holds categories and 'population' is numeric, so values are compared as a bar chart.",
+             'chart': {'title': 'population by city', 'kind': 'bar',
+                       'rows': [{'label': 'Springfield', 'value': 30750},
+                                {'label': 'Shelbyville', 'value': 21400},
+                                {'label': 'Ogdenville', 'value': 15800}]}}
+    report = ('# Data analysis — Big cities\n\nRows before cleaning: 6000; '
+              'rows after cleaning: 5999.\n\n## Statistics\n')
+    full_result = {'method': ['trim'], 'assumptions': ['First row treated as the header.'],
+                   'before_rows': 6000, 'after_rows': 5999, 'op_reports': [],
+                   'stats': stats,
+                   'claim': {'column': 'population', 'operation': 'mean', 'claimed': 19437.5,
+                             'recomputed': 19437.5, 'tolerance': 1e-06, 'match': True},
+                   'chart': chart, 'report': report,
+                   'transformed_csv': 'city,population,area\nSpringfield,30750,12.5\n',
+                   'result_sha256': 'deadbeef'}
+    poll_count = [0]
+
+    def steps_for(poll):
+        if poll <= 1:
+            return {'preview': {'status': 'done', 'result': preview},
+                    'cleaning': {'status': 'running'},
+                    'statistics': {'status': 'pending'},
+                    'chart': {'status': 'pending'},
+                    'report': {'status': 'pending'}}
+        if poll == 2:
+            return {'preview': {'status': 'done', 'result': preview},
+                    'cleaning': {'status': 'done', 'result': {
+                        'before_rows': 6000, 'after_rows': 5999, 'op_reports': [],
+                        'sample_rows': preview['sample_rows']}},
+                    'statistics': {'status': 'done', 'result': {'stats': stats, 'claim': full_result['claim']}},
+                    'chart': {'status': 'done', 'result': {'chart': chart}},
+                    'report': {'status': 'running'}}
+        steps = {name: {'status': 'done', 'result': result}
+                 for name, result in [('preview', preview),
+                                      ('cleaning', {'before_rows': 6000, 'after_rows': 5999,
+                                                    'op_reports': [], 'sample_rows': preview['sample_rows']}),
+                                      ('statistics', {'stats': stats, 'claim': full_result['claim']}),
+                                      ('chart', {'chart': chart}),
+                                      ('report', full_result)]}
+        return steps
+
+    def route_data(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/data-analysis/datasets'):
+            route.fulfill(status=201, json=dataset)
+        elif request.method == 'POST' and request.url.endswith('/data-analysis/runs'):
+            body = json.loads(request.post_data or '{}')
+            if not body.get('confirmed'):
+                route.fulfill(status=409, json={'detail': {
+                    'detail': 'Dataset is large; confirm before running.',
+                    'confirm_required': True, 'preview': preview}})
+            else:
+                route.fulfill(status=202, json={
+                    'id': 'run-1', 'dataset_id': 'ds-1', 'status': 'running',
+                    'steps': {name: {'status': 'pending'}
+                              for name in ('preview', 'cleaning', 'statistics', 'chart', 'report')}})
+        elif request.method == 'GET' and '/data-analysis/runs/run-1' in request.url:
+            poll_count[0] += 1
+            steps = steps_for(poll_count[0])
+            route.fulfill(json={'id': 'run-1', 'dataset_id': 'ds-1',
+                                'status': 'done' if poll_count[0] >= 3 else 'running',
+                                'steps': steps,
+                                'result': full_result if poll_count[0] >= 3 else None,
+                                'result_sha256': 'deadbeef' if poll_count[0] >= 3 else None})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    def route_artifacts(route):
+        if route.request.method == 'POST':
+            route.fulfill(status=201, json={'id': 'art-1', 'title': 'Analysis of Big cities'})
+        else:
+            route.continue_()
+
+    data_pattern = '**/api/data-analysis/**'
+    artifacts_pattern = '**/api/artifacts**'
+    page.route(data_pattern, route_data)
+    page.route(artifacts_pattern, route_artifacts)
+    try:
+        page.evaluate('''async () => {
+            const {renderDataSection} = await import('/js/features/create/data_analysis.js');
+            await renderDataSection(document.getElementById('daTest'));
+        }''')
+        expect(page.get_by_role('heading', name='Data analysis')).to_be_visible()
+        page.locator('#daCsv').fill('city,population,area\nSpringfield,30750,12.5\n')
+        page.locator('#daLoad').click()
+        expect(page.locator('#daPreview')).to_contain_text('6000 rows')
+        expect(page.locator('#daPreview')).to_contain_text('18000 estimated cells')
+        expect(page.locator('#daPreview')).to_contain_text('Large dataset')
+        expect(page.locator('#daOps')).to_be_visible()
+        page.locator('#daOpTrim').check()
+        page.locator('#daDeriveColumn').fill('density')
+        page.locator('#daDeriveExpr').fill('population / area')
+        page.locator('#daClaimColumn').select_option('population')
+        page.locator('#daClaimValue').fill('19437.5')
+        page.locator('#daRun').click()
+        # The large-dataset gate: no run starts until confirmed.
+        expect(page.locator('#daConfirmBox')).to_be_visible()
+        expect(page.locator('#daConfirmText')).to_contain_text('6000 rows')
+        expect(page.locator('#daSteps')).to_be_empty()
+        page.locator('#daConfirm').click()
+        # Live artifact updates: the pane shows a step running before
+        # later polls deliver the statistics, chart and report.
+        page.wait_for_function(
+            "() => document.querySelector('[data-step=\"cleaning\"]')?.textContent.includes('running')",
+            timeout=10000)
+        expect(page.locator('[data-step="report"]')).to_contain_text('done', timeout=15000)
+        expect(page.locator('#daArtifact')).to_contain_text('5999 rows after')
+        expect(page.locator('#daArtifact')).to_contain_text('MATCH')
+        # Bar charts render as a table with div bars (only line charts
+        # use SVG), so assert the three rendered bars.
+        expect(page.locator('#daChart .chart-bar')).to_have_count(3)
+        report_link = page.locator('#daReportLink')
+        expect(report_link).to_be_visible()
+        assert '/data-analysis/runs/run-1/report' in report_link.get_attribute('href')
+        dataset_link = page.locator('#daDatasetLink')
+        expect(dataset_link).to_be_visible()
+        assert '/data-analysis/runs/run-1/dataset.csv' in dataset_link.get_attribute('href')
+        page.locator('#daInsertDoc').click()
+        expect(page.locator('#daInsertStatus')).to_contain_text('Inserted into document')
+        print('PASS: data-analysis workspace previews a large dataset, gates the run on confirmation, updates the artifact live as steps land, and inserts results into a document')
+    finally:
+        page.unroute(data_pattern, route_data)
+        page.unroute(artifacts_pattern, route_artifacts)
+
+    # The Data section renders inside the Create hub (SG-0709), next to
+    # Documents/Code — proven by opening the hub and switching sections.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.route('**/api/artifacts**', lambda route: route.fulfill(
+        json={'artifacts': [], 'pagination': {'total': 0}}))
+    try:
+        page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            const tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+            const {renderCreateHub} = await import('/js/features/create/hub.js');
+            tabs.registerTabRenderer('create', async (el) => renderCreateHub(el));
+            tabs.showToolSection('create', 'data');
+        }''')
+        expect(page.locator('[data-createsub="data"]')).to_be_visible()
+        expect(page.get_by_role('heading', name='Data analysis')).to_be_visible()
+        expect(page.locator('#daCsv')).to_be_visible()
+        print('PASS: the Data section opens inside the Create hub')
+    finally:
+        page.unroute('**/api/artifacts**')
+
+
 def verify_chat_import_picker_no_tab_draft(page, url):
     # SG-0009: the Chat import picker is dialog-scoped — picking a file
     # shows the picker's own status and must NOT mark the Chat tab dirty
@@ -10498,6 +10673,7 @@ def main():
             verify_media_job_refresh_keeps_focus(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_studio_pipeline_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_data_analysis_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_import_picker_no_tab_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_all_registered_tabs_open(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_app_shell_tabs_topbar(page, f'http://127.0.0.1:{server.server_port}/package.json')
