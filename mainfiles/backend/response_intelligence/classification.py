@@ -402,6 +402,57 @@ def detect_intent_signals(
     if any(t in msg_lower for t in config.URGENCY_TRIGGERS):
         signals.urgency = "high"
 
+    # Output-quality eval harness (SG-0206/0231/0232/0242-0245/0250-0252/
+    # 0256/0257/0263/0299): request-side signals for model-output
+    # behaviours. Each flag is pinned by a checker in output_eval.py run
+    # over fixture replies; live-model quality is never claimed from these.
+    if any(t in msg_lower for t in config.ERROR_DETECTION_TRIGGERS):
+        signals.needs_error_detection = True
+
+    if any(t in msg_lower for t in config.ERROR_EXPLANATION_TRIGGERS):
+        signals.needs_error_explanation = True
+
+    if any(t in msg_lower for t in config.DEBUGGING_TRIGGERS):
+        signals.needs_debugging = True
+    elif any(t in msg_lower for t in config.DEBUGGING_WEAK_TRIGGERS):
+        # Generic phrases ("not working", "broken") also describe toasters:
+        # they count as debugging only with code context.
+        if _has_code_context_signal(msg_lower, conversation_history, profile):
+            signals.needs_debugging = True
+
+    if any(t in msg_lower for t in config.REFACTORING_TRIGGERS):
+        signals.needs_refactoring = True
+
+    if any(t in msg_lower for t in config.CHANGE_EXPLANATION_TRIGGERS):
+        signals.needs_change_explanation = True
+
+    if any(t in msg_lower for t in config.MINIMAL_EDIT_TRIGGERS):
+        signals.needs_minimal_edit = True
+
+    if any(t in msg_lower for t in config.PRESERVATION_TRIGGERS):
+        signals.needs_preservation = True
+
+    if _needs_implementation_summary(msg_lower):
+        signals.needs_implementation_summary = True
+
+    if _needs_separated_explanation(msg_lower):
+        signals.needs_separated_explanation = True
+
+    if _is_comparison_request(msg_lower):
+        signals.needs_comparison = True
+
+    # Assumption checking (SG-0231): explicit assumption asks, ambiguous
+    # requests (already flagged above), and debugging / error-explanation
+    # requests, where the cause is unstated and the model must say what it
+    # is assuming instead of guessing silently.
+    if (
+        signals.is_ambiguous
+        or signals.needs_debugging
+        or signals.needs_error_explanation
+        or any(t in msg_lower for t in config.ASSUMPTION_TRIGGERS)
+    ):
+        signals.needs_assumption_check = True
+
     # Phase 7: Capability hints
     signals.capability_hint = _detect_capability_hint(msg_lower, signals)
     signals.tool_need = _detect_tool_need(msg_lower, signals)
@@ -594,12 +645,14 @@ async def analyze_request(
             profile=profile,
         )
 
-    # Build system prompt additions
+    # Build system prompt additions. Constraints are applied FIRST so the
+    # structure additions (numbered steps, bullet points, comparison
+    # table) are actually emitted: building before constraining left the
+    # constraint loop in build_system_prompt_additions reading an empty
+    # dict, so no structure instruction ever reached the model.
+    _apply_constraints(guidance)
     from .prompt_injector import build_system_prompt_additions
     guidance.system_prompt_additions = build_system_prompt_additions(guidance)
-
-    # Add constraints based on signals
-    _apply_constraints(guidance)
 
     return guidance
 
@@ -621,11 +674,87 @@ def _apply_constraints(guidance: ResponseGuidance) -> None:
     if intent.prefers_bullet_points:
         guidance.constraints["structure"] = "bullet_points"
 
+    # Content-driven layout selection (SG-0206): a comparison request gets
+    # the comparison-table layout, but only when the user did not ask for
+    # an explicit structure — an explicit preference always wins.
+    if intent.needs_comparison and "structure" not in guidance.constraints:
+        guidance.constraints["structure"] = "comparison_table"
+
     if intent.needs_examples:
         guidance.constraints["include_examples"] = True
 
     if intent.needs_citations:
         guidance.constraints["cite_sources"] = True
+
+
+def _has_code_context_signal(
+    msg_lower: str,
+    conversation_history: list[dict] | None,
+    profile: ConversationProfile | None,
+) -> bool:
+    """True when the request carries code context (SG-0244 weak triggers).
+
+    Code fences / inline code in the message or recent history, a profile
+    that already detected code context, or at least two code keywords in
+    the message. Keeps generic phrases such as "not working" or "broken"
+    from flagging non-code requests ("my headphones are not working").
+    """
+    if CODE_FENCE_PATTERN.search(msg_lower) or INLINE_CODE_PATTERN.search(msg_lower):
+        return True
+    if profile and profile.has_code_context:
+        return True
+    if conversation_history:
+        for msg in conversation_history[-config.HISTORY_WINDOW :]:
+            content = msg.get("content", "").lower()
+            if CODE_FENCE_PATTERN.search(content) or INLINE_CODE_PATTERN.search(content):
+                return True
+    words = set(re.findall(r"\b\w+\b", msg_lower))
+    return len(words & CODE_KEYWORDS) >= 2
+
+
+def _needs_implementation_summary(msg_lower: str) -> bool:
+    """True for implement/build/create-code requests (SG-0257).
+
+    Bare "implement" fires on its own; other creation verbs fire only as
+    "<verb> [a] <code object>" so "Add a timeout to this working function"
+    does not fire (the object of "add" is "timeout", not code) while
+    "Add a function to sort the list" does.
+    """
+    if re.search(r"\bimplement\b", msg_lower):
+        return True
+    verbs = "|".join(config.IMPLEMENTATION_VERBS)
+    objects = "|".join(config.IMPLEMENTATION_OBJECTS)
+    # An optional adjective may sit between the article and the object
+    # ("Write a Python function", "Build a retry helper").
+    return bool(
+        re.search(
+            rf"\b(?:{verbs})\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+)?(?:{objects})\b",
+            msg_lower,
+        )
+    )
+
+
+def _needs_separated_explanation(msg_lower: str) -> bool:
+    """True when the request asks for explanation AND code (SG-0242).
+
+    Requires a creation verb plus a code object alongside "explain", so
+    "Explain this code" (explanation of existing code, no new
+    implementation) does not fire, while "Write a function … and explain
+    how it works" does.
+    """
+    if "explain" not in msg_lower:
+        return False
+    if not re.search(r"\b(write|implement|create|build)\b", msg_lower):
+        return False
+    return any(
+        word in msg_lower
+        for word in ("function", "code", "script", "implementation", "class", "module")
+    )
+
+
+def _is_comparison_request(msg_lower: str) -> bool:
+    """True for comparison requests (SG-0206 layout selection)."""
+    return any(t in msg_lower for t in config.COMPARISON_TRIGGERS)
 
 
 def _detect_capability_hint(msg_lower: str, signals: IntentSignal) -> str:

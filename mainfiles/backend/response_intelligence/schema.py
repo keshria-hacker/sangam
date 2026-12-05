@@ -69,6 +69,24 @@ class IntentSignal(BaseModel):
     # 16. Urgency / brevity
     urgency: str = "normal"  # "low", "normal", "high"
 
+    # Output-quality eval harness (SG-0206/0231/0232/0242-0245/0250-0252/
+    # 0256/0257/0263/0299): request-side signals for model-output behaviours.
+    # Each flag tells the prompt injector to instruct that behaviour; the
+    # matching checker in response_intelligence/output_eval.py pins the
+    # structural properties of fixture replies. Live-model quality is NOT
+    # claimed from any of these (fixture-limited by design).
+    needs_assumption_check: bool = False  # SG-0231
+    needs_error_detection: bool = False  # SG-0232
+    needs_error_explanation: bool = False  # SG-0243
+    needs_debugging: bool = False  # SG-0244, SG-0256 (bounded retry)
+    needs_refactoring: bool = False  # SG-0245
+    needs_change_explanation: bool = False  # SG-0250
+    needs_minimal_edit: bool = False  # SG-0251, SG-0252
+    needs_implementation_summary: bool = False  # SG-0257
+    needs_preservation: bool = False  # SG-0263
+    needs_separated_explanation: bool = False  # SG-0242
+    needs_comparison: bool = False  # SG-0206 (comparison → table layout)
+
     # Phase 7: Capability signals (optional hints for orchestration)
     capability_hint: str = "none"  # "none", "tool", "file", "web"
     tool_need: str = "none"  # "none", "possible", "likely"
