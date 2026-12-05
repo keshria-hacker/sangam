@@ -57,7 +57,10 @@ class LiteLLMProvider(BaseProvider):
             if include_metadata:
                 yield normalized
                 continue
-            if normalized.reasoning:
-                yield normalized.reasoning
+            # SG-0239/SG-0498: raw reasoning is NEVER yielded as plain text
+            # to legacy string-stream callers (Compare, Learn, Teams,
+            # skills, memory extraction) — it would mix indistinguishably
+            # into their answers. Reasoning surfaces only as separate
+            # reasoning events via stream_response_events (metadata mode).
             if normalized.text:
                 yield normalized.text

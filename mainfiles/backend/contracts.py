@@ -63,10 +63,28 @@ __all__ = [
 
 # ---------------------------------------------------------------- errors
 
+#: Keep in sync with ``response_events._SECRET_PATTERNS`` (SG-0543/SG-0582,
+#: decision D-S1): ``tests/test_security_redaction.py::test_redaction_parity``
+#: fails on drift. Same shapes, ``[REDACTED]`` style for the error envelope.
 _SECRET_PATTERNS = [
     re.compile(r"(?i)(bearer\s+)[^\s]+"),
     re.compile(r"sk-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)[^\s,;]+"),
+    re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"AIza[A-Za-z0-9_\-]{35}"),
+    re.compile(r"nvapi-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"tgp_v1_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"gsk_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"sk-or-v1-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"hf_[A-Za-z0-9]{20,}"),
+    re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)(secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
 ]
 
 

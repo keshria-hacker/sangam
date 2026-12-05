@@ -45,11 +45,15 @@ class TeamResult:
     specialists: list[AgentResult] = field(default_factory=list)
     elapsed_s: float = 0.0
     error: str | None = None
+    # SG-0139: the model that received the task + specialist outputs.
+    model_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "team_id": self.team_id,
             "task": self.task,
+            "model": self.model_id,
+            "provider": self.model_id.split("::", 1)[0] if self.model_id and "::" in self.model_id else None,
             "synthesis": self.synthesis,
             "specialists": [
                 {
@@ -148,6 +152,7 @@ async def run_team(
             team_id, task, specialists=list(specialist_results),
             elapsed_s=time.monotonic() - started,
             error="All specialists failed.",
+            model_id=model_id,
         )
 
     # Fan-in: coordinator synthesizes.
@@ -175,9 +180,11 @@ async def run_team(
             team_id, task, specialists=list(specialist_results),
             elapsed_s=time.monotonic() - started,
             error=f"Coordinator failed: {exc}",
+            model_id=model_id,
         )
     return TeamResult(
         team_id, task, synthesis=synthesis,
         specialists=list(specialist_results),
         elapsed_s=time.monotonic() - started,
+        model_id=model_id,
     )

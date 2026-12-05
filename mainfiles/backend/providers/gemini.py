@@ -92,8 +92,8 @@ async def _gemini_chunks(response, include_metadata: bool):
         if include_metadata:
             yield normalized
             continue
-        if normalized.reasoning:
-            yield normalized.reasoning
+        # SG-0239/SG-0498: raw reasoning is NEVER yielded as plain text —
+        # see litellm_fallback.py for the same rule and its rationale.
         if normalized.text:
             yield normalized.text
 

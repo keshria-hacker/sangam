@@ -43,8 +43,12 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from ..auth import get_current_user
 from ..code_agent import create_approval_gate, resolve_approval
+from ..database import get_db
+from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
 from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
 from ..skills.recommend import recommend as recommend_skills
@@ -164,7 +168,8 @@ async def skill_checks_endpoint(name: str):
 
 
 @router.post("/{name}/run")
-async def run_skill_script(name: str, payload: RunIn, user=Depends(get_current_user)):
+async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
     skill_dir = _skill_dir_or_404(name)
     ok, reason = assert_hash_ok(name)
     if not ok:
@@ -224,8 +229,24 @@ async def run_skill_script(name: str, payload: RunIn, user=Depends(get_current_u
         raise HTTPException(500, "Script timed out")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    # SG-0110: script output is an execution log — redact secrets + PII
+    # before returning it. SG-0145: the run is durably audited (the audit
+    # row carries only the script name, return code and owner — never
+    # arguments or output, which may contain secrets). Audit failure must
+    # never break the run response.
+    stdout = redact_secrets_and_pii(result.stdout[:8000])
+    stderr = redact_secrets_and_pii(result.stderr[:8000])
+    try:
+        from ..security_guardrails import audit_row
+        db.add(audit_row(
+            run_id=f"skill:{name}", user_id=user.id, action="skill.run",
+            summary=f"Skill script {script.name} ran for {user.id}; returncode {result.returncode}.",
+        ))
+        await db.commit()
+    except Exception:  # noqa: BLE001 — audit must never break the run
+        pass
     return {"status": "ok", "script": script.name, "returncode": result.returncode,
-            "stdout": result.stdout[:8000], "stderr": result.stderr[:8000]}
+            "stdout": stdout, "stderr": stderr}
 
 
 @router.post("/packs/{pack}/pin")

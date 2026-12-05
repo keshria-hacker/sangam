@@ -58,6 +58,9 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     approval_tools = sorted(requested_approvals.intersection(CODE_AGENT_TOOLS))
 
     async def _stream():
+        # SG-0139: recipient disclosure first — the client learns which
+        # provider/model receives the task before any dispatch happens.
+        yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         latest_usage: dict = {}
         async for step in run_code_agent(task, model_id=model_id, db=db,
                                          user_id=user.id,
@@ -155,6 +158,8 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             )
 
     async def _stream():
+        # SG-0139: recipient disclosure first (see code_agent_run above).
+        yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         latest_usage: dict = {}
         async for step in run_agent(message, model_id, db,
                                     user_id=user.id,
@@ -269,6 +274,7 @@ class ApprovalIn(BaseModel):
 
 @router.post("/agent/approve/{approval_id}")
 async def approve_tool_call(approval_id: str, payload: ApprovalIn,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """Approve or deny a pending tool call."""
     from ..code_agent import resolve_approval
@@ -276,4 +282,17 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     if not ok:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Approval not found or expired")
+    # SG-0145: approval decisions are durably audited (decision only —
+    # never the tool arguments, which may contain sensitive values).
+    # Audit failure must never break the decision response.
+    try:
+        from ..security_guardrails import audit_row
+        db.add(audit_row(
+            run_id=f"approval:{approval_id}", user_id=user.id,
+            action="code_agent.approval",
+            summary=f"Approval {approval_id} {'approved' if payload.approved else 'denied'} by {user.id}.",
+        ))
+        await db.commit()
+    except Exception:  # noqa: BLE001 — audit must never break the decision
+        pass
     return {"ok": True, "approved": payload.approved}

@@ -744,6 +744,14 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
                         if downloads else ""),
                      poc_reference=json.dumps(result.results)[:2000]))
+    # SG-0659: an out-of-scope navigation is audited as its own row and
+    # stops the run (the driver already stopped at the first exit; this
+    # is the durable record + the response signal).
+    if result.out_of_scope:
+        db.add(audit_row(
+            run.id, user.id, "browser.out_of_scope",
+            "Browser navigation left the approved scope: "
+            + ", ".join(result.out_of_scope_urls)[:500]))
     if cancelled:
         # SG-0655: the cancelled state of THIS invocation is durable
         # only as audit rows + the response field — run.status is
@@ -768,10 +776,22 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             f"Browser access barrier detected: {barrier['kind']}"
             + (f" at {barrier_url[:200]}" if barrier_url else "")))
     await db.commit()
+    # SG-0653 (D-S8): clean browser state out of the run profile now that
+    # the audit rows are committed; screenshots/downloads are kept for
+    # their serving routes. Cleanup failure is logged, never fails this
+    # response.
+    try:
+        from ..browser_agent import cleanup_browser_profile
+        cleanup_browser_profile(profile_dir)
+    except Exception as exc:  # noqa: BLE001 — cleanup must never break the run
+        import logging as _logging
+        _logging.getLogger(__name__).warning("Browser profile cleanup failed: %s", exc)
     return {"mode": result.mode, "results": result.results,
             "screenshot_paths": result.screenshot_paths,
             "downloads": downloads, "cancelled": cancelled,
-            "barrier": barrier, "stopped": barrier is not None}
+            "barrier": barrier, "stopped": barrier is not None or result.out_of_scope,
+            "out_of_scope": result.out_of_scope,
+            "out_of_scope_urls": result.out_of_scope_urls}
 
 
 @router.post("/security/runs/{run_id}/browser/cancel")

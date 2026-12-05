@@ -490,6 +490,18 @@ button:active, .model-option:active, .suggestion-card:active,
 .auth-submit:active, .send-btn:active{transform:scale(.97);}
 
 /* ---------- Mobile topbar ---------- */
+/* SG-0150: shell-wide offline banner (index.html #offlineBanner). */
+.offline-banner{
+  background:var(--danger-bg);
+  color:var(--danger-strong);
+  border-bottom:1px solid var(--danger);
+  font-size:13px;
+  font-weight:600;
+  padding:8px 16px;
+  text-align:center;
+}
+.offline-banner[hidden]{display:none;}
+
 .mobile-topbar{
   display:none; align-items:center; justify-content:space-between;
   padding:10px 12px; background:var(--surface-panel); border-bottom:1px solid var(--border-soft);

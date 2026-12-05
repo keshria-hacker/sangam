@@ -2012,11 +2012,17 @@ async def test_code_agent_stream_keeps_approval_identifier(auth_client, monkeypa
                     await run
     assert response.status_code == 200
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    # SG-0139: the stream opens with the recipient disclosure; the approval
+    # event follows it unchanged (same approval_id, same tool).
     assert events[0] == {
+        "kind": "recipient", "model": "mock::preview-fixture",
+        "provider": "mock", "content": "",
+    }
+    assert events[1] == {
         "kind": "approval_needed", "content": "Review the fixture read",
         "tool": "read_file", "approval_id": "appr-fixture",
     }
-    assert [event["kind"] for event in events] == ["approval_needed", "done", "end"]
+    assert [event["kind"] for event in events] == ["recipient", "approval_needed", "done", "end"]
 
 
 # ---------------------------------------------------------------------------
@@ -3225,7 +3231,12 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
         response = await ask_with_source(kind, source_id)
         assert (None, "[DONE]") in _sse_frames(response.text), response.text
         assert prompts[-1][-1]["role"] == "user"
-        _, source_json = prompts[-1][-1]["content"].rsplit("\n", 1)
+        # SG-0143/SG-0144: the project source is now wrapped in untrusted
+        # delimiters, so the JSON is no longer the message's last line —
+        # find the JSON line inside the delimited block instead.
+        lines = prompts[-1][-1]["content"].splitlines()
+        source_json = next(line for line in reversed(lines)
+                           if line.startswith("{") and line.endswith("}"))
         excerpt = json.loads(source_json)["excerpt"]
         assert excerpt.startswith(marker)
         assert len(excerpt) == (2_000 if kind == "files" else len(marker))

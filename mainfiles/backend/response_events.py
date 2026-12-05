@@ -264,6 +264,9 @@ class ResponseEventBuilder:
         return self.event(ResponseEventType.ERROR, finish_reason=FinishReason.ERROR, error=error)
 
 
+#: Secret patterns redacted from error text, log lines and audit summaries
+#: (SG-0543/SG-0582/SG-0365). Keep in sync with ``contracts._SECRET_PATTERNS``:
+#: ``tests/test_security_redaction.py::test_redaction_parity`` fails on drift.
 _SECRET_PATTERNS = [
     re.compile(r"sk-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9-_]{20,}"),
@@ -273,14 +276,63 @@ _SECRET_PATTERNS = [
     re.compile(r"gsk_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-or-v1-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"Bearer\s+[a-zA-Z0-9\-_=]{20,}"),
+    # Vendor token prefixes (SG-0543: the 8-pattern set missed these).
+    re.compile(r"gh[pousr]_[a-zA-Z0-9]{20,}"),
+    re.compile(r"github_pat_[a-zA-Z0-9_]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"xox[baprs]-[a-zA-Z0-9-]{10,}"),
+    re.compile(r"hf_[a-zA-Z0-9]{20,}"),
+    re.compile(r"glpat-[a-zA-Z0-9\-_]{20,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    # Generic credential assignments: keep the key name, drop the value.
+    re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    # JWT-shaped tokens (three base64url segments, long middle segment).
+    re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
 ]
 
 
 def redact_secrets(text: str) -> str:
     out = text or ""
     for pattern in _SECRET_PATTERNS:
-        out = pattern.sub("***REDACTED***", out)
+        out = pattern.sub(
+            lambda m: (m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***",
+            out,
+        )
     return out
+
+
+#: Machine-pattern PII (SG-0148, decision D-S3). Free-form personal names
+#: cannot be pattern-matched and are NOT claimed redacted here; the Doctor
+#: export stays safe by construction (known fields + aggregate counts only).
+_PII_PATTERNS = [
+    # E-mail address.
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    # Phone: optional country code, 7+ digits with separators.
+    re.compile(r"(?<!\d)(?:\+?\d[\s\-.]?)?(?:\(?\d{2,4}\)?[\s\-.]?){2,}\d{3,4}(?!\d)"),
+    # US SSN-like 123-45-6789.
+    re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)"),
+    # Card-like: 15-16 digits, optionally grouped (13-digit millisecond
+    # timestamps are deliberately excluded to avoid redacting timings).
+    re.compile(r"(?<!\d)(?:\d[ -]?){15,16}(?!\d)"),
+    # IPv4 address.
+    re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)"),
+]
+
+
+def redact_pii(text: str) -> str:
+    """Redact machine-pattern PII (e-mail, phone, SSN-like, card-like, IPv4).
+
+    See D-S3: personal names are out of scope for pattern redaction.
+    """
+    out = text or ""
+    for pattern in _PII_PATTERNS:
+        out = pattern.sub("[REDACTED]", out)
+    return out
+
+
+def redact_secrets_and_pii(text: str) -> str:
+    """Redact both secrets and machine-pattern PII (log/audit boundary)."""
+    return redact_pii(redact_secrets(text))
 
 
 def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911

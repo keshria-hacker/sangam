@@ -1003,6 +1003,33 @@ def verify_palette_retry(page, url):
     print('PASS: Saved-content search times out an individual source, retries it and retains the selected result')
 
 
+def verify_offline_banner(page, url):
+    """SG-0150: the shell-wide offline banner appears on every tab when the
+    browser goes offline and hides again when it comes back online."""
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
+        <div id="chatView"><textarea aria-label="Chat draft">draft</textarea></div>
+        <div id="toolView"><h2>Media Studio</h2></div>
+    ''')
+    page.evaluate('''async () => {
+        const {initOfflineBanner} = await import('/js/shared/offline.js');
+        initOfflineBanner();
+    }''')
+    banner = page.locator('#offlineBanner')
+    expect(banner).to_be_hidden()
+    page.context.set_offline(True)
+    page.wait_for_timeout(100)
+    expect(banner).to_be_visible()
+    expect(banner).to_have_text('You are offline — the backend is unreachable. Provider calls are paused until the connection returns.')
+    expect(banner).to_have_attribute('role', 'status')
+    page.context.set_offline(False)
+    page.wait_for_timeout(100)
+    expect(banner).to_be_hidden()
+
+
 def verify_sidebar_layout(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
 
@@ -10393,6 +10420,7 @@ def main():
             verify_chat_history_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_workspace_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_offline_banner(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_retry(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_scroll_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')

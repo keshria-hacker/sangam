@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -213,6 +214,69 @@ class BrowserResult:
     # current action). Partial results / screenshots are still in
     # results / screenshot_paths; the run itself is not "cancelled".
     cancelled: bool = False
+    # SG-0659: True when any result URL left the approved scope mid-run
+    # (redirect / onward navigation the pre-run check could not see).
+    # The offending URLs are listed; the driver stops the run at the
+    # first out-of-scope navigation, so this is detection + audit on
+    # top of the driver's prevention.
+    out_of_scope: bool = False
+    out_of_scope_urls: list[str] = field(default_factory=list)
+
+
+# ------------------------------------------------------------ SG-0653 profile cleanup
+
+#: Profile entries that survive cleanup: the user's artefacts. Everything
+#: else in the run profile is browser state (cookies, storage, caches,
+#: service workers) and is removed at run end (decision D-S8).
+_PROFILE_KEEP_DIRS = ("screenshots", "downloads")
+
+
+def cleanup_browser_profile(profile_dir: str | Path,
+                            keep: tuple[str, ...] = _PROFILE_KEEP_DIRS) -> dict:
+    """Remove browser state from a run's profile dir, keeping artefacts.
+
+    Returns ``{removed, kept, kept_paths}``. A missing dir is a no-op
+    (``removed: 0``). Failures on individual entries are collected and
+    reported, never raised — cleanup must never break the run response.
+    """
+    profile = Path(profile_dir)
+    removed, kept, errors = [], [], []
+    if not profile.is_dir():
+        return {"removed": [], "kept": [], "errors": []}
+    for entry in sorted(profile.iterdir()):
+        if entry.name in keep and entry.is_dir():
+            kept.append(entry.name)
+            continue
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed.append(entry.name)
+        except OSError as exc:
+            errors.append(f"{entry.name}: {exc}")
+    return {"removed": removed, "kept": kept, "errors": errors}
+
+
+def check_result_urls_in_scope(results: list[dict],
+                               patterns: list[str] | None) -> list[str]:
+    """SG-0659 (Python side): every result URL re-validated vs the allowlist.
+
+    Returns the out-of-scope URLs (empty when in scope or when no
+    patterns were given). Mirrors the driver's own check; the driver
+    prevents, this detects + audits.
+    """
+    if not patterns:
+        return []
+    from .security_guardrails import check_scope
+    bad: list[str] = []
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        url = result.get("url")
+        if isinstance(url, str) and url and not check_scope(url, patterns):
+            bad.append(url)
+    return bad
 
 
 def _evidence(text: str) -> str:
@@ -365,19 +429,37 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     # action iteration and breaks (keeping partial results +
     # screenshots) when it appears. The in-process flag is the route's
     # view; the file is the driver's view.
+    # SG-0659: the driver receives the allowlist so it can re-check the
+    # live URL after every navigate/click (continuous scope enforcement —
+    # the pre-run check alone cannot see redirects or onward navigation).
     payload = {"actions": clean, "profileDir": str(profile),
-               "cancelFile": str(cancel_marker_path(profile))}
+               "cancelFile": str(cancel_marker_path(profile)),
+               "allowedPatterns": list(patterns or [])}
     runner = driver_runner or _default_runner
     parsed = runner(payload, driver or default_driver_path(), timeout)
     results = parsed.get("results", [])
     screenshots = [r["screenshot"] for r in results
                    if isinstance(r, dict) and r.get("screenshot")]
+    # SG-0659 (Python side): re-validate every result URL against the
+    # same allowlist — detection + audit on top of driver prevention.
+    # A fake/older driver that ignores allowedPatterns still yields a
+    # flagged result here.
+    bad_urls = check_result_urls_in_scope(results, patterns)
+    out_of_scope = bool(bad_urls) or bool(parsed.get("out_of_scope"))
     # SG-0655: cancelled when the driver says so (its own marker
     # result or a "cancelled" flag), or when the on-disk marker
     # appeared while it ran — a fake / older driver that ignores the
     # file still yields a cancelled result here.
     cancelled = bool(parsed.get("cancelled")) or cancel_marker_exists(profile) or any(
         isinstance(r, dict) and r.get("cancelled") for r in results)
+    # SG-0659: merge the driver's own out-of-scope flag with the
+    # Python re-validation (either side may have seen it first).
+    if parsed.get("out_of_scope_urls"):
+        for url in parsed["out_of_scope_urls"]:
+            if isinstance(url, str) and url not in bad_urls:
+                bad_urls.append(url)
     return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots,
                          barrier=detect_access_barrier(results),
-                         cancelled=cancelled)
+                         cancelled=cancelled,
+                         out_of_scope=out_of_scope or bool(bad_urls),
+                         out_of_scope_urls=bad_urls)

@@ -45,6 +45,15 @@ logger.add(
     level="DEBUG",
 )
 
+# SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at
+# the logging boundary. The stdlib filter covers every ``logging`` call
+# site; the loguru patcher covers the request-logging middleware above.
+# Both are no-ops for ordinary text and never raise into the log call.
+from .log_redaction import install_redacting_filter, redact_loguru_record
+
+install_redacting_filter()
+logger.configure(patcher=redact_loguru_record)
+
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log every request/response with timing and request ID for traceability."""
@@ -118,12 +127,14 @@ def create_app() -> FastAPI:
     # so the operator lists them explicitly, e.g.:
     #   SANGAM_EXTRA_ORIGINS=http://192.168.1.42:8001,http://192.168.1.42:5500
     # Never a wildcard: CORS is never silently opened to *.
+    # SG-0152: a wildcard in the env var is dropped (not merged) — a
+    # typo'd or malicious env value cannot open CORS to every origin.
     import os as _os
 
     _extra_origins = [
         origin.strip()
         for origin in _os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
-        if origin.strip()
+        if origin.strip() and "*" not in origin
     ]
     _cors_origins = list(dict.fromkeys([*settings.ALLOWED_ORIGINS, *_extra_origins]))
     _csp_connect = " ".join(["'self'", "http://127.0.0.1:8001", "http://localhost:8001", "ws:", *_extra_origins])
