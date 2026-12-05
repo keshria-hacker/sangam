@@ -5659,16 +5659,21 @@
   "feature_id": "SG-0300",
   "feature_name": "Date-aware research for current information.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "mainfiles/backend/websearch.py",
+   "mainfiles/backend/api_routes/memory_research_routes.py",
+   "mainfiles/backend/research/research_eval.py",
+   "tests/test_research_verification_cluster.py",
+   "tests/test_research_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Research uses comparison queries and ranks retrieved evidence. Credibility and date-aware ranking need additional verification.",
+  "decision": "Research uses comparison queries and ranks retrieved evidence; date-aware ranking is verified end-to-end: SearchResult carries published_at (Tavily published_date, Brave page_age; DuckDuckGo Lite supplies none, so date-aware ranking degrades to credibility-only on the default provider), propagated through _default_search and run_job into ranked sources and learnings, and the ranking eval proves a fresh authoritative source outranks a stale weak one (13/13 pairs). Live web-search results and their dates stay BLOCKED (no live provider account here) and are never claimed from fixtures.",
   "acceptance": "Date-aware research for current information.",
   "tests": [
-   "Evidence in test_batch9_memory_research.py."
+   "tests/test_research_verification_cluster.py: test_tavily_published_date_reaches_result, test_brave_page_age_reaches_result, test_duckduckgo_result_has_no_date, test_dated_sources_rank_fresh_authoritative_first; tests/test_research_behaviour_cluster.py: test_ranking_eval_clears_threshold, test_comparison_eval_agrees_with_scores."
   ],
   "commits": []
  },
@@ -5676,16 +5681,17 @@
   "feature_id": "SG-0301",
   "feature_name": "Additional research when evidence is insufficient.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "tests/test_research_verification_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Deep Research derives follow-up queries from novel source terms. Adaptive evidence sufficiency remains unverified.",
+  "decision": "Deep Research derives follow-up queries from novel source terms and now spends depth levels only while assess_evidence says insufficient (fewer than 2 sources or fewer than 40 words), stopping as soon as sufficient; per-round assessments are recorded on the job (evidence_json) and surfaced as evidence in the job output. A job whose evidence stays thin after depth is exhausted still completes done and its report labels the findings provisional. Live-model evidence judgement stays BLOCKED.",
   "acceptance": "Additional research when evidence is insufficient.",
   "tests": [
-   "Test job exercises search at configurable depth."
+   "tests/test_research_verification_cluster.py: test_insufficient_evidence_triggers_followup_then_stops, test_sufficient_breadth_spends_no_followup, test_thin_throughout_still_completes_with_insufficient_evidence."
   ],
   "commits": []
  },
@@ -5693,16 +5699,18 @@
   "feature_id": "SG-0302",
   "feature_name": "Citation-to-claim association.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "mainfiles/backend/api_routes/memory_research_routes.py",
+   "tests/test_research_verification_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Report claims must reference known source IDs. Semantic claim support is still user-reviewed.",
+  "decision": "Report claims must reference known source IDs (uncited claim still 422), and cited sources must now semantically support their claims: assess_claim_support requires at least two shared content words (D-RV-4 amendment — one shared word let a pasta recipe 'support' a Mars claim via the single word 'water'); unknown ids count as unsupported. Unsupported claims are flagged in the report's Evidence status section and returned as claim_support, never silently dropped — the wording stays user-reviewed. Live-model claim quality stays BLOCKED.",
   "acceptance": "Citation-to-claim association.",
   "tests": [
-   "API fixture rejects an uncited claim."
+   "tests/test_research_verification_cluster.py: test_claim_support_supported_claim_passes, test_claim_support_unrelated_citation_fails, test_claim_support_unknown_id_fails, test_claim_support_uncited_claim_fails, test_write_report_flags_unsupported_claim_without_dropping_it, test_write_report_supported_claims_add_no_flag, test_write_report_uncited_claim_still_422, test_report_route_returns_claim_support."
   ],
   "commits": []
  },
@@ -5710,16 +5718,21 @@
   "feature_id": "SG-0303",
   "feature_name": "Prevention of fabricated citations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/research/deep_research.py",
-   "tests/test_batch9_memory_research.py"
+   "tests/test_batch9_memory_research.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/inspector/inspector.js",
+   "tests/test_research_verification_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Research report generation rejects unknown source IDs. Ordinary provider replies can still invent citations.",
+  "decision": "Research report generation rejects unknown source IDs, and ordinary provider replies are now covered by a citation-grounding check: check_reply_url_grounding verifies every URL a reply cites against the turn's retrieved web-result URLs; the result is stored in generation_details and a citation_grounding SSE event is yielded on failure, and the Inspector shows a 'Citations ungrounded' row — the reply is never rewritten or blocked. Bracket-id grounding stays with the research-report path (the provider is never shown system ids; dates like [2024-06-01] would false-positive). Live-provider citation behaviour stays BLOCKED.",
   "acceptance": "Prevention of fabricated citations.",
   "tests": [
-   "API verifies an explicit uncited claim receives 422."
+   "tests/test_research_verification_cluster.py: test_url_grounding_grounded_reply_passes, test_url_grounding_fabricated_url_fails_and_names_it, test_url_grounding_no_urls_passes, test_url_grounding_normalises_trailing_punctuation_and_slash, test_cited_urls_ignores_relative_and_non_http_links, test_grounded_reply_passes_with_no_event, test_fabricated_url_reply_fails_with_event_and_stored_flag, test_no_web_search_runs_no_grounding_check; tests/e2e/verify_workspace_tabs.py verify_citation_grounding_inspector (3 PASS lines)."
   ],
   "commits": []
  },
