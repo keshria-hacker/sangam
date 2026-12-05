@@ -35,9 +35,12 @@ from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
     CrawlJob,
     CrawlPage,
     browser_fetcher,
+    clear_crawl_cancel,
     crawl_job_out,
     crawl_page_out,
     fetch_page_http,
+    is_crawl_cancelled,
+    request_crawl_cancel,
     run_crawl,
 )
 from ..database import get_db
@@ -445,7 +448,8 @@ async def start_crawl(
         summary = await run_crawl(
             seed_url, max_depth=max_depth, max_pages=max_pages,
             keywords=keywords, include_external=include_external,
-            fetcher=fetcher, validate_discovered=not allow_local)
+            fetcher=fetcher, validate_discovered=not allow_local,
+            should_stop=lambda: is_crawl_cancelled(job.id))
     except Exception as exc:  # noqa: BLE001 — crawl failure mirrors failed
         job.status = "failed"
         job.error = str(exc)[:500]
@@ -455,7 +459,10 @@ async def start_crawl(
         except Exception:  # noqa: BLE001
             pass
         raise HTTPException(status_code=502, detail=f"Crawl failed: {exc}") from exc
+    finally:
+        clear_crawl_cancel(job.id)
 
+    cancelled = bool(summary.get("cancelled"))
     response_pages = []
     for page in summary["pages"]:
         text = page.get("text", "")
@@ -475,15 +482,18 @@ async def start_crawl(
                          file_id=record.id, title=page.get("title", "")))
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
-    job.status = "done"
+    # A cancelled crawl keeps the pages it already fetched (D-R4).
+    job.status = "cancelled" if cancelled else "done"
     job.pages_indexed = len(summary["pages"])
     await db.commit()
     try:
-        run_store.transition(run_record.run_id, RunState.SUCCEEDED)
+        run_store.transition(
+            run_record.run_id, RunState.CANCELLED if cancelled else RunState.SUCCEEDED)
     except Exception:  # noqa: BLE001
         pass
     return {"job": crawl_job_out(job), "pages": response_pages,
-            "indexed": len(summary["pages"]), "errors": summary["errors"]}
+            "indexed": len(summary["pages"]), "errors": summary["errors"],
+            "cancelled": cancelled}
 
 
 @router.get("/knowledge/crawls/{job_id}")
@@ -503,6 +513,29 @@ async def get_crawl(
     )).scalars().all()
     return {"job": crawl_job_out(job),
             "pages": [crawl_page_out(p) for p in pages]}
+
+
+@router.post("/knowledge/crawls/{job_id}/cancel")
+async def cancel_crawl(
+    job_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Request a cooperative stop of a running crawl (SG-0429).
+
+    The crawl stops before its next page fetch, keeps the pages it
+    already fetched, and becomes ``cancelled`` (D-R4). Another
+    account gets 404; a finished job gets 409. The flag is consumed
+    by the in-flight ``/knowledge/crawl`` request, which writes the
+    terminal state; poll the job for it.
+    """
+    job = await db.get(CrawlJob, job_id)
+    if job is None or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Crawl job not found")
+    if job.status != "running":
+        raise HTTPException(
+            status_code=409, detail=f"Crawl job is {job.status}, cannot cancel")
+    request_crawl_cancel(job.id)
+    return {"job": crawl_job_out(job), "cancel_requested": True}
 
 
 @router.get("/knowledge/search")

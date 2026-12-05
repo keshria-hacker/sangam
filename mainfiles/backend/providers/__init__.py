@@ -6,7 +6,6 @@ All external code should import from here, not from individual modules.
 """
 import asyncio
 import json
-import random
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable
 from time import monotonic
@@ -57,12 +56,17 @@ from .model_discovery import (
 )
 from .registry import init_provider_registry, registry
 from .resilience import (
+    CATALOG_FETCH_TIMEOUT_SECONDS,
+    PROVIDER_PROBE_TIMEOUT_SECONDS,
     CircuitBreaker,
     CircuitBreakerRegistry,
     CircuitOpenError,
     CircuitState,
+    _backoff_delay,
     breakers,
+    is_retryable_error,
     retry_async,
+    retry_policy,
 )
 
 # Initialize registry on import
@@ -426,7 +430,7 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         url = str(httpx.URL(url).copy_set_param(config.query_key, api_key))
 
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=PROVIDER_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             return True
@@ -444,24 +448,32 @@ async def _stream_with_resilience(
     provider_id: str,
     stream_factory: Callable[[], AsyncGenerator[Any]],
     *,
-    attempts: int = 3,
+    attempts: int | None = None,
+    policy: str = "chat_stream",
 ) -> AsyncGenerator[Any]:
     """Yield provider stream chunks with circuit-breaker guard + retries.
 
     ``stream_factory`` is a zero-arg callable returning a NEW async generator
     on each call, so a failed attempt can restart the stream from scratch.
     The breaker is guarded once up front (raises :class:`CircuitOpenError`
-    while the circuit is open). A failed attempt is retried only when the
-    error is retryable (per ``normalize_error``) and no chunk has been
-    yielded yet — retrying a partially consumed stream would duplicate
-    content for downstream consumers. ``asyncio.CancelledError`` is never
-    retried.
+    while the circuit is open). Attempts and backoff come from the
+    per-operation table :data:`resilience.RETRY_POLICIES` (SG-0403);
+    ``attempts`` overrides the table (reply-media turns pass 1: media
+    completion is non-idempotent and never auto-retried, D-R3). A failed
+    attempt is retried only when the error is retryable per the shared
+    rule (:func:`resilience.is_retryable_error` — transient failures
+    only, and never a 429 carrying a usable ``Retry-After``, which is
+    surfaced to the user instead) and no chunk has been yielded yet —
+    retrying a partially consumed stream would duplicate content for
+    downstream consumers. ``asyncio.CancelledError`` is never retried.
     """
     breaker = breakers.get(provider_id)
     await breaker.guard()
 
+    max_attempts = attempts if attempts is not None else retry_policy(policy).attempts
+    backoff = retry_policy(policy)
     yielded_any = False
-    for attempt in range(attempts):
+    for attempt in range(max_attempts):
         try:
             async for chunk in stream_factory():
                 yielded_any = True
@@ -478,10 +490,9 @@ async def _stream_with_resilience(
                 await breaker.record_success()
             else:
                 await breaker.record_failure()
-            if yielded_any or attempt >= attempts - 1 or not failure.retryable or failure.retry_after_seconds:
+            if yielded_any or attempt >= max_attempts - 1 or not is_retryable_error(exc, provider_id):
                 raise
-            delay = min(8.0, 0.5 * 2**attempt)
-            await asyncio.sleep(delay + random.uniform(0, 0.25 * delay))
+            await asyncio.sleep(_backoff_delay(attempt, backoff.base_delay, backoff.max_delay))
         else:
             await breaker.record_success()
             return
@@ -734,6 +745,7 @@ async def stream_response_events(
                 **({"reply_media": reply_media} if reply_media else {}),
             ),
             attempts=1 if reply_media else 3,
+            policy="response_events_stream",
         )
         accumulated_tool_calls = {}
         finish = None

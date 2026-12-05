@@ -6,6 +6,7 @@ from typing import Any
 import litellm
 
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
+from .resilience import provider_stream_timeout
 
 
 class LiteLLMProvider(BaseProvider):
@@ -34,7 +35,7 @@ class LiteLLMProvider(BaseProvider):
             "model": litellm_id,
             "messages": messages,
             "stream": True,
-            "timeout": 60,
+            "timeout": provider_stream_timeout(self.config.provider_id),
         }
         if temperature is not None:
             completion_kwargs["temperature"] = temperature

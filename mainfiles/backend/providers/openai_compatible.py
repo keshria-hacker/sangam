@@ -18,6 +18,11 @@ from .groq_models import GROQ_GPT_OSS_EFFORTS, GROQ_GPT_OSS_OUTPUT_LIMIT, GROQ_G
 from .mistral_models import MISTRAL_SAMPLING_PARAMETERS, mistral_chat_profile, mistral_chat_slug
 from .model_discovery import fetch_models_from_provider, openrouter_model_slug
 from .openai_models import openai_chat_profile
+from .resilience import (
+    CATALOG_FETCH_TIMEOUT_SECONDS,
+    provider_stream_connect_timeout,
+    provider_stream_timeout,
+)
 
 
 MEDIA_COMPLETION_TIMEOUT_SECONDS = 120.0
@@ -92,7 +97,7 @@ class OpenAICompatibleProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 url = self.build_model_list_url(effective_key)
                 response = await client.get(url, headers=headers)
@@ -178,7 +183,7 @@ class OpenAICompatibleProvider(BaseProvider):
             "model": litellm_id,
             "messages": wire_messages,
             "stream": True,
-            "timeout": 60,
+            "timeout": provider_stream_timeout(self.config.provider_id),
         }
         profile = openai_chat_profile(litellm_id) if self.config.provider_id == "openai" else None
         reply_media = kwargs.get("reply_media")
@@ -391,7 +396,13 @@ class MistralProvider(OpenAICompatibleProvider):
             raise ValueError("Mistral requires Top-p to be 1 or Auto at temperature 0")
 
         headers = {**self.prepare_headers(effective_key), "Accept": "text/event-stream"}
-        async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client, client.stream(
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(
+                provider_stream_timeout("mistral"),
+                connect=provider_stream_connect_timeout("mistral"),
+            ),
+            follow_redirects=False,
+        ) as client, client.stream(
             "POST", f"{self.config.api_base.rstrip('/')}/chat/completions", json=payload, headers=headers,
         ) as response:
             response.raise_for_status()

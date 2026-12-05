@@ -8,6 +8,7 @@ import litellm
 from openai import AsyncOpenAI
 
 from .base import BaseProvider, ModelInfo, parse_litellm_stream_chunk
+from .resilience import CATALOG_FETCH_TIMEOUT_SECONDS, provider_stream_timeout
 
 
 _GOOGLE_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -109,7 +110,7 @@ class GeminiProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 url = self.build_model_list_url(effective_key)
                 response = await client.get(url, headers=headers)
@@ -175,7 +176,7 @@ class GeminiProvider(BaseProvider):
             "model": litellm_id,
             "messages": messages,
             "stream": True,
-            "timeout": 60,
+            "timeout": provider_stream_timeout("gemini"),
         }
         if temperature is not None and not gemini_prefers_default_sampling(litellm_id):
             completion_kwargs["temperature"] = temperature

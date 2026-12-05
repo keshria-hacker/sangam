@@ -283,8 +283,12 @@ def verify_hosted_media_replies(page):
         else:
             dialog.dismiss()
 
-    page.once('dialog', lambda dialog: confirm_audio(dialog, accepted=False))
-    page.locator('#sendBtn').click()
+    # SG-0429 note (2026-12-05): the old `page.once` + immediate assert
+    # raced the confirm dialog — on a fast run the assert ran before
+    # the dialog opened. Wait for the dialog explicitly instead.
+    with page.expect_event('dialog') as first_dialog:
+        page.locator('#sendBtn').click()
+    confirm_audio(first_dialog.value, accepted=False)
     expect(composer_image).to_have_value('Create the hosted audio reply fixture')
     expect(page.locator('#fileChips')).to_contain_text('original recording.wav')
     expect(reply_format).to_have_value('audio')
@@ -3743,7 +3747,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#sendBtn').click()
             expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
             composer.fill('An unsent draft during continuation')
-            page.locator('#stopBtn').click()
+            # SG-0429: Stop must abort the in-flight stream request
+            # itself (the server-side fixture stalls this stream for
+            # 30s after the first chunk), not merely hide the button.
+            with page.expect_event('requestfailed') as aborted:
+                page.locator('#stopBtn').click()
+            assert aborted.value.url.endswith('/api/chat/stream'), aborted.value.url
             continue_reply = page.get_by_role('button', name='Continue reply')
             expect(continue_reply).to_be_visible()
             assert page.evaluate('''async () => (await import('/js/core/state.js')).getActiveChatId()''') is None
@@ -4155,7 +4164,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune.click()
             expect(tuning.get_by_role('combobox', name='Output style')).to_be_disabled()
             expect(tuning.get_by_role('combobox', name='Thinking block')).to_be_enabled()
-            expect(tuning).to_contain_text('This mode uses its own settings.')
+            # P1 capability routing (SG-0463/0466/0467): Agent Tune states
+            # the fixed settings that actually run instead of the old
+            # "uses its own settings" line; the smoke expectation was
+            # never updated when that wording changed (2026-12-05).
+            expect(tuning).to_contain_text(
+                'Agent mode uses provider-default temperature and reply limit.')
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').click()
             tune.click()

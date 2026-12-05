@@ -330,6 +330,53 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
 _QUOTA_CODES = {"insufficient_quota", "billing_hard_limit_reached", "insufficient_balance"}
 _RATE_CODES = {"rate_limit_exceeded", "rate_limit_error", "resource_exhausted"}
 
+#: Fallback copy of the transient-error-code set for minimal
+#: environments where :mod:`backend.providers.resilience` cannot be
+#: imported. The canonical set is
+#: ``backend.providers.resilience.TRANSIENT_ERROR_CODES``; keep the two
+#: in sync (both are pinned by `tests/test_provider_resilience_contracts.py`).
+_TRANSIENT_ERROR_CODES = frozenset({
+    "overloaded",
+    "server_error",
+    "service_unavailable",
+    "temporarily_unavailable",
+    "internal_error",
+})
+
+
+def _provider_contract(provider: str | None):
+    """Per-provider retry contract from ``resilience.py`` (lazy import).
+
+    Returns ``(contract_or_None, transient_codes)``. The contract is
+    None for unknown providers (the generic rules apply) and when the
+    resilience module cannot be imported at all (standalone/minimal
+    envs) — in that case the shared transient-code set still applies,
+    so the generic 408/code rules hold everywhere.
+    """
+    try:
+        from backend.providers.resilience import (
+            PROVIDER_RETRY_CONTRACTS,
+            TRANSIENT_ERROR_CODES,
+        )
+    except Exception:  # noqa: BLE001 — standalone/minimal envs
+        return None, _TRANSIENT_ERROR_CODES
+    contract = PROVIDER_RETRY_CONTRACTS.get(provider) if provider else None
+    return contract, TRANSIENT_ERROR_CODES
+
+
+def _is_retryable_server_status(status: int | None, contract) -> bool:
+    """Whether an HTTP 5xx status is retryable (SG-0425).
+
+    With a known provider the contract set decides — exotic 5xx such
+    as 501 are NOT retried (they will not fix themselves). Without a
+    known provider the historical generic 5xx range applies.
+    """
+    if status is None:
+        return False
+    if contract is not None:
+        return status in contract.retryable_statuses
+    return 500 <= status <= 599
+
 
 def _retry_after_seconds(response: httpx.Response | None, provider_error: dict) -> int | None:
     header = getattr(response, "headers", {}).get("retry-after", "").strip()
@@ -380,6 +427,12 @@ def normalize_error(  # noqa: PLR0912
         value.lower() for field in ("code", "type", "status")
         if isinstance(value := provider_error.get(field), str) and len(value) <= 64
     ]
+    # Per-provider retry contract (SG-0425): consulted for
+    # status-based retryability when the provider is known. The
+    # transient-code rule below is generic (a transient code means
+    # transient whatever the vendor).
+    contract, transient_codes = _provider_contract(provider)
+    transient_code = any(code in hint for hint in hints for code in transient_codes)
     supplied_message = provider_error.get("message")
     lower = (supplied_message[:2_000] if isinstance(supplied_message, str) else msg).lower()
     quota_code = next((hint for hint in hints if hint in _QUOTA_CODES), None)
@@ -407,13 +460,19 @@ def normalize_error(  # noqa: PLR0912
             msg += f" Wait at least {retry_after} seconds before retrying."
     elif status == 404 or "model not found" in lower or "does not exist" in lower or "not available" in lower:
         category = Errteamstegory.MODEL_NOT_FOUND
+    elif status == 408:
+        # HTTP 408 Request Timeout is transient by definition (SG-0425):
+        # retryable for every provider, known or unknown.
+        category = Errteamstegory.TIMEOUT
+        retryable = True
+        msg = "The provider request timed out."
     elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or "timeout" in lower or "timed out" in lower:
         category = Errteamstegory.TIMEOUT
         retryable = True
     elif isinstance(exc, httpx.NetworkError) or "connection" in lower or "network" in lower:
         category = Errteamstegory.NETWORK_ERROR
         retryable = True
-    elif status and 500 <= status <= 599:
+    elif status and _is_retryable_server_status(status, contract):
         category = Errteamstegory.PROVIDER_UNAVAILABLE
         retryable = True
     elif "context" in lower and ("length" in lower or "token" in lower):
@@ -424,6 +483,20 @@ def normalize_error(  # noqa: PLR0912
         category = Errteamstegory.STREAM_ERROR
     elif status and 400 <= status <= 499:
         category = Errteamstegory.INVALID_REQUEST
+    if transient_code and category not in {
+        Errteamstegory.AUTHENTICATION_ERROR, Errteamstegory.QUOTA_EXCEEDED,
+        Errteamstegory.MODEL_NOT_FOUND, Errteamstegory.CONTEXT_LENGTH,
+        Errteamstegory.CONTENT_FILTER,
+    }:
+        # A provider transient error code (overloaded / server_error /
+        # ...) is retryable whatever the HTTP status (SG-0425) — except
+        # where a more specific non-retryable category already matched
+        # (auth, quota, model-not-found, context, content filter). The
+        # provider's own code is more truthful than a bare 4xx status,
+        # so an INVALID_REQUEST carrying one becomes PROVIDER_UNAVAILABLE.
+        retryable = True
+        if category in {Errteamstegory.UNKNOWN, Errteamstegory.INVALID_REQUEST}:
+            category = Errteamstegory.PROVIDER_UNAVAILABLE
     return NormalizedError(
         category=category,
         message=msg or "Provider request failed",

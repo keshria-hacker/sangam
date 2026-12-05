@@ -10,6 +10,11 @@ from ..config import settings
 from ..response_events import normalize_finish_reason, normalize_usage
 from .base import BaseProvider, ModelInfo, ProviderStreamChunk
 from .inaccessible import track_inaccessible
+from .resilience import (
+    CATALOG_FETCH_TIMEOUT_SECONDS,
+    provider_stream_connect_timeout,
+    provider_stream_timeout,
+)
 
 
 _HOSTED_NIM = "https://integrate.api.nvidia.com/v1"
@@ -47,7 +52,7 @@ class NVIDIAProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 # Use the same base URL as streaming so a local-NIM override in
                 # .env (NVIDIA_NIM_BASE_URL) is honored consistently instead of
@@ -123,7 +128,10 @@ class NVIDIAProvider(BaseProvider):
             "Accept": "text/event-stream",
         }
 
-        timeout = httpx.Timeout(120.0, connect=10.0)
+        timeout = httpx.Timeout(
+            provider_stream_timeout("nvidia"),
+            connect=provider_stream_connect_timeout("nvidia"),
+        )
         yielded_content = False
         saw_terminal = False
         include_metadata = bool(kwargs.get("include_metadata"))
