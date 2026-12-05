@@ -4971,16 +4971,19 @@
   "feature_id": "SG-0264",
   "feature_name": "Automatic determination of whether a tool is necessary.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/tool_necessity_eval.py",
+   "mainfiles/backend/capability_orchestration.py",
+   "tests/test_tool_necessity_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance chooses whether extra retrieval context is useful. Tool choice quality still depends on the model.",
+  "decision": "Implemented 2026-12-05 (D-AB-1): automatic tool-necessity judgement is now measured, not asserted - a 58-case labelled eval set (mainfiles/backend/response_intelligence/tool_necessity_eval.py) drives the real pipeline (classify_query_mode + detect_intent_signals -> capability_decide) and scores need accuracy 58/58 = 1.000 against a >= 0.90 threshold. Heuristic fixes: explicit edit/write keywords, filename/path token implying filesystem context, 'weather' as a current-information web trigger, direct-answer branch after the explicit and web-context branches. The eval is test-time only; live-model quality is never claimed from it.",
   "acceptance": "Automatic determination of whether a tool is necessary.",
   "tests": [
-   "Tests cover mode, prompt requirements and context profile."
+   "2026-12-05: 58-case labelled eval in tests/test_tool_necessity_eval.py (thresholds, set coverage, no-tool slice offers nothing, guidance builders agree, non-builtin pass-through + builtin-only invariant + builtin-names sync); baseline 52/58 need, 39/53 selection, 8 false positives -> fixed 58/58, 53/53, 0 false positives; full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -4988,16 +4991,19 @@
   "feature_id": "SG-0265",
   "feature_name": "Tool selection based on user intent and available capabilities.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/response_intelligence/tool_necessity_eval.py",
+   "mainfiles/backend/capability_orchestration.py",
+   "tests/test_tool_necessity_eval.py"
   ],
   "dependencies": [],
-  "decision": "Model tools are filtered by availability and policy. Across-intent accuracy remains open.",
+  "decision": "Implemented 2026-12-05 (D-AB-1): tool selection by intent/capabilities is now measured on the same 58-case eval set - selection accuracy 53/53 = 1.000 against a >= 0.90 threshold (5 code/artifact cases selection-N/A by design: escalation signals, not filters). capability_decide's filtered_tools is the offered tool set the chat provider path uses directly, so narrowing it genuinely narrows what the model can call; the fall-through now offers [] with tool_requirement='none' instead of all 12 tools. Non-builtin tools pass through the no-tool branches (D-AB-1 second amendment): the heuristic cannot judge a tool outside its vocabulary, and the provider loop drops model calls for unoffered tools (a custom test_tool in tests/test_e2e.py proved it); the builtin-names set is pinned in sync with the tool definitions by test.",
   "acceptance": "Tool selection based on user intent and available capabilities.",
   "tests": [
-   "Test ensures disabled tools do not dispatch even when a provider emits a call."
+   "2026-12-05: 58-case labelled eval in tests/test_tool_necessity_eval.py (thresholds, set coverage, no-tool slice offers nothing, guidance builders agree, non-builtin pass-through + builtin-only invariant + builtin-names sync); baseline 52/58 need, 39/53 selection, 8 false positives -> fixed 58/58, 53/53, 0 false positives; full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5039,16 +5045,18 @@
   "feature_id": "SG-0268",
   "feature_name": "Parallel execution of independent tools.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/agent_runtime/__init__.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The tool planner forms parallel groups for independent calls. Cross-runtime concurrency acceptance remains open.",
+  "decision": "Implemented 2026-12-05 (D-AB-2): the chat provider path now executes model tool calls through ToolExecutor.execute_planned (mainfiles/backend/tools/executor.py), which plans groups via plan_tool_calls and runs execute_multiple inside each group; an overlap-timing test proves two independent calls run concurrently (peak=2). Runtime matrix recorded in ARCHITECTURE.md section 8.3: Chat provider path parallel within a turn, sequential across turns; Code agent loop SEQUENTIAL BY DESIGN (per-call approval gates); Workflows DAG order; Skills execute_chain sequential.",
   "acceptance": "Parallel execution of independent tools.",
   "tests": [
-   "Tests verify independent grouping and dependency rejection."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5056,16 +5064,18 @@
   "feature_id": "SG-0269",
   "feature_name": "Sequential execution when tools depend on previous results.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/agent_runtime/__init__.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "The planner supports explicit tool dependencies and sequential reads. Complete runtime coverage remains open.",
+  "decision": "Implemented 2026-12-05 (D-AB-2): execute_planned honours explicit `reads` dependencies - groups run in order, results returned in input order; an ordering test proves a dependent call starts only after its dependency ends. Workflow DAG ordering (dependent node sees previous output) and skills-chain forward ordering are pinned by tests; runtime matrix in ARCHITECTURE.md section 8.3.",
   "acceptance": "Sequential execution when tools depend on previous results.",
   "tests": [
-   "Tests check sequential reads and validate the dependency graph."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5124,16 +5134,18 @@
   "feature_id": "SG-0273",
   "feature_name": "Safe retries after recoverable failures.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/workflows.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Workflows and skills have retry controls. General Chat tool retries remain tool-specific.",
+  "decision": "Implemented 2026-12-05 (D-AB-3): bounded Chat tool retry inside ToolExecutor._execute_inner - max 2 retries (3 attempts), backoff retry_backoff_base * (attempt+1) (default 0.1 s). Retried only for read-only tools on transient failures (TimeoutError, ConnectionError, OSError raised by the handler). Never retried: validation errors, unknown/disabled tools, hook blocks, semantic-validation failures, handler error dicts, any mutating tool (a failed write may have partially applied). Workflow node retries and skill retries unchanged (already verified).",
   "acceptance": "Safe retries after recoverable failures.",
   "tests": [
-   "Workflow tests cover retry limits, failed nodes and replay."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5196,16 +5208,18 @@
   "feature_id": "SG-0277",
   "feature_name": "Cancellation of ongoing tool operations where supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Chat and agent workspaces can cancel their own ongoing jobs. Individual tool interruption depends on the executor.",
+  "decision": "Implemented 2026-12-05 (D-AB-4): ToolExecutor.cancel_all() now genuinely interrupts in-flight tools - execute_multiple tracks in-flight tasks in _active_tasks (removed on completion); a child CancelledError becomes an error ToolResult (error='cancelled'), while gather-level cancellation (stream Stop) still propagates. Cancellation matrix recorded in ARCHITECTURE.md section 8.3 (executor interrupts; code agent step-boundary only BY DESIGN; workflows between nodes; skills propagate; media/crawl flags; browser driver early-stop). Previously cancel_all iterated _active_tasks which nothing ever populated (dead code).",
   "acceptance": "Cancellation of ongoing tool operations where supported.",
   "tests": [
-   "Browser verifies Stop cancels an Agent initialization and leaves other jobs intact."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5213,16 +5227,19 @@
   "feature_id": "SG-0278",
   "feature_name": "Prevention of unnecessary tool calls.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/response_intelligence/tool_necessity_eval.py",
+   "mainfiles/backend/capability_orchestration.py",
+   "tests/test_tool_necessity_eval.py"
   ],
   "dependencies": [],
-  "decision": "Users can skip model tool use and provider output cannot override that switch. Automatic necessity judgement is heuristic.",
+  "decision": "Implemented 2026-12-05 (D-AB-1): unnecessary tool calls are now prevented and measured - 0 false positives on the 19-case no-tool slice of the 58-case eval set (baseline: 8 false positives - haiku, TCP/UDP, Hamlet, serendipity, joke, sleep tips, birthday message, compare plans - all offered all 12 tools while claiming none were needed). The fall-through now offers [] with tool_requirement='none'. Non-builtin tools are passed through, not suppressed (D-AB-1 second amendment): the heuristic cannot judge them, and suppressing them broke tests/test_e2e.py. The user skip switch and provider-output override protection are unchanged.",
   "acceptance": "Prevention of unnecessary tool calls.",
   "tests": [
-   "Disabled model tool events are ignored by the dispatcher."
+   "2026-12-05: 58-case labelled eval in tests/test_tool_necessity_eval.py (thresholds, set coverage, no-tool slice offers nothing, guidance builders agree, non-builtin pass-through + builtin-only invariant + builtin-names sync); baseline 52/58 need, 39/53 selection, 8 false positives -> fixed 58/58, 53/53, 0 false positives; full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5281,16 +5298,18 @@
   "feature_id": "SG-0282",
   "feature_name": "Tool-result validation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/tools/result_validation.py",
+   "tests/test_tool_result_validation.py"
   ],
   "dependencies": [],
-  "decision": "Tool results have typed envelopes. Tool-specific semantic result validation remains incomplete.",
+  "decision": "Implemented 2026-12-05 (D-AB-5): semantic validators now cover all 12 builtin tools in tools/result_validation.py - write_file (ok + path match + size == len(content)), edit_file (ok + path + replacements == 1), execute_code (returncode int, stdout/stderr strings; a non-zero returncode is legitimate), run_bash (ok bool + returncode int + stdout/stderr strings + command match), generate_image (image_url + media_id non-empty, mime_type image/*, markdown contains URL), code_map (explain/path shapes), bar/line charts (title match, rows of {label, finite value}, kind match for line); plus the 4 pre-existing validators. Relative returned paths resolve in workspace terms, not the process CWD (bug found by the serialization regression test). An invalid result becomes an error ToolResult, never a good result; handler error dicts are never validated.",
   "acceptance": "Tool-result validation.",
   "tests": [
-   "Evidence in test_response_events.py."
+   "2026-12-05: tests/test_tool_result_validation.py (9 tests: all-12-validators set, good+wrong fixture per tool, handler error dicts never validated); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
@@ -5315,16 +5334,19 @@
   "feature_id": "SG-0284",
   "feature_name": "Graceful fallback when a tool is unavailable.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/tools/fallbacks.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_agent_behaviour_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Unsupported model tool use and absent capabilities degrade to ordinary Chat. Individual unavailable integrations may still need tailored handling.",
+  "decision": "Implemented 2026-12-05 (D-AB-6): per-integration fallbacks in tools/fallbacks.py, wired into the executor - when a handler error dict or exception matches a tool's unavailable markers, a tailored message (what is unavailable + the alternative) is appended to the result content and the turn continues as ordinary chat. Covered: web_search (deps missing / network failure / non-200), generate_image (flag off / no account / engine failure), code_map (graph build failure). No-entry tools recorded, not forced: file tools, calculator/charts (errors already specific), execute_code (schema enum rejects non-Python before the handler runs - its 'Unsupported language' branch is unreachable through the executor, pinned by test), run_bash (local sandbox; a timeout is a failure, not an unavailable integration). Provider-level unsupported tool use -> ordinary chat and Ollama without tools -> allow_tools=False unchanged.",
   "acceptance": "Graceful fallback when a tool is unavailable.",
   "tests": [
-   "Fixture verifies safe continuation with tools disabled."
+   "2026-12-05: tests/test_agent_behaviour_cluster.py (24 tests); full isolated suite reconciled in quarters 2,590 passed / 108 skipped / 2 failed (Q1 823/1, Q2 510/0, Q3 745/106, Q4 512/1; the 2 Q1 failures are the known pre-existing provider-key deletion split-run failures, green standalone 54/54; baseline 2,552 passed / 108 skipped + 40 new tests; manual reproduction script tests/manual/test_chat_manual.py excluded - it errors at collection identically standalone)"
   ],
   "commits": []
  },
