@@ -9671,6 +9671,112 @@ def verify_settings_portability(page, url):
     print('PASS: JSON settings exports round-trip through reviewed imports, stale edits and account switching at 320 pixels')
 
 
+def verify_export_download_surfaces(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="exportTest"></main>')
+    snapshot = {'version': 1, 'project': {'name': 'Exportable'}, 'conversations': []}
+    chat_json = {'format': 'sangam.chat', 'version': 1,
+                 'conversation': {'id': 'chat-1', 'title': 'Export chat'},
+                 'messages': [{'role': 'user', 'content': 'hello export'}]}
+
+    def export_route(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path.startswith('/artifacts?'):
+            route.fulfill(json={'artifacts': [{'id': 'art-1', 'title': 'Saved note', 'type': 'doc'}],
+                                'pagination': {'total': 1}})
+        elif path == '/artifacts/art-1/signed-url':
+            route.fulfill(json={'url': '/api/artifacts/download?token=fixture-token',
+                                'expires_in': 900})
+        elif path == '/chats/chat-1/export?format=json':
+            route.fulfill(content_type='application/json', body=json.dumps(chat_json))
+        elif path == '/chats/chat-1/export':
+            route.fulfill(content_type='text/markdown', body='# Export chat\n\nhello export\n')
+        elif path == '/files/file-1/download':
+            route.fulfill(content_type='text/plain', body='original file bytes')
+        elif path == '/projects?archived=false':
+            route.fulfill(json={'projects': [{'id': 'one', 'name': 'Exportable'}]})
+        elif path == '/projects/one':
+            route.fulfill(json={'id': 'one', 'name': 'Exportable', 'chats': [], 'files': [],
+                                'documents': [], 'notes': [], 'webpages': []})
+        elif path == '/projects/one/plan':
+            route.fulfill(json={'items': [], 'done': 0})
+        elif path == '/projects/one/export':
+            route.fulfill(content_type='application/json', body=json.dumps(snapshot))
+        elif path == '/chats':
+            route.fulfill(json=[])
+        elif path == '/projects/one/note-options':
+            route.fulfill(json={'notes': []})
+        elif path == '/projects/one/webpage-options':
+            route.fulfill(json={'webpages': []})
+        elif path == '/files':
+            route.fulfill(json={'files': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown export fixture path'})
+
+    page.route('**/api/**', export_route)
+    try:
+        with page.expect_download() as exported_json:
+            page.evaluate("""async () => {
+                const {downloadConversationExport} = await import('/js/shared/downloads.js');
+                await downloadConversationExport('chat-1', 'json');
+            }""")
+        assert exported_json.value.suggested_filename == 'sangam-chat-chat-1.json'
+        assert json.loads(exported_json.value.path().read_bytes())['conversation']['title'] == 'Export chat'
+        with page.expect_download() as exported_md:
+            page.evaluate("""async () => {
+                const {downloadConversationExport} = await import('/js/shared/downloads.js');
+                await downloadConversationExport('chat-1', 'md');
+            }""")
+        assert exported_md.value.suggested_filename == 'sangam-chat-chat-1.md'
+        assert 'Export chat' in exported_md.value.path().read_text(encoding='utf-8')
+        page.evaluate("""async () => {
+            const {originalFileDownload} = await import('/js/shared/downloads.js');
+            document.getElementById('exportTest').append(
+                originalFileDownload({file_id: 'file-1', filename: 'notes.txt'}));
+        }""")
+        with page.expect_download() as original:
+            page.get_by_role('button', name='Download original notes.txt').click()
+        assert original.value.suggested_filename == 'notes.txt'
+        assert original.value.path().read_bytes() == b'original file bytes'
+        page.evaluate("""async () => {
+            const {resolveFeature, getFeatureRenderer} = await import('/js/features/tabs/features.js');
+            const feature = resolveFeature('work.artifacts');
+            const render = await getFeatureRenderer(feature.id);
+            const host = document.createElement('div');
+            host.id = 'artifactsHost';
+            document.getElementById('exportTest').append(host);
+            await render(host);
+        }""")
+        expect(page.get_by_role('heading', name='Artifacts')).to_be_visible()
+        page.evaluate("() => { window.openedUrls = []; window.open = (u) => { window.openedUrls.push(u); return null; }; }")
+        page.get_by_role('button', name='Download artifact Saved note').click()
+        page.wait_for_function('window.openedUrls.length === 1')
+        assert page.evaluate('window.openedUrls[0]').endswith('/api/artifacts/download?token=fixture-token')
+        page.evaluate("""async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            const host = document.createElement('div');
+            host.id = 'projectsHost';
+            document.getElementById('exportTest').append(host);
+            await renderProjectsWorkspace(host);
+        }""")
+        root = page.locator('#projectsHost')
+        picker = root.get_by_role('combobox', name='Project', exact=True)
+        expect(picker.get_by_role('option', name='Exportable')).to_have_count(1)
+        picker.select_option('one')
+        export_btn = root.get_by_role('button', name='Export project snapshot')
+        expect(export_btn).to_be_visible()
+        confirmations = []
+        page.once('dialog', lambda dialog: (confirmations.append(dialog.message), dialog.accept()))
+        with page.expect_download() as snapshot_dl:
+            export_btn.click()
+        assert 'Review the downloaded file before sharing it' in confirmations[-1]
+        assert snapshot_dl.value.suggested_filename == 'sangam-project-one.json'
+        assert json.loads(snapshot_dl.value.path().read_bytes())['project']['name'] == 'Exportable'
+        print('PASS: chat/project exports, original-file download and the artifact signed-download wiring all produce downloads')
+    finally:
+        page.unroute('**/api/**', export_route)
+
+
 def verify_http_auth_response_scope(page, url):
     page.goto(url)
     result = page.evaluate('''async () => {
@@ -11948,6 +12054,7 @@ def main():
             verify_settings_account_cache(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_http_auth_response_scope(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_settings_portability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_export_download_surfaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workspace_preset_account(page)
             assert not errors, errors
             browser.close()

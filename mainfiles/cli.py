@@ -11,6 +11,7 @@ Usage:
   python -m cli runs list
   python -m cli backup <output.zip>
   python -m cli restore <backup.zip> --data-dir <dir> [--confirm]
+  python -m cli migrate-project <snapshot.json> <out.json>
 
 Auth: SANGAM_TOKEN env (Bearer). Server: SANGAM_URL env
 (default http://127.0.0.1:8001). Backup/restore are offline file
@@ -139,6 +140,32 @@ def cmd_backup(args) -> int:
     return 0
 
 
+def cmd_migrate_project(args) -> int:
+    """Migrate a project snapshot file to the current version (SG-0169).
+
+    Reads a v1/v2 snapshot, writes the v2 shape. Refuses an unknown or
+    missing version rather than guessing. The migration is a shape
+    upgrade; deep validation still happens at POST /projects/import.
+    """
+    from backend.schema_migration import migrate_project_snapshot
+
+    try:
+        data = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"Error: cannot read a project snapshot from {args.input}: {exc}",
+              file=sys.stderr)
+        return 2
+    try:
+        migrated, report = migrate_project_snapshot(data)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    Path(args.output).write_text(json.dumps(migrated, indent=1), encoding="utf-8")
+    print(f"Migrated project snapshot v{report['from_version']} -> "
+          f"v{report['to_version']}: {args.output}")
+    return 0
+
+
 def cmd_restore(args) -> int:
     if not args.confirm:
         print("Refusing: pass --confirm to restore (stop the server first).")
@@ -193,6 +220,11 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("--data-dir", required=True)
     rs.add_argument("--confirm", action="store_true")
     rs.set_defaults(func=cmd_restore)
+
+    mg = sub.add_parser("migrate-project")
+    mg.add_argument("input")
+    mg.add_argument("output")
+    mg.set_defaults(func=cmd_migrate_project)
     return p
 
 
