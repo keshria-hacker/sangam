@@ -4433,59 +4433,59 @@
   },
   {
    "feature_id": "SG-0634",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0635",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0636",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0637",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0638",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0639",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
-   "interaction_state": false,
-   "error_state": false
+   "interaction_state": true,
+   "error_state": true
   },
   {
    "feature_id": "SG-0640",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0641",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0642",
@@ -4496,10 +4496,10 @@
   },
   {
    "feature_id": "SG-0643",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0644",
@@ -4510,10 +4510,10 @@
   },
   {
    "feature_id": "SG-0645",
-   "observed_status": "Partially implemented",
+   "observed_status": "Implemented",
    "has_acceptance_test": true,
    "interaction_state": false,
-   "error_state": false
+   "error_state": true
   },
   {
    "feature_id": "SG-0646",
@@ -5134,11 +5134,11 @@
  ],
  "counts": {
   "total": 733,
-  "implemented": 538,
-  "implemented_with_acceptance_test": 521,
-  "implemented_with_interaction_state": 153,
-  "implemented_with_error_state": 92,
-  "implemented_with_both_states": 55,
+  "implemented": 548,
+  "implemented_with_acceptance_test": 531,
+  "implemented_with_interaction_state": 155,
+  "implemented_with_error_state": 102,
+  "implemented_with_both_states": 57,
   "implemented_with_neither_state": 348,
   "implemented_without_error_state": 446
  }

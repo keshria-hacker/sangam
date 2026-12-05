@@ -21,11 +21,11 @@ this file and `ACCEPTANCE_TEST_COVERAGE.json` are current.
 
 ## Counts (Implemented rows only)
 
-- Implemented rows: 538.
-- With an acceptance test: 521.
-- With an interaction state named: 153.
-- With an error state named: 92.
-- With both states named: 55.
+- Implemented rows: 548.
+- With an acceptance test: 531.
+- With an interaction state named: 155.
+- With an error state named: 102.
+- With both states named: 57.
 - With neither state named: 348 — listed below.
 - Without an error state named: 446.
 

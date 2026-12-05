@@ -11412,16 +11412,23 @@
   "feature_id": "SG-0634",
   "feature_name": "Track task progress with live status updates.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-1/D-WF-3: a run executes in the background (202) and persists node results + output after every node, so live status is readable from any surface via GET /workflows/{id}/runs/{run_id} and GET /api/workflow-runs; the Workflows tab polls a running run every 2 s and auto-refreshes the runs list.",
   "acceptance": "Track task progress with live status updates.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).",
+   "2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; pause/cancel requests; redirect input_patch + blocked resume human_input); existing verify_workflow_drafts still passes (test-results/dec05-wftasks-browser.log)."
   ],
   "commits": []
  },
@@ -11429,16 +11436,23 @@
   "feature_id": "SG-0635",
   "feature_name": "Pause, resume, cancel, or redirect running tasks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-4: pause/cancel take effect at the next node boundary via in-process flags and keep completed outputs; resume reuses the checkpoint's succeeded nodes; redirect is resume with an input_patch for the remaining nodes. Endpoints POST .../runs/{run_id}/pause, .../cancel, .../resume, .../redirect (202).",
   "acceptance": "Pause, resume, cancel, or redirect running tasks.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).",
+   "2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; pause/cancel requests; redirect input_patch + blocked resume human_input); existing verify_workflow_drafts still passes (test-results/dec05-wftasks-browser.log)."
   ],
   "commits": []
  },
@@ -11446,16 +11460,22 @@
   "feature_id": "SG-0636",
   "feature_name": "Maintain task state across application restarts.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-3/D-WF-5: node results + outputs persist incrementally in the DB after every node, so state survives a restart; on startup, runs left running are marked interrupted with the checkpoint preserved, and interrupted runs resume via the same resume endpoint.",
   "acceptance": "Maintain task state across application restarts.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
   ],
   "commits": []
  },
@@ -11463,16 +11483,22 @@
   "feature_id": "SG-0637",
   "feature_name": "Execute approved tasks in the background.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-2: POST /workflows/{id}/run, replay and resume return 202 and execute via Starlette BackgroundTasks (the media-job pattern); webhook runs stay synchronous because external callers need the result.",
   "acceptance": "Execute approved tasks in the background.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
   ],
   "commits": []
  },
@@ -11480,16 +11506,26 @@
   "feature_id": "SG-0638",
   "feature_name": "Request approval before sensitive or irreversible actions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/backend/permission_policy.py",
+   "mainfiles/backend/api_routes/permissions_routes.py",
+   "mainfiles/backend/code_agent.py",
+   "tests/test_permission_matrix.py",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Selected agent actions use explicit approval and policy choices. The full permission matrix remains open.",
+  "decision": "D-WF-9: PERMISSION_MATRIX tiers every registered built-in tool — ask for mutating/irreversible tools (write_file, edit_file, run_bash, execute_code, generate_image), allow for read-only/pure-compute tools, deny reserved to the blacklist — and RiskPolicy.evaluate enforces it; the matrix is pinned by a drift test against the tool registry.",
   "acceptance": "Request approval before sensitive or irreversible actions.",
   "tests": [
-   "Evidence in test_batch10_agent_skills.py."
+   "Evidence in test_batch10_agent_skills.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).",
+   "2026-12-05: tests/test_permission_matrix.py 5 passed (matrix drift vs registry, tier behaviour, stored-choice precedence, API round-trip + owner scoping + validation, agent-loop wiring); non-vacuous — fails at collection with the implementation stashed (test-results/isolated-pytest-20261205-040948.log)."
   ],
   "commits": []
  },
@@ -11497,16 +11533,26 @@
   "feature_id": "SG-0639",
   "feature_name": "Allow once, always allow, or deny permission options.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/agent_runtime_routes.py",
-   "tests/test_batch10_agent_skills.py"
+   "tests/test_batch10_agent_skills.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/backend/permission_policy.py",
+   "mainfiles/backend/api_routes/permissions_routes.py",
+   "mainfiles/backend/code_agent.py",
+   "tests/test_permission_matrix.py",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Selected agent actions use explicit approval and policy choices. The full permission matrix remains open.",
+  "decision": "D-WF-9: stored per-tool choices (ask / allow_always / deny_always) in tool_permissions with GET/PUT /api/permissions/tools; allow once is the per-call approval decision, not a stored choice. Precedence: blacklist deny > deny_always > allow_always > ask > whitelist > policy default; a stored allow never skips a blacklist denial.",
   "acceptance": "Allow once, always allow, or deny permission options.",
   "tests": [
-   "Evidence in test_batch10_agent_skills.py."
+   "Evidence in test_batch10_agent_skills.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).",
+   "2026-12-05: tests/test_permission_matrix.py 5 passed (matrix drift vs registry, tier behaviour, stored-choice precedence, API round-trip + owner scoping + validation, agent-loop wiring); non-vacuous — fails at collection with the implementation stashed (test-results/isolated-pytest-20261205-040948.log)."
   ],
   "commits": []
  },
@@ -11514,16 +11560,22 @@
   "feature_id": "SG-0640",
   "feature_name": "Maintain a complete action and decision audit trail.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-6: WorkflowRunEvent records every lifecycle transition and human decision (started, paused, resumed, cancelled, redirected, awaiting_input, interrupted, succeeded, failed) with actor + timestamp, readable via GET .../runs/{run_id}/events; per-node outcomes live in node_results_json.",
   "acceptance": "Maintain a complete action and decision audit trail.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
   ],
   "commits": []
  },
@@ -11531,16 +11583,23 @@
   "feature_id": "SG-0641",
   "feature_name": "Detect blocked tasks and request only the necessary user input.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-7: the human_input node already produced awaiting_input; it is now visible via ?status=awaiting_input on GET /api/workflow-runs and run detail blocked {node_id, prompt}, and resume accepts only the needed human_input values.",
   "acceptance": "Detect blocked tasks and request only the necessary user input.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).",
+   "2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; pause/cancel requests; redirect input_patch + blocked resume human_input); existing verify_workflow_drafts still passes (test-results/dec05-wftasks-browser.log)."
   ],
   "commits": []
  },
@@ -11565,16 +11624,22 @@
   "feature_id": "SG-0643",
   "feature_name": "Recover from failed steps without restarting the entire workflow.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-4: resume reuses the checkpoint's succeeded nodes (call-count proof: a 4 s slow node executes exactly once across pause/resume), so a failed, paused or interrupted run recovers without re-executing completed steps.",
   "acceptance": "Recover from failed steps without restarting the entire workflow.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
   ],
   "commits": []
  },
@@ -11599,16 +11664,23 @@
   "feature_id": "SG-0645",
   "feature_name": "Provide a final summary of completed, failed, and skipped steps.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/workflows_routes.py",
-   "tests/test_phase3_workflows.py"
+   "tests/test_phase3_workflows.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/frontend/js/features/workflows/workflows.js",
+   "tests/test_workflow_task_controls.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
+   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
   ],
   "dependencies": [],
-  "decision": "Workflow runs persist node status and expose controlled replay or resume. Cross-workspace task handling remains partial.",
+  "decision": "D-WF-8: run detail carries a derived summary (total/completed/failed/skipped/awaiting_input/pending + blocked), computed from node results + definition and never stored separately; the Workflows tab renders it per run.",
   "acceptance": "Provide a final summary of completed, failed, and skipped steps.",
   "tests": [
-   "Evidence in test_phase3_workflows.py."
+   "Evidence in test_phase3_workflows.py.",
+   "2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).",
+   "2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; pause/cancel requests; redirect input_patch + blocked resume human_input); existing verify_workflow_drafts still passes (test-results/dec05-wftasks-browser.log)."
   ],
   "commits": []
  },
