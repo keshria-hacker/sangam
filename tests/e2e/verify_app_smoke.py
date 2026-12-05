@@ -6,7 +6,11 @@ Add --zoom-only to run just startup and the keyboard and page zoom check.
 Add --visual-only to compare Chat shell screenshots, or
 --update-visual-baselines to explicitly capture new platform references.
 Add --code-document-only to run the fenced-code Documents interaction.
+Add --auto-search-only to run the automatic web-search check.
 Add --design-preview-only to check live Design previews and downloads.
+Add --perf-only to measure the generation indicator and TTFT with the mock provider.
+Add --continue-retry-only to run the continue/retry cluster (SG-0369/0378/0379/0388).
+Add --eval-only to run the multi-model-eval cluster (SG-0712/0713/0714).
 No .env, user database, uploads, runtime settings or credentials are copied.
 Artifacts are retained in ignored test-results/app-smoke for diagnosis.
 The isolated application snapshot and its database use native temporary storage.
@@ -160,6 +164,243 @@ def verify_code_document_action(page):
     print('PASS: fenced Chat code reopens the same document after reload and keeps the draft through save failure and retry', flush=True)
 
 
+def verify_code_completeness(page):
+    """SG-0246: a complete generated file round-trips through
+    save/reopen with no warning; a truncated file warns and still
+    saves verbatim."""
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: Complete-file generation needs the pinned parser and sanitizer.', flush=True)
+        return
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    complete = 'def sample(x):\n    return x + 1\n'
+    truncated = 'def sample(x):\n    return x +\n'
+    chat_id = page.evaluate('''async (args) => {
+        const {apiPost} = await import('/js/shared/http.js');
+        const {loadChatList} = await import('/js/features/sidebar/sidebar.js');
+        const chat = await (await apiPost('/chats', {title: 'Completeness fixture', model: 'mock::smoke-test'})).json();
+        await apiPost('/chats/' + chat.id + '/messages', {messages: [
+            {role: 'user', content: 'Show a complete sample function.'},
+            {role: 'assistant', content: args.complete},
+            {role: 'user', content: 'Show a truncated sample function.'},
+            {role: 'assistant', content: args.truncated},
+        ]});
+        await loadChatList();
+        return chat.id;
+    }''', {'complete': f'```python\n{complete}```',
+            'truncated': f'```python\n{truncated}```'})
+    page.locator(f'#chatHistory [data-chat-id="{chat_id}"]').click()
+    open_code = page.get_by_role('button', name='Open code in Documents')
+    expect(open_code).to_have_count(2)
+    # Complete file: saves, reopens byte-identical, no warning.
+    with page.expect_response(lambda response: response.url.endswith('/code-document')
+                              and response.request.method == 'POST') as saved:
+        open_code.first.press('Enter')
+    assert saved.value.status == 200
+    assert saved.value.json()['completeness'] == {'complete': True, 'issues': []}
+    editor = page.locator('[role="tabpanel"]:visible #ceContent')
+    expect(editor).to_have_value(complete)
+    expect(page.locator('.code-document-status').first).to_have_text('')
+    page.locator('#mainTab').click()
+    # Truncated file: warns, still saves verbatim.
+    expect(open_code.nth(1)).to_be_visible()
+    with page.expect_response(lambda response: response.url.endswith('/code-document')
+                              and response.request.method == 'POST') as saved_bad:
+        open_code.nth(1).press('Enter')
+    assert saved_bad.value.status == 200
+    completeness = saved_bad.value.json()['completeness']
+    assert completeness['complete'] is False
+    assert any('does not parse' in issue for issue in completeness['issues'])
+    expect(page.locator('.code-document-status').nth(1)).to_contain_text('looks incomplete')
+    expect(page.locator('.code-document-status').nth(1)).to_contain_text('saved as-is')
+    expect(editor).to_have_value(truncated)
+    page.locator('#mainTab').click()
+    print('PASS: complete generated file round-trips with no warning; truncated file warns and saves verbatim', flush=True)
+
+
+def verify_file_links(page):
+    """SG-0249: generated file mentions render as links to the actual
+    files; the linkifier links only known files, never code fences."""
+    # The pinned parser/sanitizer are the markdown libs the renderer
+    # needs — without them replies render as escaped plaintext and
+    # no link can appear (same SKIP pattern as the code-document check).
+    fixtures = [ROOT / 'test-results' / name for name in ('marked-15.0.7.min.js', 'purify-3.2.4.min.js')]
+    if not all(path.is_file() for path in fixtures):
+        print('SKIP: File links need the pinned parser and sanitizer.', flush=True)
+        return
+    for fixture in fixtures:
+        page.add_script_tag(path=str(fixture))
+    unit = page.evaluate('''async () => {
+        const {linkFilePaths, setKnownWorkspaceFiles} = await import('/js/shared/markdown.js');
+        setKnownWorkspaceFiles(['app/core.py', 'web/utils.js']);
+        return {
+          known: linkFilePaths('<p>See app/core.py for the helper.</p>'),
+          unknown: linkFilePaths('<p>See docs/nope.py for details.</p>'),
+          fence: linkFilePaths('<pre><code>app/core.py</code></pre>'),
+          inline: linkFilePaths('<p>Use <code>app/core.py</code> here.</p>'),
+          existing: linkFilePaths('<p><a href="https://example.com/x.py">app/core.py</a></p>'),
+          dotted: linkFilePaths('<p>See ./web/utils.js next.</p>'),
+          trailing: linkFilePaths('<p>Updated app/core.py.</p>'),
+          xss: linkFilePaths('<p>See app/core.py &lt;script&gt;alert(1)&lt;/script&gt; here.</p>'),
+        };
+    }''')
+    assert 'data-file-path="app/core.py"' in unit['known']
+    assert 'md-file-link' in unit['known']
+    assert 'md-file-link' not in unit['unknown']
+    assert 'md-file-link' not in unit['fence']
+    assert 'md-file-link' not in unit['inline']
+    assert 'md-file-link' not in unit['existing']
+    assert 'data-file-path="web/utils.js"' in unit['dotted']
+    assert 'data-file-path="app/core.py"' in unit['trailing']
+    assert unit['trailing'].endswith('.</p>')  # trailing period stays outside the link
+    assert 'data-file-path="app/core.py"' in unit['xss']
+    assert '<script' not in unit['xss']  # the payload stays escaped text, never a live element
+    print('PASS: file linkifier links known paths only, never code fences or existing links', flush=True)
+    # End-to-end: Knowledge loads the graph (populating the registry),
+    # then a scripted reply mentioning fixture paths renders links,
+    # and clicking one opens Knowledge on the file's symbol.
+    page.locator('[data-nav="knowledge"]').click()
+    knowledge = page.locator('#tabbody-tool-knowledge')
+    knowledge.locator('#knIncludeCode').check()
+    graph = knowledge.locator('#knGraph')
+    expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
+    expect(graph).to_contain_text('formatPrice')
+    page.locator('#mainTab').click()
+    chat_id = page.evaluate('''async (content) => {
+        const {apiPost} = await import('/js/shared/http.js');
+        const {loadChatList} = await import('/js/features/sidebar/sidebar.js');
+        const chat = await (await apiPost('/chats', {title: 'File links fixture', model: 'mock::smoke-test'})).json();
+        await apiPost('/chats/' + chat.id + '/messages', {messages: [
+            {role: 'user', content: 'Where is the helper?'},
+            {role: 'assistant', content},
+        ]});
+        await loadChatList();
+        return chat.id;
+    }''', 'The helper lives in app/core.py and prices in web/utils.js.')
+    page.locator(f'#chatHistory [data-chat-id="{chat_id}"]').click()
+    core_link = page.locator('a.md-file-link', has_text='app/core.py')
+    expect(core_link).to_be_visible()
+    expect(page.locator('a.md-file-link', has_text='web/utils.js')).to_be_visible()
+    core_link.click()
+    expect(knowledge.locator('#knDetail h4')).to_have_text('helper', timeout=10000)
+    print('PASS: generated file mentions link to the actual file in Knowledge', flush=True)
+
+
+def verify_perf_generation_indicator(page):
+    """D-PERF-1 (SG-0546): the generating indicator paints before I/O.
+    The send path sets the generating state synchronously and yields one
+    macrotask so the stop button paints before stream I/O begins — the
+    indicator must be visible within 250 ms of the click, while the mock
+    provider is still streaming (the check waits for the generation to
+    finish after). Measured 114 ms on the first send: the dynamic
+    routes.js import + the /api/routing/evaluate round-trip run before
+    the indicator by design — the indicator is only set once generation
+    is committed, so a routing abort never flashes a false "Generating"
+    state. Steady-state sends skip the import. Readiness first: Send stays disabled until the chat
+    history load is ready (updateSendAvailability), and the model button
+    must show the mock model — a send with no model selected returns
+    early with a toast instead of generating. The click itself goes
+    through Playwright (like the escalation check); an in-page observer
+    records the click timestamp and the indicator timestamp, so the
+    measurement is not inflated by the round-trip between test and page."""
+    expect(page.locator('#sendBtn')).to_be_enabled(timeout=30000)
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+    # The Send click listener attaches in initChatEvents, which also fills
+    # the token counter — an empty counter means init has not run yet and
+    # the click would do nothing. (Static HTML leaves Send enabled.)
+    expect(page.locator('#tokenCounter')).not_to_be_empty(timeout=30000)
+    page.locator('#messageInput').fill('Perf probe: what is two plus two?')
+    page.evaluate('''() => {
+      window.__perfIndicatorMs = null;
+      window.__perfClickT0 = null;
+      document.querySelector('#sendBtn').addEventListener('click',
+        () => { window.__perfClickT0 = performance.now(); }, {once: true});
+      const loop = () => {
+        if (window.__perfClickT0 === null) { requestAnimationFrame(loop); return; }
+        const stop = document.querySelector('#stopBtn');
+        if ((stop && stop.offsetParent !== null) || document.title.startsWith('Generating')) {
+          window.__perfIndicatorMs = performance.now() - window.__perfClickT0;
+          return;
+        }
+        if (performance.now() - window.__perfClickT0 < 5000) requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    }''')
+    page.locator('#sendBtn').click()
+    # Poll from Python: wait_for_function(string) is blocked by the app CSP.
+    deadline = time.time() + 6
+    while page.evaluate("window.__perfIndicatorMs") is None and time.time() < deadline:
+        page.wait_for_timeout(25)
+    if page.evaluate("window.__perfIndicatorMs") is None:
+        state = page.evaluate('''() => ({
+          title: document.title,
+          sendDisabled: document.querySelector('#sendBtn')?.disabled,
+          stopDisplay: document.querySelector('#stopBtn')?.style.display,
+          modelButton: document.querySelector('#modelSelectorBtn')?.textContent?.trim(),
+          toast: document.querySelector('.toast, [role="status"]')?.textContent?.trim() || null,
+        })''')
+        raise AssertionError(f"generation indicator never appeared: {state}")
+    result = page.evaluate("({ms: window.__perfIndicatorMs, title: document.title})")
+    assert result['ms'] is not None, result
+    assert result['ms'] <= 250, result
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    print(f"PASS: generation indicator visible {round(result['ms'], 1)}ms after Send (title: {result['title']!r})", flush=True)
+
+
+def verify_perf_ttft_mock(page):
+    """D-PERF-1 (SG-0210): time-to-first-token in the real app with the
+    mock provider — click Send to first assistant text on screen, 5 fresh
+    chats. Budgets (local app, deterministic provider): median <= 1000 ms,
+    p95 <= 2000 ms. Live-provider TTFT stays BLOCKED (see the row's
+    decision text); this is the local-provider portion only."""
+    samples = []
+    for i in range(5):
+        page.locator('#newChatBtn').click()
+        expect(page.locator('#sendBtn')).to_be_enabled(timeout=30000)
+        expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+        expect(page.locator('#tokenCounter')).not_to_be_empty(timeout=30000)
+        page.locator('#messageInput').fill(f'Perf TTFT probe {i}: explain context windows briefly.')
+        page.evaluate('''() => {
+          window.__perfFirstTokenMs = null;
+          window.__perfClickT0 = null;
+          document.querySelector('#sendBtn').addEventListener('click',
+            () => { window.__perfClickT0 = performance.now(); }, {once: true});
+          const loop = () => {
+            if (window.__perfClickT0 === null) { requestAnimationFrame(loop); return; }
+            const el = document.querySelector('#messages .msg.assistant .assistant-response');
+            if (el && el.textContent.trim().length > 0) {
+              window.__perfFirstTokenMs = performance.now() - window.__perfClickT0;
+              return;
+            }
+            if (performance.now() - window.__perfClickT0 < 30000) requestAnimationFrame(loop);
+          };
+          requestAnimationFrame(loop);
+        }''')
+        page.locator('#sendBtn').click()
+        deadline = time.time() + 31
+        while page.evaluate("window.__perfFirstTokenMs") is None and time.time() < deadline:
+            page.wait_for_timeout(25)
+        if page.evaluate("window.__perfFirstTokenMs") is None:
+            state = page.evaluate('''() => ({
+              title: document.title,
+              sendDisabled: document.querySelector('#sendBtn')?.disabled,
+              modelButton: document.querySelector('#modelSelectorBtn')?.textContent?.trim(),
+              toast: document.querySelector('.toast, [role="status"]')?.textContent?.trim() || null,
+            })''')
+            raise AssertionError(f"no first token on probe {i}: {state}")
+        ms = page.evaluate("window.__perfFirstTokenMs")
+        assert ms is not None, f'no first token on probe {i}'
+        samples.append(round(ms, 1))
+        expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    ordered = sorted(samples)
+    median = ordered[len(ordered) // 2]
+    p95 = ordered[max(0, int(0.95 * len(ordered)) - 1)]
+    assert median <= 1000, samples
+    assert p95 <= 2000, samples
+    print(f'PASS: TTFT with mock provider over 5 sends: {samples} median={median}ms p95={p95}ms', flush=True)
+
+
 def verify_chat_escalation_suggestions(page):
     """SG-0469/SG-0481/SG-0470/SG-0485: the server's capability decision
     surfaces in Chat as a one-tap chip — code requests offer "Open in
@@ -200,6 +441,365 @@ def verify_chat_escalation_suggestions(page):
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
     expect(reply.locator('.chat-suggestion')).to_have_count(0)
     print('PASS: plain Q&A offers no escalation chip', flush=True)
+
+
+def verify_chat_auto_web_search(page):
+    """SG-0286/SG-0287: ordinary Chat searches the web automatically
+    when the request needs current information — with the Web search
+    toggle OFF — and says so on the reply; a plain question does not
+    search and carries no note. The server-side proof is the fixture
+    search result in the provider prompt (controlled_stream asserts
+    it); the UI proof is the .chat-auto-search note."""
+    composer = page.locator('#messageInput')
+    reply = page.locator('#messages .msg.assistant')
+    # The model catalog loads asynchronously after login; a send
+    # before it resolves is silently dropped ("Model required"), so
+    # wait for the mock model to be selected first (same wait the
+    # perf checks use).
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+    tools = page.locator('#toolsBtn')
+    tools.click()
+    tool_panel = page.get_by_role('group', name='Tools for this message')
+    web_search = tool_panel.get_by_role('checkbox', name='Web search', exact=True)
+    expect(web_search).not_to_be_checked()
+    page.keyboard.press('Escape')
+    expect(tool_panel).to_be_hidden()
+    composer.fill('What happened in the news today in smoke')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(reply.locator('.chat-auto-search')).to_contain_text('Searched the web automatically')
+    print('PASS: news question searches the web automatically with the toggle off and says so', flush=True)
+    page.locator('#newChatBtn').click()
+    # Starting a new chat reloads history; a send during the reload
+    # is silently dropped, so wait until the send button is enabled
+    # again before sending the second turn.
+    expect(page.locator('#sendBtn')).to_be_enabled(timeout=10000)
+    composer.fill('Explain photosynthesis in smoke')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    # The reply must exist first — otherwise "no note" passes vacuously.
+    expect(reply).to_contain_text('Explain photosynthesis in smoke', timeout=10000)
+    expect(reply.locator('.chat-auto-search')).to_have_count(0)
+    print('PASS: plain question does not auto-search and carries no auto-search note', flush=True)
+
+
+def verify_continue_retry_cluster(page, backend_url, db_path=None):
+    """SG-0369/0378/0379/0388: continue and retry across reloads and surfaces.
+
+    - SG-0369: an interrupted Chat reply (first turn and later turn)
+      survives a reload with the opt-in draft-recovery preference and
+      continues from the partial reply.
+    - SG-0378: a failed read-only tool call saved in a reply offers a
+      Retry button that re-runs just the tool and shows the result.
+    - SG-0379: a failed media job offers Retry, which starts a new job
+      with the same kind while the original stays failed.
+    - SG-0388: a failed Compare leg offers Retry, which re-runs only
+      that model and restores the vote affordances.
+    """
+    composer = page.locator('#messageInput')
+    # The model catalog loads asynchronously after login; a send
+    # before it resolves is silently dropped ("Model required"), so
+    # wait for the mock model to be selected first (same wait the
+    # auto-search check uses).
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+
+    # --- SG-0369: interrupted first turn survives a reload ----------
+    page.locator('#tabAdd').click()
+    recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
+    expect(recovery).to_have_attribute('aria-checked', 'false')
+    recovery.click()
+    expect(recovery).to_have_attribute('aria-checked', 'true')
+    composer.fill('Interrupt this smoke reply')
+    page.locator('#sendBtn').click()
+    expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+    # SG-0429: Stop aborts the in-flight stream request itself (the
+    # server-side fixture stalls this stream for 30s after the first
+    # chunk), not merely hides the button.
+    with page.expect_event('requestfailed') as aborted:
+        page.locator('#stopBtn').click()
+    assert aborted.value.url.endswith('/api/chat/stream'), aborted.value.url
+    expect(page.get_by_role('button', name='Continue reply')).to_be_visible()
+    page.wait_for_function(
+        "() => Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:') "
+        "&& sessionStorage.getItem(key).includes('Interrupt this smoke reply'))")
+    page.reload()
+    expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+    expect(page.locator('#messages .msg.user')).to_contain_text('Interrupt this smoke reply')
+    expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
+    continue_reply = page.get_by_role('button', name='Continue reply')
+    expect(continue_reply).to_be_visible()
+    with page.expect_request('**/api/chat/stream') as continuation:
+        continue_reply.click()
+    request = continuation.value.post_data_json
+    assert request['chat_id'] is None and request['resume_prefix'].startswith('Smoke test reply')
+    assert request['messages'] == [{'role': 'user', 'content': 'Interrupt this smoke reply'}]
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(continue_reply).to_have_count(0)
+    print('PASS: an interrupted first-turn reply survives reload and continues from the partial reply', flush=True)
+
+    # --- SG-0369: interrupted later turn survives a reload ----------
+    saved_chat_id = page.evaluate("async () => (await import('/js/core/state.js')).getActiveChatId()")
+    assert saved_chat_id, 'the continued first turn should have saved its conversation'
+    composer.fill('Interrupt this smoke reply')
+    page.locator('#sendBtn').click()
+    # Wait for the second turn's own reply node first: the completed
+    # first turn already contains 'Smoke test reply', so waiting for
+    # that text alone resolves instantly against the stale node and
+    # Stop can land before this turn's first chunk (no partial, no
+    # Continue button). The typing node is an .assistant-response, so
+    # the count reaches 2 when this turn starts rendering.
+    expect(page.locator('#messages .assistant-response')).to_have_count(2)
+    expect(page.locator('#messages .assistant-response').last).to_contain_text('Smoke test reply')
+    with page.expect_event('requestfailed') as aborted_later:
+        page.locator('#stopBtn').click()
+    assert aborted_later.value.url.endswith('/api/chat/stream'), aborted_later.value.url
+    expect(page.get_by_role('button', name='Continue reply')).to_be_visible()
+    page.reload()
+    expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+    page.locator(f'#chatHistory [data-chat-id="{saved_chat_id}"]').click()
+    expect(page.locator('#messages .msg.user').last).to_contain_text('Interrupt this smoke reply')
+    later_continue = page.get_by_role('button', name='Continue reply')
+    expect(later_continue).to_be_visible()
+    with page.expect_request('**/api/chat/stream') as later_request:
+        later_continue.click()
+    later_body = later_request.value.post_data_json
+    assert later_body['chat_id'] == saved_chat_id
+    assert later_body['resume_prefix'].startswith('Smoke test reply')
+    expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    expect(later_continue).to_have_count(0)
+    print('PASS: an interrupted later-turn reply survives reload and continues in its saved conversation', flush=True)
+
+    # --- SG-0378: retry a failed saved tool call ---------------------
+    if db_path is None:
+        print('SKIP: Chat tool-retry browser check needs the isolated database path.', flush=True)
+    else:
+        # Seeded directly in the database (the design-ownership pattern):
+        # a saved assistant reply with one failed read-only tool call.
+        # IDs must be 12 lowercase hex chars — the message renderer only
+        # passes a retry source for valid ids.
+        import sqlite3
+
+        tool_chat_id = 'c0ffee123456'
+        tool_message_id = 'deadbeef0001'
+        tool_call = {
+            'id': 'call-1', 'name': 'calculate_arithmetic',
+            'arguments': json.dumps({'expression': '1+1'}),
+            'result': '', 'status': 'completed',
+            'error': 'Fixture tool failure', 'retryable': True,
+        }
+        with sqlite3.connect(str(db_path), timeout=30) as connection:
+            user_id = connection.execute(
+                "SELECT id FROM users WHERE username = 'smokeuser'").fetchone()[0]
+            connection.execute(
+                'INSERT INTO chats (id, title, model, owner_id, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                (tool_chat_id, 'Continue-retry tool fixture', 'mock::smoke-test', user_id,
+                 '2026-12-05T00:00:00+00:00', '2026-12-05T00:00:00+00:00'))
+            connection.execute(
+                'INSERT INTO messages (id, chat_id, role, content, tool_calls_json, created_at) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                (tool_message_id, tool_chat_id, 'assistant',
+                 'The calculation failed in the fixture.', json.dumps([tool_call]),
+                 '2026-12-05T00:00:00+00:00'))
+            connection.commit()
+        page.reload()
+        expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+        page.locator(f'#chatHistory [data-chat-id="{tool_chat_id}"]').click()
+        tool_call_block = page.locator('.tool-call', has_text='calculate_arithmetic')
+        expect(tool_call_block.locator('.tool-call-status')).to_have_text('Failed')
+        retry_tool = tool_call_block.get_by_role('button', name='Retry calculate_arithmetic call')
+        expect(retry_tool).to_be_visible()
+        retry_tool.click()
+        expect(tool_call_block.locator('.tool-call-status')).to_have_text('Completed')
+        expect(tool_call_block.locator('.tool-call-result')).to_contain_text('exact_result')
+        expect(retry_tool).to_have_count(0)
+        print('PASS: a failed read-only tool call retries in place and shows its result', flush=True)
+
+    # --- SG-0379: retry a failed media job ---------------------------
+    page.evaluate('''async () => {
+        const {openToolTab} = await import('/js/features/tabs/tabs.js');
+        openToolTab('create.media');
+    }''')
+    media = page.locator('[id="tabbody-feat-create.media"]')
+    expect(media.get_by_role('heading', name='Media jobs')).to_be_visible()
+    media.get_by_role('combobox', name='Media job kind').select_option('image')
+    media.get_by_role('textbox', name='Media job input').fill('Smoke retry image')
+    media.get_by_role('button', name='Create job').click()
+    jobs = media.locator('#mjList')
+    # The smoke backend has no image engine (IMAGE_GEN_ENGINE=none),
+    # so the job fails deterministically; assert the failure, not just
+    # the row, so a future engine that succeeds fails loudly here.
+    expect(jobs.locator('.kn-mem', has_text='image')).to_contain_text('failed', timeout=30000)
+    failed_row = jobs.locator('.kn-mem', has_text='failed').first
+    original_id = failed_row.get_attribute('data-job-id')
+    assert original_id, 'the failed media job should carry its id'
+    retry_media = failed_row.get_by_role('button', name=re.compile('^Retry image job'))
+    retry_media.click()
+    expect(jobs.locator('.kn-mem', has_text='image')).to_have_count(2, timeout=30000)
+    # data-job-id is also on the row's Retry/Refresh buttons, so scope
+    # the original-row assertion to the row itself.
+    expect(jobs.locator(f'.kn-mem[data-job-id="{original_id}"]')).to_contain_text('failed')
+    print('PASS: a failed media job retries as a new job while the original stays failed', flush=True)
+
+    # --- SG-0388: retry one failed Compare leg -----------------------
+    # The Media tab is active, so the Chat composer is hidden — go
+    # back to Chat before issuing the /compare slash command.
+    page.locator('#mainTab').click()
+    expect(page.locator('#messageInput')).to_be_visible()
+    compare_models_route = '**/api/models'
+    page.route(compare_models_route, lambda route: route.fulfill(json=[
+        {'id': 'mock::first', 'name': 'Comparison first model', 'provider_label': 'Mock'},
+        {'id': 'mock::second', 'name': 'Comparison second model', 'provider_label': 'Mock'},
+    ]))
+    page.locator('#messageInput').fill('/compare')
+    page.locator('#messageInput').press('Enter')
+    compare = page.locator('.compare-tab')
+    expect(compare.get_by_role('combobox', name='Comparison model 2')).to_be_visible()
+    compare.get_by_role('textbox', name='Compare prompt').fill('Retry one failed leg in smoke')
+    compare_stream_route = '**/api/compare/stream'
+    canned = ''.join(f'data: {json.dumps(frame)}\n\n' for frame in [
+        {'type': 'compare_start', 'models': ['mock::first', 'mock::second']},
+        {'type': 'model_start', 'model': 'mock::first'},
+        {'type': 'model_chunk', 'model': 'mock::first', 'text': 'Fixture reply from mock::first'},
+        {'type': 'model_done', 'model': 'mock::first', 'elapsed_s': 0.1},
+        {'type': 'model_start', 'model': 'mock::second'},
+        {'type': 'model_error', 'model': 'mock::second', 'error': 'Fixture second-model failure'},
+        {'type': 'compare_done'},
+    ])
+    page.route(compare_stream_route,
+               lambda route: route.fulfill(content_type='text/event-stream', body=canned))
+    compare.get_by_role('button', name='Compare', exact=True).click()
+    first_card = compare.locator('[data-model="mock::first"]')
+    second_card = compare.locator('[data-model="mock::second"]')
+    expect(first_card).to_contain_text('Fixture reply from mock::first')
+    expect(second_card.locator('[data-status]')).to_have_text('Failed')
+    expect(second_card).to_contain_text('Fixture second-model failure')
+    expect(compare.locator('#cmpStatus')).to_have_text('1 of 2 models returned a reply.')
+    expect(compare.get_by_role('button', name='Pick winner')).to_have_count(0)
+    page.unroute(compare_stream_route)
+    retry_second = second_card.get_by_role('button', name='Retry Comparison second model')
+    with page.expect_request(compare_stream_route) as retry_request:
+        retry_second.click()
+    assert retry_request.value.post_data_json['models'] == ['mock::second']
+    expect(second_card.locator('[data-status]')).to_have_text(re.compile(r'^Done'))
+    expect(second_card).to_contain_text('Fixture reply from mock::second')
+    expect(compare.locator('#cmpStatus')).to_have_text('2 of 2 models returned a reply.')
+    expect(compare.get_by_role('button', name='Pick winner')).to_have_count(2)
+    page.unroute(compare_models_route)
+    print('PASS: a failed Compare leg retries on its own and restores the vote', flush=True)
+
+
+def verify_eval_cluster(page, backend_url, db_path=None):
+    """SG-0712/0713/0714: blind compare, ensemble synthesis, second-model review.
+
+    - SG-0712: with Blind comparison on, the cards show Model A/B (never
+      the model names) until a vote, which reveals the mapping — and the
+      vote posts the real model ids from the client-side map.
+    - SG-0713: Synthesise one answer posts the streamed replies and
+      renders the synthesis with per-model attribution (letters while
+      blind, names after the reveal).
+    - SG-0714: Review by another model posts the reply to a second model
+      and renders its verdict + critique under the card.
+    """
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
+    compare_models_route = '**/api/models'
+    page.route(compare_models_route, lambda route: route.fulfill(json=[
+        {'id': 'mock::first', 'name': 'Comparison first model', 'provider_label': 'Mock'},
+        {'id': 'mock::second', 'name': 'Comparison second model', 'provider_label': 'Mock'},
+    ]))
+    page.locator('#messageInput').fill('/compare')
+    page.locator('#messageInput').press('Enter')
+    compare = page.locator('.compare-tab')
+    expect(compare.get_by_role('combobox', name='Comparison model 2')).to_be_visible()
+
+    # --- SG-0712: blind run hides identities ---------------------------
+    compare.locator('#cmpBlind').check()
+    compare.get_by_role('textbox', name='Compare prompt').fill('Blind eval fixture prompt')
+    compare_stream_route = '**/api/compare/stream'
+    canned = ''.join(f'data: {json.dumps(frame)}\n\n' for frame in [
+        {'type': 'compare_start', 'models': ['mock::first', 'mock::second']},
+        {'type': 'model_start', 'model': 'mock::first'},
+        {'type': 'model_chunk', 'model': 'mock::first', 'text': 'Fixture reply from mock::first'},
+        {'type': 'model_done', 'model': 'mock::first', 'elapsed_s': 0.1},
+        {'type': 'model_start', 'model': 'mock::second'},
+        {'type': 'model_chunk', 'model': 'mock::second', 'text': 'Fixture reply from mock::second'},
+        {'type': 'model_done', 'model': 'mock::second', 'elapsed_s': 0.2},
+        {'type': 'compare_done'},
+    ])
+    page.route(compare_stream_route,
+               lambda route: route.fulfill(content_type='text/event-stream', body=canned))
+    compare.get_by_role('button', name='Compare', exact=True).click()
+    grid = compare.locator('.cmp-grid')
+    expect(grid.locator('.cmp-card-head strong').first).to_have_text(re.compile(r'^Model [AB]$'))
+    expect(grid.locator('.cmp-card-head strong').nth(1)).to_have_text(re.compile(r'^Model [AB]$'))
+    expect(grid).not_to_contain_text('Comparison first model')
+    expect(grid).not_to_contain_text('Comparison second model')
+    expect(grid).to_contain_text('Fixture reply from mock::first')
+    expect(grid).to_contain_text('Fixture reply from mock::second')
+    expect(compare.locator('[data-cmp-recipients]')).to_be_hidden()
+    expect(compare.locator('#cmpStatus')).to_have_text('2 of 2 models returned a reply.')
+    expect(compare.get_by_role('button', name='Pick winner')).to_have_count(2)
+    print('PASS: a blind comparison hides model identities until the vote', flush=True)
+
+    # --- SG-0713: ensemble synthesis ------------------------------------
+    synth_route = '**/api/compare/synthesize'
+    page.route(synth_route, lambda route: route.fulfill(json={
+        'synthesis': 'Combined fixture answer.',
+        'synthesis_model': 'mock::first',
+        'sources': [{'model': 'mock::first', 'chars': 20}, {'model': 'mock::second', 'chars': 21}],
+        'error': None,
+    }))
+    expect(compare.locator('#cmpSynthModel option')).to_have_count(2)
+    expect(compare.locator('#cmpSynthModel option').first).to_have_text(re.compile(r'^Model [AB]$'))
+    with page.expect_request(synth_route) as synth_request:
+        compare.get_by_role('button', name='Synthesise one answer').click()
+    synth_body = synth_request.value.post_data_json
+    assert synth_body['synthesis_model'] in ('mock::first', 'mock::second')
+    assert [r['model'] for r in synth_body['replies']] == ['mock::first', 'mock::second']
+    assert 'Fixture reply from mock::first' in synth_body['replies'][0]['output']
+    synth_out = compare.locator('#cmpSynthOut')
+    expect(synth_out).to_contain_text('Combined fixture answer.')
+    expect(synth_out).to_contain_text('Based on:')
+    expect(synth_out).not_to_contain_text('Comparison first model')
+    print('PASS: ensemble synthesis combines the streamed replies with attribution', flush=True)
+
+    # --- SG-0714: independent review --------------------------------------
+    review_route = '**/api/compare/review'
+    page.route(review_route, lambda route: route.fulfill(json={
+        'verdict': 'issues',
+        'critique': 'Verdict: issues\nFixture critique: the second step is missing.',
+        'reviewer_model': 'mock::second',
+    }))
+    with page.expect_request(review_route) as review_request:
+        compare.get_by_role('button', name=re.compile(r'Ask another model to review Model [AB]')).first.click()
+    review_body = review_request.value.post_data_json
+    assert review_body['reviewer_model'] in ('mock::first', 'mock::second')
+    assert 'Fixture reply from mock::first' in review_body['response']
+    first_card = grid.locator('.cmp-card').first
+    expect(first_card.locator('[data-review-block]')).to_contain_text('Verdict: issues')
+    expect(first_card.locator('[data-review-block]')).to_contain_text('Fixture critique: the second step is missing.')
+    print('PASS: a second model reviews a reply and its verdict is shown', flush=True)
+
+    # --- SG-0712: the vote reveals identities ------------------------------
+    vote_route = '**/api/arena/vote'
+    page.route(vote_route, lambda route: route.fulfill(json={'id': 'arena-fixture'}))
+    with page.expect_request(vote_route) as vote_request:
+        compare.get_by_role('button', name='Pick winner').first.click()
+    vote_body = vote_request.value.post_data_json
+    assert vote_body['winner_model'] in ('mock::first', 'mock::second')
+    assert vote_body['loser_model'] in ('mock::first', 'mock::second')
+    assert vote_body['winner_model'] != vote_body['loser_model']
+    expect(compare.locator('#cmpStatus')).to_contain_text('Identities revealed:')
+    expect(grid).to_contain_text('Comparison first model')
+    expect(grid).to_contain_text('Comparison second model')
+    expect(synth_out).to_contain_text('Comparison first model')
+    expect(synth_out).to_contain_text('Comparison second model')
+    page.unroute(compare_stream_route)
+    page.unroute(synth_route)
+    page.unroute(review_route)
+    page.unroute(vote_route)
+    page.unroute(compare_models_route)
+    print('PASS: the Arena vote reveals the blind identities everywhere', flush=True)
 
 
 def verify_hosted_media_replies(page):
@@ -810,7 +1410,8 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
 
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,
-                media_only=False, share_only=False, design_only=False, db_path=None):
+                media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
+                code_completeness_only=False, file_links_only=False, continue_retry_only=False, eval_only=False, db_path=None):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -840,7 +1441,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             page.route('**/*', route_local_only)
             pending_models = []
-            focused = visual or code_only or media_only or share_only or design_only
+            focused = visual or code_only or media_only or share_only or design_only or perf_only or auto_search_only \
+                or code_completeness_only or file_links_only or continue_retry_only or eval_only
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
@@ -876,6 +1478,31 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 return
             if design_only:
                 verify_design_previews(page, browser, frontend_url, backend_url, db_path=db_path)
+                assert not page_errors, page_errors
+                return
+            if perf_only:
+                verify_perf_generation_indicator(page)
+                verify_perf_ttft_mock(page)
+                assert not page_errors, page_errors
+                return
+            if auto_search_only:
+                verify_chat_auto_web_search(page)
+                assert not page_errors, page_errors
+                return
+            if code_completeness_only:
+                verify_code_completeness(page)
+                assert not page_errors, page_errors
+                return
+            if file_links_only:
+                verify_file_links(page)
+                assert not page_errors, page_errors
+                return
+            if continue_retry_only:
+                verify_continue_retry_cluster(page, backend_url, db_path=db_path)
+                assert not page_errors, page_errors
+                return
+            if eval_only:
+                verify_eval_cluster(page, backend_url, db_path=db_path)
                 assert not page_errors, page_errors
                 return
             verify_saved_session_startup(browser, frontend_url, backend_url,
@@ -2086,6 +2713,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             knowledge.locator('#knIncludeCode').check()
             expect(graph).to_have_attribute('aria-busy', 'false', timeout=30000)
             expect(graph).to_contain_text('smoke_symbol')
+            # SG-0248: the multi-file fixture project is indexed — a
+            # cross-file Python symbol and a JS symbol both appear.
+            expect(graph).to_contain_text('compute')
+            expect(graph).to_contain_text('formatPrice')
             knowledge.get_by_role('textbox', name='Notebook name').fill('Smoke notebook')
             knowledge.get_by_role('button', name='Create notebook').click()
             knowledge.get_by_role('textbox', name='Note title').fill('Smoke note')
@@ -5097,6 +5728,12 @@ def main():
     mode.add_argument('--hosted-media-only', action='store_true')
     mode.add_argument('--chat-share-only', action='store_true')
     mode.add_argument('--design-preview-only', action='store_true')
+    mode.add_argument('--perf-only', action='store_true')
+    mode.add_argument('--auto-search-only', action='store_true')
+    mode.add_argument('--code-completeness-only', action='store_true')
+    mode.add_argument('--file-links-only', action='store_true')
+    mode.add_argument('--continue-retry-only', action='store_true')
+    mode.add_argument('--eval-only', action='store_true')
     parser.add_argument('--artifact-dir', type=Path, default=ROOT / 'test-results/app-smoke')
     args = parser.parse_args()
     visual = args.visual_only or args.update_visual_baselines
@@ -5132,6 +5769,11 @@ def main():
         code_workspace = snapshot / 'code-workspace'
         code_workspace.mkdir()
         (code_workspace / 'example.py').write_text('def smoke_symbol():\n    return 1\n', encoding='utf-8')
+        # SG-0248: the code-workspace is the multi-file fixture project
+        # (Python package + JS app), so the Knowledge graph check proves
+        # cross-file understanding instead of a one-symbol smoke test.
+        shutil.copytree(ROOT / 'tests' / 'fixtures' / 'code_graph_project',
+                        code_workspace, dirs_exist_ok=True)
         design_directory = code_workspace / 'designs' / 'proj-browser-fixture'
         design_directory.mkdir(parents=True)
         (design_directory / 'index.html').write_text(DESIGN_FIXTURE, encoding='utf-8')
@@ -5294,10 +5936,10 @@ def main():
                         '                   for message in kwargs["messages"])\n'
                         '    if prompt == "Verify model tools are skipped for this reply" and kwargs["model_id"] == "mock::smoke-test":\n'
                         '        assert kwargs.get("allow_tools") is False\n'
-                        '    if "Search this smoke turn" in prompt or "Follow up without search" in prompt:\n'
+                        '    if "Search this smoke turn" in prompt or "Follow up without search" in prompt or "What happened in the news today in smoke" in prompt or "Explain photosynthesis in smoke" in prompt:\n'
                         '        search_used = any(message["role"] == "user" and "Smoke search fixture" in message["content"] for message in kwargs["messages"])\n'
                         '        assert not any(message["role"] == "system" and "Smoke search fixture" in message["content"] for message in kwargs["messages"])\n'
-                        '        assert search_used == ("Search this smoke turn" in prompt)\n'
+                        '        assert search_used == ("Search this smoke turn" in prompt or "What happened in the news today in smoke" in prompt)\n'
                         '    if "project source in smoke" in prompt:\n'
                         '        assert kwargs.get("allow_tools") is False\n'
                         '        assert "Editorial memory fixture" in prompt\n'
@@ -5362,9 +6004,14 @@ def main():
                         run_browser(frontend_url, backend_url, artifacts, visual=visual,
                                     update_visuals=args.update_visual_baselines, code_only=args.code_document_only,
                                     media_only=args.hosted_media_only, share_only=args.chat_share_only,
-                                    design_only=args.design_preview_only, db_path=snapshot / 'smoke.db')
+                                    design_only=args.design_preview_only, perf_only=args.perf_only, auto_search_only=args.auto_search_only,
+                                    code_completeness_only=args.code_completeness_only, file_links_only=args.file_links_only,
+                                    continue_retry_only=args.continue_retry_only, eval_only=args.eval_only,
+                                    db_path=snapshot / 'smoke.db')
                     focused_smoke = (visual or args.code_document_only or args.hosted_media_only
-                                     or args.chat_share_only or args.design_preview_only)
+                                     or args.chat_share_only or args.design_preview_only or args.perf_only or args.auto_search_only
+                                     or args.code_completeness_only or args.file_links_only or args.continue_retry_only
+                                     or args.eval_only)
                     if not focused_smoke:
                         verify_browser_restart(frontend_url, backend_url, zoom_only=args.zoom_only)
                 except Exception:
