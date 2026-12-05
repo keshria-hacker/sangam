@@ -17,9 +17,11 @@ for _p in (str(ROOT), str(ROOT / "mainfiles")):
 
 os.environ["TEST_MODE"] = "1"
 
-from cryptography.fernet import Fernet  # noqa: E402
+from cryptography.fernet import Fernet
 
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
+
+import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 
 # --- imports ---
 import os
@@ -411,9 +413,11 @@ class RefreshModelsTests(unittest.IsolatedAsyncioTestCase):
 
         from backend.api import refresh_provider_models
         from fastapi import HTTPException
+        from types import SimpleNamespace
 
         with self.assertRaises(HTTPException) as cm:
-            await refresh_provider_models("openai", self.session)
+            await refresh_provider_models(
+                "openai", self.session, SimpleNamespace(id="aaaaaaaaaaaa"))
         self.assertEqual(cm.exception.status_code, 400)
         self.assertIn("No API key linked", cm.exception.detail)
 
@@ -605,20 +609,32 @@ class ProviderKeyDeletionTests(unittest.IsolatedAsyncioTestCase):
 
         from backend.api import delete_provider_key
         from backend.models import ProviderKey
+        from backend.provider_keys import get_owned_provider_key_row
+        from types import SimpleNamespace
 
-        # Add a key to DB
+        # Add a key to DB (legacy row: no owner yet, as seeded here)
         db_key = ProviderKey(provider_id="openai", api_key="sk-test")
         self.session.add(db_key)
         await self.session.commit()
 
-        result = await delete_provider_key("openai", self.session)
+        # Any authenticated account may delete a legacy row.
+        result = await delete_provider_key(
+            "openai", self.session, SimpleNamespace(id="aaaaaaaaaaaa"))
 
         # Should return 204 (no content) - we just verify no exception
         self.assertIsNone(result)
 
-        # Key should be gone
-        remaining = await self.session.get(ProviderKey, "openai")
+        # Key should be gone (checked via the scoped helper: the old
+        # db.get(ProviderKey, "openai") no longer works now the PK is
+        # (provider_id, user_id)).
+        remaining = await get_owned_provider_key_row(self.session, "openai", "aaaaaaaaaaaa")
         self.assertIsNone(remaining)
+        from sqlalchemy import select
+
+        rows = (await self.session.execute(
+            select(ProviderKey).where(ProviderKey.provider_id == "openai")
+        )).scalars().all()
+        self.assertEqual(rows, [])
 
 
 class SettingsClearInaccessibleTests(unittest.IsolatedAsyncioTestCase):
@@ -678,7 +694,14 @@ class MagicAvailabilityTests(unittest.TestCase):
 
 
 class ProviderKeyManagementTestsCoverage(unittest.TestCase):
-    """Tests for provider key management (lines 190-198)."""
+    """Tests for provider key management (lines 190-198).
+
+    These used to drive ``delete_provider_key`` with an AsyncMock
+    session (the old implementation only called ``db.get`` /
+    ``db.delete``). The scoped implementation loads rows with a
+    SELECT through ``backend.provider_keys``, so the tests now use a
+    real test session instead of a mock.
+    """
 
     def test_delete_provider_key_unknown_provider(self):
         """Delete unknown provider returns 404 (line 205)."""
@@ -699,31 +722,52 @@ class ProviderKeyManagementTestsCoverage(unittest.TestCase):
     def test_delete_provider_key_exists(self):
         """Delete existing provider key (lines 207-209)."""
         import asyncio
-        from backend.api import delete_provider_key
+        from types import SimpleNamespace
 
-        mock_key = MagicMock()
-        mock_db = _make_mock_db()
-        mock_db.get = AsyncMock(return_value=mock_key)
+        from backend.api import delete_provider_key
+        from backend.database import AsyncSessionLocal, reset_db
+        from backend.models import ProviderKey
+        from backend.provider_keys import get_owned_provider_key_row
 
         async def test():
-            await delete_provider_key("openai", mock_db)
-            mock_db.delete.assert_called_once_with(mock_key)
-            mock_db.commit.assert_called_once()
+            await reset_db()
+            async with AsyncSessionLocal() as db:
+                from backend.auth import _hash_password
+                from backend.models import User
+
+                import secrets
+
+                salt = secrets.token_hex(16)
+                db.add(User(id="aaaaaaaaaaaa", username="alice",
+                            password_salt=salt,
+                            password_hash=_hash_password("StrongPass123!", salt)))
+                # Two commits, not one: adding the user and their key in
+                # one flush emits the key INSERT first and trips the FK.
+                await db.commit()
+                db.add(ProviderKey(provider_id="openai", user_id="aaaaaaaaaaaa",
+                                   api_key="sk-test"))
+                await db.commit()
+                await delete_provider_key(
+                    "openai", db, SimpleNamespace(id="aaaaaaaaaaaa"))
+                self.assertIsNone(
+                    await get_owned_provider_key_row(db, "openai", "aaaaaaaaaaaa"))
 
         asyncio.run(test())
 
     def test_delete_provider_key_not_exists(self):
         """Delete non-existing provider key (lines 207-209 skip)."""
         import asyncio
-        from backend.api import delete_provider_key
+        from types import SimpleNamespace
 
-        mock_db = _make_mock_db()
-        mock_db.get = AsyncMock(return_value=None)
+        from backend.api import delete_provider_key
+        from backend.database import AsyncSessionLocal, reset_db
 
         async def test():
-            await delete_provider_key("openai", mock_db)
-            mock_db.delete.assert_not_called()
-            mock_db.commit.assert_not_called()
+            await reset_db()
+            async with AsyncSessionLocal() as db:
+                # No row, no commit: nothing is deleted, nothing errors.
+                await delete_provider_key(
+                    "openai", db, SimpleNamespace(id="aaaaaaaaaaaa"))
 
         asyncio.run(test())
 
@@ -757,6 +801,10 @@ class ChatManagementTests(unittest.TestCase):
         from fastapi import HTTPException
 
         mock_db = _make_mock_db()
+        # The delete gate loads the chat by id first (legacy-chat
+        # delete split, SG-0094/SG-0147): a missing chat means
+        # db.get returns None, so the 404 comes from the gate.
+        mock_db.get.return_value = None
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=None)
         mock_db.execute.return_value = mock_result
@@ -775,7 +823,13 @@ class ChatManagementTests(unittest.TestCase):
         from backend.api import delete_chat
 
         mock_chat = MagicMock()
+        # The delete gate loads the chat first and checks its
+        # effective owner (SG-0094/SG-0147): the fixture chat is
+        # directly owned by the caller, so the delete proceeds.
+        mock_chat.owner_id = "fixture-owner"
+        mock_chat.project_id = None
         mock_db = _make_mock_db()
+        mock_db.get.return_value = mock_chat
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=mock_chat)
         mock_db.execute.return_value = mock_result
@@ -892,7 +946,10 @@ class RefreshModelsTestsCoverage(unittest.TestCase):
             with patch("backend.api.llm.resolve_api_key", return_value="test-key"):
                 with patch("backend.api.llm.fetch_models_from_provider", side_effect=Exception("Network error")):
                     async def test():
-                        result = await refresh_provider_models("openai", mock_db)
+                        from types import SimpleNamespace
+
+                        result = await refresh_provider_models(
+                            "openai", mock_db, SimpleNamespace(id="aaaaaaaaaaaa"))
                         self.assertIsInstance(result, RefreshModelsOut)
                         self.assertFalse(result.success)
                         self.assertEqual(result.count, 0)

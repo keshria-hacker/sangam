@@ -187,7 +187,7 @@ def test_agent_approval_policy_and_budget(tmp_path, monkeypatch):
         yield AgentStep(kind="end", content="")
 
     monkeypatch.setattr(ar, "run_agent", fake_run)
-    async def fake_default(db):
+    async def fake_default(db, user_id=None):
         return "openai::gpt-4o"
     import backend.llm as llm_mod
     monkeypatch.setattr(llm_mod, "default_model_id", fake_default)
@@ -223,7 +223,7 @@ def test_agent_run_streams_sse(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ar, "run_agent", fake_run)
     # Avoid needing a real model
-    async def fake_default(db):
+    async def fake_default(db, user_id=None):
         return "openai::gpt-4o"
     import backend.llm as llm_mod
     monkeypatch.setattr(llm_mod, "default_model_id", fake_default)
@@ -251,7 +251,7 @@ def test_agent_run_explicit_empty_tool_list(tmp_path, monkeypatch):
         "id": "unexpected", "function": {"name": "web_search", "arguments": "{}"},
     }
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         calls.append(tools)
         if len(calls) == 1:
             message = {"tool_calls": [blocked_tool]}

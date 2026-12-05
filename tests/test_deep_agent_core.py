@@ -340,7 +340,7 @@ async def test_run_agent_unparseable_args_never_execute(monkeypatch):
     import backend.code_agent as ca
     executed = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         if len(messages) <= 2:
             return _Resp(_Msg({"content": "", "tool_calls": [
                 {"id": "1", "function": {"name": "read_file",
@@ -366,7 +366,7 @@ async def test_run_agent_truncated_output_fails_all_calls(monkeypatch):
     import backend.code_agent as ca
     executed = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         if len(messages) <= 2:
             return _Resp(_Msg({"content": "", "tool_calls": [
                 _tool_call("read_file", {"path": "a.txt"})]}),
@@ -391,7 +391,7 @@ async def test_run_agent_blacklist_denies_under_automatic(monkeypatch):
     import backend.code_agent as ca
     executed = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         tool_msgs = [m for m in messages if m.get("role") == "tool"]
         if not tool_msgs:
             return _Resp(_Msg({"content": "", "tool_calls": [
@@ -419,7 +419,7 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
     import backend.code_agent as ca
     executed = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         return _Resp(_Msg({"content": "", "tool_calls": [
             _tool_call("list_files", {"path": "."})]}))
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
@@ -445,7 +445,7 @@ async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel)
     async with engine.begin() as conn:
         await conn.run_sync(hooks.Base.metadata.create_all)
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         tool_msgs = [m for m in messages if m.get("role") == "tool"]
         if not tool_msgs:
             return _Resp(_Msg({"content": "", "tool_calls": [
@@ -487,7 +487,7 @@ async def test_run_agent_real_usage_not_estimate(monkeypatch):
     seen: list = []
     snapshots: list = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         tool_msgs = [m for m in messages if m.get("role") == "tool"]
         if not tool_msgs:
             return _Resp(_Msg({"content": "", "tool_calls": [

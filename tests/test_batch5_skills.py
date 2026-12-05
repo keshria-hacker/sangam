@@ -144,7 +144,7 @@ async def test_auto_invocation_matches_and_injects(monkeypatch):
     monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
     seen_messages = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         seen_messages.append(messages)
         return _FakeResp(_FakeMsg({"content": "Done.", "tool_calls": []}))
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
@@ -162,7 +162,7 @@ async def test_auto_invocation_non_matching_fires_nothing(monkeypatch):
     monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
     seen = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         seen.append(messages)
         return _FakeResp(_FakeMsg({"content": "Done.", "tool_calls": []}))
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
@@ -180,7 +180,7 @@ async def test_tool_budget_stops_firing(monkeypatch):
     monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
     tool_calls = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         return _FakeResp(_FakeMsg({
             "content": "Checking.",
             "tool_calls": [{"id": "1", "function": {

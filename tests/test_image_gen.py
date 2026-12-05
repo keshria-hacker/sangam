@@ -113,7 +113,12 @@ class _FakeEngine:
 
 def test_generate_images_saves_via_media_pipeline(monkeypatch):
     monkeypatch.setattr(svc, "resolve_image_engine", lambda _cfg: _FakeEngine())
-    attachments = generate_images("a cat", style="anime", n=1)
+    # Phase 5 (SG-0094/SG-0147): every production generate_images
+    # caller passes owner_id, so the generated sidecar is owned;
+    # load it as that owner under the owner-required default.
+    # The ownerless (legacy) shape is covered by
+    # tests/test_legacy_phase5_enforcement.py instead.
+    attachments = generate_images("a cat", style="anime", n=1, owner_id="test-owner")
     assert len(attachments) == 1
     a = attachments[0]
     assert a.kind == "image" and a.mime_type == "image/png"
@@ -121,7 +126,7 @@ def test_generate_images_saves_via_media_pipeline(monkeypatch):
     # The file is actually on disk and servable.
     from backend.api_routes.media_routes import load_media_attachment
 
-    assert load_media_attachment(a.id) is not None
+    assert load_media_attachment(a.id, user_id="test-owner") is not None
 
 
 def test_image_status_shape(monkeypatch):

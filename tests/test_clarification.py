@@ -1780,6 +1780,153 @@ async def test_claude_chart_continuation_stays_private(auth_client, monkeypatch,
             assert "Survey complete." not in response.text
 
 
+@pytest.mark.asyncio
+async def test_claude_native_path_resumes_after_signed_chart_turn(auth_client, monkeypatch):
+    """SG-0432: cross-turn signed continuation. After a signed chart turn,
+    the next user turn resumes on the native Messages path: the signed
+    thinking blocks are turn-scoped by design (decision D-P1E-1 — they never
+    leave the server, so the next turn carries plain-text history), the
+    thinking effort stays intact, and the LiteLLM fallback is never used."""
+    import httpx
+
+    from backend import providers
+    from backend.tools.charts import CHART_TOOL_NAME
+
+    model = "anthropic::anthropic/claude-opus-5-5"
+    signature = "provider-only-signature-fixture"
+    chart = {"title": "Orchard survey", "rows": [{"label": "Oak", "value": 4}]}
+    requests = []
+    monkeypatch.setattr(providers, "resolve_api_key", AsyncMock(return_value="fixture-key"))
+    monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda _: None)
+    monkeypatch.setattr("litellm.acompletion", AsyncMock(
+        side_effect=AssertionError("LiteLLM fallback must not run for a native Claude turn"),
+    ))
+
+    def block_event(index, event, **kwargs):
+        return {"type": f"content_block_{event}", "index": index, **kwargs}
+
+    def closed_round(blocks, reason):
+        return [
+            {"type": "message_start", "message": {"usage": {"input_tokens": 70}}},
+            *blocks,
+            {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": {"output_tokens": 15}},
+            {"type": "message_stop"},
+        ]
+
+    def reply(text):
+        return closed_round([
+            block_event(0, "start", content_block={"type": "text", "text": ""}),
+            block_event(0, "delta", delta={"type": "text_delta", "text": text}),
+            block_event(0, "stop"),
+        ], "end_turn")
+
+    def respond(request):
+        assert request.method == "POST"
+        payload = json.loads(request.content)
+        requests.append(payload)
+        if len(requests) == 1:
+            assert [tool["name"] for tool in payload["tools"]] == [CHART_TOOL_NAME]
+            raw_input = json.dumps(chart)
+            frames = closed_round([
+                block_event(0, "start", content_block={"type": "thinking", "thinking": "", "signature": ""}),
+                block_event(0, "delta", delta={"type": "thinking_delta", "thinking": "Public summary."}),
+                block_event(0, "delta", delta={"type": "signature_delta", "signature": signature}),
+                block_event(0, "stop"),
+                block_event(1, "start", content_block={
+                    "type": "tool_use", "id": "fixture-1", "name": CHART_TOOL_NAME, "input": {},
+                }),
+                block_event(1, "delta", delta={"type": "input_json_delta", "partial_json": raw_input[:15]}),
+                block_event(1, "delta", delta={"type": "input_json_delta", "partial_json": raw_input[15:]}),
+                block_event(1, "stop"),
+            ], "tool_use")
+        elif len(requests) == 2:
+            assert payload["messages"][-2] == {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "Public summary.", "signature": signature},
+                {"type": "tool_use", "id": "fixture-1", "name": CHART_TOOL_NAME, "input": chart},
+            ]}
+            frames = reply("Survey complete.")
+        else:
+            # Turn 2: plain-text history only — the signed blocks never leave
+            # the server — and the native path resumes with thinking intact.
+            assert payload["thinking"] == {"type": "adaptive", "display": "summarized"}
+            assert "tools" not in payload
+            assert payload["messages"] == [
+                {"role": "user", "content": "Create a bar chart for the orchard survey."},
+                {"role": "assistant", "content": "Survey complete."},
+                {"role": "user", "content": "What was the biggest category?"},
+            ]
+            frames = reply("Oak was the biggest category.")
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text="".join(
+            f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in frames
+        ))
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr("backend.providers.anthropic.httpx.AsyncClient", lambda **options: client_type(
+        transport=httpx.MockTransport(respond), **options,
+    ))
+    first = await auth_client.post("/api/chat/stream", json={
+        "model": model,
+        "messages": [{"role": "user", "content": "Create a bar chart for the orchard survey."}],
+    })
+    assert first.status_code == 200
+    assert "Survey complete." in first.text
+    assert signature not in first.text
+    chat_id = next(data for event, data in _sse_frames(first.text) if event == "chat_id")
+    second = await auth_client.post("/api/chat/stream", json={
+        "model": model, "chat_id": chat_id,
+        "messages": [
+            {"role": "user", "content": "Create a bar chart for the orchard survey."},
+            {"role": "assistant", "content": "Survey complete."},
+            {"role": "user", "content": "What was the biggest category?"},
+        ],
+    })
+    assert second.status_code == 200
+    assert "Oak was the biggest category." in second.text
+    assert signature not in second.text
+    assert len(requests) == 3
+    history = (await auth_client.get(f"/api/chats/{chat_id}")).json()
+    assert signature not in json.dumps(history)
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_suggestion_event_for_code_and_artifact(auth_client, monkeypatch):
+    """SG-0469/SG-0470: the chat route emits a route-level `suggestion` SSE
+    event when the capability decision selects the Code path or the
+    artifact workspace — and none for a plain Q&A. The reply itself is
+    the fixture stream in all three cases."""
+    from backend import llm
+    from backend.response_events import ResponseEventBuilder
+
+    async def stream_fixture(**request):
+        builder = ResponseEventBuilder("ollama", request["model_id"], request["message_id"])
+        yield builder.message_start()
+        for event in builder.text_delta("Saved fixture reply"):
+            yield event
+        yield builder.text_end()
+        yield builder.message_end()
+
+    monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
+    cases = [
+        ("Write a Python function to sort a list", "code"),
+        ("Write a project status report", "artifact"),
+        ("What is the capital of France?", None),
+    ]
+    for message, expected_kind in cases:
+        response = await auth_client.post("/api/chat/stream", json={
+            "model": "ollama::test-model",
+            "messages": [{"role": "user", "content": message}],
+        })
+        assert response.status_code == 200, response.text
+        suggestions = [
+            json.loads(data) for event, data in _sse_frames(response.text) if event == "suggestion"
+        ]
+        if expected_kind is None:
+            assert suggestions == [], f"unexpected suggestion for {message!r}: {suggestions}"
+        else:
+            assert suggestions == [{"kind": expected_kind}], f"suggestion for {message!r}"
+        assert "Saved fixture reply" in response.text
+
+
 async def test_design_preview_sandbox_survives_security_middleware(auth_client, monkeypatch, tmp_path):
     project = tmp_path / "designs" / "fixture-project"
     project.mkdir(parents=True)
@@ -1865,11 +2012,17 @@ async def test_code_agent_stream_keeps_approval_identifier(auth_client, monkeypa
                     await run
     assert response.status_code == 200
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    # SG-0139: the stream opens with the recipient disclosure; the approval
+    # event follows it unchanged (same approval_id, same tool).
     assert events[0] == {
+        "kind": "recipient", "model": "mock::preview-fixture",
+        "provider": "mock", "content": "",
+    }
+    assert events[1] == {
         "kind": "approval_needed", "content": "Review the fixture read",
         "tool": "read_file", "approval_id": "appr-fixture",
     }
-    assert [event["kind"] for event in events] == ["approval_needed", "done", "end"]
+    assert [event["kind"] for event in events] == ["recipient", "approval_needed", "done", "end"]
 
 
 # ---------------------------------------------------------------------------
@@ -2462,7 +2615,7 @@ async def test_parallel_comparison_uses_distinct_sessions_and_isolates_failures(
     entered = asyncio.Event()
     calls = {}
 
-    async def provider(model_id, messages, db, *, max_tokens):
+    async def provider(model_id, messages, db, *, max_tokens, user_id=None):
         assert messages == [{"role": "user", "content": "Compare the same prompt."}]
         assert max_tokens == 500
         calls[model_id] = db
@@ -3078,7 +3231,12 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
         response = await ask_with_source(kind, source_id)
         assert (None, "[DONE]") in _sse_frames(response.text), response.text
         assert prompts[-1][-1]["role"] == "user"
-        _, source_json = prompts[-1][-1]["content"].rsplit("\n", 1)
+        # SG-0143/SG-0144: the project source is now wrapped in untrusted
+        # delimiters, so the JSON is no longer the message's last line —
+        # find the JSON line inside the delimited block instead.
+        lines = prompts[-1][-1]["content"].splitlines()
+        source_json = next(line for line in reversed(lines)
+                           if line.startswith("{") and line.endswith("}"))
         excerpt = json.loads(source_json)["excerpt"]
         assert excerpt.startswith(marker)
         assert len(excerpt) == (2_000 if kind == "files" else len(marker))
@@ -3163,16 +3321,30 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
 
 
 @pytest.mark.asyncio
-async def test_document_followup_reuses_only_same_provider_and_conversation(auth_client, monkeypatch):
+async def test_document_followup_reuses_across_providers_same_conversation(auth_client, monkeypatch):
+    # SG-0325 (D-DOC-3, 2026-12-05): follow-up file reuse is
+    # provider-independent within one conversation. This test previously
+    # asserted the old provider-prefix gate (same-provider reuse only);
+    # the gate was removed by delegation because a follow-up under a
+    # different provider lost the attached files. Reuse stays bounded
+    # to the same conversation (the no-chat_id scope still gets nothing).
     from backend import llm
-    from backend.models import UploadedFile
+    from backend.models import UploadedFile, User
     from backend.providers.base import ModelInfo
     from backend.response_events import ResponseEventBuilder
+    from sqlalchemy import select
 
     file_id = "000000000092"
     async with AsyncSessionLocal() as db:
+        # RAG-only visibility (SG-0094/SG-0147): the chat-stream
+        # fallback only stuffs files the caller owns or is linked
+        # to, so the fixture file is owned by the test account —
+        # an unlinked legacy row would return no chunks and no
+        # extracted-text fallback.
+        tester = await db.scalar(select(User).where(User.username == "tester"))
         db.add(UploadedFile(id=file_id, filename="private.txt", stored_path="unused",
-                            extension="txt", size_bytes=17, extracted_text="Specific document fact"))
+                            extension="txt", size_bytes=17, extracted_text="Specific document fact",
+                            owner_id=tester.id))
         await db.commit()
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *args, **kw: [])
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda model:
@@ -3203,23 +3375,32 @@ async def test_document_followup_reuses_only_same_provider_and_conversation(auth
                   {"model": model}):
         result = await auth_client.post("/api/chat/stream", json={**scope, "messages": messages})
         assert (None, "[DONE]") in _sse_frames(result.text), result.text
-    assert ["Specific document fact" in prompt for prompt in prompts] == [True, True, False, False]
+    assert ["Specific document fact" in prompt for prompt in prompts] == [True, True, True, False]
 
 
 @pytest.mark.asyncio
 async def test_overlapping_replies_keep_their_own_prompt_sources(auth_client, monkeypatch):
     from backend import llm, websearch
-    from backend.models import UploadedFile
+    from backend.models import UploadedFile, User
     from backend.providers.base import ModelInfo
     from backend.response_events import ResponseEventBuilder, ResponseEventType
+    from sqlalchemy import select
 
     first_file, second_file = "000000000099", "000000000100"
     async with AsyncSessionLocal() as db:
+        # RAG-only visibility (SG-0094/SG-0147): the chat-stream
+        # fallback only stuffs files the caller owns or is linked
+        # to — see test_document_followup_reuses_only_same_provider_
+        # and_conversation above — so both fixture files are owned
+        # by the test account.
+        tester = await db.scalar(select(User).where(User.username == "tester"))
         db.add_all([
             UploadedFile(id=first_file, filename="first.txt", stored_path="unused",
-                         extension="txt", extracted_text="First document evidence"),
+                         extension="txt", extracted_text="First document evidence",
+                         owner_id=tester.id),
             UploadedFile(id=second_file, filename="second.txt", stored_path="unused",
-                         extension="txt", extracted_text="Second document evidence"),
+                         extension="txt", extracted_text="Second document evidence",
+                         owner_id=tester.id),
         ])
         await db.commit()
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *a, **k: [])
@@ -3969,11 +4150,20 @@ async def test_project_chat_access_is_scoped_across_workspaces(auth_client):
         ("PUT", f"/api/projects/{own_id}/chats/{private}", {"include": True}),
         ("POST", f"{nb_path}/sources", {"kind": "chat", "ref": private}),
         ("POST", f"{nb_path}/notes/from-chat", {"chat_id": private, "message_id": reply_id}),
-        ("DELETE", chat_path, None),
+        # DELETE is not in this list: the legacy-chat delete split
+        # (SG-0094/SG-0147) gates DELETE on the chat's effective
+        # owner, not visibility, so deleting a chat effectively
+        # owned by another account is refused 403 — the claim route
+        # already returns 403 for exactly these rows, so 404 buys
+        # no secrecy — instead of the 404 the visibility-gated
+        # routes return. Intended behaviour change; asserted below.
     ]
     for method, path, body in calls:
         response = await auth_client.request(method, path, json=body)
         assert response.status_code == 404, (method, path, response.text)
+
+    response = await auth_client.request("DELETE", chat_path)
+    assert response.status_code == 403, ("DELETE", chat_path, response.text)
 
     async with AsyncSessionLocal() as db:
         saved = await db.get(Chat, private)

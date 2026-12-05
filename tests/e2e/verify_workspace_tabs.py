@@ -134,6 +134,77 @@ def verify_model_picker_recovery(page, url):
         page.unroute(provider_route, providers)
 
 
+def verify_selector_capability_labels(page, url):
+    # SG-0040: the Chat model selector shows the full truthful capability
+    # set the catalog already carries, not just Reasoning / Vision /
+    # Tool calling / Chart generation.
+    page.goto(url)
+    page.set_content('''
+        <main id="modelSelector">
+          <button id="modelSelectorBtn" aria-expanded="false">
+            <span class="model-name">Choose model</span><span class="model-provider"></span>
+            <span class="provider-dot"></span><span class="status-dot"></span>
+          </button>
+          <div id="modelDropdown">
+            <input id="modelSearch" aria-label="Search models or providers">
+            <button id="modelSearchClear">Clear search</button>
+            <div id="modelProviderFilters"></div><div id="modelList"></div>
+          </div>
+        </main>
+        <span id="connPulse"></span><div id="providerStatusList"></div>
+        <button id="sendBtn">Send</button>
+    ''')
+    models = [
+        {'id': 'fixture::plain', 'name': 'Plain model', 'provider': 'fixture',
+         'capabilities': {}},
+        {'id': 'fixture::capable', 'name': 'Capable model', 'provider': 'fixture',
+         'capabilities': {
+             'reasoning': True, 'vision': True, 'tools': True,
+             'chat_image_output': True, 'chat_audio_output': True,
+             'chat_audio_input': True, 'structured_output': True,
+             'documents': True, 'citations': True,
+         }},
+        {'id': 'fixture::charter', 'name': 'Chart model', 'provider': 'fixture',
+         'capabilities': {'chart_tools': True}},
+    ]
+
+    def catalog(route):
+        route.fulfill(json=models)
+
+    def providers(route):
+        route.fulfill(json=[{'id': 'fixture', 'label': 'Fixture provider', 'state': 'online'}])
+
+    model_route, provider_route = '**/api/models', '**/api/providers'
+    page.route(model_route, catalog)
+    page.route(provider_route, providers)
+    try:
+        page.evaluate('''async () => {
+            window.$ = selector => document.querySelector(selector);
+            const modelPicker = await import('/js/features/models/models.js');
+            modelPicker.initModelSelector();
+            await modelPicker.loadProvidersAndModels();
+        }''')
+        picker = page.locator('#modelSelectorBtn')
+        picker.press('Enter')
+        plain = page.locator('[data-model-id="fixture::plain"]')
+        capable = page.locator('[data-model-id="fixture::capable"]')
+        charter = page.locator('[data-model-id="fixture::charter"]')
+        for label in ('Reasoning', 'Vision', 'Tool calling', 'Image replies',
+                      'Audio replies', 'WAV input', 'Structured output',
+                      'Documents', 'Citations'):
+            expect(capable).to_contain_text(label)
+        expect(charter).to_contain_text('Chart generation')
+        expect(charter).not_to_contain_text('Tool calling')
+        for label in ('Reasoning', 'Vision', 'Tool calling', 'Image replies',
+                      'Audio replies', 'WAV input', 'Structured output',
+                      'Documents', 'Citations', 'Chart generation'):
+            expect(plain).not_to_contain_text(label)
+        print('PASS: Model selector shows the full capability set for a capable model and none for a plain model')
+    finally:
+        page.unroute(model_route, catalog)
+        page.unroute(provider_route, providers)
+
+
 def verify_team_catalog(page, url):
     page.goto(url)
     page.set_content('<div id="teams-a"></div><div id="teams-b"></div>')
@@ -932,6 +1003,33 @@ def verify_palette_retry(page, url):
     print('PASS: Saved-content search times out an individual source, retries it and retains the selected result')
 
 
+def verify_offline_banner(page, url):
+    """SG-0150: the shell-wide offline banner appears on every tab when the
+    browser goes offline and hides again when it comes back online."""
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
+        <div id="chatView"><textarea aria-label="Chat draft">draft</textarea></div>
+        <div id="toolView"><h2>Media Studio</h2></div>
+    ''')
+    page.evaluate('''async () => {
+        const {initOfflineBanner} = await import('/js/shared/offline.js');
+        initOfflineBanner();
+    }''')
+    banner = page.locator('#offlineBanner')
+    expect(banner).to_be_hidden()
+    page.context.set_offline(True)
+    page.wait_for_timeout(100)
+    expect(banner).to_be_visible()
+    expect(banner).to_have_text('You are offline — the backend is unreachable. Provider calls are paused until the connection returns.')
+    expect(banner).to_have_attribute('role', 'status')
+    page.context.set_offline(False)
+    page.wait_for_timeout(100)
+    expect(banner).to_be_hidden()
+
+
 def verify_sidebar_layout(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
 
@@ -1105,6 +1203,85 @@ def verify_chat_scroll_ownership(page, url):
     print('PASS: Empty Chat keeps its welcome at the top and follows replies after sending')
 
 
+def verify_chat_autoscroll_reduced_motion(page, url):
+    # SG-0033: chat streaming autoscroll must not smooth-scroll under
+    # reduced motion. The per-token path (scrollToBottomIfNearBottom) was
+    # already instant; the smooth calls fire at generation start (send,
+    # typing node, agent steps) through autoscroll.scrollToBottom(true),
+    # and an explicit JS scrollTo({ behavior: 'smooth' }) is NOT covered
+    # by the CSS prefers-reduced-motion guard — hence the spy here.
+    page.goto(url)
+    page.set_content('''
+        <style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
+        <div id="chatScroll" class="scroller"><div class="messages"></div></div>
+        <button id="jumpBtn" class="hidden">Jump to latest</button>
+    ''')
+    page.evaluate('''async () => {
+        const {createAutoscroll} = await import('/js/features/chat/autoscroll.js');
+        window.scrollCalls = [];
+        const original = Element.prototype.scrollTo;
+        Element.prototype.scrollTo = function (options) {
+            window.scrollCalls.push({behavior: options?.behavior, top: options?.top});
+            return original.call(this, options);
+        };
+        window.restoreScrollSpy = () => { Element.prototype.scrollTo = original; };
+        const chatScroll = document.getElementById('chatScroll');
+        const scrollBottomBtn = document.getElementById('jumpBtn');
+        window.autoscroll = createAutoscroll({chatScroll, scrollBottomBtn});
+        window.autoscroll.scrollToBottom(false);
+    }''')
+    assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
+    try:
+        # OS reduced-motion preference: a generation-start scroll is instant.
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottom(true)')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
+        print('PASS: Chat autoscroll uses auto under the OS reduced-motion preference')
+        # The in-app setting is honoured too, even without the OS preference.
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("document.body.setAttribute('data-reduce-motion', '')")
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottom(true)')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        print('PASS: Chat autoscroll uses auto under the in-app reduce-motion setting')
+        # Reduced motion also skips the smooth settle window, so a scroll-up
+        # right after a generation-start scroll is honoured immediately:
+        # following flips off, the jump button appears, and the near-bottom
+        # streaming path does not yank the user back down.
+        page.evaluate('''() => {
+            const scroller = document.getElementById('chatScroll');
+            scroller.scrollTop = 0;
+            scroller.dispatchEvent(new Event('scroll'));
+            scrollCalls.length = 0;
+            autoscroll.scrollToBottomIfNearBottom();
+        }''')
+        expect(page.get_by_role('button', name='Jump to latest')).to_be_visible()
+        assert page.evaluate('scrollCalls.length') == 0
+        assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 0
+        print('PASS: Chat autoscroll under reduced motion does not yank the user back down after scrolling up')
+        # The jump button resumes following instantly under reduced motion.
+        page.evaluate("document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='reduce')
+        page.evaluate('scrollCalls.length = 0')
+        page.get_by_role('button', name='Jump to latest').click()
+        expect(page.locator('#jumpBtn')).to_be_hidden()
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
+        print('PASS: Chat jump-to-latest resumes following instantly under reduced motion')
+        # The per-token streaming path stays instant even without reduced
+        # motion, and smooth behaviour is unchanged there.
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottomIfNearBottom()')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
+        page.evaluate('scrollCalls.length = 0; autoscroll.scrollToBottom(true)')
+        assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'smooth'
+        print('PASS: Chat autoscroll keeps smooth behaviour without reduced motion and the streaming path stays instant')
+        page.evaluate('autoscroll.dispose()')
+    finally:
+        page.evaluate("restoreScrollSpy(); document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='no-preference')
+
+
 def verify_long_conversation(page, url):
     page.goto(url)
     page.set_content('''
@@ -1216,9 +1393,10 @@ def verify_rich_chat_replies(page, url):
                 '- First\n  - Nested\n- [x] Done\n\n'
                 '3. Review the **mean value**.\n4. Record the *sampling rate* before testing `1 < 2`.\n\n'
                 '$$' + display_math + '$$\n\n'
-                '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n\n'
+                '| Name | Value |\n| --- | --- |\n| Answer | =2+2 |\n| Question | =1+1 |\n\n'
+                '| # | Item |\n| --- | --- |\n| 1 | Apple |\n| 2 | Banana |\n\n'
                 '[See source](#cite-1)\n\n## Example\n\n```js\n' + code + '\n```\n\n'
-                '```mermaid\nflowchart LR\n A[Start] --> B[Review each section with the team] --> C[Finish]\n```\n\n'
+                '```mermaid\nflowchart LR\n A[Start] --> B{Review each section with the team}\n B -- Yes --> C[Finish]\n B -- No --> A\n D[Standalone note]\n```\n\n'
                 'Repeat[^source], missing[^missing], and a literal `[^source]`.\n\n'
                 '[^source]: A **formatted** note.\n'
                 '    With a continuation.\n')
@@ -1269,6 +1447,13 @@ def verify_rich_chat_replies(page, url):
     page.set_viewport_size(viewport)
     print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
     print('PASS: Wide inline math scrolls using the keyboard at 320 pixels and Copy LaTeX buttons have distinct equation names')
+    reply_tables = page.locator('.assistant-response table')
+    expect(reply_tables.nth(0).get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
+    expect(reply_tables.nth(0).get_by_role('rowheader', name='Question')).to_have_attribute('scope', 'row')
+    expect(reply_tables.nth(0).get_by_role('columnheader', name='Name')).to_have_attribute('scope', 'col')
+    expect(reply_tables.nth(0).get_by_role('columnheader', name='Value')).to_have_attribute('scope', 'col')
+    expect(reply_tables.nth(1).get_by_role('rowheader')).to_have_count(0)
+    print('PASS: A label-like Markdown table gains row headers; a numeric-first-column table gains none')
     notes = page.get_by_role('region', name='Footnotes')
     expect(notes.locator('strong')).to_have_text('formatted')
     expect(notes).to_contain_text('With a continuation.')
@@ -1343,7 +1528,7 @@ def verify_rich_chat_replies(page, url):
     expect(more).to_be_focused()
     expect(more).to_have_attribute('aria-expanded', 'false')
     with page.expect_download() as csv_file:
-        page.get_by_role('button', name='Download CSV').click()
+        reply_tables.nth(0).locator('xpath=../..').get_by_role('button', name='Download CSV').click()
     assert '"Answer","\'=2+2"' in csv_file.value.path().read_text(encoding='utf-8')
     page.get_by_role('link', name='See source').press('Enter')
     expect(page.locator('[data-citation-index="1"]')).to_be_focused()
@@ -1383,6 +1568,109 @@ def verify_rich_chat_replies(page, url):
     expect(diagram).to_be_visible()
     page.set_viewport_size(viewport)
     print('PASS: Markdown diagram preview retries in place and scrolls by keyboard at 320 pixels')
+    # Mermaid text view: same "Read diagram" pattern as the saved flow
+    # diagrams — Tab from the preview region reaches it, Enter exposes the
+    # nodes and labeled connections, Space closes it with focus intact.
+    diagram.press('Tab')
+    read_mermaid = diagram_group.get_by_text('Read diagram', exact=True)
+    expect(read_mermaid).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(diagram_group.get_by_text('Start (A)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('Review each section with the team (B), decision', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('Finish (C)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('Standalone note (D)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('From Start (A) to Review each section with the team (B)', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('From Review each section with the team (B) to Finish (C), Yes', exact=True)).to_be_visible()
+    expect(diagram_group.get_by_text('From Review each section with the team (B) to Start (A), No', exact=True)).to_be_visible()
+    page.keyboard.press('Space')
+    expect(diagram_group.get_by_text('From Start (A) to Review each section with the team (B)', exact=True)).to_be_hidden()
+    expect(read_mermaid).to_be_focused()
+    print('PASS: A Mermaid flowchart discloses nodes, decisions and labeled connections by keyboard, matching the flow diagram text view')
+    assert page.evaluate('''async () => {
+      const {mermaidDiagramText} = await import('/js/shared/markdown.js');
+      const check = (name, src, wants) => {
+        const out = mermaidDiagramText(src);
+        for (const want of wants) {
+          if (!out.includes(want)) return name + ': missing ' + JSON.stringify(want) + ' in ' + out;
+        }
+        if (!out.includes('Read diagram')) return name + ': no Read diagram shell';
+        return null;
+      };
+      const flow = mermaidDiagramText('flowchart TD\\n  A[Start] --> B{Decide?}\\n  B -->|yes| C[Done]\\n  B -- no --> A\\n  subgraph Group\\n    D[Inside]\\n  end');
+      if (!flow.includes('Start (A)') || !flow.includes('Decide? (B), decision')
+        || !flow.includes('From Decide? (B) to Done (C), yes')
+        || !flow.includes('From Decide? (B) to Start (A), no')
+        || !flow.includes('Inside (D)')) return 'flowchart: ' + flow;
+      if (mermaidDiagramText('flowchart LR\\n  A --> B') === '') return 'simple flowchart missing';
+      const long = 'x'.repeat(100);
+      const bounded = mermaidDiagramText(`flowchart LR\\n  A[${long}] --> B[Short]`);
+      if (!bounded.includes(long + ' (A)')) return 'node list should keep the full label: ' + bounded;
+      if (!bounded.includes('From A to Short (B)')) return 'connection should use the id for a long label: ' + bounded;
+      if (bounded.includes('From ' + long)) return 'connection must not repeat the long label: ' + bounded;
+      const cases = [
+        ['sequence', 'sequenceDiagram\\n  actor User\\n  participant App as Application\\n  User->>App: Request\\n  App-->>User: Response\\n  Note over User,App: logged\\n  loop Retry\\n    User->>App: Again\\n  end',
+          ['Application (App)', 'From User to Application (App): Request', 'From Application (App) to User: Response, reply', 'Note (User, App): logged', 'Loop: Retry']],
+        ['class', 'classDiagram\\n  class Order {\\n    +String id\\n    +total()\\n  }\\n  Order --> Customer : places\\n  Customer <|-- VIP : inherits',
+          ['Order', '+String id', '+total()', 'From Order to Customer, association, places', 'From Customer to VIP, inheritance, inherits']],
+        ['state', 'stateDiagram-v2\\n  [*] --> Idle\\n  Idle --> Running : start\\n  Running --> [*] : done\\n  state "Long name" as S\\n  S --> Idle',
+          ['Long name (S)', 'From Start to Idle', 'From Idle to Running, start', 'From Running to End, done']],
+        ['er', 'erDiagram\\n  CUSTOMER ||--o{ ORDER : places\\n  ORDER ||--|{ LINE-ITEM : contains\\n  CUSTOMER {\\n    string name\\n    int id PK\\n  }',
+          ['CUSTOMER', 'From CUSTOMER to ORDER, places (exactly one to zero or more, identifying)', 'From ORDER to LINE-ITEM, contains (exactly one to one or more, identifying)', 'string name']],
+        ['gantt', 'gantt\\n  title Project plan\\n  dateFormat YYYY-MM-DD\\n  section Build\\n  Design : 2026-01-05, 5d\\n  Implement : 10d',
+          ['Project plan', 'Build', 'Design : 2026-01-05, 5d', 'Implement : 10d']],
+        ['pie', 'pie title Share\\n  "Alpha" : 45\\n  "Beta" : 35\\n  "Other" : 20',
+          ['Share', 'Slices (total 100)', 'Alpha: 45 (45.0%)', 'Beta: 35 (35.0%)']],
+        ['git', 'gitGraph\\n  commit\\n  branch feature\\n  checkout feature\\n  commit id: "abc" tag: "v1"\\n  checkout main\\n  merge feature',
+          ['Commit on main', 'Branch feature', 'Checkout feature', 'Commit on feature (id abc, tag v1)', 'Merge feature into main']],
+        ['journey', 'journey\\n  title Buying a ticket\\n  section Discover\\n  Search : 4: User\\n  Compare : 3: User, Admin',
+          ['Buying a ticket', 'Discover', 'Search: 4, User', 'Compare: 3, User, Admin']],
+        ['mindmap', 'mindmap\\n  root((Topic))\\n    Idea one\\n    Idea two\\n      Nested',
+          ['Topic', 'Idea one', '<li>Idea two<ul>', 'Nested']],
+        ['timeline', 'timeline\\n  title Product history\\n  2024 : Launch\\n  2025 : Version two : Patch',
+          ['Product history', '2024: Launch', '2025: Version two', '2025: Patch']],
+        ['quadrant', 'quadrantChart\\n  title Impact vs effort\\n  x-axis Low effort --> High effort\\n  y-axis Low impact --> High impact\\n  quadrant-1 Do first\\n  "Quick win": [0.2, 0.8]',
+          ['Impact vs effort', 'X axis: Low effort --&gt; High effort', 'Quadrant 1: Do first', 'Quick win (0.2, 0.8)']],
+        ['sankey', 'sankey-beta\\n\\n  Source A, Stage One, 10\\n  Stage One, Done, 8',
+          ['From Source A to Stage One: 10', 'From Stage One to Done: 8']],
+        ['requirement', 'requirementDiagram\\n  requirement test_req {\\n    id: 1;\\n    text: the system shall test;\\n    risk: high;\\n    verifymethod: test;\\n  }\\n  element test_entity {\\n    type: simulation;\\n  }\\n  test_entity - satisfies -> test_req',
+          ['test_req (requirement)', 'id: 1', 'text: the system shall test', 'test_entity', 'From test_entity to test_req, satisfies']],
+        ['c4', 'C4Context\\n  Person(user, "User", "A user")\\n  System(sys, "System", "Does things")\\n  Rel(user, sys, "Uses", "HTTPS")',
+          ['Person: User (user)', 'System: System (sys)', 'From User (user) to System (sys), Uses (HTTPS)']],
+        ['xychart', 'xychart-beta\\n  title Sales\\n  x-axis "Jan" "Feb"\\n  y-axis "Amount" 0 --> 100\\n  bar [10, 20]\\n  line [5, 6]',
+          ['Sales', '<li>Jan</li>', '<li>Feb</li>', 'Bar: 10, 20', 'Line: 5, 6']],
+      ];
+      for (const [name, src, wants] of cases) {
+        const bad = check(name, src, wants);
+        if (bad) return bad;
+      }
+      const xy = mermaidDiagramText('xychart-beta\\n  x-axis "Jan" "Feb"\\n  bar [10, 20]');
+      if (xy.includes('Jan: 10') || xy.includes('Jan, 10')) return 'xychart must not pair categories with values: ' + xy;
+      if (mermaidDiagramText('info\\n  showInfo') !== '') return 'info should have no text view';
+      if (mermaidDiagramText('block-beta\\n  columns 3\\n  A["x"]') !== '') return 'block-beta should have no text view';
+      if (mermaidDiagramText('kanban\\n  Todo\\n    Task') !== '') return 'kanban should have no text view';
+      if (mermaidDiagramText('not a diagram') !== '') return 'non-diagram should have no text view';
+      const manySlices = 'pie\\n' + Array.from({length: 501}, (_, i) => '  "S' + i + '" : 1').join('\\n');
+      if (mermaidDiagramText(manySlices) !== '') return '501 pie slices should be silent';
+      const manyParts = 'sequenceDiagram\\n' + Array.from({length: 501}, (_, i) => '  participant P' + i).join('\\n');
+      if (mermaidDiagramText(manyParts) !== '') return '501 participants should be silent';
+      const badClass = mermaidDiagramText('classDiagram\\n  class A\\n  class B\\n  A ??? B\\n  A --> B : ok');
+      if (!badClass.includes('From A to B, association, ok') || badClass.includes('???')) return 'class skip: ' + badClass;
+      const wordEr = mermaidDiagramText('erDiagram\\n  CUSTOMER only one optionally to zero or more ORDER : places');
+      if (!wordEr.includes('From CUSTOMER to ORDER, places (exactly one to zero or more, non-identifying)')) return 'er word form: ' + wordEr;
+      const descrFlow = mermaidDiagramText('flowchart TD\\n  accDescr: Shows how a request moves from Start to Done\\n  A[Start] --> B[Done]');
+      if (!descrFlow.includes('Description: Shows how a request moves from Start to Done')) return 'flowchart accDescr: ' + descrFlow;
+      const descrSeq = mermaidDiagramText('sequenceDiagram\\n  accDescr: Two actors exchange one request\\n  actor User\\n  participant App as Application\\n  User->>App: Request');
+      if (!descrSeq.includes('Description: Two actors exchange one request')) return 'sequence accDescr: ' + descrSeq;
+      const descrBlock = mermaidDiagramText('flowchart TD\\n  accDescr {\\n    First line\\n    Second line\\n  }\\n  A --> B');
+      if (!descrBlock.includes('Description: First line') || !descrBlock.includes('Second line')) return 'block accDescr: ' + descrBlock;
+      const descrEmpty = mermaidDiagramText('flowchart TD\\n  accDescr:\\n  A --> B');
+      if (descrEmpty.includes('Description:')) return 'empty accDescr should render no description: ' + descrEmpty;
+      const descrEsc = mermaidDiagramText('flowchart TD\\n  accDescr: A <b>bold</b> & "quoted" flow\\n  A --> B');
+      if (!descrEsc.includes('A &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quoted&quot; flow')) return 'accDescr escaping: ' + descrEsc;
+      if (mermaidDiagramText('info\\n  accDescr: Still just the source\\n  showInfo') !== '') return 'info accDescr should have no text view';
+      return true;
+    }''') is True
+    print('PASS: Mermaid text views cover flowcharts and the 15 parsed non-flowchart types — decisions, pipe and dash labels, subgraphs, cardinality words, shares, history — and stay silent for info, unrenderable and unknown types')
     assert page.evaluate('''async () => {
       const {updateStreamMarkdown, renderMermaidSvg} = await import('/js/shared/markdown.js');
       const container = document.createElement('article');
@@ -1397,6 +1685,67 @@ def verify_rich_chat_replies(page, url):
       }
     }''')
     print('PASS: saved rich replies render math, code, CSV, citations, footnotes, diagrams, outlines and stable stream blocks')
+
+
+def verify_mermaid_non_flowchart_text_views(page, url):
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Mermaid text-view fixture needs the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    markdown = (
+        '```mermaid\nsequenceDiagram\n  accDescr: The user asks the app for data and the app replies\n  actor User\n  participant App as Application\n  User->>App: Request\n  App-->>User: Response\n```\n\n'
+        '```mermaid\npie title Share\n  "Alpha" : 45\n  "Beta" : 35\n  "Other" : 20\n```\n\n'
+        '```mermaid\ngitGraph\n  commit\n  branch feature\n  checkout feature\n  commit\n  checkout main\n  merge feature\n```\n\n'
+        '```mermaid\ninfo\n%% ' + 'x' * 200 + '\n```\n')
+    page.evaluate('''async (content) => {
+      const { createMessageRenderer } = await import('/js/features/chat/message_view.js');
+      const render = createMessageRenderer({ getSelectedModel: () => null });
+      document.getElementById('testReply').append(render({ role: 'assistant', content }));
+    }''', markdown)
+    diagrams = page.locator('.mermaid-diagram')
+    expect(diagrams).to_have_count(4)
+    # Sequence: the SVG renders (the fixture is valid Mermaid 10.6.1) and
+    # the Read diagram disclosure lists participants and messages.
+    seq = diagrams.nth(0)
+    seq.get_by_role('button', name='Preview diagram', exact=True).click()
+    expect(seq.locator('svg')).to_be_visible()
+    expect(seq.locator('svg')).to_contain_text('Request')
+    seq.get_by_text('Read diagram', exact=True).click()
+    expect(seq.get_by_text('Application (App)', exact=True)).to_be_visible()
+    expect(seq.get_by_text('From User to Application (App): Request', exact=True)).to_be_visible()
+    expect(seq.get_by_text('From Application (App) to User: Response, reply', exact=True)).to_be_visible()
+    expect(seq.get_by_text('Description: The user asks the app for data and the app replies', exact=True)).to_be_visible()
+    print('PASS: A Mermaid sequence diagram discloses participants and messages by keyboard, with its SVG preview and the author\'s description')
+    # Pie + gitGraph: text views built from the same source as the preview.
+    pie = diagrams.nth(1)
+    pie.get_by_text('Read diagram', exact=True).click()
+    expect(pie.get_by_text('Alpha: 45 (45.0%)', exact=True)).to_be_visible()
+    expect(pie.get_by_text('Beta: 35 (35.0%)', exact=True)).to_be_visible()
+    git = diagrams.nth(2)
+    git.get_by_text('Read diagram', exact=True).click()
+    expect(git.get_by_text('Branch feature', exact=True)).to_be_visible()
+    expect(git.get_by_text('Merge feature into main', exact=True)).to_be_visible()
+    print('PASS: Mermaid pie and git-graph diagrams disclose slices and history from the same source as their previews')
+    # info: no parsed view — but the source is a focusable named scroll
+    # region that scrolls by keyboard at 320 pixels.
+    info = diagrams.nth(3)
+    expect(info.locator('.mermaid-diagram-text')).to_have_count(0)
+    info.get_by_text('Diagram source', exact=True).click()
+    source_region = info.get_by_role('region', name='Scrollable diagram source')
+    expect(source_region).to_have_attribute('tabindex', '0')
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 320, 'height': 700})
+    assert source_region.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    source_region.press('ArrowRight')
+    page.wait_for_function('document.querySelectorAll(".mermaid-diagram details pre")[3].scrollLeft > 0')
+    page.set_viewport_size(viewport)
+    print('PASS: A Mermaid diagram with no parsed view keeps a focusable named source region that scrolls by keyboard at 320 pixels')
 
 
 def verify_artifacts_workspace(page, url):
@@ -1442,7 +1791,7 @@ def verify_artifacts_workspace(page, url):
                                 'content': 'A{Start & plan}\nB[End]\nC[Notes <draft>]\nA -- approved --> B'})
         elif path == '/artifacts/art-chart':
             route.fulfill(json={'type': 'chart', 'content': json.dumps({
-                'title': 'Saved chart values', 'rows': [{'label': 'Trials', 'value': 2}],
+                'title': 'Saved chart values', 'rows': [{'label': 'Trials', 'value': 2}, {'label': 'Errors', 'value': 5}],
             })})
         elif path == '/artifacts/art-line-chart':
             route.fulfill(json={'type': 'chart', 'content': json.dumps({
@@ -1539,6 +1888,21 @@ def verify_artifacts_workspace(page, url):
         page.get_by_role('button', name='Preview artifact Saved chart').click()
         chart = page.get_by_role('table', name='Saved chart values')
         expect(chart.get_by_role('rowheader', name='Trials')).to_be_visible()
+        expect(chart.get_by_role('rowheader', name='Errors')).to_be_visible()
+        bar_preview = page.locator('[data-art-preview="art-chart"]')
+        bar_preview.get_by_role('combobox', name='Highlight bar').select_option('1')
+        expect(bar_preview.get_by_role('status').filter(has_text='Errors: 5')).to_be_visible()
+        expect(bar_preview.locator('.chart-bar.selected')).to_have_count(1)
+        bar_filter = bar_preview.get_by_role('searchbox', name='Filter chart data')
+        bar_filter.fill('trials')
+        expect(chart.get_by_role('rowheader')).to_have_text(['Trials'])
+        expect(bar_preview.get_by_role('status').filter(has_text='1 of 2 values')).to_be_visible()
+        bar_filter.clear()
+        expect(chart.get_by_role('rowheader')).to_have_text(['Trials', 'Errors'])
+        page.set_viewport_size({'width': 320, 'height': 800})
+        assert chart.evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        page.set_viewport_size(viewport)
+        print('PASS: A bar chart highlights a bar, announces the selection and filters its rows')
         page.locator('[data-art-preview="art-chart"]').get_by_text('View source', exact=True).click()
         expect(page.locator('[data-art-preview="art-chart"] pre')).to_contain_text('"value": 2')
         page.set_viewport_size({'width': 320, 'height': 800})
@@ -2320,6 +2684,100 @@ def verify_research_workspace(page, url):
         page.unroute('**/api/research/search-provider', route_setup)
 
 
+def verify_research_report_keyboard_scroll(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+    long_line = 'A very long cited report line with no breaks at all. ' * 12
+
+    def route_setup(route):
+        route.fulfill(json={'provider': 'tavily', 'enabled': True})
+
+    def route_research(route):
+        request = route.request
+        if request.url.endswith('/jobs') and request.method == 'GET':
+            route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
+        elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
+            route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
+                                'report': long_line + '\nSecond line ' + 'word ' * 40})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+    page.route('**/api/research/jobs**', route_research)
+    page.route('**/api/research/search-provider', route_setup)
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 320, 'height': 720})
+        page.evaluate('''async () => {
+          const {renderResearchWorkspace} = await import('/js/features/knowledge/research.js');
+          await renderResearchWorkspace(document.getElementById('researchTest'));
+        }''')
+        page.get_by_label('Recent research').select_option('rj-report')
+        expect(page.get_by_role('heading', name='Wide report fixture')).to_be_visible()
+        summary = page.get_by_text('Cited report', exact=True)
+        summary.press('Enter')
+        region = page.get_by_role('region', name='Scrollable cited report')
+        expect(region).to_be_visible()
+        assert region.evaluate('(node) => node.scrollWidth > node.clientWidth')
+        assert page.locator('#researchTest').evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        summary.press('Tab')
+        expect(region).to_be_focused()
+        region.press('ArrowRight')
+        page.wait_for_function("document.querySelector('#researchTest [data-results] pre').scrollLeft > 0")
+        print('PASS: Research cited report is a focusable named scroll region at 320 pixels')
+    finally:
+        page.set_viewport_size(viewport)
+        page.unroute('**/api/research/jobs**', route_research)
+        page.unroute('**/api/research/search-provider', route_setup)
+
+
+def verify_inspector_citation_excerpts(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {initInspector, inspectMessage} = await import('/js/features/inspector/inspector.js');
+            initInspector();
+            const origin = document.createElement('button');
+            origin.textContent = 'Inspect message';
+            document.body.append(origin);
+            inspectMessage({
+              role: 'assistant', content: 'Reply with sources.', model: 'mock::first',
+              citations: [
+                {title: 'Excerpted source', url: 'https://example.com/excerpted',
+                 snippet: '<b>Inert excerpt text</b> for the first source.'},
+                {title: 'Bare source', url: 'https://example.com/bare'},
+                {title: 'Text source', text: 'The full text excerpt for the third source.'},
+                {title: 'Attached file', source_type: 'document', source_id: 'doc:old',
+                 reason: 'Selected project source'},
+              ],
+            }, {origin, subscribeMessages: () => () => {}, chatId: null});
+        }''')
+        panel = page.get_by_role('complementary', name='Inspector')
+        expect(panel).to_be_visible()
+        expect(panel.get_by_text('Citations (3)', exact=True)).to_be_visible()
+        expect(panel.get_by_text('Context supplied to the model (1)', exact=True)).to_be_visible()
+        # Exactly three previews: the two excerpted citations plus the
+        # context source (whose reason is the excerpt fallback, as in Chat);
+        # the bare citation gets none — there is no excerpt text to expose.
+        expect(panel.locator('.citation-preview')).to_have_count(3)
+        first = panel.locator('.insp-ev-item', has_text='Excerpted source').locator('.citation-preview')
+        link = panel.get_by_role('link', name='Open source Excerpted source')
+        link.press('Tab')
+        expect(first.locator('summary')).to_be_focused()
+        first.locator('summary').press('Enter')
+        expect(first.locator('p')).to_have_text('<b>Inert excerpt text</b> for the first source.')
+        expect(first.locator('p b')).to_have_count(0)
+        third = panel.locator('.insp-ev-item', has_text='Text source').locator('.citation-preview')
+        third.locator('summary').press('Enter')
+        expect(third.locator('p')).to_have_text('The full text excerpt for the third source.')
+        context = panel.locator('.insp-ev-item', has_text='Attached file').locator('.citation-preview')
+        context.locator('summary').press('Enter')
+        expect(context.locator('p')).to_have_text('Selected project source')
+        print('PASS: Inspector exposes citation excerpts behind named Preview source disclosures')
+    finally:
+        page.unroute('**/api/runs/live')
+
+
 def verify_workflow_drafts(page, url):
     page.goto(url)
     page.set_content('<main id="workflowTest"></main>')
@@ -2455,6 +2913,108 @@ def verify_workflow_drafts(page, url):
         page.unroute(route_pattern, workflow_route)
 
 
+def verify_workflow_task_controls(page, url):
+    """SG-0634/0635: the Workflows tab shows live run status with a
+    per-step summary, and Pause / Resume / Cancel / Redirect controls
+    per run state (running pauses/cancels, paused/failed resumes,
+    awaiting-input resumes with the value the node asked for, paused
+    redirects with a new input patch)."""
+    page.goto(url)
+    page.set_content('<main id="workflowTest"></main>')
+    pending_pause = []
+    pending_cancel = []
+    pending_resume = []
+    pending_redirect = []
+    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'}]
+    definition = {'nodes': [{'id': 'first', 'type': 'text', 'config': {'template': 'Initial'}},
+                            {'id': 'second', 'type': 'text', 'config': {}}], 'edges': []}
+    runs = [
+        {'id': 'wfr-run', 'status': 'running', 'error': None,
+         'node_results': {'first': {'status': 'succeeded', 'output': 'Initial', 'error': None, 'attempts': 1}},
+         'summary': {'total': 2, 'completed': 1, 'failed': 0, 'skipped': 0,
+                     'awaiting_input': 0, 'pending': 1, 'blocked': None}, 'blocked': None},
+        {'id': 'wfr-paused', 'status': 'paused', 'error': None,
+         'node_results': {'first': {'status': 'succeeded', 'output': 'Initial', 'error': None, 'attempts': 1}},
+         'summary': {'total': 2, 'completed': 1, 'failed': 0, 'skipped': 0,
+                     'awaiting_input': 0, 'pending': 1, 'blocked': None}, 'blocked': None},
+        {'id': 'wfr-blocked', 'status': 'awaiting_input', 'error': None,
+         'node_results': {'gate': {'status': 'awaiting_input', 'output': None,
+                                   'error': None, 'attempts': 1, 'prompt': 'Approve?'}},
+         'summary': {'total': 2, 'completed': 1, 'failed': 0, 'skipped': 0,
+                     'awaiting_input': 1, 'pending': 0,
+                     'blocked': {'node_id': 'gate', 'prompt': 'Approve?'}},
+         'blocked': {'node_id': 'gate', 'prompt': 'Approve?'}},
+        {'id': 'wfr-failed', 'status': 'failed', 'error': 'boom',
+         'node_results': {'first': {'status': 'failed', 'output': None, 'error': 'boom', 'attempts': 1}},
+         'summary': {'total': 2, 'completed': 0, 'failed': 1, 'skipped': 1,
+                     'awaiting_input': 0, 'pending': 0, 'blocked': None}, 'blocked': None},
+    ]
+
+    def workflow_route(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/wfr-run/pause'):
+            pending_pause.append(route)
+        elif request.method == 'POST' and request.url.endswith('/wfr-run/cancel'):
+            pending_cancel.append(route)
+        elif request.method == 'POST' and request.url.endswith('/resume'):
+            pending_resume.append(route)
+        elif request.method == 'POST' and request.url.endswith('/redirect'):
+            pending_redirect.append(route)
+        elif request.url.endswith('/wf-one/runs'):
+            route.fulfill(json={'runs': runs})
+        elif request.url.endswith(('/wf-one', '/wf-two')):
+            route.fulfill(json={**items[0], 'definition': definition, 'version': 1})
+        elif request.url.endswith('/workflows') and request.method == 'GET':
+            route.fulfill(json={'workflows': items})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    route_pattern = '**/api/workflows**'
+    page.route(route_pattern, workflow_route)
+    try:
+        page.evaluate('''async () => {
+          const {renderWorkflowsTab} = await import('/js/features/workflows/workflows.js');
+          await renderWorkflowsTab(document.getElementById('workflowTest'));
+        }''')
+        first_row = page.get_by_role('group', name='First workflow')
+        first_row.get_by_role('button', name='Runs').click()
+        history = page.get_by_role('region', name='Workflow runs · First workflow')
+        expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
+        expect(history).to_contain_text('Blocked on gate: Approve?')
+        expect(history.get_by_role('button', name='Pause', exact=True)).to_be_visible()
+        expect(history.get_by_role('button', name='Cancel', exact=True)).to_be_visible()
+        expect(history.get_by_role('button', name='Resume', exact=True).first).to_be_visible()
+        expect(history.get_by_role('button', name='Redirect', exact=True).first).to_be_visible()
+        expect(history.get_by_role('textbox', name='Human input for blocked node')).to_be_visible()
+        print('PASS: Workflow runs show live status, summary, blocked node and per-state controls')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-run/pause'):
+            history.get_by_role('button', name='Pause', exact=True).click()
+        pending_pause[0].fulfill(json={'id': 'wfr-run', 'status': 'paused'})
+        expect(first_row.get_by_role('status')).to_have_text('Pausing run paused.')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-run/cancel'):
+            history.get_by_role('button', name='Cancel', exact=True).click()
+        pending_cancel[0].fulfill(json={'id': 'wfr-run', 'status': 'cancelled'})
+        expect(first_row.get_by_role('status')).to_have_text('Cancelling run cancelled.')
+        print('PASS: Workflow pause and cancel issue control requests and report the outcome')
+        redirect_input = history.get_by_role('textbox', name='Redirect input JSON').first
+        redirect_input.fill('{"name": "Bo"}')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-paused/redirect'):
+            history.get_by_role('button', name='Redirect', exact=True).first.click()
+        assert pending_redirect[0].request.post_data_json == {'input_patch': {'name': 'Bo'}}
+        pending_redirect[0].fulfill(json={'id': 'wfr-new', 'status': 'running'})
+        expect(first_row.get_by_role('status')).to_have_text('Redirecting run running.')
+        human_input = history.get_by_role('textbox', name='Human input for blocked node')
+        human_input.fill('yes')
+        with page.expect_request('**/workflows/wf-one/runs/wfr-blocked/resume'):
+            history.get_by_role('button', name='Resume', exact=True).nth(1).click()
+        assert pending_resume[0].request.post_data_json == {'human_input': {'gate': 'yes'}}
+        pending_resume[0].fulfill(json={'id': 'wfr-new2', 'status': 'succeeded'})
+        expect(first_row.get_by_role('status')).to_have_text('Resuming run succeeded.')
+        print('PASS: Workflow redirect sends the input patch and blocked resume sends only the needed value')
+    finally:
+        page.unroute(route_pattern, workflow_route)
+
+
 def verify_design_draft_ownership(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
@@ -2561,13 +3121,13 @@ def verify_design_draft_ownership(page, url):
 
         download = design.get_by_role('button', name='Download HTML')
         download.press('Enter')
-        expect(design.get_by_role('status')).to_have_text('Could not download HTML. Try again.')
+        expect(design.locator('#dsDownloadStatus')).to_have_text('Could not download HTML. Try again.')
         expect(download).to_be_focused()
         with page.expect_download() as result:
             download.press('Enter')
         assert result.value.suggested_filename == 'index.html'
         assert result.value.path().read_text(encoding='utf-8') == prototype
-        expect(design.get_by_role('status')).to_have_text('HTML downloaded.')
+        expect(design.locator('#dsDownloadStatus')).to_have_text('HTML downloaded.')
 
         preview_available = False
         page.evaluate('''() => {
@@ -2613,6 +3173,82 @@ def verify_design_draft_ownership(page, url):
         page.evaluate('disposeCreate()')
         expect(design.locator('iframe')).to_have_attribute('src', 'about:blank')
         print('PASS: closing the Create hub disposes its nested Design preview')
+    finally:
+        page.unroute(run_route)
+        page.unroute(asset_route)
+        page.unroute('**/api/user/settings')
+        page.unroute('**/api/artifacts')
+        if previous_viewport:
+            page.set_viewport_size(previous_viewport)
+        page.evaluate('entries => { localStorage.clear(); entries.forEach(([key, value]) => localStorage.setItem(key, value)); }',
+                      saved_storage)
+
+
+def verify_design_log_announces(page, url):
+    previous_viewport = page.viewport_size
+    page.set_viewport_size({'width': 1280, 'height': 850})
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+    saved_storage = page.evaluate('Object.entries(localStorage)')
+    requests = []
+    run_route = '**/api/code-agent/run'
+    asset_route = '**/api/designs/**'
+    frontend_origin = url.rsplit('/', 1)[0]
+    prototype = '<h1>Fixture design</h1>'
+
+    def capture_design_route(route):
+        requests.append(route)
+        page.evaluate('(count) => { window.designRequestCount = count; }', len(requests))
+
+    page.route(run_route, capture_design_route)
+    page.route('**/api/user/settings', lambda route: route.fulfill(json={'settings': {}}))
+    page.route('**/api/artifacts', lambda route: route.fulfill(json={'artifacts': []}))
+
+    def design_file(route):
+        headers = {'Access-Control-Allow-Origin': frontend_origin, 'Access-Control-Allow-Credentials': 'true',
+                   'Content-Security-Policy': f"sandbox allow-scripts; frame-ancestors 'self' {frontend_origin}"}
+        if route.request.method == 'HEAD':
+            route.fulfill(status=200, headers=headers)
+            return
+        route.fulfill(content_type='text/html', body=prototype, headers=headers)
+
+    page.route(asset_route, design_file)
+    try:
+        page.evaluate('''async () => {
+          const {renderDesignTab} = await import('/js/features/design/design-studio.js');
+          const {initSettingsAccount} = await import('/js/shared/settings_store.js');
+          initSettingsAccount('design-account');
+          window.disposeDesign = renderDesignTab(document.getElementById('designTest'));
+        }''')
+        design = page.locator('#designTest')
+        status = design.locator('#dsRunStatus')
+        expect(status).to_have_attribute('role', 'status')
+        expect(status).to_have_text('')
+        brief = design.get_by_role('textbox', name='Design brief')
+        brief.fill('Make a small geometric prototype')
+        with page.expect_request(run_route):
+            design.get_by_role('button', name='Generate').click()
+        page.wait_for_function('window.designRequestCount === 1')
+        # Mid-run, before any terminal outcome, the live region stays
+        # silent: steps are appended to #dsLog only, never announced.
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('')
+        requests[0].fulfill(content_type='text/event-stream',
+                            body='data: {"kind":"done","content":"Prototype ready"}\n\ndata: {"kind":"end"}\n\n')
+        expect(status).to_have_text('Design ready')
+        expect(design.locator('#dsLog')).to_contain_text('Prototype ready')
+        print('PASS: Design Studio announces a finished design in its live region and stays silent mid-run')
+        # A failed run announces the failure with its error.
+        with page.expect_request(run_route):
+            design.get_by_role('button', name='Generate').click()
+        page.wait_for_function('window.designRequestCount === 2')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('Design ready')
+        requests[1].fulfill(content_type='text/event-stream',
+                            body='data: {"kind":"error","content":"Fixture design failed"}\n\ndata: {"kind":"end"}\n\n')
+        expect(status).to_have_text('Design failed: Fixture design failed')
+        expect(design.locator('#dsLog')).to_contain_text('Fixture design failed')
+        print('PASS: Design Studio announces a failed design with its error in its live region')
     finally:
         page.unroute(run_route)
         page.unroute(asset_route)
@@ -2794,7 +3430,7 @@ def verify_diagram_drafts(page, url):
         with page.expect_request('**/diagrams/brands/apply'):
             body.get_by_role('button', name='Apply brand').click()
         expect(body).to_have_attribute('data-workspace-pending-action', '')
-        newest = 'flowchart LR\n  Newer --> Draft'
+        newest = 'flowchart LR\n  Newer --> Draft{Approve?}\n  Draft -- Yes --> Done\n  Draft -- No --> Newer'
         source.fill(newest)
         routes[0].fulfill(json={'mermaid': 'flowchart LR\n  Older --> Style'})
         expect(body).not_to_have_attribute('data-workspace-pending-action', '')
@@ -2804,6 +3440,31 @@ def verify_diagram_drafts(page, url):
         assert download.value.suggested_filename == 'diagram.mmd'
         assert download.value.path().read_text(encoding='utf-8') == newest
         expect(source).to_have_attribute('data-workspace-draft', 'false')
+        # Mermaid text view: the same "Read diagram" pattern as the saved flow
+        # diagrams, rebuilt from the edited source — the old nodes are gone,
+        # the decision and labeled connections are listed, and it opens and
+        # closes by keyboard with focus intact. It needs no Mermaid CDN: this
+        # check never loads it.
+        text_view = body.locator('.mermaid-diagram-text')
+        expect(text_view).to_contain_text('Approve? (Draft), decision')
+        expect(text_view).to_contain_text('From Approve? (Draft) to Done, Yes')
+        expect(text_view).not_to_contain_text('Preview')
+        read_diagram = text_view.get_by_text('Read diagram', exact=True)
+        read_diagram.press('Enter')
+        expect(text_view.get_by_text('From Newer to Approve? (Draft)', exact=True)).to_be_visible()
+        expect(text_view.get_by_text('From Approve? (Draft) to Newer, No', exact=True)).to_be_visible()
+        read_diagram.press('Space')
+        expect(text_view.get_by_text('From Newer to Approve? (Draft)', exact=True)).to_be_hidden()
+        expect(read_diagram).to_be_focused()
+        print('PASS: The Diagrams workspace lists Mermaid flowchart nodes, decisions and labeled connections, and the text view follows the edited source')
+        # Non-flowchart types use the same helper: a sequence source lists
+        # its participants and messages, with dotted arrows marked replies.
+        source.fill('sequenceDiagram\n  actor User\n  participant App as Application\n  User->>App: Request\n  App-->>User: Response')
+        expect(text_view).to_contain_text('Application (App)')
+        expect(text_view).to_contain_text('From User to Application (App): Request')
+        expect(text_view).to_contain_text('From Application (App) to User: Response, reply')
+        expect(text_view).not_to_contain_text('Approve?')
+        print('PASS: The Diagrams workspace lists sequence participants and messages, and the text view follows the edited source')
         body.get_by_text('Advanced: brand style').click()
         brand = body.get_by_role('textbox', name='Brand name')
         brand.fill('First brand')
@@ -3550,7 +4211,14 @@ def verify_live_activity(page, url):
         # screenshot — never a URL or typed/extracted text.
         {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
          'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
-         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z'},
+         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z',
+         # SG-0654 (D-BR-4): per-action progress from the driver's
+         # progress file — the Runs centre shows the step count +
+         # action kind, never the URL (the url field is in the fixture
+         # to prove the UI does not render it).
+         'browser_progress': {'action_index': 1, 'action': 'click', 'selector': '#menu',
+                              'url': 'https://app.example.com/page', 'completed': 2,
+                              'total': 4, 'updated_at': '2026-12-03T10:01:00Z'}},
     ]
     route_pattern = '**/api/runs/live**'
     history_requests = []
@@ -3625,6 +4293,9 @@ def verify_live_activity(page, url):
         expect(live.get_by_text('Finished review')).to_have_count(0)
         # SG-0654: the terminal security run shows via browser_running.
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        # SG-0654 (D-BR-4): the per-action progress line shows the step
+        # count + action kind, never the URL.
+        expect(live.get_by_text('Step 2/4: click', exact=True)).to_be_visible()
         shot = live.locator('img[alt="Live browser view"]')
         expect(shot).to_have_attribute(
             'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot1\.png\?v='))
@@ -3645,7 +4316,14 @@ def verify_live_activity(page, url):
         # the same timer — no new timer is created.
         server_runs[2]['browser_latest_screenshot'] = 'shot2.png'
         server_runs[2]['updated_at'] = '2026-12-03T10:05:00Z'
+        # SG-0654 (D-BR-4): the same poll refreshes the progress line.
+        server_runs[2]['browser_progress'] = {
+            'action_index': 2, 'action': 'type', 'selector': '#name',
+            'url': 'https://app.example.com/page', 'completed': 3, 'total': 4,
+            'updated_at': '2026-12-03T10:06:00Z'}
         page.evaluate('activityTick()')
+        expect(live.get_by_text('Step 3/4: type', exact=True)).to_be_visible()
+        expect(live.get_by_text('Step 2/4: click', exact=True)).to_have_count(0)
         expect(shot).to_have_attribute(
             'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot2\.png\?v='))
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
@@ -3744,6 +4422,120 @@ def verify_live_activity(page, url):
         page.unroute(cancel_pattern, route_cancel)
         page.unroute(history_pattern, route_history)
         page.unroute(detail_pattern, route_details)
+        page.unroute(workflow_pattern)
+
+
+def verify_runs_live_announcements(page, url):
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    server_runs = [
+        {'run_id': 'ongoing', 'title': 'Server review', 'kind': 'agent', 'state': 'running', 'progress': 0.25},
+        # SG-0654: a security run is already terminal (succeeded) before
+        # browsing starts, so it only leaves the live list when its
+        # browser run ends — never via a state change in the poll.
+        {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
+         'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
+         'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z'},
+    ]
+    live_requests = []
+    detail_requests = []
+    live_pattern = '**/api/runs/live**'
+    history_pattern = '**/api/runs?*'
+    detail_pattern = '**/api/runs/ongoing'
+    workflow_pattern = '**/api/workflow-runs?*'
+
+    def route_live(route):
+        live_requests.append(route.request.url)
+        route.fulfill(json={'runs': server_runs})
+
+    def route_history(route):
+        route.fulfill(json={'runs': [], 'pagination': {'total': 0}})
+
+    def route_detail(route):
+        detail_requests.append(route.request.url)
+        route.fulfill(json={'id': 'ongoing', 'kind': 'agent', 'title': 'Server review',
+                            'status': 'done', 'steps': []})
+
+    page.route(live_pattern, route_live)
+    page.route(history_pattern, route_history)
+    # Registered after the history route so it wins for /runs/ongoing.
+    page.route(detail_pattern, route_detail)
+    page.route(workflow_pattern, lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            window.activityJobs = await import('/js/core/jobs.js');
+            const original = window.setInterval;
+            const originalClear = window.clearInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        live = page.get_by_role('region', name='Live runs')
+        status = page.locator('#runsLiveStatus')
+        # Runs already live when the tab opens are not transitions.
+        expect(status).to_have_text('')
+        expect(live).to_contain_text('Server review')
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_be_visible()
+        # A bare 5s poll refresh announces nothing, nor does a run
+        # merely appearing or progressing.
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('')
+        server_runs[0]['progress'] = 0.5
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text('')
+        # A local job moving to needs-you announces once, naming its id.
+        page.evaluate("() => { window.localRun = activityJobs.startJob({kind:'research', title:'Local review'}); }")
+        expect(live).to_contain_text('Local review')
+        expect(status).to_have_text('')
+        page.evaluate("activityJobs.updateJob(localRun, {status:'needs-you', progress:0.5});")
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) needs attention\.'))
+        print('PASS: Runs centre announces a live run moving to needs-you once, naming its run id')
+        # A local job reaching a terminal status announces once, naming
+        # its id and literal status, without stealing focus.
+        refresh = page.get_by_role('button', name='Refresh runs and artifacts')
+        refresh.focus()
+        page.evaluate("activityJobs.finishJob(localRun, 'failed');")
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
+        expect(refresh).to_be_focused()
+        page.wait_for_timeout(300)
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
+        print('PASS: Runs centre announces a local job failure once, naming its run id and status, without moving focus')
+        # A server run leaving the live list resolves its terminal
+        # status with exactly one detail lookup and announces it once.
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(status).to_have_text('Run Server review (ongoing) done.')
+        assert len(detail_requests) == 1
+        expect(refresh).to_be_focused()
+        page.evaluate('activityTick()')
+        page.wait_for_timeout(300)
+        assert len(detail_requests) == 1
+        expect(status).to_have_text('Run Server review (ongoing) done.')
+        print('PASS: Runs centre announces a server run terminal status once, naming its run id and status, from a single lookup')
+        # A browser run that was cancelled announces cancelled (not
+        # finished): its durable row is absent, so the disappearance
+        # fallback names the cancel that was requested.
+        server_runs[0]['browser_cancel_requested'] = True
+        page.evaluate('activityTick()')
+        expect(live.get_by_role('button', name='Cancel browser run Security browser run')).to_be_disabled()
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(status).to_have_text('Run Security browser run (sec-live) cancelled.')
+        expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
+        print('PASS: Runs centre announces a cancelled browser run as cancelled, naming its run id')
+        page.evaluate('disposeActivity();')
+        assert page.evaluate('activityCleared')
+    finally:
+        page.unroute(live_pattern, route_live)
+        page.unroute(history_pattern, route_history)
+        page.unroute(detail_pattern, route_detail)
         page.unroute(workflow_pattern)
 
 
@@ -4565,6 +5357,111 @@ def verify_streaming_evidence_view(page, url):
     print('PASS: streamed tools, citations and charts keep their view state through final rendering')
 
 
+def verify_reasoning_rewrite_finalisation(page, url):
+    # SG-0086 reasoning/rewrite finalisation: the live Thinking section used
+    # to vanish when the reply finalised (the final node never rebuilds it),
+    # and the Natural rewrite panel never got the final render pass. Drive a
+    # real runGeneration with reasoning frames, open the Thinking disclosure,
+    # finalise, and prove the section — content, open state, focus and its
+    # finalised table/math — survives; then rewrite and prove the rewrite
+    # panel's table and equation got the same final pass.
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: reasoning/rewrite finalisation fixture needs the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="owner" style="width:320px;max-width:100%">
+          <div data-chat-field="messages"></div>
+          <textarea data-chat-field="messageInput"></textarea>
+          <button data-chat-field="sendBtn">Send</button>
+          <button data-chat-field="stopBtn">Stop</button>
+        </div><div id="toastContainer"></div>''')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    inline_math = '+'.join(f'x_{{{index}}}' for index in range(28))
+    page.evaluate(r'''async (inlineMath) => {
+        const core = await import('/js/core/state.js');
+        const {createChatWorkspace} = await import('/js/features/chat/chat.js');
+        core.setModels([{id:'fixture::reasoning', name:'Reasoning fixture', provider:'fixture'}]);
+        const state = core.createChatWorkspaceState();
+        const workspace = createChatWorkspace(state, () => document.getElementById('owner'), 'fixture');
+        workspace.initChatEvents();
+        state.setMessages([{role:'user', content:'Show the data and cite its source.'}]);
+        workspace.renderMessages();
+        let controller;
+        let sequence = 0;
+        const encoder = new TextEncoder();
+        window.reasoningFrame = (type, extra = {}) => {
+            const frame = JSON.stringify({type, sequence:sequence++, message_id:'000000000003', ...extra});
+            controller.enqueue(encoder.encode('event: response_event\ndata: ' + frame + '\n\n'));
+        };
+        window.finalizeReasoning = () => {
+            reasoningFrame('text_end');
+            reasoningFrame('message_end', {finish_reason:'stop'});
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+        };
+        const rewritten = 'Plain version.\n\n| Name | Value |\n| --- | --- |\n| Answer | 42 |\n| Question | 7 |\n\nA long inline equation $' + inlineMath + '$ ends it.\n';
+        window.fetch = async (url, options) => {
+            const path = new URL(url, location.href).pathname;
+            if (path.endsWith('/quality/humanize')) {
+                return new Response(JSON.stringify({rewritten, note:'Readability only.', changes:[]}),
+                    {status:200, headers:{'Content-Type':'application/json'}});
+            }
+            if (!path.endsWith('/chat/stream')) return new Response('[]');
+            return new Response(new ReadableStream({start(stream) {
+                controller = stream;
+                reasoningFrame('message_start');
+                reasoningFrame('reasoning_start');
+                reasoningFrame('reasoning_delta', {content:'Checked the **values**.\n\n| Name | Value |\n| --- | --- |\n| Answer | 42 |\n| Question | 7 |\n'});
+                reasoningFrame('reasoning_delta', {content:'\nA long inline equation $' + inlineMath + '$ follows.\n'});
+                reasoningFrame('reasoning_end');
+                reasoningFrame('text_start');
+                reasoningFrame('text_delta', {content:'The trend is upward.'});
+            }}));
+        };
+        window.reasoningJob = workspace.runGeneration({content:'Show the data and cite its source.', fileIds:[], regenerate:false});
+    }''', inline_math)
+    reasoning = page.locator('.msg-reasoning')
+    expect(reasoning).to_have_count(1)
+    expect(reasoning).to_contain_text('Checked the values')
+    thinking = reasoning.locator('summary')
+    thinking.press('Enter')
+    expect(reasoning.locator('details')).to_have_attribute('open', '')
+    expect(thinking).to_be_focused()
+    page.evaluate('async () => { finalizeReasoning(); await reasoningJob; }')
+    # The Thinking section survives finalisation with its state intact.
+    expect(reasoning).to_have_count(1)
+    expect(reasoning).to_contain_text('Checked the values')
+    expect(reasoning.locator('details')).to_have_attribute('open', '')
+    expect(thinking).to_be_focused()
+    # ... and its markdown got the final pass only a finished render gets:
+    # the label-like table gains row headers, the wide equation becomes a
+    # focusable scroll region at 320 pixels.
+    expect(reasoning.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
+    equation = reasoning.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
+    expect(equation).to_be_visible()
+    assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    print('PASS: streamed reasoning keeps its content, disclosure state and focus through final rendering, with its table and equation finalised')
+    # Natural rewrite: the rewritten text gets the same final pass, and the
+    # original reply stays untouched.
+    page.locator('.msg.assistant').get_by_role('button', name='More message actions').press('Enter')
+    page.locator('.msg.assistant').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
+    panel = page.locator('.msg-quality-panel')
+    expect(panel.locator('.assistant-response')).to_contain_text('Plain version.')
+    expect(panel.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
+    rewrite_equation = panel.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
+    expect(rewrite_equation).to_be_visible()
+    assert rewrite_equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
+    expect(panel.get_by_role('button', name='Copy rewrite')).to_be_visible()
+    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    print('PASS: a Natural rewrite panel finalises its table and equation without changing the original reply')
+
+
 def verify_compare_and_arena(page, url):
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
@@ -4666,6 +5563,10 @@ def verify_compare_and_arena(page, url):
         {model:'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces',wins:0,losses:1,win_rate:0},
     ],total_votes:1})''')
     expect(root.get_by_role('table', name='Arena leaderboard').get_by_role('rowheader', name='Alpha')).to_be_visible()
+    leaderboard = root.get_by_role('table', name='Arena leaderboard')
+    for heading in ('Model', 'Wins', 'Losses', 'Win rate'):
+        expect(leaderboard.get_by_role('columnheader', name=heading)).to_have_attribute('scope', 'col')
+    expect(leaderboard.get_by_role('rowheader', name='Alpha')).to_have_attribute('scope', 'row')
     print('PASS: Compare recovers catalog and stream failures, preserves newer drafts, and retries one Arena vote')
     original_viewport = page.viewport_size
     try:
@@ -4676,6 +5577,445 @@ def verify_compare_and_arena(page, url):
         print('PASS: Compare cards and Arena standings fit at 320 pixels')
     finally:
         page.set_viewport_size(original_viewport)
+
+
+def verify_compare_reply_cap_disclosed(page, url):
+    # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
+    # so instead of leaving the cap undisclosed.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderCompareTab} = await import('/js/features/compare/compare.js');
+        window.compareCalls = [];
+        window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+        });
+        window.finishCompare = (path, data, status=200, headers={}) => compareCalls
+            .filter(call => call.path.endsWith(path)).at(-1).resolve(new Response(JSON.stringify(data), {status, headers}));
+        window.finishComparisonStream = (frames) => compareCalls.filter(call => call.path.endsWith('/compare/stream')).at(-1)
+            .resolve(new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join('')));
+        renderCompareTab(document.querySelector('#compare-test'));
+    }''')
+    root = page.locator('#compare-test')
+    expect(root.locator('[data-cmp-reply-cap]')).to_have_text('Replies are capped at 500 tokens for a fair comparison.')
+    expect(root.locator('[data-cmp-reply-cap]')).to_be_visible()
+    page.evaluate('''() => {
+        window.compareFixtures = [
+            {id:'local::alpha', name:'Alpha', provider:'local', provider_label:'Local provider'},
+            {id:'cloud::beta', name:'Beta', provider:'cloud', provider_label:'Cloud provider'},
+        ];
+        finishCompare('/models', {models: compareFixtures});
+    }''')
+    root.get_by_role('textbox', name='Compare prompt').fill('Which model writes shorter?')
+    root.get_by_role('combobox', name='Comparison model 1').select_option('local::alpha')
+    root.get_by_role('combobox', name='Comparison model 2').select_option('cloud::beta')
+    root.get_by_role('button', name='Compare', exact=True).press('Enter')
+    assert page.evaluate('''() => {
+        const calls = compareCalls.filter(call => call.path.endsWith('/compare/stream'));
+        return calls.length === 1 && calls[0].body.max_tokens === 500;
+    }''')
+    print('PASS: Compare discloses its fixed 500-token reply cap and sends it')
+
+
+def verify_analytics_leaderboard(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
+        window.fetch = async url => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
+            if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
+                {model: 'Alpha', wins: 3, losses: 1, win_rate: 0.75},
+                {model: 'Beta', wins: 1, losses: 2, win_rate: 0.333},
+            ], total_votes: 7}));
+            return new Response(JSON.stringify({enabled: true, days: 14, total_events: 0, per_day: [],
+                by_type: [], top_models: [], by_provider: [], stream_health: null,
+                summary: {messages: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0,
+                    first_text_samples: 0, duration_samples: 0}}));
+        };
+        await renderAnalyticsTab(document.querySelector('#analytics-test'));
+    }''')
+    board = page.locator('#arenaSection table')
+    for heading in ('Model', 'Wins', 'Losses', 'Win rate'):
+        expect(board.get_by_role('columnheader', name=heading)).to_have_attribute('scope', 'col')
+    expect(board.get_by_role('rowheader', name='Alpha')).to_have_attribute('scope', 'row')
+    expect(board.get_by_role('rowheader', name='Beta')).to_have_attribute('scope', 'row')
+    print('PASS: Analytics leaderboard marks column headers and model row headers')
+
+
+def verify_analytics_activity_text_view(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
+    page.evaluate('''async (days) => {
+        const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
+        window.__activityDays = days;
+        window.fetch = async url => {
+            const path = new URL(url).pathname;
+            if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
+            if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [], total_votes: 0}));
+            return new Response(JSON.stringify({enabled: true, days: 14, total_events: 0, per_day: window.__activityDays,
+                by_type: [], top_models: [], by_provider: [], stream_health: null,
+                summary: {messages: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0,
+                    first_text_samples: 0, duration_samples: 0}}));
+        };
+        await renderAnalyticsTab(document.querySelector('#analytics-test'));
+    }''', days)
+    bars = page.locator('#analytics-test .abar-row')
+    expect(bars).to_have_count(14)
+    summary = page.get_by_text('Read activity', exact=True)
+    expect(summary).to_be_visible()
+    # Keyboard-reachable: Tab from the Refresh button lands on the summary.
+    page.get_by_role('button', name='Refresh usage').press('Tab')
+    expect(summary).to_be_focused()
+    summary.press('Enter')
+    table = page.locator('#analytics-test .create-diagram-text table')
+    expect(table.get_by_role('columnheader', name='Day')).to_have_attribute('scope', 'col')
+    expect(table.get_by_role('columnheader', name='Requests')).to_have_attribute('scope', 'col')
+    rows = table.locator('tbody tr')
+    expect(rows).to_have_count(14)
+    for i, day in enumerate(days):
+        expect(rows.nth(i).get_by_role('rowheader', name=day['day'])).to_have_attribute('scope', 'row')
+        expect(rows.nth(i).locator('td')).to_have_text(str(day['count']))
+        # The table row matches the visual bar for the same day.
+        expect(bars.nth(i).locator('.abar-label')).to_have_text(day['day'][5:])
+        expect(bars.nth(i).locator('.abar-count')).to_have_text(str(day['count']))
+    print('PASS: Analytics Activity text view lists every day and count matching the bars')
+    # The view is rebuilt from the same data on refresh, so it cannot drift.
+    page.evaluate('''() => {
+        window.__activityDays = window.__activityDays.map((d, i) => i === 0 ? {...d, count: 99} : d);
+    }''')
+    page.get_by_role('button', name='Refresh usage').click()
+    page.get_by_text('Read activity', exact=True).press('Enter')
+    expect(page.locator('#analytics-test .abar-row').first.locator('.abar-count')).to_have_text('99')
+    expect(page.locator('#analytics-test .create-diagram-text table tbody tr').first.locator('td')).to_have_text('99')
+    print('PASS: Analytics Activity text view stays in sync with the bars after refresh')
+
+
+def verify_zoom_beyond_chat_projects(page, url):
+    # SG-0086 200% zoom beyond Chat/Projects: true Chromium zoom (tabs.setZoom)
+    # is proven only for Chat + Projects in verify_app_smoke.py
+    # (verify_workspace_browser_zoom). A 1280px viewport at 200% zoom has a
+    # 640 CSS px layout viewport, so each surface below is rendered with its
+    # real renderer and the real stylesheet at 640x400 — the zoom-equivalent
+    # width — and must show no page-level horizontal overflow, with its
+    # primary controls reachable by keyboard and not clipped past the right
+    # edge. Long unbroken names/titles are used throughout: wrapping text is
+    # easy, unbroken text is what overflows at zoom.
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({'width': 640, 'height': 400})
+
+        def assert_no_page_overflow(label):
+            measured = page.evaluate('''() => ({
+                vw: innerWidth,
+                docScroll: document.documentElement.scrollWidth,
+                overflowing: Array.from(document.querySelectorAll('body *'))
+                    .filter(el => { const r = el.getBoundingClientRect();
+                        return r.width && (r.right > innerWidth + 1 || r.left < -1)
+                            && getComputedStyle(el).position !== 'fixed'
+                            && getComputedStyle(el).visibility !== 'hidden'; })
+                    .slice(0, 5).map(el => (el.tagName + '.' + String(el.className.baseVal ?? el.className).split(' ')[0]
+                        + '#' + el.id + ' left=' + Math.round(el.getBoundingClientRect().left)
+                        + ' right=' + Math.round(el.getBoundingClientRect().right))),
+            })''')
+            assert measured['docScroll'] <= measured['vw'], (label, measured)
+            assert not measured['overflowing'], (label, measured)
+
+        def assert_fits_right(locator, label):
+            box = locator.bounding_box()
+            assert box and box['x'] >= 0 and box['x'] + box['width'] <= 640, (label, box)
+
+        # Library (Prompts): built-in templates render in a grid of cards.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="lib" class="tool-tab-body"></main>')
+        page.evaluate('''async () => {
+            const {renderLibrarySection} = await import('/js/features/library/library.js');
+            await renderLibrarySection(document.getElementById('lib'), 'templates');
+        }''')
+        expect(page.get_by_role('heading', name='Prompt templates')).to_be_visible()
+        copy_btn = page.locator('#lib [data-copy-tpl]').first
+        expect(copy_btn).to_be_visible()
+        assert_fits_right(copy_btn, 'Library Copy button')
+        copy_btn.focus()
+        expect(copy_btn).to_be_focused()
+        assert_no_page_overflow('Library templates at 640px')
+        print('PASS: Library templates fit at 200% zoom width with Copy reachable by keyboard')
+
+        # Research: wide cited report (already a named scroll region) plus a
+        # long unbroken source title and URL.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+        long_line = 'A very long cited report line with no breaks at all. ' * 12
+
+        def route_research(route):
+            request = route.request
+            if request.url.endswith('/jobs') and request.method == 'GET':
+                route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
+            elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
+                route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
+                                    'queries': ['Fixture query'],
+                                    'sources': [{'source_id': 'src-1',
+                                                 'title': 'A very long source title with no breaks at all longlonglonglonglonglong',
+                                                 'url': 'https://example.com/a/very/long/path/with/no/breaks/at/all/reference',
+                                                 'snippet': 'x'}],
+                                    'learnings': [{'source_id': 'src-1', 'text': 'A finding'}],
+                                    'report': long_line + '\nSecond line ' + 'word ' * 40})
+            else:
+                route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+        def route_setup(route):
+            route.fulfill(json={'provider': 'tavily', 'enabled': True})
+        page.route('**/api/research/jobs**', route_research)
+        page.route('**/api/research/search-provider', route_setup)
+        try:
+            page.evaluate('''async () => {
+                const {renderResearchWorkspace} = await import('/js/features/knowledge/research.js');
+                await renderResearchWorkspace(document.getElementById('researchTest'));
+            }''')
+            page.get_by_label('Recent research').select_option('rj-report')
+            page.get_by_text('Cited report', exact=True).click()
+            region = page.get_by_role('region', name='Scrollable cited report')
+            expect(region).to_be_visible()
+            assert region.evaluate('(node) => node.scrollWidth > node.clientWidth')
+            question = page.get_by_role('textbox', name='Research question')
+            question.focus()
+            expect(question).to_be_focused()
+            assert_fits_right(question, 'Research question box')
+            assert_fits_right(page.get_by_role('button', name='Run research'), 'Research Run button')
+            assert_no_page_overflow('Research at 640px')
+            print('PASS: Research fits at 200% zoom width with the wide report kept inside its named scroll region')
+        finally:
+            page.unroute('**/api/research/jobs**', route_research)
+            page.unroute('**/api/research/search-provider', route_setup)
+
+        # Analytics: full stats with long unbroken model/provider/type names,
+        # the Activity bars and their text view open.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+        days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
+        page.evaluate('''async (days) => {
+            const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
+            window.fetch = async url => {
+                const path = new URL(url).pathname;
+                if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
+                if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
+                    {model: 'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces', wins: 3, losses: 1, win_rate: 0.75},
+                    {model: 'Alpha', wins: 1, losses: 2, win_rate: 0.333}], total_votes: 7}));
+                return new Response(JSON.stringify({enabled: true, days: 14, total_events: 42, per_day: days,
+                    by_type: [{type: 'chat-with-a-very-long-type-name-without-spaces', count: 30}, {type: 'agent', count: 12}],
+                    top_models: [{model: 'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces', count: 25}],
+                    by_provider: [{provider: 'provider-with-a-very-long-name-without-spaces', count: 20}],
+                    stream_health: {numbered_streams: 3, streams_with_gaps: 0, missing_events: 0, render_updates: 3,
+                        slow_render_updates: 0, frame_samples: 3, delayed_frames: 0},
+                    summary: {messages: 42, input_tokens: 1000, output_tokens: 500, cost_usd: 0.01,
+                        first_text_samples: 5, duration_samples: 5}}));
+            };
+            await renderAnalyticsTab(document.querySelector('#analytics-test'));
+        }''', days)
+        expect(page.locator('#analytics-test .abar-row')).to_have_count(14)
+        refresh = page.get_by_role('button', name='Refresh usage')
+        assert_fits_right(refresh, 'Analytics Refresh button')
+        refresh.focus()
+        expect(refresh).to_be_focused()
+        page.get_by_text('Read activity', exact=True).press('Enter')
+        expect(page.locator('#analytics-test .create-diagram-text table')).to_be_visible()
+        assert_no_page_overflow('Analytics at 640px')
+        print('PASS: Analytics fits at 200% zoom width with long model names and the Activity text view open')
+
+        # Runs centre: live run with a long title, history and workflow runs.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="activityTest"></main>')
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            const originalInterval = window.setInterval;
+            window.setInterval = () => 1;
+            window.fetch = async url => {
+                const u = String(url);
+                if (u.includes('/runs/live')) return Response.json({runs: [
+                    {run_id: 'ongoing', title: 'Server review with a very long title that keeps going without breaks longlonglong', kind: 'agent', state: 'running', progress: 0.25}]});
+                if (u.includes('/runs?')) return Response.json({runs: [{id: 'history-one',
+                    title: 'Completed Review with a very long title without breaks longlonglonglong',
+                    kind: 'agent', status: 'done', created_at: '2026-11-16T18:00:00', tokens: 12}],
+                    pagination: {total: 51}});
+                if (u.includes('/workflow-runs')) return Response.json({runs: [
+                    {id: 'wfr-recent', workflow_name: 'Recent workflow with a long name', status: 'succeeded'}]});
+                if (u.includes('/runs/history-one')) return Response.json({steps: [{name: 'Reviewed draft', status: 'done'}], model: 'fixture::model'});
+                return Response.json({});
+            };
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = originalInterval; }
+        }''')
+        refresh_runs = page.get_by_role('button', name='Refresh runs and artifacts')
+        expect(refresh_runs).to_be_visible()
+        assert_fits_right(refresh_runs, 'Runs Refresh button')
+        query = page.get_by_role('searchbox', name='Search run title')
+        query.focus()
+        expect(query).to_be_focused()
+        assert_fits_right(query, 'Runs search box')
+        assert_no_page_overflow('Runs centre at 640px')
+        page.evaluate('window.disposeActivity && window.disposeActivity()')
+        print('PASS: Runs centre fits at 200% zoom width with long run titles and search reachable by keyboard')
+
+        # Settings page: full page with its controls and reset action.
+        page.goto(url)
+        page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+            <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+        page.evaluate('''async () => {
+            window.store = await import('/js/shared/settings_store.js');
+            window.fetch = async (url, options) => {
+                if (String(url).endsWith('/user/settings') && options?.method === 'PUT') return Response.json({});
+                return Response.json({});
+            };
+            store.initSettingsAccount('zoom-beyond-chat');
+            const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+            renderSettingsPage(document.getElementById('settings-test'));
+        }''')
+        reset_all = page.locator('#settings-test').get_by_role('button', name='Reset all', exact=True)
+        expect(reset_all).to_be_visible()
+        assert_fits_right(reset_all, 'Settings Reset all button')
+        reset_all.focus()
+        expect(reset_all).to_be_focused()
+        assert_no_page_overflow('Settings at 640px')
+        print('PASS: Settings fits at 200% zoom width with Reset all reachable by keyboard')
+
+        # Knowledge graph: long node labels, Read graph text view open.
+        page.goto(url)
+        page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
+        page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+            content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+        try:
+            page.evaluate('''async () => {
+                window.knowledge = await import('/js/features/knowledge/knowledge.js');
+                window.graphRequests = [];
+                const original = window.fetch;
+                window.fetch = (url, options) => {
+                    const path = String(url);
+                    if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url: path, resolve}));
+                    if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
+                    if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
+                    if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+                    if (path.includes('/memory?')) return Promise.resolve(Response.json([]));
+                    if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+                    return original(url, options);
+                };
+                window.finishGraph = async () => {
+                    graphRequests[0].resolve(new Response(JSON.stringify({nodes: [
+                        {id: 'mem:alpha', label: 'Alpha note with a very long label without any breaks longlonglonglong', type: 'memory', metadata: {kind: 'semantic'}},
+                        {id: 'doc:beta', label: 'Beta document with another very long label without breaks', type: 'document', metadata: {mime: 'text/plain'}}],
+                        edges: [{from: 'mem:alpha', to: 'doc:beta', type: 'mentions', provenance: 'INFERRED', source: 'keyword_match'}],
+                        stats: {memories: 1, documents: 1}})));
+                    await new Promise(requestAnimationFrame);
+                    await new Promise(requestAnimationFrame);
+                };
+                window.knowledgeJob = knowledge.renderKnowledgeTab(document.querySelector('#knowledge'));
+                await finishGraph();
+                await knowledgeJob;
+            }''')
+            summary = page.locator('#knGraphText details.create-diagram-text summary')
+            summary.press('Enter')
+            node_btn = page.locator('#knGraphText .kn-graph-node-btn', has_text='Alpha note')
+            expect(node_btn).to_be_visible()
+            assert_fits_right(node_btn, 'Knowledge graph node button')
+            node_btn.focus()
+            expect(node_btn).to_be_focused()
+            assert_no_page_overflow('Knowledge graph at 640px')
+            # Selecting a node opens the 300px detail panel beside the graph,
+            # so the graph re-renders narrower — its labels must still fit.
+            node_btn.press('Enter')
+            expect(page.locator('#knDetail')).to_contain_text('Alpha note')
+            assert_no_page_overflow('Knowledge graph with detail open at 640px')
+            print('PASS: Knowledge graph fits at 200% zoom width with the Read graph text view open')
+        finally:
+            page.unroute('**/js/features/learn/learn.js')
+
+        # Media: job creation form plus an empty job list.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mediaTest" class="tool-tab-body"></main>')
+        page.evaluate('''async () => {
+            const {renderMediaTab} = await import('/js/features/media/media.js');
+            await renderMediaTab(document.getElementById('mediaTest'));
+        }''')
+        expect(page.get_by_role('heading', name='Media jobs')).to_be_visible()
+        expect(page.get_by_text('No media jobs yet.')).to_be_visible()
+        media_create = page.get_by_role('button', name='Create job')
+        expect(media_create).to_be_visible()
+        assert_fits_right(media_create, 'Media Create job button')
+        media_create.focus()
+        expect(media_create).to_be_focused()
+        assert_no_page_overflow('Media at 640px')
+        print('PASS: Media fits at 200% zoom width with Create job reachable by keyboard')
+
+        # Files: search form, upload disclosure and an empty file list.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="filesTest" class="tool-tab-body"></main>')
+        page.route('**/api/projects**', lambda route: route.fulfill(json={'projects': []}))
+        page.route('**/api/files**', lambda route: route.fulfill(json={'files': [], 'has_more': False}))
+        try:
+            page.evaluate('''async () => {
+                const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
+                await renderFilesWorkspace(document.getElementById('filesTest'));
+            }''')
+            expect(page.get_by_role('heading', name='Files')).to_be_visible()
+            expect(page.locator('[data-file-status]')).to_have_text('No uploaded files.')
+            files_search = page.get_by_role('button', name='Search files')
+            expect(files_search).to_be_visible()
+            assert_fits_right(files_search, 'Files Search button')
+            files_search.focus()
+            expect(files_search).to_be_focused()
+            assert_no_page_overflow('Files at 640px')
+            print('PASS: Files fits at 200% zoom width with Search files reachable by keyboard')
+        finally:
+            page.unroute('**/api/projects**')
+            page.unroute('**/api/files**')
+
+        # Design Studio: brief row, Generate button and preview pane.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+        page.evaluate('''async () => {
+            const {renderDesignTab} = await import('/js/features/design/design-studio.js');
+            renderDesignTab(document.getElementById('designTest'));
+        }''')
+        design_generate = page.get_by_role('button', name='Generate')
+        expect(design_generate).to_be_visible()
+        assert_fits_right(design_generate, 'Design Generate button')
+        design_generate.focus()
+        expect(design_generate).to_be_focused()
+        design_brief = page.get_by_role('textbox', name='Design brief')
+        expect(design_brief).to_be_visible()
+        assert_fits_right(design_brief, 'Design brief field')
+        assert_no_page_overflow('Design Studio at 640px')
+        print('PASS: Design Studio fits at 200% zoom width with Generate reachable by keyboard')
+
+        # Compare: prompt, two model pickers with long names, Compare button.
+        page.goto(url)
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="cmpTest" class="tool-tab-body"></main>')
+        page.route('**/api/models**', lambda route: route.fulfill(json={'models': [
+            {'id': 'prov::model-one-with-a-very-long-name', 'name': 'Model One with a very long name', 'provider': 'prov'},
+            {'id': 'prov::model-two', 'name': 'Model Two', 'provider': 'prov'}]}))
+        page.route('**/api/arena/leaderboard**', lambda route: route.fulfill(json={'leaderboard': [], 'total_votes': 0}))
+        try:
+            page.evaluate('''async () => {
+                const {renderCompareTab} = await import('/js/features/compare/compare.js');
+                await renderCompareTab(document.getElementById('cmpTest'));
+            }''')
+            cmp_run = page.get_by_role('button', name='Compare', exact=True)
+            expect(cmp_run).to_be_enabled()
+            assert_fits_right(cmp_run, 'Compare button')
+            cmp_prompt = page.get_by_role('textbox', name='Compare prompt')
+            expect(cmp_prompt).to_be_visible()
+            cmp_prompt.focus()
+            expect(cmp_prompt).to_be_focused()
+            assert_fits_right(cmp_prompt, 'Compare prompt field')
+            assert_no_page_overflow('Compare at 640px')
+            print('PASS: Compare fits at 200% zoom width with prompt and Compare reachable by keyboard')
+        finally:
+            page.unroute('**/api/models**')
+            page.unroute('**/api/arena/leaderboard**')
+    finally:
+        page.set_viewport_size(viewport)
 
 
 def verify_rich_workspace_previews(page, url):
@@ -4696,6 +6036,7 @@ def verify_rich_workspace_previews(page, url):
         def make_table(cell_text):
             return '\n'.join('| ' + ' | '.join(cells) + ' |' for cells in (
                 columns, ['---'] * len(columns), [cell_text] * len(columns),
+                ['Second'] * len(columns),
             ))
 
         page.evaluate('''async (content) => {
@@ -4711,9 +6052,11 @@ def verify_rich_workspace_previews(page, url):
         document_preview = page.get_by_role('region', name='Document preview')
         table = document_preview.get_by_role('region', name='Scrollable response table')
         expect(table.get_by_role('columnheader', name='Section 1')).to_have_attribute('scope', 'col')
+        expect(table.get_by_role('rowheader', name='Saved')).to_have_attribute('scope', 'row')
         source.fill(make_table('Edited'))
         source.press('Tab')
         expect(table.get_by_role('cell', name='Edited').first).to_be_visible()
+        expect(table.get_by_role('rowheader', name='Edited')).to_have_attribute('scope', 'row')
         expect(document_preview.get_by_role('button', name='Copy table')).to_be_focused()
         assert table.evaluate('(node) => node.scrollWidth > node.clientWidth')
         table.press('ArrowRight')
@@ -4744,10 +6087,12 @@ def verify_rich_workspace_previews(page, url):
         first = page.get_by_role('region', name='First response')
         table = first.get_by_role('region', name='Scrollable response table')
         expect(table.get_by_role('columnheader', name='Section 8')).to_have_attribute('scope', 'col')
+        expect(table.get_by_role('rowheader', name='Compared')).to_have_attribute('scope', 'row')
         assert table.evaluate('(node) => node.scrollWidth > node.clientWidth')
         table.press('ArrowRight')
         page.wait_for_function('document.querySelector("#comparison-preview .table-scroll").scrollLeft > 0')
         assert page.locator('#cmpResults').evaluate('(node) => node.scrollWidth <= node.clientWidth')
+        print('PASS: Label-like Markdown tables gain row headers in Documents and Compare previews')
         print('PASS: Documents and Compare expose named Markdown tables and keyboard scrolling at 320 pixels')
     finally:
         page.set_viewport_size(viewport)
@@ -4768,7 +6113,7 @@ def verify_study_and_team_rich_results(page, url):
     try:
         page.set_viewport_size({'width': 320, 'height': 720})
         table = '\n'.join('| ' + ' | '.join(cells) + ' |' for cells in (
-            [f'Section {index}' for index in range(1, 9)], ['---'] * 8, ['Value'] * 8,
+            [f'Section {index}' for index in range(1, 9)], ['---'] * 8, ['Value'] * 8, ['Other'] * 8,
         ))
         page.evaluate(r'''async content => {
             const {renderLearnTab} = await import('/js/features/learn/learn.js');
@@ -4804,6 +6149,7 @@ def verify_study_and_team_rich_results(page, url):
         study.get_by_role('button', name='Start lesson').press('Enter')
         lesson_table = study.get_by_role('region', name='Scrollable response table')
         expect(lesson_table.get_by_role('columnheader', name='Section 1')).to_have_attribute('scope', 'col')
+        expect(lesson_table.get_by_role('rowheader', name='Value')).to_have_attribute('scope', 'row')
         lesson_table.press('ArrowRight')
         page.wait_for_function('document.querySelector("#study-rich .table-scroll").scrollLeft > 0')
         answer_code = study.get_by_role('region', name='Scrollable code sample', include_hidden=True)
@@ -4822,6 +6168,7 @@ def verify_study_and_team_rich_results(page, url):
         response = team.get_by_role('region', name='Reviewer response')
         specialist_table = response.get_by_role('region', name='Scrollable response table')
         expect(specialist_table.get_by_role('columnheader', name='Section 8')).to_have_attribute('scope', 'col')
+        expect(specialist_table.get_by_role('rowheader', name='Value')).to_have_attribute('scope', 'row')
         specialist_table.press('ArrowRight')
         page.wait_for_function('document.querySelector("#team-rich [data-body] .table-scroll").scrollLeft > 0')
         expect(team.locator('#teamsSynthesis').get_by_role('button', name='Download CSV')).to_be_visible()
@@ -4933,6 +6280,263 @@ def verify_chat_comparison_metadata(page, url):
     expect(page.get_by_role('tab', name='File attachment', exact=True)).to_be_focused()
     expect(page.get_by_role('region', name='Extracted text preview')).to_have_text('The replacement file text.')
     print('PASS: comparison previews exact message evidence, retries and opens a file in a focused tab')
+
+
+def verify_chat_comparison_citation_excerpts(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
+        <div id="chatView"><button id="compare">Compare</button></div>
+        <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
+        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>''')
+    page.evaluate('''async () => {
+        const {openChatComparison} = await import('/js/features/chat/comparison.js');
+        const {initTabs} = await import('/js/features/tabs/tabs.js');
+        initTabs();
+        const leftId = '100000000011';
+        const prompt = {id: '100000000010', role: 'user', content: 'Same text'};
+        const prefix = [{role: 'user', content: 'Shared turn 1'}, {role: 'assistant', content: 'Shared answer'}];
+        const chats = {
+            [leftId]: {id: leftId, title: 'Current', messages: [...prefix, prompt,
+                {role: 'assistant', content: 'Same answer', citations: [
+                    {title: 'Left source', url: 'https://example.com/left', snippet: 'Left excerpt text.'},
+                ]}]},
+            right: {id: 'right', title: 'Changed evidence', messages: [...prefix, prompt,
+                {role: 'assistant', content: 'Same answer', citations: [
+                    {title: 'Right source', url: 'https://example.com/right', content: 'Right excerpt text.'},
+                    {title: 'Bare source', url: 'https://example.com/bare'},
+                ]}]},
+        };
+        window.fetch = async (requestUrl) => {
+            const path = new URL(requestUrl).pathname;
+            const id = path.split('/').at(-1);
+            return new Response(JSON.stringify(id === 'chats'
+                ? Object.entries(chats).map(([id, {title}]) => ({id, title})) : chats[id]));
+        };
+        const trigger = document.getElementById('compare');
+        trigger.addEventListener('click', () => openChatComparison(leftId, trigger));
+        trigger.click();
+    }''')
+    dialog = page.get_by_role('dialog', name='Compare conversations')
+    status = dialog.locator(':scope > [role="status"]')
+    expect(status).to_have_text('Saved evidence differs at message 4.')
+    current = dialog.get_by_role('region', name='Current conversation')
+    other = dialog.get_by_role('region', name='Comparison conversation')
+    # The summary line still names the sources; the excerpt lives in the
+    # difference message's evidence detail, one preview per pane, and the
+    # bare citation (no excerpt text) gets no disclosure.
+    expect(current).to_contain_text('Source: Left source')
+    expect(other).to_contain_text('Source: Right source')
+    expect(dialog.locator('.citation-preview')).to_have_count(2)
+    left_preview = current.locator('.citation-preview')
+    left_preview.locator('summary').press('Enter')
+    expect(left_preview.locator('p')).to_have_text('Left excerpt text.')
+    right_preview = other.locator('.citation-preview')
+    right_preview.locator('summary').press('Enter')
+    expect(right_preview.locator('p')).to_have_text('Right excerpt text.')
+    print('PASS: Compare exposes the differing citations excerpts in the difference evidence')
+
+
+def _await_tracker_requests(page, tracker_requests, expected, timeout=5.0):
+    # A route handler records a request asynchronously after Playwright
+    # observes it, so an immediate assert on the recorded list races the
+    # handler; poll until the list matches (or time out and fail loudly).
+    # The poll must use page.wait_for_timeout, not time.sleep: the sync
+    # driver's message pump only runs while Playwright is waiting, and a
+    # time.sleep loop starves the route handler so it can never record.
+    import time
+    deadline = time.time() + timeout
+    while tracker_requests != expected and time.time() < deadline:
+        page.wait_for_timeout(50)
+    assert tracker_requests == expected, tracker_requests
+
+
+def verify_markdown_images(page, url):
+    # SG-0086 Markdown images: the shared renderer classifies every image by
+    # src — own-storage and small raster data: URIs load directly, everything
+    # else needs one explicit click on a button naming the image and its host,
+    # an image with no usable src becomes plain text, srcset is stripped, and
+    # every image carries its alt text as keyboard-reachable text.
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown image checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesTest"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    tracker_requests = []
+    png_1px = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+    import base64
+    png_bytes = base64.b64decode(png_1px)
+    svg_1px = ('PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9InJlZCIvPjwvc3ZnPg==')
+
+    def tracker(route):
+        tracker_requests.append(route.request.url)
+        route.fulfill(status=200, body=png_bytes, content_type='image/png')
+
+    def stored(route):
+        if 'abcdef123456' in route.request.url:
+            route.fulfill(status=200, body=png_bytes, content_type='image/png')
+        else:
+            route.fulfill(status=404, body=b'not found')
+
+    page.route('**/tracker.example/**', tracker)
+    page.route('**/api/media/**', stored)
+    page.route('**/api/chats/**', stored)
+    try:
+        page.evaluate('''async (fixture) => {
+            const {parseMarkdown, renderMarkdownStream} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdImagesTest');
+            host.innerHTML = parseMarkdown(fixture.markdown);
+            window.__mdImagesStreamSame = renderMarkdownStream(fixture.markdown) === parseMarkdown(fixture.markdown);
+            const linked = document.createElement('div');
+            linked.id = 'mdImagesLinked';
+            linked.innerHTML = parseMarkdown(fixture.linked);
+            host.after(linked);
+            const missing = document.createElement('div');
+            missing.id = 'mdImagesMissing';
+            missing.innerHTML = parseMarkdown(fixture.missing);
+            linked.after(missing);
+        }''', {'markdown': '\n\n'.join([
+            '![Stored pic](/api/media/abcdef123456)',
+            '![Attached pic](/api/chats/abcdef123456/messages/abcdef123456/attachments/abcdef123456)',
+            f'![Inline pic](data:image/png;base64,{png_1px})',
+            '![Remote pic](https://tracker.example/pixel.png)',
+            '![Protocol pic](//tracker.example/proto.png)',
+            '![Site pic](/api/files/abcdef123456/download)',
+            f'![Vector pic](data:image/svg+xml;base64,{svg_1px})',
+            '![](https://tracker.example/noalt.png)',
+            '![JS pic](javascript:alert(1))',
+            '<img src="https://tracker.example/raw.png" srcset="https://tracker.example/srcset.png 2x" alt="Raw pic">',
+        ]), 'linked': '[![Linked pic](https://tracker.example/link.png)](https://example.com/page)',
+            'missing': '![Missing pic](/api/media/000000000000)'})
+        page.wait_for_timeout(600)
+        # Nothing is fetched before the user acts: no tracker request at all,
+        # and the auto-loaded stored images come from the same origin.
+        assert tracker_requests == [], tracker_requests
+        host = page.locator('#mdImagesTest')
+        expect(host.locator('img')).to_have_count(3)
+        expect(host.locator('[srcset]')).to_have_count(0)
+        # Auto-load: stored, attached, inline data: URI — each with its img,
+        # no-referrer + lazy loading, and an Image description disclosure
+        # carrying the alt text (the figure stays intact on re-parse).
+        expect(host.locator('.md-image')).to_have_count(3)
+        stored_figure = host.locator('.md-image', has_text='Stored pic').first
+        expect(stored_figure.locator('img')).to_have_attribute('src', '/api/media/abcdef123456')
+        expect(stored_figure.locator('img')).to_have_attribute('referrerpolicy', 'no-referrer')
+        expect(stored_figure.locator('img')).to_have_attribute('loading', 'lazy')
+        stored_figure.locator('summary').press('Enter')
+        expect(stored_figure.locator('.md-image-alt p')).to_have_text('Stored pic')
+        expect(host.locator('.md-image-alt')).to_have_count(3)
+        # Click-to-load: remote, protocol-relative, other same-origin,
+        # SVG data: URI, no-alt and raw HTML — six buttons, each naming the
+        # image and its host; the stripped-src image is plain text instead.
+        expect(host.locator('.md-image-load')).to_have_count(6)
+        expect(page.get_by_role('button', name='Load image: Remote pic from tracker.example')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Protocol pic from tracker.example')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Site pic from this site')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Vector pic from embedded image')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: image with no description from tracker.example')).to_have_count(1)
+        expect(page.get_by_role('button', name='Load image: Raw pic from tracker.example')).to_have_count(1)
+        expect(host.locator('.md-image-blocked')).to_have_text('Image not loaded: JS pic')
+        print('PASS: Markdown images auto-load stored and inline images only, gate remote images behind named buttons, and mark stripped images as text')
+        # Keyboard click-to-load: Enter on the Remote button loads exactly
+        # that image (one tracker request) and gives it the same disclosure.
+        with page.expect_request('**/tracker.example/pixel.png'):
+            page.get_by_role('button', name='Load image: Remote pic from tracker.example').press('Enter')
+        expect(host.locator('.md-image', has_text='Remote pic').locator('img')).to_have_attribute(
+            'src', 'https://tracker.example/pixel.png')
+        expect(host.locator('.md-image', has_text='Remote pic').locator('img')).to_have_attribute(
+            'referrerpolicy', 'no-referrer')
+        remote_figure = host.locator('.md-image', has_text='Remote pic')
+        remote_figure.locator('summary').press('Enter')
+        expect(remote_figure.locator('.md-image-alt p')).to_have_text('Remote pic')
+        # expect_request returns when the request is issued; the route
+        # handler records it asynchronously afterwards, so poll the list
+        # instead of asserting it immediately (see _await_tracker_requests).
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png'])
+        with page.expect_request('**/tracker.example/raw.png'):
+            page.get_by_role('button', name='Load image: Raw pic from tracker.example').click()
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png',
+                                                  'https://tracker.example/raw.png'])
+        print('PASS: Markdown click-to-load fetches only the image the user chose, by keyboard or mouse')
+        # A gated button inside a link loads the image instead of navigating.
+        linked = page.locator('#mdImagesLinked')
+        expect(linked.locator('.md-image-load')).to_have_count(1)
+        page_url = page.url
+        with page.expect_request('**/tracker.example/link.png'):
+            linked.locator('.md-image-load').click()
+        expect(page).to_have_url(page_url)
+        expect(linked.locator('.md-image img')).to_have_attribute('src', 'https://tracker.example/link.png')
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png',
+                                                  'https://tracker.example/raw.png',
+                                                  'https://tracker.example/link.png'])
+        # A stored id that does not exist becomes plain error text.
+        expect(page.locator('#mdImagesMissing .md-image-error')).to_have_text(
+            'Image could not be loaded: Missing pic')
+        # The streaming renderer gates identically to the final renderer.
+        assert page.evaluate('window.__mdImagesStreamSame') is True
+        print('PASS: Markdown images keep the same gating in the streaming renderer, survive a linked image, and report a missing stored image as text')
+    finally:
+        page.unroute('**/tracker.example/**')
+        page.unroute('**/api/media/**')
+        page.unroute('**/api/chats/**')
+
+
+def verify_markdown_images_streaming(page, url):
+    # SG-0086 Markdown images, streaming path: updateStreamMarkdown gates
+    # images exactly like the final render, and a click-loaded image stays
+    # loaded when the next streamed token re-renders the reply (the approved
+    # set, not the placeholder, wins the diff).
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown image checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesStream"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    tracker_requests = []
+    png_1px = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+    import base64
+    png_bytes = base64.b64decode(png_1px)
+
+    def tracker(route):
+        tracker_requests.append(route.request.url)
+        route.fulfill(status=200, body=png_bytes, content_type='image/png')
+
+    page.route('**/tracker.example/**', tracker)
+    try:
+        page.evaluate('''async () => {
+            const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdImagesStream');
+            updateStreamMarkdown(host, '![Remote pic](https://tracker.example/pixel.png)', true);
+            updateStreamMarkdown(host, '![Remote pic](https://tracker.example/pixel.png)\\n\\nStill streaming', true);
+        }''')
+        host = page.locator('#mdImagesStream')
+        expect(host.locator('.md-image-load')).to_have_count(1)
+        assert tracker_requests == [], tracker_requests
+        with page.expect_request('**/tracker.example/pixel.png'):
+            host.locator('.md-image-load').click()
+        expect(host.locator('.md-image img')).to_have_attribute('src', 'https://tracker.example/pixel.png')
+        _await_tracker_requests(page, tracker_requests, ['https://tracker.example/pixel.png'])
+        page.evaluate('''async () => {
+            const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdImagesStream');
+            updateStreamMarkdown(host, '![Remote pic](https://tracker.example/pixel.png)\\n\\nStill streaming\\n\\nMore text', true);
+        }''')
+        # The approved image survives the re-render as an image, not a
+        # reverted placeholder; the streaming diff keeps the loaded node.
+        expect(host.locator('.md-image img')).to_have_count(1)
+        expect(host.locator('.md-image-load')).to_have_count(0)
+        expect(host).to_contain_text('More text')
+        print('PASS: Streaming Markdown gates remote images and keeps a click-loaded image loaded across re-renders')
+    finally:
+        page.unroute('**/tracker.example/**')
 
 
 def verify_stream_frame_measurements(page, url):
@@ -5771,6 +7375,134 @@ def verify_media_job_refresh_keeps_focus(page, url):
         page.unroute(route_pattern, route_media)
 
 
+def verify_settings_reset_confirm_traps_focus(page, url):
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    page.evaluate('''async () => {
+        window.store = await import('/js/shared/settings_store.js');
+        window.fetch = async (url, options) => {
+            if (String(url).endsWith('/user/settings') && options?.method === 'PUT') return Response.json({});
+            return Response.json({});
+        };
+        store.initSettingsAccount('reset-confirm-test');
+        store.setSetting('fontFamily', 'serif');
+        const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
+        renderSettingsPage(document.getElementById('settings-test'));
+    }''')
+    settings = page.locator('#settings-test')
+    reset_all = settings.get_by_role('button', name='Reset all', exact=True)
+    reset_all.click()
+    dialog = page.locator('.confirm-dialog')
+    cancel = dialog.get_by_role('button', name='Cancel', exact=True)
+    confirm = dialog.get_by_role('button', name='Reset all', exact=True)
+    expect(cancel).to_be_focused()
+    # Tab wraps inside the dialog instead of leaving it. Drive the keys
+    # through the focused control (locator.press) — page.keyboard.press
+    # right after an expect() poll intermittently drops the key event
+    # in this harness (focus frozen for the whole 5s poll), while
+    # locator.press is the pattern the other keyboard checks here use.
+    cancel.press('Tab')
+    expect(confirm).to_be_focused()
+    confirm.press('Tab')
+    expect(cancel).to_be_focused()
+    cancel.press('Shift+Tab')
+    expect(confirm).to_be_focused()
+    # Escape closes and returns focus to the opener.
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    expect(reset_all).to_be_focused()
+    print('PASS: the Settings reset-all confirm traps Tab focus and restores focus to Reset all on Escape')
+    # The confirm path still resets and reports it.
+    reset_all.click()
+    expect(dialog.get_by_role('button', name='Cancel', exact=True)).to_be_focused()
+    dialog.get_by_role('button', name='Reset all', exact=True).click()
+    expect(dialog).to_have_count(0)
+    expect(reset_all).to_be_focused()
+    assert page.evaluate("store.getSetting('fontFamily')") == 'default'
+    expect(page.locator('#toastContainer')).to_contain_text('Settings reset')
+    print('PASS: confirming the Settings reset-all dialog resets settings, toasts, and restores focus')
+
+
+def verify_smooth_scroll_respects_reduced_motion(page, url):
+    page.goto(url)
+    page.set_content('<div id="motion-library"></div>')
+    page.evaluate('''async () => {
+        window.scrollCalls = [];
+        const original = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (options) {
+            window.scrollCalls.push({id: this.id || null, behavior: options?.behavior});
+            return original.call(this, options);
+        };
+        window.restoreScrollSpy = () => { Element.prototype.scrollIntoView = original; };
+        window.fetch = (fetchUrl, options) => String(fetchUrl).endsWith('/extensions')
+            ? Promise.resolve(Response.json({extensions: []}))
+            : Promise.resolve(Response.json({}));
+        const {renderLibrary} = await import('/js/features/library/library.js');
+        await renderLibrary(document.querySelector('#motion-library'));
+    }''')
+    root = page.locator('#motion-library')
+    scan = root.get_by_role('button', name='Check for skills on this page')
+    expect(scan).to_be_visible()
+    try:
+        page.emulate_media(reduced_motion='reduce')
+        scan.click()
+        assert page.evaluate("scrollCalls.filter(c => c.id === 'libSkillsV2').at(-1)?.behavior") == 'auto'
+        page.evaluate('scrollCalls.length = 0')
+        page.emulate_media(reduced_motion='no-preference')
+        scan.click()
+        assert page.evaluate("scrollCalls.filter(c => c.id === 'libSkillsV2').at(-1)?.behavior") == 'smooth'
+        # The in-app setting is honoured too, even without the OS preference.
+        page.evaluate("document.body.setAttribute('data-reduce-motion', '')")
+        page.evaluate('scrollCalls.length = 0')
+        scan.click()
+        assert page.evaluate("scrollCalls.filter(c => c.id === 'libSkillsV2').at(-1)?.behavior") == 'auto'
+        print('PASS: Library smooth-scroll uses auto under reduced motion (OS preference or in-app setting) and smooth otherwise')
+    finally:
+        page.evaluate("restoreScrollSpy(); document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='no-preference')
+
+
+def verify_in_app_reduced_motion_freezes_animation(page, url):
+    # SG-0033: the in-app reduce-motion setting must freeze infinite CSS
+    # animations exactly as the OS preference does. The OS rule sets both
+    # animation-duration and animation-iteration-count, but the in-app
+    # body[data-reduce-motion] rule used to set only the durations — so
+    # under the in-app setting alone, infinite animations (stream cursor
+    # blink, skeleton shimmer) kept iterating at 0.01ms per cycle instead
+    # of running once and stopping.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <span class="stream-cursor" id="cursorProbe"></span>
+        <div class="skeleton-lines" id="shimmerProbe"><span></span></div>''')
+
+    def probe():
+        return page.evaluate('''() => {
+            const out = {};
+            for (const [key, el] of [['cursor', document.getElementById('cursorProbe')],
+                                     ['shimmer', document.querySelector('#shimmerProbe span')]]) {
+                const cs = getComputedStyle(el);
+                out[key] = {iteration: cs.animationIterationCount, duration: cs.animationDuration, name: cs.animationName};
+            }
+            return out;
+        }''')
+
+    try:
+        page.emulate_media(reduced_motion='no-preference')
+        baseline = probe()
+        assert baseline['cursor']['iteration'] == 'infinite', baseline
+        assert baseline['cursor']['name'] == 'blink', baseline
+        assert baseline['shimmer']['iteration'] == 'infinite', baseline
+        page.evaluate("document.body.setAttribute('data-reduce-motion', '')")
+        frozen = probe()
+        assert frozen['cursor']['iteration'] == '1', frozen
+        assert frozen['shimmer']['iteration'] == '1', frozen
+        print('PASS: in-app reduce-motion freezes infinite CSS animations (iteration count 1)')
+    finally:
+        page.evaluate("document.body.removeAttribute('data-reduce-motion')")
+        page.emulate_media(reduced_motion='no-preference')
+
+
 def verify_workflow_run_close(page, url):
     page.goto(url)
     page.set_content('''
@@ -6053,6 +7785,234 @@ def verify_notebook_ownership(page, url):
     expect(a).to_have_attribute('data-notebook-dirty', 'false')
     expect(a).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: notebook source and transform writes track separate requests and retain drafts after a failure')
+
+
+def verify_knowledge_graph_keyboard(page, url):
+    # SG-0086/SG-0033 Knowledge graph keyboard access: the keyboard path
+    # is the "Read graph" text view following the flow/Mermaid
+    # "Read diagram" pattern: a native disclosure listing nodes and
+    # connections, with a button per node (selects it, like clicking its
+    # circle) and per connection (opens the edge-provenance detail, like
+    # clicking its line). Prove it all by keyboard: open the disclosure,
+    # select a node, open a connection, and close each detail with focus
+    # restored — and that selecting a node does not rebuild the text view
+    # (the disclosure stays open, focus stays on the node button). The
+    # SVG canvas itself is keyboard-navigable too (roving tabindex on the
+    # node circles — exactly one Tab stop — see
+    # verify_knowledge_graph_canvas_keyboard below); the assertion here
+    # pins that roving shape on the two-node fixture.
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.knowledge = await import('/js/features/knowledge/knowledge.js');
+        window.graphRequests = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url:path, resolve}));
+            if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
+            if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
+            if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+            if (path.includes('/memory?')) return Promise.resolve(Response.json([]));
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        window.finishGraph = async () => {
+            graphRequests[0].resolve(new Response(JSON.stringify({
+                nodes: [
+                    {id: 'mem:alpha', label: 'Alpha note', type: 'memory', metadata: {kind: 'semantic'}},
+                    {id: 'doc:beta', label: 'Beta document', type: 'document', metadata: {mime: 'text/plain'}},
+                ],
+                edges: [{from: 'mem:alpha', to: 'doc:beta', type: 'mentions', provenance: 'INFERRED', source: 'keyword_match'}],
+                stats: {memories: 1, documents: 1},
+            })));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
+        window.knowledgeJob = knowledge.renderKnowledgeTab(document.querySelector('#knowledge'));
+        await finishGraph();
+        await knowledgeJob;
+    }''')
+    expect(page.locator('#knGraph .kn-node')).to_have_count(2)
+    # The SVG nodes are keyboard-reachable via roving tabindex: exactly
+    # one Tab stop (the first node), the rest -1.
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('tabindex'))") == ['0', '-1']
+    # Zoom is already keyboard-reachable, but only via title — it now has
+    # explicit accessible names.
+    for name in ('Zoom in', 'Zoom out', 'Reset zoom'):
+        expect(page.get_by_role('button', name=name)).to_be_visible()
+    text_view = page.locator('#knGraphText details.create-diagram-text')
+    summary = text_view.locator('summary')
+    expect(summary).to_have_text('Read graph')
+    summary.press('Enter')
+    expect(text_view).to_have_attribute('open', '')
+    expect(text_view).to_contain_text('Alpha note')
+    expect(text_view).to_contain_text('Beta document')
+    expect(text_view).to_contain_text('From Alpha note to Beta document, mentions (INFERRED)')
+    node_btn = text_view.locator('.kn-graph-node-btn', has_text='Alpha note')
+    node_btn.press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Alpha note')
+    expect(page.locator('#knDetail')).to_contain_text('semantic')
+    expect(node_btn).to_be_focused()
+    expect(node_btn).to_have_attribute('aria-current', 'true')
+    # Selecting a node re-renders the SVG but must not rebuild the text
+    # view: the disclosure stays open and focus stays on the node button.
+    expect(text_view).to_have_attribute('open', '')
+    print('PASS: Knowledge graph text view lists nodes and connections, and a keyboard node selection opens its details without losing focus')
+    edge_btn = text_view.locator('.kn-graph-edge-btn', has_text='From Alpha note to Beta document')
+    edge_btn.press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Connection')
+    expect(page.locator('#knDetail')).to_contain_text('INFERRED')
+    expect(page.locator('#knDetail')).to_contain_text('keyword_match')
+    expect(page.locator('#knDetail')).to_contain_text('Inferred by heuristic')
+    expect(edge_btn).to_be_focused()
+    page.get_by_role('button', name='Close details').press('Enter')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(edge_btn).to_be_focused()
+    print('PASS: Knowledge graph connection button opens the edge-provenance detail by keyboard, and closing returns focus to it')
+    node_btn.press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Alpha note')
+    page.get_by_role('button', name='Close details').press('Enter')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(node_btn).to_be_focused()
+    expect(node_btn).not_to_have_attribute('aria-current', 'true')
+    print('PASS: Closing the node detail by keyboard returns focus to its graph text-view button and clears its selection')
+    # verify_knowledge_state unroutes the same stub for the same reason:
+    # the Study checks that follow import the real learn.js.
+    page.unroute('**/js/features/learn/learn.js')
+
+
+def verify_knowledge_graph_canvas_keyboard(page, url):
+    # SG-0086/SG-0033 Knowledge graph canvas keyboard navigation: the node
+    # circles carry roving tabindex (exactly one Tab stop) with
+    # adjacency-based arrow traversal. The fixture is a chain
+    # Alpha -> Beta -> Gamma plus an isolated Delta: arrows walk along
+    # the chain and back (Right-then-Left returns), Home/End jump to the
+    # ends, arrows on the isolated node move in graph data order so
+    # traversal never dead-ends, Enter selects exactly as clicking does
+    # (with focus explicitly restored to the rebuilt circle — the
+    # selection re-render destroys the focused element), Escape closes
+    # the detail with focus on the circle, and Close returns focus to
+    # the circle for a canvas selection. Edge lines stay mouse-only by
+    # design (covered by the text view's Connections list); there is no
+    # pan to make keyboard-equivalent and the force layout is untouched,
+    # so no spatial (up/down/left/right by screen position) movement is
+    # claimed — positions are recomputed on every render.
+    page.goto(url)
+    page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.knowledge = await import('/js/features/knowledge/knowledge.js');
+        window.graphRequests = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url:path, resolve}));
+            if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
+            if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
+            if (path.endsWith('/research/search-provider')) return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+            if (path.includes('/memory?')) return Promise.resolve(Response.json([]));
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        window.finishGraph = async () => {
+            graphRequests[0].resolve(new Response(JSON.stringify({
+                nodes: [
+                    {id: 'mem:alpha', label: 'Alpha note', type: 'memory', metadata: {kind: 'semantic'}},
+                    {id: 'doc:beta', label: 'Beta document', type: 'document', metadata: {mime: 'text/plain'}},
+                    {id: 'mem:gamma', label: 'Gamma note', type: 'memory', metadata: {kind: 'semantic'}},
+                    {id: 'doc:delta', label: 'Delta document', type: 'document', metadata: {mime: 'text/plain'}},
+                ],
+                edges: [
+                    {from: 'mem:alpha', to: 'doc:beta', type: 'mentions', provenance: 'INFERRED', source: 'keyword_match'},
+                    {from: 'doc:beta', to: 'mem:gamma', type: 'relates', provenance: 'EXTRACTED'},
+                ],
+                stats: {memories: 2, documents: 2},
+            })));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
+        window.knowledgeJob = knowledge.renderKnowledgeTab(document.querySelector('#knowledge'));
+        await finishGraph();
+        await knowledgeJob;
+    }''')
+    nodes = page.locator('#knGraph .kn-node')
+    expect(nodes).to_have_count(4)
+    # The SVG is a group (not a leaf image) with keyboard instructions,
+    # and the circles are named buttons in roving tabindex.
+    expect(page.locator('#knGraph')).to_have_attribute('role', 'group')
+    assert 'Left and Right arrows move between connected nodes' in (page.locator('#knGraph').get_attribute('aria-label') or '')
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('tabindex'))") == ['0', '-1', '-1', '-1']
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('role'))") == ['button'] * 4
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('aria-label'))") == [
+        'Alpha note, memory node', 'Beta document, document node', 'Gamma note, memory node', 'Delta document, document node']
+    # Tab from the last zoom button enters the graph at the first node
+    # and shows the hover tooltip for it. (The visible focus ring comes
+    # from the existing global :focus-visible rule in style.css, which
+    # this fixture does not load; focus itself is asserted here.)
+    page.locator('#knZoomReset').press('Tab')
+    expect(nodes.nth(0)).to_be_focused()
+    expect(page.locator('#knTooltip')).to_contain_text('Alpha note')
+    expect(page.locator('#knTooltip')).to_be_visible()
+    # ArrowRight walks the chain Alpha -> Beta -> Gamma; ArrowLeft walks
+    # back Gamma -> Beta -> Alpha (Right-then-Left returns). Focus moves
+    # only — nothing is selected.
+    nodes.nth(0).press('ArrowRight')
+    expect(nodes.nth(1)).to_be_focused()
+    expect(page.locator('#knDetail')).to_be_hidden()
+    nodes.nth(1).press('ArrowRight')
+    expect(nodes.nth(2)).to_be_focused()
+    nodes.nth(2).press('ArrowLeft')
+    expect(nodes.nth(1)).to_be_focused()
+    nodes.nth(1).press('ArrowLeft')
+    expect(nodes.nth(0)).to_be_focused()
+    print('PASS: Knowledge graph arrows walk connected neighbours forward and back with a single Tab stop')
+    # Home/End jump to the ends; Up/Down walk every node in data order
+    # so the isolated node is reachable by arrows from anywhere, and
+    # Left/Right from it fall back to data order — no dead end.
+    nodes.nth(0).press('End')
+    expect(nodes.nth(3)).to_be_focused()
+    nodes.nth(3).press('ArrowDown')
+    expect(nodes.nth(0)).to_be_focused()
+    nodes.nth(0).press('ArrowUp')
+    expect(nodes.nth(3)).to_be_focused()
+    nodes.nth(3).press('ArrowRight')
+    expect(nodes.nth(0)).to_be_focused()
+    nodes.nth(0).press('Home')
+    expect(nodes.nth(0)).to_be_focused()
+    print('PASS: Knowledge graph Home/End jump to the ends and Up/Down walk all nodes including the isolated one')
+    # Enter selects exactly as clicking does — detail opens — and focus
+    # is explicitly restored to the rebuilt circle (the selection
+    # re-render destroyed the focused element), with the roving Tab stop
+    # following the selection.
+    nodes.nth(1).press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Beta document')
+    expect(page.locator('#knDetail')).to_contain_text('text/plain')
+    focused = page.evaluate("() => { const el = document.activeElement; return el ? el.getAttribute('data-node-id') : null; }")
+    assert focused == 'doc:beta', focused
+    assert page.evaluate("Array.from(document.querySelectorAll('#knGraph .kn-node')).map(n => n.getAttribute('tabindex'))") == ['-1', '0', '-1', '-1']
+    assert page.evaluate("document.querySelector('#knGraph .kn-node[data-node-id=\"doc:beta\"]').getAttribute('aria-current')") == 'true'
+    print('PASS: Knowledge graph Enter selects the focused node and focus survives the selection re-render on the rebuilt circle')
+    # Escape closes the detail with focus staying on the circle.
+    nodes.nth(1).press('Escape')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(nodes.nth(1)).to_be_focused()
+    # Tab from the circle reaches the detail Close button; closing from
+    # there returns focus to the circle for a canvas selection.
+    nodes.nth(1).press('Enter')
+    expect(page.locator('#knDetail')).to_contain_text('Beta document')
+    page.locator('#knGraph .kn-node[data-node-id="doc:beta"]').press('Tab')
+    expect(page.get_by_role('button', name='Close details')).to_be_focused()
+    page.get_by_role('button', name='Close details').press('Enter')
+    expect(page.locator('#knDetail')).to_be_hidden()
+    expect(nodes.nth(1)).to_be_focused()
+    print('PASS: Knowledge graph Escape closes the detail on the circle and Close returns focus to the circle for a canvas selection')
+    # verify_knowledge_state unroutes the same stub for the same reason:
+    # the Study checks that follow import the real learn.js.
+    page.unroute('**/js/features/learn/learn.js')
 
 
 def verify_knowledge_state(page, url):
@@ -6999,15 +8959,19 @@ def verify_library_recovery(page, url):
     skills_tab.press('ArrowRight')
     mcp_tab = root.get_by_role('tab', name='MCP Servers')
     expect(mcp_tab).to_be_focused()
-    expect(skills_tab).to_have_attribute('aria-selected', 'true')
-    mcp_tab.press('Space')
+    # SG-0033 Library decision 2026-12-04: automatic activation — focus alone
+    # selects the tab and shows its panel, no Space/Enter needed. (Work,
+    # Agents and Create stay manual; their checks still pin that.)
+    expect(mcp_tab).to_have_attribute('aria-selected', 'true')
+    expect(skills_tab).to_have_attribute('aria-selected', 'false')
     expect(root.get_by_role('tabpanel', name='MCP Servers')).to_be_visible()
     expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
     expect(root).not_to_contain_text('No MCP')
     mcp_tab.press('End')
     prompts_tab = root.get_by_role('tab', name='Prompts')
     expect(prompts_tab).to_be_focused()
-    prompts_tab.press('Enter')
+    expect(prompts_tab).to_have_attribute('aria-selected', 'true')
+    expect(mcp_tab).to_have_attribute('aria-selected', 'false')
     expect(root.get_by_role('tabpanel', name='Prompts')).to_be_visible()
     expect(root).to_contain_text('Prompt templates')
     root.locator('[data-copy-tpl]').first.evaluate('(el) => { el.dataset.preserved = "yes"; }')
@@ -7646,6 +9610,728 @@ def verify_workspace_preset_account(page):
     print('PASS: workspace presets apply real settings and stay with the owning account')
 
 
+# --- December 5 P0 cluster A (UI / visual language) -------------------------
+# Acceptance checklists: RESUME.md "December 5 P0 cluster A acceptance
+# checklists". Each check below proves one checklist item in Chromium.
+
+_TAB_SHELL = '''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>'''
+
+
+def verify_studio_pipeline_job_close(page, url):
+    # SG-0010: the Media Studio pipeline job keeps running after its 202,
+    # so the tab must keep its pending marker (and warn on close) until
+    # the job reaches a terminal state — the same treatment media.js
+    # gives Media jobs (verify_media_job_close).
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    poll_status = ['running']
+    poll_count = [0]
+
+    def route_media(route):
+        request = route.request
+        if request.method == 'POST':
+            route.fulfill(status=202, json={'id': 'studio-one', 'status': 'pending'})
+        elif request.url.endswith('/studio-one'):
+            poll_count[0] += 1
+            route.fulfill(json={'id': 'studio-one', 'status': poll_status[0]})
+        else:
+            route.fulfill(json={'jobs': []})
+
+    route_pattern = '**/api/media-jobs**'
+    page.route(route_pattern, route_media)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('create.studio');
+        }''')
+        body = page.locator('#tabbody-feat-create\\.studio')
+        # The pipeline form lives inside a collapsed <details>.
+        body.locator('summary', has_text='Advanced: combine steps').click()
+        expect(body.get_by_role('button', name='Create pipeline job')).to_be_visible()
+        body.get_by_role('textbox', name='Pipeline script or prompt').fill('Hello pipeline')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
+            body.get_by_role('button', name='Create pipeline job').click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        # The job is still running server-side after the 202, so the
+        # pending marker must survive the submit, not just the POST.
+        page.wait_for_timeout(2500)
+        assert poll_count[0] >= 1
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(1)
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        poll_status[0] = 'succeeded'
+        page.wait_for_function(
+            "() => !document.querySelector('#tabbody-feat-create\\\\.studio')?.hasAttribute('data-workspace-pending-action')",
+            timeout=15000)
+        # No dialog is expected now: nothing is dirty or pending, so do
+        # NOT pre-register a dialog handler here — a leftover handler
+        # would accept the next check's dialog instead.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(0)
+        print('PASS: closing a Studio tab warns while its pipeline job runs, keeps the tab on cancel, and closes once the job finishes')
+    finally:
+        page.unroute(route_pattern, route_media)
+
+
+def verify_data_analysis_workspace(page, url):
+    # SG-0701–SG-0710: the data-analysis workspace. A pasted CSV loads
+    # with a preview (sample rows, row count, estimated cells); a large
+    # dataset asks for confirmation before the run starts; the run's
+    # artifact pane updates live as successive polls return further
+    # steps; downloads and "Insert results into a document" appear on
+    # completion; and the Data section renders inside the Create hub
+    # next to Documents/Code (SG-0709).
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+                     '<main id="daTest"></main><div id="toastContainer"></div>')
+    preview = {'row_count': 6000,
+               'columns': [{'name': 'city', 'kind': 'text'},
+                           {'name': 'population', 'kind': 'numeric'},
+                           {'name': 'area', 'kind': 'numeric'}],
+               'sample_rows': [{'city': 'Springfield', 'population': 30750, 'area': 12.5}],
+               'estimated_cells': 18000, 'confirm_required': True,
+               'warnings': ['Large dataset (6000 rows, 18000 estimated cells): confirm before running.']}
+    dataset = {'id': 'ds-1', 'name': 'Big cities', 'row_count': 6000,
+               'columns': preview['columns'], 'source_sha256': 'abc123',
+               'preview': preview}
+    stats = {'columns': {'population': {'count': 3, 'mean': 19437.5, 'median': 18600.0,
+                                        'stdev': 10489.0, 'min': 9800, 'max': 30750,
+                                        'sum': 58312.5},
+                        'area': {'count': 3, 'mean': 8.9167, 'median': 9.0,
+                                 'stdev': 2.75, 'min': 5.5, 'max': 12.5, 'sum': 26.75}},
+             'correlations': [{'x': 'population', 'y': 'area', 'value': 0.99}]}
+    chart = {'kind': 'bar',
+             'reason': "Column 'city' holds categories and 'population' is numeric, so values are compared as a bar chart.",
+             'chart': {'title': 'population by city', 'kind': 'bar',
+                       'rows': [{'label': 'Springfield', 'value': 30750},
+                                {'label': 'Shelbyville', 'value': 21400},
+                                {'label': 'Ogdenville', 'value': 15800}]}}
+    report = ('# Data analysis — Big cities\n\nRows before cleaning: 6000; '
+              'rows after cleaning: 5999.\n\n## Statistics\n')
+    full_result = {'method': ['trim'], 'assumptions': ['First row treated as the header.'],
+                   'before_rows': 6000, 'after_rows': 5999, 'op_reports': [],
+                   'stats': stats,
+                   'claim': {'column': 'population', 'operation': 'mean', 'claimed': 19437.5,
+                             'recomputed': 19437.5, 'tolerance': 1e-06, 'match': True},
+                   'chart': chart, 'report': report,
+                   'transformed_csv': 'city,population,area\nSpringfield,30750,12.5\n',
+                   'result_sha256': 'deadbeef'}
+    poll_count = [0]
+
+    def steps_for(poll):
+        if poll <= 1:
+            return {'preview': {'status': 'done', 'result': preview},
+                    'cleaning': {'status': 'running'},
+                    'statistics': {'status': 'pending'},
+                    'chart': {'status': 'pending'},
+                    'report': {'status': 'pending'}}
+        if poll == 2:
+            return {'preview': {'status': 'done', 'result': preview},
+                    'cleaning': {'status': 'done', 'result': {
+                        'before_rows': 6000, 'after_rows': 5999, 'op_reports': [],
+                        'sample_rows': preview['sample_rows']}},
+                    'statistics': {'status': 'done', 'result': {'stats': stats, 'claim': full_result['claim']}},
+                    'chart': {'status': 'done', 'result': {'chart': chart}},
+                    'report': {'status': 'running'}}
+        steps = {name: {'status': 'done', 'result': result}
+                 for name, result in [('preview', preview),
+                                      ('cleaning', {'before_rows': 6000, 'after_rows': 5999,
+                                                    'op_reports': [], 'sample_rows': preview['sample_rows']}),
+                                      ('statistics', {'stats': stats, 'claim': full_result['claim']}),
+                                      ('chart', {'chart': chart}),
+                                      ('report', full_result)]}
+        return steps
+
+    def route_data(route):
+        request = route.request
+        if request.method == 'POST' and request.url.endswith('/data-analysis/datasets'):
+            route.fulfill(status=201, json=dataset)
+        elif request.method == 'POST' and request.url.endswith('/data-analysis/runs'):
+            body = json.loads(request.post_data or '{}')
+            if not body.get('confirmed'):
+                route.fulfill(status=409, json={'detail': {
+                    'detail': 'Dataset is large; confirm before running.',
+                    'confirm_required': True, 'preview': preview}})
+            else:
+                route.fulfill(status=202, json={
+                    'id': 'run-1', 'dataset_id': 'ds-1', 'status': 'running',
+                    'steps': {name: {'status': 'pending'}
+                              for name in ('preview', 'cleaning', 'statistics', 'chart', 'report')}})
+        elif request.method == 'GET' and '/data-analysis/runs/run-1' in request.url:
+            poll_count[0] += 1
+            steps = steps_for(poll_count[0])
+            route.fulfill(json={'id': 'run-1', 'dataset_id': 'ds-1',
+                                'status': 'done' if poll_count[0] >= 3 else 'running',
+                                'steps': steps,
+                                'result': full_result if poll_count[0] >= 3 else None,
+                                'result_sha256': 'deadbeef' if poll_count[0] >= 3 else None})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    def route_artifacts(route):
+        if route.request.method == 'POST':
+            route.fulfill(status=201, json={'id': 'art-1', 'title': 'Analysis of Big cities'})
+        else:
+            route.continue_()
+
+    data_pattern = '**/api/data-analysis/**'
+    artifacts_pattern = '**/api/artifacts**'
+    page.route(data_pattern, route_data)
+    page.route(artifacts_pattern, route_artifacts)
+    try:
+        page.evaluate('''async () => {
+            const {renderDataSection} = await import('/js/features/create/data_analysis.js');
+            await renderDataSection(document.getElementById('daTest'));
+        }''')
+        expect(page.get_by_role('heading', name='Data analysis')).to_be_visible()
+        page.locator('#daCsv').fill('city,population,area\nSpringfield,30750,12.5\n')
+        page.locator('#daLoad').click()
+        expect(page.locator('#daPreview')).to_contain_text('6000 rows')
+        expect(page.locator('#daPreview')).to_contain_text('18000 estimated cells')
+        expect(page.locator('#daPreview')).to_contain_text('Large dataset')
+        expect(page.locator('#daOps')).to_be_visible()
+        page.locator('#daOpTrim').check()
+        page.locator('#daDeriveColumn').fill('density')
+        page.locator('#daDeriveExpr').fill('population / area')
+        page.locator('#daClaimColumn').select_option('population')
+        page.locator('#daClaimValue').fill('19437.5')
+        page.locator('#daRun').click()
+        # The large-dataset gate: no run starts until confirmed.
+        expect(page.locator('#daConfirmBox')).to_be_visible()
+        expect(page.locator('#daConfirmText')).to_contain_text('6000 rows')
+        expect(page.locator('#daSteps')).to_be_empty()
+        page.locator('#daConfirm').click()
+        # Live artifact updates: the pane shows a step running before
+        # later polls deliver the statistics, chart and report.
+        page.wait_for_function(
+            "() => document.querySelector('[data-step=\"cleaning\"]')?.textContent.includes('running')",
+            timeout=10000)
+        expect(page.locator('[data-step="report"]')).to_contain_text('done', timeout=15000)
+        expect(page.locator('#daArtifact')).to_contain_text('5999 rows after')
+        expect(page.locator('#daArtifact')).to_contain_text('MATCH')
+        # Bar charts render as a table with div bars (only line charts
+        # use SVG), so assert the three rendered bars.
+        expect(page.locator('#daChart .chart-bar')).to_have_count(3)
+        report_link = page.locator('#daReportLink')
+        expect(report_link).to_be_visible()
+        assert '/data-analysis/runs/run-1/report' in report_link.get_attribute('href')
+        dataset_link = page.locator('#daDatasetLink')
+        expect(dataset_link).to_be_visible()
+        assert '/data-analysis/runs/run-1/dataset.csv' in dataset_link.get_attribute('href')
+        page.locator('#daInsertDoc').click()
+        expect(page.locator('#daInsertStatus')).to_contain_text('Inserted into document')
+        print('PASS: data-analysis workspace previews a large dataset, gates the run on confirmation, updates the artifact live as steps land, and inserts results into a document')
+    finally:
+        page.unroute(data_pattern, route_data)
+        page.unroute(artifacts_pattern, route_artifacts)
+
+    # The Data section renders inside the Create hub (SG-0709), next to
+    # Documents/Code — proven by opening the hub and switching sections.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.route('**/api/artifacts**', lambda route: route.fulfill(
+        json={'artifacts': [], 'pagination': {'total': 0}}))
+    try:
+        page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            const tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+            const {renderCreateHub} = await import('/js/features/create/hub.js');
+            tabs.registerTabRenderer('create', async (el) => renderCreateHub(el));
+            tabs.showToolSection('create', 'data');
+        }''')
+        expect(page.locator('[data-createsub="data"]')).to_be_visible()
+        expect(page.get_by_role('heading', name='Data analysis')).to_be_visible()
+        expect(page.locator('#daCsv')).to_be_visible()
+        print('PASS: the Data section opens inside the Create hub')
+    finally:
+        page.unroute('**/api/artifacts**')
+
+
+def verify_document_artifact_capability(page, url):
+    # SG-0335/SG-0336/SG-0338: React artifacts execute in a sandboxed iframe
+    # through the bundled mini-React runtime (no CDN), an interactive app
+    # responds to clicks, structured rows render as a chart through the
+    # existing renderer, and invalid React source shows an error instead
+    # of executing.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+                     '<main><div id="reactTest"></div><div id="chartTest"></div>'
+                     '<div id="badTest"></div><div id="listTest"></div></main>')
+    counter = """function App() {
+      const [count, setCount] = useState(0);
+      return (
+        <div>
+          <h1>Count: {count}</h1>
+          <button onClick={() => setCount(count + 1)}>Increment</button>
+        </div>
+      );
+    }"""
+    page.evaluate('''async (source) => {
+        const {renderReactArtifact} = await import('/js/shared/react_artifact.js');
+        renderReactArtifact(document.getElementById('reactTest'), source);
+    }''', counter)
+    frame = page.frame_locator('iframe.create-react-frame')
+    expect(frame.get_by_role('heading', name='Count: 0')).to_be_visible(timeout=10000)
+    iframe = page.locator('iframe.create-react-frame')
+    assert iframe.get_attribute('sandbox') == 'allow-scripts'
+    frame.get_by_role('button', name='Increment').click()
+    expect(frame.get_by_role('heading', name='Count: 1')).to_be_visible(timeout=10000)
+    page.evaluate('''async () => {
+        const {renderReactArtifact} = await import('/js/shared/react_artifact.js');
+        const list = `function App() {
+          const items = ['Alpha', 'Beta'];
+          return (<ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>);
+        }`;
+        renderReactArtifact(document.getElementById('listTest'), list);
+    }''')
+    list_frame = page.frame_locator('iframe.create-react-frame').nth(1)
+    expect(list_frame.get_by_text('Alpha')).to_be_visible(timeout=10000)
+    expect(list_frame.get_by_text('Beta')).to_be_visible(timeout=10000)
+    page.evaluate('''async () => {
+        const {renderDataChart} = await import('/js/features/chat/data_chart.js');
+        renderDataChart(document.getElementById('chartTest'), JSON.stringify({
+            title: 'Sales', kind: 'bar',
+            rows: [{label: 'Springfield', value: 30750}, {label: 'Shelbyville', value: 21400}]}));
+    }''')
+    expect(page.locator('#chartTest .chart-bar')).to_have_count(2)
+    expect(page.locator('#chartTest')).to_contain_text('Sales')
+    page.evaluate('''async () => {
+        const {renderReactArtifact} = await import('/js/shared/react_artifact.js');
+        renderReactArtifact(document.getElementById('badTest'),
+            "import React from 'react';\\nfunction App() { return <div/>; }");
+    }''')
+    expect(page.locator('#badTest')).to_contain_text('React preview error')
+    assert page.locator('#badTest iframe').count() == 0
+    print('PASS: React artifacts execute sandboxed (counter responds to clicks, lists render), structured rows render as a chart, and invalid React source shows an error instead of executing')
+
+
+def verify_chat_import_picker_no_tab_draft(page, url):
+    # SG-0009: the Chat import picker is dialog-scoped — picking a file
+    # shows the picker's own status and must NOT mark the Chat tab dirty
+    # (no false positive), and closing the dialog without importing needs
+    # no confirmation because re-picking the on-disk file is cheap.
+    page.goto(url)
+    page.set_content('<button id="importTrigger">Import conversation</button>')
+    dialogs = []
+    page.on('dialog', lambda dialog: dialogs.append(dialog.message))
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        const {openChatImportDialog} = await import('/js/features/sidebar/chat_import.js');
+        openChatImportDialog(document.querySelector('#importTrigger'));
+    }''')
+    dialog_el = page.locator('[data-chat-import-dialog]')
+    expect(dialog_el).to_be_visible()
+    transcript = ('{"format":"sangam.chat","version":1,'
+                  '"conversation":{"title":"Test chat"},'
+                  '"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}')
+    page.set_input_files('#chatImportFile', files=[{
+        'name': 'chat.json', 'mimeType': 'application/json',
+        'buffer': transcript.encode(),
+    }])
+    expect(dialog_el.locator('[data-import-status]')).to_have_text('Test chat · 2 saved messages')
+    expect(dialog_el.get_by_role('button', name='Import conversation')).to_be_enabled()
+    # Picking a file is not a tab draft: no draft marker anywhere.
+    assert page.evaluate("document.querySelectorAll('[data-workspace-draft=\"true\"]').length") == 0
+    dialog_el.get_by_role('button', name='Cancel').click()
+    expect(dialog_el).to_have_count(0)
+    assert dialogs == [], dialogs
+    print('PASS: picking a Chat import file shows its own dialog status, marks no tab draft, and cancels without a prompt')
+
+
+def verify_all_registered_tabs_open(page, url):
+    # SG-0017: every registered feature tab leads to functional content —
+    # an enabled tab button and a body with real content. A failed loader
+    # renders an in-tab error plus a Retry button (tabs.js renderTool),
+    # never a dead tab.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        const {FEATURES} = await import('/js/features/tabs/features.js');
+        window.__featureIds = FEATURES.map((f) => f.id);
+    }''')
+    feature_ids = page.evaluate('window.__featureIds')
+    assert len(feature_ids) == 23, feature_ids
+    dead = []
+    for feature_id in feature_ids:
+        tab_id = f'feat-{feature_id}'
+        page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
+        # Renderers are async: wait until the body has text (real content
+        # or the in-tab load error) instead of asserting immediately.
+        try:
+            page.wait_for_function(
+                "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
+                arg=tab_id, timeout=20000)
+        except Exception:
+            dead.append(f'{feature_id}: body stayed empty')
+            continue
+        # The tab button must exist and be enabled: tabs.js sets its
+        # aria-controls to the body id.
+        enabled = page.evaluate(
+            "(tabId) => { const btn = document.querySelector(`[aria-controls=\"tabbody-${tabId}\"]`);"
+            " return btn ? !btn.disabled : false; }", tab_id)
+        if not enabled:
+            dead.append(f'{feature_id}: tab button missing or disabled')
+    assert not dead, dead
+    # The main Chat tab is still there alongside the feature tabs.
+    expect(page.locator('#mainTab')).to_be_visible()
+    print(f'PASS: all {len(feature_ids)} registered feature tabs open with functional content and enabled tab buttons')
+
+
+def verify_app_shell_tabs_topbar(page, url):
+    # SG-0021: one consistent app shell — the compact top bar (mobile
+    # topbar + tab strip) is present with the same controls on Chat and
+    # on an open tool tab, and switching tabs preserves the mounted body.
+    # The mobile topbar only displays at <=900px (style.css responsive
+    # block), so this check runs at a compact 800px width.
+    page.set_viewport_size({'width': 800, 'height': 800})
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <header class="mobile-topbar"><span class="mobile-brand">Sangam</span>
+          <button id="mobileSidebarToggle">Mobile menu</button>
+          <button id="themeToggle">Theme</button></header>
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
+        <div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        tabs.openToolTab('create.media');
+    }''')
+    body = page.locator('#tabbody-feat-create\\.media')
+    expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
+    topbar = page.locator('.mobile-topbar')
+    expect(topbar).to_be_visible()
+    expect(topbar.get_by_role('button', name='Mobile menu')).to_be_visible()
+    expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
+    expect(page.locator('#tabStrip')).to_be_visible()
+    expect(page.get_by_role('tab', name='Media jobs')).to_be_visible()
+    # Switch back to Chat: the draft survives, the tool tab stays mounted.
+    page.locator('#mainTab').click()
+    expect(page.locator('#chatView textarea')).to_have_value('keep my draft')
+    expect(body).to_have_count(1)
+    expect(page.locator('#tabStrip')).to_be_visible()
+    expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
+    # Switch back to the tool tab: the media form is still there.
+    page.get_by_role('tab', name='Media jobs').click()
+    expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
+    # A second tool tab: the top bar keeps the same controls there too.
+    page.evaluate("(id) => window.tabs.openToolTab(id)", 'knowledge.files')
+    files_body = page.locator('#tabbody-feat-knowledge\\.files')
+    expect(files_body.locator('input[type="search"]').first).to_be_visible()
+    expect(topbar.get_by_role('button', name='Mobile menu')).to_be_visible()
+    expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
+    expect(page.locator('#tabStrip')).to_be_visible()
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    print('PASS: compact top bar and tab strip stay consistent across Chat and tool tabs, and switching preserves mounted bodies')
+
+
+def verify_no_duplicate_nav_destinations(page, url):
+    # SG-0022: opening the same feature twice yields one tab (no duplicate
+    # tab buttons), and a single view has exactly one primary action per
+    # form (one Send in Chat, one Create per Studio form).
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        tabs.openToolTab('create.media');
+        tabs.openToolTab('create.media');
+        tabs.openToolTab('create.studio');
+        tabs.openToolTab('create.studio');
+    }''')
+    media_tabs = page.evaluate(
+        "() => document.querySelectorAll(`[aria-controls='tabbody-feat-create.media']`).length")
+    studio_tabs = page.evaluate(
+        "() => document.querySelectorAll(`[aria-controls='tabbody-feat-create.studio']`).length")
+    assert media_tabs == 1, media_tabs
+    assert studio_tabs == 1, studio_tabs
+    # get_by_role reads the accessibility tree, which excludes the hidden
+    # (inactive) tab panel — switch to each tab (openToolTab reuses the
+    # existing tab) before counting its buttons. Clicking the tab-strip
+    # button itself is ambiguous: its centre can be the close button.
+    # Renders are async, so wait for each primary button before counting.
+    page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.media')
+    media_body = page.locator('#tabbody-feat-create\\.media')
+    expect(media_body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
+    assert media_body.get_by_role('button', name='Create job', exact=True).count() == 1
+    page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.studio')
+    studio_body = page.locator('#tabbody-feat-create\\.studio')
+    # The pipeline form lives inside a collapsed <details>.
+    expect(studio_body.locator('summary', has_text='Advanced: combine steps')).to_be_visible()
+    studio_body.locator('summary', has_text='Advanced: combine steps').click()
+    expect(studio_body.get_by_role('button', name='Create pipeline job')).to_be_visible()
+    assert studio_body.get_by_role('button', name='Create pipeline job').count() == 1
+    assert studio_body.get_by_role('button', name='Validate diagram').count() == 1
+    assert studio_body.get_by_role('button', name='Build subtitles').count() == 1
+    print('PASS: reopening a feature yields one tab, and each form has exactly one primary action')
+
+
+def verify_ink_paper_visual_language(page, url):
+    # SG-0028: the ink/paper language is the token values, not a vibe —
+    # page, sidebar, top bar and chat surfaces compute to the tokens in
+    # light AND dark themes, and the single accent colours only primary
+    # actions / selected states, never body text.
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <aside class="sidebar" id="sidebar"><button class="btn-primary" id="primaryBtn">New chat</button>
+          <p class="body-copy">Plain body text</p></aside>
+        <header class="mobile-topbar"><span class="mobile-brand">Sangam</span></header>
+        <main id="chatView"><p class="chat-copy">Chat body text</p></main>
+        <div id="pageProbe" style="background:var(--bg-base); color:var(--text-primary);">probe</div>
+        <div class="model-option selected" id="selectedProbe">Selected model</div>''')
+    # Note: body itself cannot be measured this way — its background
+    # propagates to the canvas, so getComputedStyle(body) always reads
+    # transparent. #pageProbe uses the same tokens the body rule uses
+    # (background:var(--bg-base); color:var(--text-primary)).
+    for theme, expected in (
+        ('light', {'bg': 'rgb(244, 241, 234)', 'surface': 'rgb(248, 246, 241)',
+                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(184, 101, 27)',
+                   'selected': 'rgba(184, 101, 27, 0.08)'}),
+        ('dark', {'bg': 'rgb(30, 29, 27)', 'surface': 'rgb(36, 35, 33)',
+                  'text': 'rgb(236, 232, 223)', 'accent': 'rgb(217, 154, 98)',
+                  'selected': 'rgba(217, 154, 98, 0.08)'}),
+    ):
+        page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+        # body has a 200ms background/color transition: reading computed
+        # styles immediately would catch the start values, not the tokens.
+        page.wait_for_timeout(300)
+        styles = page.evaluate('''() => {
+            const cs = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+            return {
+                bodyBg: cs('#pageProbe', 'backgroundColor'),
+                sidebarBg: cs('#sidebar', 'backgroundColor'),
+                topbarBg: cs('.mobile-topbar', 'backgroundColor'),
+                bodyText: cs('#pageProbe', 'color'),
+                chatText: cs('.chat-copy', 'color'),
+                primaryBg: cs('#primaryBtn', 'backgroundColor'),
+                selectedBg: cs('#selectedProbe', 'backgroundColor'),
+            };
+        }''')
+        assert styles['bodyBg'] == expected['bg'], (theme, styles)
+        assert styles['sidebarBg'] == expected['surface'], (theme, styles)
+        assert styles['topbarBg'] == expected['surface'], (theme, styles)
+        assert styles['bodyText'] == expected['text'], (theme, styles)
+        assert styles['chatText'] == expected['text'], (theme, styles)
+        assert styles['primaryBg'] == expected['accent'], (theme, styles)
+        # A selected state uses the accent only as a tint, never as body text.
+        assert styles['selectedBg'] == expected['selected'], (theme, styles)
+        # Body text never computes to the accent in either theme.
+        assert styles['bodyText'] != expected['accent']
+        assert styles['chatText'] != expected['accent']
+    print('PASS: ink/paper surfaces compute to the tokens in light and dark themes, and the accent colours only the primary action')
+
+
+def verify_responsive_workspace_sweep(page, url):
+    # SG-0032: at tablet (768px) and mobile (390px) widths the shell plus
+    # a sample of tool tabs show their primary action with no page-level
+    # horizontal overflow, primary controls meet the WCAG 2.2 AA target
+    # size (24px), and a touch tap switches tabs.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    # Research renders its real form only with its own endpoints routed
+    # (the global fixture returns an object, not a job list).
+    def route_research(route):
+        request = route.request
+        if request.url.endswith('/research/search-provider'):
+            route.fulfill(json={'provider': 'duckduckgo', 'enabled': False})
+        elif request.url.endswith('/research/jobs') and request.method == 'GET':
+            route.fulfill(json={'jobs': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    page.route('**/api/research/**', route_research)
+    # Primary action per sampled tab: the control the user comes for.
+    primary = {
+        'create.media': ('button', 'Create job'),
+        'knowledge.files': ('search', 'Filename'),
+        'knowledge.research': ('button', 'Run research'),
+        'library.skills': ('text', 'No skills registered.'),
+    }
+    try:
+        page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            window.tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+        }''')
+        for width, features in ((768, ['create.media', 'knowledge.files']),
+                                (390, ['create.media', 'knowledge.files', 'knowledge.research', 'library.skills'])):
+            page.set_viewport_size({'width': width, 'height': 844})
+            for feature_id in features:
+                page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
+                body = page.locator(f'#tabbody-feat-{feature_id.replace(".", chr(92) + ".")}')
+                page.wait_for_function(
+                    "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
+                    arg=f'feat-{feature_id}', timeout=20000)
+                expect(body).to_be_visible()
+                kind, name = primary[feature_id]
+                if kind == 'button':
+                    expect(body.get_by_role('button', name=name)).to_be_visible()
+                elif kind == 'search':
+                    expect(body.locator('input[type="search"]').first).to_be_visible()
+                elif kind == 'text':
+                    # The feature-tab Library section has no tablist
+                    # (renderLibrarySection renders the section directly);
+                    # its primary content is the empty state.
+                    expect(body).to_contain_text(name)
+                else:
+                    expect(body.get_by_role('tab', name=name)).to_be_visible()
+                overflow = page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+                assert overflow <= 1, (width, feature_id, overflow)
+                # Every visible enabled button in the body meets the 24px
+                # WCAG 2.2 AA target-size minimum.
+                small = page.evaluate('''(tabId) => {
+                    const el = document.getElementById('tabbody-' + tabId);
+                    const bad = [];
+                    for (const btn of el.querySelectorAll('button:not([disabled])')) {
+                        const r = btn.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+                            bad.push(btn.textContent.trim().slice(0, 40) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+                        }
+                    }
+                    return bad;
+                }''', f'feat-{feature_id}')
+                assert not small, (width, feature_id, small)
+            # The tab strip itself stays usable at this width. (chatView is
+            # an empty div here, so assert the hidden class, not visibility.)
+            page.locator('#mainTab').click()
+            expect(page.locator('#toolView')).to_have_class(re.compile('hidden'))
+            assert page.evaluate("!document.querySelector('#chatView').classList.contains('hidden')")
+    finally:
+        page.unroute('**/api/research/**', route_research)
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    # Touch: the shared page has no touch support, so the tap probe runs
+    # on a separate touch-enabled page (same shell, same tab switch).
+    touch_page = page.context.browser.new_page(
+        viewport={'width': 390, 'height': 844}, has_touch=True)
+    try:
+        touch_page.goto(url)
+        touch_page.set_content(_TAB_SHELL)
+        touch_page.evaluate('''async () => {
+            window.$ = (selector) => document.querySelector(selector);
+            window.tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+            tabs.openToolTab('create.media');
+        }''')
+        touch_page.wait_for_function(
+            "() => (document.getElementById('tabbody-feat-create.media')?.textContent.trim().length || 0) > 0",
+            timeout=20000)
+        touch_page.locator('#mainTab').tap()
+        expect(touch_page.locator('#toolView')).to_have_class(re.compile('hidden'))
+        assert touch_page.evaluate("!document.querySelector('#chatView').classList.contains('hidden')")
+    finally:
+        touch_page.close()
+    print('PASS: tablet and mobile widths show primary actions without horizontal overflow, with 24px touch targets and tap-to-switch tabs')
+
+
+def verify_library_empty_and_no_results(page, url):
+    # SG-0034: Library renders a polished empty state when a section has
+    # nothing, and a no-results state when a filter matches nothing —
+    # keeping the search input and the other tabs usable.
+    page.goto(url)
+    page.set_content('<div id="recover-library"></div>')
+    # The global --only fixture returns an object for /api/skills, but
+    # loadIndividualSkills expects an array — route the skills endpoints
+    # with the shapes the renderers consume.
+    def route_skills(route):
+        request = route.request
+        if request.url.endswith('/skills/recommend'):
+            route.fulfill(json={'detected_stack': [], 'recommended': []})
+        elif request.url.endswith('/skills/packs'):
+            route.fulfill(json=[])
+        elif request.url.endswith('/skills/lock'):
+            route.fulfill(json={'skills': []})
+        elif request.url.endswith('/skills'):
+            route.fulfill(json=[])
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    page.route('**/api/skills*', route_skills)
+    try:
+        page.evaluate('''async () => {
+            const {renderLibrary} = await import('/js/features/library/library.js');
+            await renderLibrary(document.querySelector('#recover-library'));
+        }''')
+        root = page.locator('#recover-library')
+        # Skills with the global empty fixture: a visible empty state,
+        # not a blank — "No skills registered." at the top level.
+        expect(root.get_by_role('tab', name='Skills')).to_be_visible()
+        expect(root.locator('#libraryBody')).to_contain_text('No skills registered.', timeout=15000)
+        # The individual-skills search lives inside the collapsed
+        # "Advanced skill tools" details: open it, then the empty state
+        # ("No individual skills.") and the filter are visible.
+        root.locator('summary', has_text='Advanced skill tools').click()
+        expect(root.locator('#libraryBody')).to_contain_text('No individual skills.')
+        # Filter to something that matches nothing: the no-results state
+        # keeps the search input visible and reports zero matches.
+        # (get_by_role('searchbox') does not match this input in this
+        # Playwright/Chromium build; the stable selector is used.)
+        search = root.locator('[data-search-skills]')
+        expect(search).to_be_visible()
+        search.fill('zzz-no-such-skill')
+        expect(root.locator('#libraryBody')).to_contain_text('0 matching skills')
+        expect(search).to_be_visible()
+        search.fill('')
+        # The other tabs still open real panels from the empty state.
+        root.locator('[data-libtab="templates"]').click()
+        expect(root).to_contain_text('Prompt templates')
+        print('PASS: Library shows empty and no-results states and keeps its tabs usable')
+    finally:
+        page.unroute('**/api/skills*', route_skills)
+
+
+def verify_files_offline_state(page, url):
+    # SG-0034: when the backend is unreachable (offline/disconnected),
+    # Files shows a failed state with a retry — it does not go blank or
+    # spin forever. Modelled on verify_files_recovery, with the route
+    # aborted instead of a 503.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.route('**/api/files**', lambda route: route.abort('internetdisconnected'))
+    page.route('**/api/projects**', lambda route: route.abort('internetdisconnected'))
+    try:
+        page.evaluate('''async () => {
+            const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
+            renderFilesWorkspace(document.querySelector('#files-test'));
+        }''')
+        files = page.locator('#files-test')
+        expect(files.get_by_role('button', name='Retry loading files')).to_be_visible(timeout=15000)
+        expect(files.get_by_role('status')).not_to_be_empty()
+        # Retry re-issues the request (still offline here) and the failed
+        # state with its retry stays put.
+        files.get_by_role('button', name='Retry loading files').click()
+        expect(files.get_by_role('button', name='Retry loading files')).to_be_visible(timeout=15000)
+        print('PASS: Files shows a failed state with retry when the backend is unreachable')
+    finally:
+        page.unroute('**/api/files**')
+        page.unroute('**/api/projects**')
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -8075,6 +10761,7 @@ def main():
                 page.screenshot(path=str(screenshots / f'tabs-{width}.png'), full_page=True)
             assert not errors, errors
             verify_model_picker_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_selector_capability_labels(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_team_catalog(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_agent_stream_outcomes(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_team_specialist_retries(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -8085,14 +10772,17 @@ def main():
             verify_chat_history_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_workspace_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_offline_banner(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_retry(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_scroll_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_autoscroll_reduced_motion(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_attachment_drop(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_conversation_scroll_restore(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_message_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_long_conversation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_chat_replies(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_mermaid_non_flowchart_text_views(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_artifacts_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_artifact_write_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_files_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -8100,6 +10790,8 @@ def main():
             verify_project_member_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_deletion_review(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_research_report_keyboard_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_inspector_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_web_search_settings_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_design_draft_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -8119,6 +10811,7 @@ def main():
             verify_heuristic_reasoning_model_hides_tune_effort(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_runs_live_announcements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_model_fit_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -8130,11 +10823,19 @@ def main():
             verify_composer_menu_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_comparison_metadata(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_comparison_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_images(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_images_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_compare_reply_cap_disclosed(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_zoom_beyond_chat_projects(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_rich_workspace_previews(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_and_team_rich_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_code_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_streaming_evidence_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_reasoning_rewrite_finalisation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_stream_frame_measurements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_draft_storage(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_tool_selection(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -8148,10 +10849,23 @@ def main():
             verify_media_job_awaiting_approval_announced(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_media_job_refresh_keeps_focus(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workflow_run_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_studio_pipeline_job_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_data_analysis_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_document_artifact_capability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_chat_import_picker_no_tab_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_all_registered_tabs_open(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_app_shell_tabs_topbar(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_no_duplicate_nav_destinations(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ink_paper_visual_language(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_responsive_workspace_sweep(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_library_empty_and_no_results(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_files_offline_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_section_deep_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_nested_workspaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_notebook_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_knowledge_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_graph_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_graph_canvas_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_scenes(page, f'http://127.0.0.1:{server.server_port}/package.json')

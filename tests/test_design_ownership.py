@@ -12,7 +12,9 @@ deployment acceptance"):
 * ``POST /api/designs/{project}/claim`` is the explicit migration path:
   it records the caller as owner of a legacy project, refuses a
   project that already belongs to someone else, and never overwrites
-  an owner.
+  an owner. A real claim writes one ``design.claim`` row to
+  ``security_audit`` in the same commit; a no-op re-claim by the
+  owner writes no second row (the file/chat claim precedent).
 * A Code Agent write to a legacy design claims it for the writer, and
   a later write or read by another account is denied before any file
   is touched.
@@ -46,6 +48,7 @@ from backend.database import (  # noqa: E402
     reset_engine_for_testing,
 )
 from backend.main import create_app  # noqa: E402
+import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 
 _ratelimit.TEST_MODE = True
 
@@ -111,6 +114,18 @@ async def _user_id(username):
         return user.id
 
 
+async def _claim_audit_rows(project_id):
+    """(user_id, summary) pairs for the project's design.claim rows."""
+    from backend.security_guardrails import SecurityAudit
+    from sqlalchemy import select
+
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(select(SecurityAudit).where(
+            SecurityAudit.run_id == project_id,
+            SecurityAudit.action == "design.claim"))).scalars().all()
+        return [(row.user_id, row.summary) for row in rows]
+
+
 def _seed_design(tmp_path, project_id="owned-project"):
     project = tmp_path / "designs" / project_id
     (project / "styles").mkdir(parents=True)
@@ -168,7 +183,16 @@ async def test_legacy_design_readable_by_both_accounts_until_claimed(auth_client
         claimed = await auth_client.post("/api/designs/legacy-project/claim")
         assert claimed.status_code == 200, claimed.text
         assert claimed.json() == {"project_id": "legacy-project", "owner_id": owner_id, "legacy": True}
+
+        # The claim is recorded in the audit log, never silent.
+        audit = await _claim_audit_rows("legacy-project")
+        assert len(audit) == 1
+        assert audit[0][0] == owner_id
+        assert "legacy" in audit[0][1]
+
         assert (await other.post("/api/designs/legacy-project/claim")).status_code == 403
+        # A refused claim by another account writes no audit row.
+        assert len(await _claim_audit_rows("legacy-project")) == 1
         for method in ("get", "head"):
             response = await getattr(other, method)("/api/designs/legacy-project/index.html")
             assert response.status_code == 403, response.text
@@ -182,6 +206,8 @@ async def test_legacy_design_readable_by_both_accounts_until_claimed(auth_client
         again = await auth_client.post("/api/designs/legacy-project/claim")
         assert again.status_code == 200
         assert again.json() == {"project_id": "legacy-project", "owner_id": owner_id, "legacy": False}
+        # A no-op re-claim by the owner writes no second audit row.
+        assert len(await _claim_audit_rows("legacy-project")) == 1
     finally:
         await other.aclose()
 
@@ -222,7 +248,7 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
         return {"id": "1", "function": {"name": name, "arguments": json.dumps(args)}}
 
     def _llm_for(path, content):
-        async def fake_llm(model_id, messages, tools, db):
+        async def fake_llm(model_id, messages, tools, db, user_id=None):
             tool_msgs = [m for m in messages if m.get("role") == "tool"]
             if not tool_msgs:
                 return _Resp(_Msg({"content": "", "tool_calls": [_tool_call("write_file", {"path": path, "content": content})]}))
@@ -261,6 +287,10 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
     assert (tmp_path / project_path).read_text(encoding="utf-8") == "<h1>Agent design</h1>"
     async with AsyncSessionLocal() as db:
         assert await get_design_owner_id(db, "proj-agent-owned") == owner_id
+    # The implicit Code Agent claim is audited the same way.
+    audit = await _claim_audit_rows("proj-agent-owned")
+    assert len(audit) == 1
+    assert audit[0][0] == owner_id
 
     # The other account's write is denied before any file is touched,
     # and its read is denied too; the owner's file is unchanged.
@@ -279,7 +309,7 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
 
     monkeypatch.setattr(ca, "_llm_with_tools", _llm_for("designs/proj-agent-owned/index.html", ""))
     # A read by the other account is denied the same way.
-    async def _read_llm(model_id, messages, tools, db):
+    async def _read_llm(model_id, messages, tools, db, user_id=None):
         tool_msgs = [m for m in messages if m.get("role") == "tool"]
         if not tool_msgs:
             return _Resp(_Msg({"content": "", "tool_calls": [_tool_call("read_file", {"path": project_path})]}))

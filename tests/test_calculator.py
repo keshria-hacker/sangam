@@ -13,12 +13,17 @@ from backend.tools.schemas import ToolCall
     ("0.1 + 0.2", "3/10"),
     ("(2 + 3) * -4 / .5", "-40"),
     ("0.00000000000000000001", "1/100000000000000000000"),
+    # SG-0492: integer powers and modulo are supported (exact).
+    ("2 ** 9", "512"),
+    ("17 % 5", "2"),
 ])
+
+
 def test_calculator_preserves_exact_decimal_values(expression, exact):
     assert calculate_arithmetic(expression)["exact_result"] == exact
 
 
-@pytest.mark.parametrize("expression", ["2 ** 9", "3 // 2", "1 / 0", "1 +", "[1]", "1" * 161])
+@pytest.mark.parametrize("expression", ["2 ** 101", "2 ** 1.5", "3 // 2", "1 / 0", "1 +", "[1]", "1" * 161])
 def test_calculator_rejects_unsupported_or_invalid_expressions(expression):
     with pytest.raises(ValueError):
         calculate_arithmetic(expression)

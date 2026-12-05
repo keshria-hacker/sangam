@@ -101,7 +101,7 @@ async def test_run_agent_reports_real_cost_for_priced_model(monkeypatch):
 
     seen: list = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         return _Resp(_Msg({"content": "done", "tool_calls": []}),
                      SimpleNamespace(prompt_tokens=1000,
                                      completion_tokens=500,
@@ -128,7 +128,7 @@ async def test_run_agent_budget_now_enforceable(monkeypatch):
 
     calls = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         calls.append(model_id)
         return _Resp(_Msg({"content": "", "tool_calls": [
             {"id": "1", "type": "function",
@@ -164,7 +164,7 @@ async def test_run_agent_unknown_model_stays_unknown(monkeypatch):
 
     seen: list = []
 
-    async def fake_llm(model_id, messages, tools, db):
+    async def fake_llm(model_id, messages, tools, db, user_id=None):
         return _Resp(_Msg({"content": "done", "tool_calls": []}),
                      SimpleNamespace(prompt_tokens=1000,
                                      completion_tokens=500,

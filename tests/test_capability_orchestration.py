@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from backend.capability_orchestration import capability_decide, CapabilityDecision
 from backend.response_intelligence import classify_query_mode, detect_intent_signals
 from backend.response_intelligence.schema import IntentSignal, QueryMode, ResponseGuidance
@@ -204,17 +206,19 @@ def test_disabled_tool_not_in_filtered():
 
 
 def test_coding_mode_all_tools():
-    """Test: Coding mode without explicit execution -> all tools available (model decides)."""
+    """Test: Coding mode without explicit execution -> the Code path is
+    selected (SG-0469), while all tools stay available for the in-chat
+    reply (the decision is the escalation signal, not a tool filter)."""
     user_msg = "Write a Python function"
     tools = [make_tool("list_files", "file"), make_tool("execute_code", "code")]
     guidance = make_guidance(QueryMode.CODING)
 
     decision = capability_decide(user_msg, tools, guidance)
 
-    # Coding mode keeps all tools for model to decide
-    assert decision.capability_required == "tool"
+    # Code-generation request -> dedicated Code path (was: generic "tool").
+    assert decision.capability_required == "code"
     assert decision.tool_requirement == "possible"
-    assert decision.confidence == "low"
+    assert decision.confidence == "high"
     assert len(decision.filtered_tools) == 2
 
 
@@ -269,6 +273,153 @@ def test_no_regressions_max_tool_rounds():
     from backend.providers import MAX_TOOL_ROUNDS, DEFAULT_TOOL_TIMEOUT
     assert MAX_TOOL_ROUNDS == 10
     assert DEFAULT_TOOL_TIMEOUT == 30.0
+
+
+# ============================================================================
+# December 5 P1 batch (SG-0463/0466/0467/0469/0481/0470/0485): mode-by-mode
+# selection matrix. Unlike the hand-crafted-guidance tests above, these
+# drive the REAL pipeline — analyze_request() classifies the message, then
+# capability_decide() selects — so a mode the classifier never produces
+# cannot silently satisfy a cell. "ALL" means every enabled tool stays
+# available for the in-chat reply (code/artifact decisions are escalation
+# signals, not tool filters); "NONE" means an empty filtered list.
+# ============================================================================
+
+_MATRIX = [
+    # (message, expected mode, capability, requirement, tools, action)
+    ("List the files in the project.", "factual", "tool", "required", {"list_files"}, "execute"),
+    ("Search the web for Python news", "conversational", "research", "required", {"web_search"}, "execute"),
+    ("What is 6 * 7?", "factual", "tool", "required", {"calculate_arithmetic"}, "execute"),
+    ("Create a bar chart of quarterly sales.", "conversational", "tool", "required", {"create_bar_chart"}, "execute"),
+    ("What is Python?", "factual", "none", "none", set(), "answer"),
+    ("Capital of France?", "factual", "none", "none", set(), "answer"),
+    ("Explain Python lists", "conversational", "none", "none", set(), "answer"),
+    ("Explain the project structure", "conversational", "file", "possible", {"list_files", "read_file"}, "investigate"),
+    ("Write a Python function to sort a list", "coding", "code", "possible", "ALL", "execute"),
+    ("Fix the bug in my login handler that crashes on empty passwords", "coding", "code", "possible", "ALL", "execute"),
+    ("Debug this code: it throws KeyError on line 12", "coding", "code", "possible", "ALL", "execute"),
+    ("Write a project status report", "conversational", "artifact", "possible", "ALL", "transform"),
+    ("Create a landing page for my bakery", "conversational", "artifact", "possible", "ALL", "transform"),
+    ("Draft a document summarizing the Q3 results", "conversational", "artifact", "possible", "ALL", "transform"),
+    ("Write a poem about the sea", "creative", "none", "none", set(), "answer"),
+    ("Write a poem about today's election news", "creative", "research", "possible", {"web_search"}, "investigate"),
+    ("What's the latest Python version today?", "conversational", "research", "possible", {"web_search"}, "investigate"),
+    ("Show me the project structure", "conversational", "file", "possible", {"list_files", "read_file"}, "investigate"),
+    ("Please try running the following Python function in the sandbox", "conversational", "tool", "possible", {"execute_code"}, "execute"),
+    ("Investigate why my project is broken", "conversational", "file", "possible", {"list_files", "read_file"}, "investigate"),
+    ("Explain that", "conversational", "none", "none", set(), "clarify"),
+    ("Create a presentation about our product", "conversational", "artifact", "possible", "ALL", "transform"),
+    ("Build a small web app that tracks expenses", "conversational", "artifact", "possible", "ALL", "transform"),
+    ("Summarize the latest project news", "conversational", "file", "possible", {"list_files", "read_file"}, "investigate"),
+]
+
+
+def _real_guidance(user_message: str):
+    """Run the real Phase 6 classifier (no hand-crafted guidance)."""
+    from backend.response_intelligence import analyze_request
+
+    class MockDB:
+        pass
+
+    return asyncio.run(analyze_request(
+        messages=[{"role": "user", "content": user_message}],
+        model_id="ollama::llama3", temperature=0.7, chat_id=None, db=MockDB(),
+    ))
+
+
+def test_selection_matrix_covers_all_modes():
+    """SG-0463: every QueryMode appears in the matrix (a mode the
+    classifier never produces cannot silently satisfy a cell)."""
+    modes = {row[1] for row in _MATRIX}
+    assert modes == {"factual", "conversational", "coding", "creative"}
+    # Instructional and analysis are covered by the hand-crafted tests
+    # above (filesystem_context_instructional, ambiguous_request_preserves_tools).
+
+
+@pytest.mark.parametrize(
+    "user_message,mode,capability,requirement,tools,action", _MATRIX,
+    ids=[f"case-{i}" for i in range(len(_MATRIX))],
+)
+def test_selection_matrix(user_message, mode, capability, requirement, tools, action):
+    """SG-0463/0466/0467: the real pipeline auto-selects the right
+    capability per mode and request type — tool-needing requests trigger
+    the right tool, search-needing requests trigger search, and non-tool
+    requests get no tools."""
+    import pytest
+
+    guidance = _real_guidance(user_message)
+    assert guidance.mode.value == mode, f"mode for {user_message!r}"
+    enabled = registry.get_enabled()
+    decision = capability_decide(user_message, enabled, guidance)
+    assert decision.capability_required == capability, f"capability for {user_message!r}"
+    assert decision.tool_requirement == requirement, f"requirement for {user_message!r}"
+    assert decision.action_mode == action, f"action for {user_message!r}"
+    if tools == "ALL":
+        assert {t.name for t in decision.filtered_tools} == {t.name for t in enabled}
+    else:
+        assert {t.name for t in decision.filtered_tools} == tools
+
+
+def test_phase6_hint_is_consumed_when_local_signals_are_silent():
+    """SG-0463/0466/0467: Phase 6 capability_hint/tool_need is the
+    tiebreaker when local keyword branches are inconclusive. (Before
+    this batch, detect_capability_signals ignored its guidance_intent
+    argument, so these hints were computed and then dropped.)"""
+    tools = [
+        make_tool("list_files", "file"),
+        make_tool("read_file", "file"),
+        make_tool("web_search", "web"),
+    ]
+    file_guidance = make_guidance(
+        QueryMode.CONVERSATIONAL,
+        IntentSignal(capability_hint="file", tool_need="possible"),
+    )
+    decision = capability_decide("Tell me about the quarterly numbers", tools, file_guidance)
+    assert decision.capability_required == "file"
+    assert decision.tool_requirement == "possible"
+    assert {t.name for t in decision.filtered_tools} == {"list_files", "read_file"}
+    assert decision.phase6_tool_signals is True
+
+    web_guidance = make_guidance(
+        QueryMode.CONVERSATIONAL,
+        IntentSignal(capability_hint="web", tool_need="likely"),
+    )
+    decision = capability_decide("Anything new with the launch?", tools, web_guidance)
+    assert decision.capability_required == "research"
+    assert decision.tool_requirement == "required"
+    assert [t.name for t in decision.filtered_tools] == ["web_search"]
+    assert decision.phase6_tool_signals is True
+
+    none_guidance = make_guidance(QueryMode.CONVERSATIONAL, IntentSignal())
+    decision = capability_decide("Tell me about the quarterly numbers", tools, none_guidance)
+    assert decision.capability_required == "none"
+    assert decision.phase6_tool_signals is False
+
+
+def test_artifact_and_code_decisions_keep_reply_tools():
+    """SG-0469/0470: code/artifact decisions are escalation signals, not
+    tool filters — the in-chat reply keeps every enabled tool."""
+    tools = [make_tool("list_files", "file"), make_tool("web_search", "web")]
+    for message, capability in (
+        ("Write a Python function to sort a list", "code"),
+        ("Write a project status report", "artifact"),
+    ):
+        decision = capability_decide(message, tools, make_guidance(QueryMode.CONVERSATIONAL))
+        assert decision.capability_required == capability
+        assert {t.name for t in decision.filtered_tools} == {"list_files", "web_search"}
+
+
+def test_code_request_with_execution_signal_prefers_the_tool():
+    """SG-0466: 'run this function in the sandbox' asks for execution,
+    not for the Code Agent — the execute_code tool wins over the code
+    escalation branch."""
+    tools = [make_tool("execute_code", "code"), make_tool("list_files", "file")]
+    decision = capability_decide(
+        "Please try running the following Python function in the sandbox",
+        tools, make_guidance(QueryMode.CODING),
+    )
+    assert decision.capability_required == "tool"
+    assert [t.name for t in decision.filtered_tools] == ["execute_code"]
 
 
 if __name__ == "__main__":
