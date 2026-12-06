@@ -21,8 +21,8 @@ that this file and `FEATURE_INVENTORY.json` are current.
 ## Counts
 
 - Total rows: 733.
-- Implemented: 694.
-- Partial: 22.
+- Implemented: 699.
+- Partial: 17.
 - Missing: 0 — no row is "Not implemented" and
   every row carries evidence (verified by count).
 - Broken: 0 — see the failures file for the verified

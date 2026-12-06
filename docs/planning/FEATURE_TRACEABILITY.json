@@ -4347,17 +4347,18 @@
   "feature_id": "SG-0223",
   "feature_name": "Streaming tool-input updates where supported by the provider.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/response_controller.js",
    "tests/test_response_events.py"
   ],
   "dependencies": [],
-  "decision": "Chat supports both text input deltas and structured argument snapshots. A native response with several tool calls publishes their input blocks in sequence and can execute the tools concurrently. Live provider-by-provider acceptance remains open.",
+  "decision": "Chat supports both text input deltas and structured argument snapshots. A native response with several tool calls publishes their input blocks in sequence and can execute the tools concurrently. Live provider-by-provider acceptance remains open. 2026-12-06 provider-capability batch: per-provider-shape mock-server acceptance through the real adapters (OpenAI-compatible SSE, Anthropic SSE, Ollama NDJSON, LiteLLM fallthrough) verifies split tool-argument deltas accumulate per index and the facade emits TOOL_START/INPUT_DELTA/END and executes the tools; live provider-by-provider acceptance remains BLOCKED.",
   "acceptance": "Streaming tool-input updates where supported by the provider.",
   "tests": [
    "Lifecycle tests cover typed events, including open-block handling.",
-   "2026-11-28: native DeepSeek fixtures verify two ordered chart calls. Chromium verifies snapshot replacement, text deltas and per-tool results."
+   "2026-11-28: native DeepSeek fixtures verify two ordered chart calls. Chromium verifies snapshot replacement, text deltas and per-tool results.",
+   "2026-12-06: mock-server acceptance through the real adapters — tests/test_provider_mock_server_acceptance.py: test_deepseek_native_tool_argument_deltas_accumulate, test_together_litellm_fallthrough_tool_deltas, test_anthropic_native_input_json_deltas_accumulate, test_ollama_ndjson_tool_calls_normalize, test_facade_deepseek_tool_round_emits_input_events_and_executes (51 new tests green, test-results/isolated-pytest-20261206-074509.log)."
   ],
   "commits": []
  },
@@ -4589,16 +4590,17 @@
   "feature_id": "SG-0236",
   "feature_name": "Support for reasoning summaries when available.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/providers/anthropic.py",
    "tests/test_providers.py"
   ],
   "dependencies": [],
-  "decision": "Adapters support separate provider reasoning events. Provider summary-only semantics require additional acceptance.",
+  "decision": "Adapters support separate provider reasoning events. Provider summary-only semantics require additional acceptance. 2026-12-06 provider-capability batch: per-shape mock-server acceptance proves the reasoning semantics — DeepSeek reasoning_content separate from text (never leaks into the .text channel), Anthropic summarized thinking requested with thinking_delta → reasoning and redacted thinking yielding none, Groq reasoning suppressed with x_groq usage kept, Mistral thinking blocks → reasoning, Gemini compat reasoning separate; provider summary-only semantics beyond these shapes stay BLOCKED on live acceptance.",
   "acceptance": "Support for reasoning summaries when available.",
   "tests": [
-   "Provider fixture checks a separately streamed reasoning value."
+   "Provider fixture checks a separately streamed reasoning value.",
+   "2026-12-06: tests/test_provider_mock_server_acceptance.py: test_deepseek_reasoning_content_stays_separate_from_text, test_deepseek_reasoning_never_leaks_into_plain_text, test_anthropic_redacted_thinking_yields_no_reasoning, test_groq_reasoning_suppressed, test_mistral_thinking_blocks_become_reasoning, test_gemini_compat_reasoning_content_separate (mock-server acceptance, 51 new tests green)."
   ],
   "commits": []
  },
@@ -7522,16 +7524,17 @@
   "feature_id": "SG-0397",
   "feature_name": "Invalid API key detection.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/providers_routes.py",
    "tests/test_providers.py"
   ],
   "dependencies": [],
-  "decision": "Provider probing can detect rejected credentials. Live coverage varies by provider.",
+  "decision": "Provider probing can detect rejected credentials. Live coverage varies by provider. 2026-12-06 provider-capability batch: new probe_provider_key (model_discovery.py) classifies a key per the provider's real auth-error shape (OpenAI error.code, Anthropic error.type, Google error.status) — valid / invalid_key / unreachable / error — and refresh_provider_models probes when the catalog fetch returns zero models, returning success=False + key_invalid: true on a rejected key (new optional RefreshModelsOut field); stream paths already classified 401/403 as AUTHENTICATION_ERROR. Live coverage stays BLOCKED.",
   "acceptance": "Invalid API key detection.",
   "tests": [
-   "Evidence in test_providers.py. Partial local coverage."
+   "Evidence in test_providers.py. Partial local coverage.",
+   "2026-12-06: tests/test_provider_mock_server_acceptance.py: test_probe_detects_rejected_key_per_provider_shape (openai-compatible, anthropic, google, nvidia-403), test_catalog_fetch_returns_empty_and_not_incomplete_on_rejected_key, test_stream_401_classifies_as_authentication_error, test_refresh_endpoint_reports_rejected_key (mock-server acceptance, 51 new tests green)."
   ],
   "commits": []
  },
@@ -8313,18 +8316,19 @@
   "feature_id": "SG-0441",
   "feature_name": "Provider adapter: DeepSeek",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/providers/deepseek_models.py",
    "mainfiles/backend/providers/openai_compatible.py",
    "tests/test_clarification.py"
   ],
   "dependencies": [],
-  "decision": "DeepSeek Flash and Pro use a native Chat Completions path. Catalog metadata drives limits and reasoning choices. Safe chart calls assemble by native index and continue in Off mode. Flash supports authenticated image uploads and compatible saved-image history. Live vendor-account acceptance remains open. 2026-12-05 audit (P1 provider adapters): native path already fixture-verified; no locally-closable item found — live-only, stays Partially implemented on live vendor-account acceptance.",
+  "decision": "DeepSeek Flash and Pro use a native Chat Completions path. Catalog metadata drives limits and reasoning choices. Safe chart calls assemble by native index and continue in Off mode. Flash supports authenticated image uploads and compatible saved-image history. 2026-12-06 provider-capability batch: re-audit found one locally-closable item — the facade dropped DeepSeek usage sent as a separate chunk after the finish chunk (usage_may_follow_finish omitted deepseek while the adapter requests include_usage); fixed by adding \"deepseek\" to the set (providers/__init__.py, one line) and proven by a mock-server finish-then-usage wire shape with the facade emitting USAGE before MESSAGE_END. Live vendor-account acceptance remains BLOCKED.",
   "acceptance": "Provider adapter: DeepSeek",
   "tests": [
    "2026-11-24: the authenticated Chat route reaches a mock native SDK transport for both models and an accepted legacy Flash alias. Fixtures verify options, usage, finish, indexed chart continuation, image upload, saved-image replay and text-only Pro.",
-   "2026-12-05: P1 provider adapters audit — native path already fixture-verified (options, usage, finish, indexed chart continuation, image upload, saved-image replay, text-only Pro); no locally-closable item, so no new fixture work was invented to force a flip; live vendor-account acceptance stays BLOCKED."
+   "2026-12-05: P1 provider adapters audit — native path already fixture-verified (options, usage, finish, indexed chart continuation, image upload, saved-image replay, text-only Pro); no locally-closable item, so no new fixture work was invented to force a flip; live vendor-account acceptance stays BLOCKED.",
+   "2026-12-06: tests/test_provider_mock_server_acceptance.py: test_facade_deepseek_tool_round_emits_input_events_and_executes (finish-then-usage-only wire shape, USAGE before MESSAGE_END); tests/test_response_events.py: test_openai_and_openrouter_emit_usage_from_frame_after_finish_reason now covers deepseek (mock-server acceptance, 51 new tests green)."
   ],
   "commits": []
  },
@@ -10092,16 +10096,17 @@
   "feature_id": "SG-0541",
   "feature_name": "Provider-specific configuration validation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/providers_routes.py",
    "tests/test_providers.py"
   ],
   "dependencies": [],
-  "decision": "Provider settings validate registered IDs and authentication availability. Exhaustive provider configuration acceptance remains open.",
+  "decision": "Provider settings validate registered IDs and authentication availability. Exhaustive provider configuration acceptance remains open. 2026-12-06 provider-capability batch: exhaustive validation now exists as providers/config_validation.py::validate_provider_configuration — registered ids, auth availability (local needs no key; hosted needs an explicit key or a static env key; DB keys out of scope, noted), model ownership by prefix, per-provider capability flags/limits from the existing model helpers (catalog-driven providers reported unknown with a warning, never invented), max_tokens vs known max output, reasoning effort vs supported efforts, tools/vision vs known flags; VALIDATED_PROVIDERS covers all 11 static registry ids with a completeness test that fails if a newly registered provider lacks an entry; PUT /settings/providers/{id}/key uses the report's registered/local checks (same 404/400, blank-key 422 stays first).",
   "acceptance": "Provider-specific configuration validation.",
   "tests": [
-   "Verified through test_providers.py within its documented fixture scope."
+   "Verified through test_providers.py within its documented fixture scope.",
+   "2026-12-06: tests/test_provider_config_validation.py: test_every_registered_provider_has_a_validation_entry, test_unknown_provider_id_is_rejected, test_local_providers_need_no_key, test_hosted_provider_without_any_key_is_invalid, test_explicit_key_satisfies_auth, test_model_from_another_provider_is_rejected, test_output_limits_are_enforced_from_the_model_record, test_unknown_model_limit_is_a_warning_not_an_error, test_reasoning_efforts_are_validated_from_the_model_record, test_non_adaptive_claude_effort_is_forwarded_not_validated, test_tool_and_vision_requirements_against_known_flags, test_catalog_driven_providers_warn_instead_of_inventing_flags, test_ollama_model_is_id_only_without_a_running_server (33 tests green)."
   ],
   "commits": []
  },

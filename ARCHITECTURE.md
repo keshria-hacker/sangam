@@ -1328,9 +1328,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/notebooks/{id}/transforms` | Yes | Run a prompt over sources; stored as transform + note (Batch 4) |
 | GET | `/api/notebooks/{id}/transforms` | Yes | List notebook transforms (Batch 4) |
 | GET | `/api/settings/providers` | Yes | Provider key status for the signed-in account (legacy rows `legacy: true`, no masked fragment) |
-| PUT | `/api/settings/providers/{id}/key` | Yes | Save the signed-in account's API key (audited `provider_key.set`) |
+| PUT | `/api/settings/providers/{id}/key` | Yes | Save the signed-in account's API key (audited `provider_key.set`); the id/local checks come from `providers/config_validation.py::validate_provider_configuration` (registered id, local needs no key; unknown id 404, local provider 400, blank key 422) |
 | DELETE | `/api/settings/providers/{id}/key` | Yes | Remove the signed-in account's key, or a legacy (ownerless) key (audited `provider_key.delete` when a row is deleted) |
-| GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider using the signed-in account's key (400 when none) |
+| GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider using the signed-in account's key (400 when none); when the fetch returns zero models the key is probed (`providers/model_discovery.py::probe_provider_key`, per-shape auth-error code) and a rejected key returns success=false with `key_invalid: true` instead of a silent empty success |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
 | GET | `/api/knowledge/search` | Yes | Search visible saved memories, document filenames and conversation text |
 | GET | `/api/knowledge/memory/{memory_id}` | Yes | Preview a saved memory visible to the current account |
