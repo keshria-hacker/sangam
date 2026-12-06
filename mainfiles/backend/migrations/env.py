@@ -19,7 +19,17 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Import our models and Base for autogenerate support
+# Import our models and Base for autogenerate support.
+#
+# The full application is imported (not only ``backend.models``): 35 of
+# the 80 tables live in route/feature modules (notebooks, deep research,
+# crawl jobs, goals, security, memory, ...), not in ``models.py``.
+# Importing only ``backend.models`` made autogenerate silently miss
+# those tables. ``backend.api`` is the facade that imports every route
+# module; it is what the test suite already imports. It does NOT build
+# the FastAPI app (``main.py`` does that at module level) — this only
+# registers models with ``Base.metadata``.
+import backend.api  # noqa: F401 - import to register all models with Base.metadata
 import backend.models  # noqa: F401 - import to register models with Base.metadata
 from backend.database import Base
 

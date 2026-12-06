@@ -1,8 +1,21 @@
 """scope provider_keys per account
 
 Revision ID: a7b8c9d0e1f2
-Revises: f6a7b8c9d0e1
+Revises: fa40fdcf16c8
 Create Date: 2026-12-04
+
+Re-parented 2026-12-06 (stabilisation batch 1, D-STAB1-2): this revision
+previously followed ``f6a7b8c9d0e1``; it now follows the arena revision
+``fa40fdcf16c8`` so the chain is linear (the agent-runs / artifacts /
+automations / arena branch now runs between ``f6a7b8c9d0e1`` and this
+revision). The upgrade DDL was corrected the same day (D-STAB1-3
+amendment): the ``user_id`` FK is now a table-level FOREIGN KEY clause
+and ``updated_at`` is NOT NULL — semantically identical to the previous
+inline REFERENCES + nullable form (same CASCADE behaviour; ``updated_at``
+was NOT NULL since the initial migration), but the table-level form is
+what SQLAlchemy's SQLite reflection reads back, so ``alembic revision
+--autogenerate`` converges instead of forever flagging a phantom FK
+diff. The downgrade is unchanged.
 
 Provider keys scoping (SG-0094 / SG-0147): add a nullable ``user_id``
 column (FK to ``users``) to ``provider_keys`` and change the primary
@@ -26,7 +39,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = 'a7b8c9d0e1f2'
-down_revision: str | Sequence[str] | None = 'f6a7b8c9d0e1'
+down_revision: str | Sequence[str] | None = 'fa40fdcf16c8'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -35,10 +48,11 @@ def upgrade() -> None:
     op.execute(
         "CREATE TABLE provider_keys_new ("
         "provider_id VARCHAR(32) NOT NULL, "
-        "user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE, "
+        "user_id VARCHAR(12), "
         "api_key_encrypted BLOB NOT NULL, "
-        "updated_at DATETIME, "
-        "PRIMARY KEY (provider_id, user_id))"
+        "updated_at DATETIME NOT NULL, "
+        "PRIMARY KEY (provider_id, user_id), "
+        "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)"
     )
     op.execute(
         "INSERT INTO provider_keys_new "

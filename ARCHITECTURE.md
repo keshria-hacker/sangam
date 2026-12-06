@@ -132,7 +132,7 @@
 │   │   ├── tools/              # Tool-calling registry + executor
 │   │   ├── ratelimit.py        # Rate limiting (+ ratelimit_redis.py)
 │   │   ├── middleware/         # ASGI middleware
-│   │   ├── migrations/         # Alembic migration scripts
+│   │   ├── migrations/         # Alembic migration scripts (verified mirror of the startup schema — see §3.2)
 │   │   └── providers/          # Provider adapters + registry
 │   │       ├── __init__.py / base.py / registry.py
 │   │       ├── model_discovery.py / key_resolver.py
@@ -203,9 +203,15 @@ async def lifespan(app: FastAPI):
 
 The lifespan handler runs on startup:
 1. Creates the `uploads/`, `history/`, and `logs/` directories if missing
-2. Runs `Base.metadata.create_all` to create all database tables
+2. Runs `Base.metadata.create_all` to create all database tables, then applies the idempotent startup migrations (`_add_missing_columns`, `_rebuild_provider_keys_pk`) that bring existing databases up to the current schema
 
 On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
+
+#### Database schema and migrations
+
+There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
+
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 13 revisions, single head `ee0d4b2b6eb5`) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 80-table metadata (35 tables live in route/feature modules, not `models.py`); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table).
 
 ### 3.3 CORS Configuration
 

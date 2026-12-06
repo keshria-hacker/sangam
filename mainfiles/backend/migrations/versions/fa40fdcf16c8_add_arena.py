@@ -1,8 +1,17 @@
 """add arena_results table
 
-Revision ID: d4e5f6a7b8c9
+Revision ID: fa40fdcf16c8
 Revises: c3d4e5f6a7b8
 Create Date: 2026-10-09
+
+Re-issued 2026-12-06 (stabilisation batch 1, D-STAB1-2): this file
+previously claimed revision ``d4e5f6a7b8c9``, which was also claimed by
+``d4e5f6a7b8c9_add_message_media_json.py`` — the duplicate broke
+``alembic heads`` / ``alembic history``. The arena revision is now
+``fa40fdcf16c8``; the media-json revision keeps ``d4e5f6a7b8c9``. The
+re-issue is safe: no database ever recorded the old id (the only DB in
+the repo has an empty ``alembic_version`` table and no code path ever
+ran Alembic). Upgrade/downgrade content is unchanged.
 """
 
 from collections.abc import Sequence
@@ -10,7 +19,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = 'd4e5f6a7b8c9'
+revision: str = 'fa40fdcf16c8'
 down_revision: str | Sequence[str] | None = 'c3d4e5f6a7b8'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
