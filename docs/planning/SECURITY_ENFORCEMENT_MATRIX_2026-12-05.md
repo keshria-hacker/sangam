@@ -58,16 +58,17 @@ durable equivalent. Rows never carry secret/PII values (redaction test).
 | Teams run | `model` + `provider` in the returned `TeamResult` | NEW this batch |
 | Skills executor | `model_used` in `ExecutionResult` | Already present |
 | Chat stream (backend) | Provider + model in the telemetry ledger per reply | Already present |
-| Automations (scheduled runs) | **Not recorded per run.** Runs use the automation's configured model; no per-run recipient record exists. | REMAINING — SG-0139 stays Partial on this row |
-| Media jobs | **Not recorded.** Job record carries kind + input only; the engine is fixed per kind, not user-chosen. | REMAINING — SG-0139 stays Partial on this row |
-| Learn / deep deliberation / memory extraction / image describe | **Not recorded per call.** These call `stream_completion` with the account's configured default model. | REMAINING — SG-0139 stays Partial on these rows |
+| Automations (scheduled runs) | **Recorded per run (2026-12-06, SG-0139/SG-0647).** Agent runs resolve the configured-or-default model before running and the result carries `recipient` (model + provider); chat/briefing runs carry `recipient: null` + `recipient_note: "no provider call"`; every run writes an `automation.run` audit row naming the model + provider (or "no provider call") in the same commit as the run's terminal state, and a `notification.recorded` audit row with the inbox notification (dedup key `automation:{id}:run:{run_id}`). | CLOSED — SG-0139 Implemented |
+| Media jobs | **Recorded per job (2026-12-06, SG-0139).** The executor resolves the engine recipient before executing and writes it into `result_json` on every terminal path (succeeded, failed, cancelled, awaiting_approval): `result["recipient"]` for single-kind jobs, per-stage `recipient` in `stage_results` + deduped top-level `recipients` for pipelines. Local engines (kokoro / faster-whisper / local-diffusion) → `local`; openai engine → `openai` on `api.openai.com`, else `openai-compatible`, with the base host as `endpoint`. | CLOSED — SG-0139 Implemented |
+| Learn / deep deliberation / memory extraction | **Recorded per call (2026-12-06, SG-0139).** Learn lesson/feedback/outline/quiz responses carry `recipient` (grade makes no provider call, so no field); council deliberation resolves the model first and returns `recipient`; debate jobs record `recipient` at creation and 422 when no model is configured; memory extraction returns `recipient` on `POST /memory/extract` and `POST /memory/entities/extract` (`null` with no model / heuristic fallback) and the background chat path writes a `memory.extract` audit row. | CLOSED — SG-0139 Implemented |
 
-**SG-0139 verdict: stays Partially implemented.** The disclosure is now proven
-for every interactive entry point, but scheduled/background calls
-(automations, media jobs, Learn, deep, memory extraction) still have no
-per-call recipient record. Closing those needs a per-surface record/UI
-decision (e.g. record the resolved default model on each background run),
-not a mechanical change — recorded here as the explicit remaining gap.
+**SG-0139 verdict: Implemented (2026-12-06).** Every entry point now has a
+per-call recipient record: the interactive points proven on 2026-12-05 plus
+the five remaining surfaces (automations, media jobs, Learn, deep, memory
+extraction) closed in this batch. The recipient is always the id/engine the
+code actually passes the data to, resolved before the call; where no provider
+is called, the record says so (`recipient: null` + note) instead of inventing
+one.
 
 ## 5. Input-surface audit (SG-0365)
 

@@ -2728,23 +2728,33 @@
   "feature_id": "SG-0139",
   "feature_name": "Show which provider receives message text, documents and tool results before routing sensitive material.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/chat/chat.js",
    "tests/e2e/verify_app_smoke.py",
    "tests/e2e/verify_workspace_tabs.py",
    "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
    "mainfiles/backend/teams/runner.py",
-   "mainfiles/backend/api_routes/code_agent_routes.py"
+   "mainfiles/backend/api_routes/code_agent_routes.py",
+   "mainfiles/backend/llm.py",
+   "mainfiles/backend/voice/service.py",
+   "mainfiles/backend/image_gen/service.py",
+   "mainfiles/backend/memory/extract_llm.py",
+   "mainfiles/backend/api_routes/learn_routes.py",
+   "mainfiles/backend/api_routes/deep_routes.py",
+   "mainfiles/backend/api_routes/media_jobs_routes.py",
+   "mainfiles/backend/api_routes/memory_v2_routes.py",
+   "tests/test_sg0139_recipients.py"
   ],
   "dependencies": [],
-  "decision": "Both Chat composers show the selected provider and the content categories it receives; Compare identifies prompt recipients; Research, inline Research and Settings manual test name the search service. 2026-12-05: interactive entry points now proven — Teams results carry model/provider and Code/Chat agent streams open with a recipient event (model + provider) before any tool call. Automations, media jobs, Learn, deep deliberation and memory extraction still have no per-call recipient record — that is the remaining gap.",
+  "decision": "Both Chat composers show the selected provider and the content categories it receives; Compare identifies prompt recipients; Research, inline Research and Settings manual test name the search service. 2026-12-05: interactive entry points now proven — Teams results carry model/provider and Code/Chat agent streams open with a recipient event (model + provider) before any tool call. 2026-12-06: the remaining gap is closed — automations, media jobs, Learn, deep deliberation and memory extraction all record a per-call recipient (D-SN-12-D-SN-15): the id/engine the code actually passes the data to, resolved before the call; where no provider is called the record says so (recipient: null + note) instead of inventing one. Enforcement-matrix audit table updated.",
   "acceptance": "Show which provider receives message text, documents and tool results before routing sensitive material.",
   "tests": [
    "2026-11-24: The isolated app checks attachment disclosure and preserves the draft and attachment after a model switch during routing. Chromium verifies Compare recipients and hides the disclosure when model choices are invalid.",
    "2026-11-28: Chromium verifies that sending a source WAV requires consent naming OpenAI before the request starts.",
    "2026-11-29: API and Chromium check Research recipient disclosure, disabled web search, a changed recipient and a reviewed retry.",
-   "2026-12-05: tests/test_p1_security_enforcement.py (Teams model/provider in result dict; code-agent recipient event first in stream)."
+   "2026-12-05: tests/test_p1_security_enforcement.py (Teams model/provider in result dict; code-agent recipient event first in stream).",
+   "2026-12-06: tests/test_sg0139_recipients.py (17 tests, all pass; fail on the stashed baseline except the grade test, which pins unchanged behaviour) — test_recipient_for_model_shapes, test_automation_agent_run_records_recipient, test_automation_chat_run_records_no_provider_call, test_automation_agent_run_without_model_fails_honestly, test_learn_lesson_records_recipient, test_learn_feedback_outline_and_quiz_record_recipient, test_learn_grade_has_no_recipient_field, test_council_deliberate_records_recipient, test_debate_job_records_recipient_and_422_without_model, test_media_tts_job_records_local_recipient, test_media_image_job_records_openai_compatible_recipient, test_media_failed_job_still_records_recipient, test_media_pipeline_records_per_stage_recipients, test_voice_and_image_recipient_mapping, test_memory_extract_records_recipient, test_memory_extract_without_model_records_no_recipient, test_memory_chat_extraction_writes_audit_recipient; browser check verify_learn_recipient in tests/e2e/verify_workspace_tabs.py (lesson shows its model/provider; fails on the stashed frontend baseline)."
   ],
   "commits": []
  },
@@ -7266,17 +7276,22 @@
   "feature_id": "SG-0384",
   "feature_name": "Confirmation before destructive actions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/runs/runs.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/frontend/js/features/settings/privacy.js",
+   "mainfiles/frontend/js/features/sidebar/chat_sharing.js",
+   "mainfiles/frontend/js/features/settings/sections.js",
+   "mainfiles/frontend/js/features/settings/devices.js"
   ],
   "dependencies": [],
-  "decision": "Artifact deletion, bulk retention pruning and document replacement use confirmation. Activity preserves its open preview if a prune fails. Other destructive surfaces still need audit.",
+  "decision": "Artifact deletion, bulk retention pruning and document replacement use confirmation. Activity preserves its open preview if a prune fails. 2026-12-06: every remaining destructive surface audited (D-SN-1-D-SN-4) — confirmations added where missing: share revoke (both triggers), provider-key delete, single-device revoke (in-app dialog). All other surfaces recorded with an explicit per-surface reason for no confirmation (reversible same-screen toggles, re-authorizable disconnects, link-only detaches, in-flight stops that keep completed work, API-only routes with backend guards, POST /memory/forget whose confirm: true body field is the contract).",
   "acceptance": "Confirmation before destructive actions.",
   "tests": [
    "Evidence in verify_workspace_tabs.py.",
-   "2026-11-27: Chromium verifies canceling a prune sends no request, confirmed pruning uses the displayed window, failed pruning preserves the preview and named deletion refreshes the list."
+   "2026-11-27: Chromium verifies canceling a prune sends no request, confirmed pruning uses the displayed window, failed pruning preserves the preview and named deletion refreshes the list.",
+   "2026-12-06: tests/e2e/verify_workspace_tabs.py verify_destructive_confirmations_sn (share revoke, provider-key delete, single-device revoke: dismiss sends no request, confirm sends it; fails on the stashed frontend baseline)."
   ],
   "commits": []
  },
@@ -12003,16 +12018,23 @@
   "feature_id": "SG-0647",
   "feature_name": "Send notifications when tasks complete or need attention.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/work/devqa.js",
-   "tests/test_batch12_dev_qa_security.py"
+   "tests/test_batch12_dev_qa_security.py",
+   "mainfiles/backend/notifications.py",
+   "mainfiles/backend/api_routes/notifications_routes.py",
+   "mainfiles/backend/automations.py",
+   "mainfiles/backend/workflows.py",
+   "mainfiles/backend/models.py",
+   "tests/test_scheduled_notifications.py"
   ],
   "dependencies": [],
-  "decision": "Notification inbox and live run status exist. Delivery guarantees across scheduled tasks remain open.",
+  "decision": "Notification inbox and live run status exist. 2026-12-06: delivery guarantee implemented — at-least-once inbox recording with dedup keys for every scheduled-task execution: one notifications row + one security_audit row (notification.recorded) in the same transaction as the run's terminal state, even on failure, worker restart or retry (D-SN-6-D-SN-11). Wired into automations (success and failure), workflow runs, the scheduler-loop exception path and startup reconciliation; POST /notifications/reconcile backfills pre-batch rows and is a no-op on re-run. Live external delivery (email/push) stays out of scope — the inbox + audit record is the guarantee. No dedicated frontend inbox tab this batch (recorded follow-up).",
   "acceptance": "Send notifications when tasks complete or need attention.",
   "tests": [
-   "Evidence in test_batch12_dev_qa_security.py."
+   "Evidence in test_batch12_dev_qa_security.py.",
+   "2026-12-06: tests/test_scheduled_notifications.py (7 tests, all pass; 23 of the batch's 24 new tests fail on the stashed baseline) — test_automation_chat_run_records_notification_and_audit, test_automation_agent_failure_still_records_notification (route still 500), test_record_notification_dedup_is_idempotent, test_restart_recovery_records_one_attention_notification (simulated restart, exactly one notification, none on second reconciliation), test_backfill_pre_batch_automation, test_notifications_are_owner_scoped, test_scheduler_exception_records_slot_notification."
   ],
   "commits": []
  },

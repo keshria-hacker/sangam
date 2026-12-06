@@ -1294,10 +1294,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/memory/{id}/move` | Yes | Move a visible memory to a group or folder while retaining its ID |
 | GET | `/api/memory/rooms` | Yes | Rooms/drawers hierarchy + counts |
 | GET | `/api/memory/rooms/{room}/{drawer}` | Yes | Memories in one room/drawer |
-| POST | `/api/memory/extract` | Yes | On-demand LLM fact extraction, saved as semantic memories (Batch 4) |
+| POST | `/api/memory/extract` | Yes | On-demand LLM fact extraction, saved as semantic memories (Batch 4); the response names the provider recipient (`recipient`, null with no model configured) and the background chat path writes a `memory.extract` audit row (SG-0139) |
 | GET | `/api/memory/entities` | Yes | List memory entities (Batch 4) |
 | GET | `/api/memory/entities/{name}/timeline` | Yes | Entity timeline, open + closed relations (Batch 4) |
-| POST | `/api/memory/entities/extract` | Yes | LLM extraction + entity/relation upsert, heuristic fallback without a model (Batch 4) |
+| POST | `/api/memory/entities/extract` | Yes | LLM extraction + entity/relation upsert, heuristic fallback without a model (Batch 4); the response names the provider recipient (`recipient`, null on the heuristic fallback) (SG-0139) |
 | POST | `/api/memory/transcripts` | Yes | Store a verbatim transcript message, no cap (Batch 4) |
 | GET | `/api/memory/transcripts` | Yes | List transcripts, newest first (Batch 4) |
 | PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory |
@@ -1349,7 +1349,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/permissions/tools/{tool}` | Yes | Set one stored per-tool choice (`ask` / `allow_always` / `deny_always`) (SG-0639) |
 | POST | `/api/workflows/{id}/runs/{run_id}/replay` | Yes | Replay a run with the same input (Phase 3) |
 | POST | `/api/workflows/{id}/webhook` | Yes | Webhook trigger, token-authenticated (Phase 3) |
-| POST | `/api/media-jobs` | Yes | Create a media worker job, runs in background (Phase 4) |
+| POST | `/api/media-jobs` | Yes | Create a media worker job, runs in background (Phase 4); the job result records the engine recipient (`recipient`, per-stage `recipient` + top-level `recipients` for pipelines) on every terminal path (SG-0139) |
 | GET | `/api/media-jobs` | Yes | List media jobs (Phase 4) |
 | GET | `/api/media-jobs/{id}` | Yes | Poll one media job (Phase 4) |
 | POST | `/api/media-jobs/{id}/approve` | Yes | Resume a checkpoint-paused pipeline job; revision cap enforced (Batch 11) |
@@ -1458,8 +1458,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/automations/{id}` | Yes | Get automation |
 | PUT | `/api/automations/{id}` | Yes | Update automation |
 | DELETE | `/api/automations/{id}` | Yes | Delete automation |
-| POST | `/api/automations/{id}/run` | Yes | Run now |
+| POST | `/api/automations/{id}/run` | Yes | Run now; the result names the provider recipient (`recipient`, or `recipient: null` + `recipient_note` when the action makes no provider call) and the run is recorded in the notification inbox + audit log (SG-0139/SG-0647) |
 | GET | `/api/automations/{id}/briefings` | Yes | List delivered briefings for a briefing automation (P1 workspace-features, SG-0724) |
+| GET | `/api/notifications` | Yes | Scheduled-task notification inbox, owner-scoped, newest first (`unread_only`, `limit` 1–200) (SG-0647) |
+| POST | `/api/notifications/{note_id}/read` | Yes | Mark one of the caller's notifications read (SG-0647) |
+| POST | `/api/notifications/reconcile` | Yes | Backfill notifications for the caller's terminal runs / pre-batch automations that have none; re-running is a no-op (SG-0647) |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis returns synthesis null + error, never a stitched fallback |
@@ -1491,11 +1494,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/voice/status` | Yes | Voice engine availability and the per-request narration text limit |
 | POST | `/api/image/generate` | Yes | Generate images owned by the signed-in account |
 | GET | `/api/image/status` | Yes | Image engine status |
-| POST | `/api/learn/lesson` | Yes | Generate a lesson, optionally using a validated learner-edited outline |
-| POST | `/api/learn/feedback` | Yes | Tutor feedback |
-| POST | `/api/learn/outline` | Yes | Generate lesson outline |
-| POST | `/api/learn/quiz` | Yes | Generate lesson quiz |
-| POST | `/api/learn/grade` | Yes | Grade quiz answers + feedback |
+| POST | `/api/learn/lesson` | Yes | Generate a lesson, optionally using a validated learner-edited outline; the response names the provider recipient (`recipient`: model + provider) (SG-0139) |
+| POST | `/api/learn/feedback` | Yes | Tutor feedback; the response names the provider recipient (SG-0139) |
+| POST | `/api/learn/outline` | Yes | Generate lesson outline; the response names the provider recipient (SG-0139) |
+| POST | `/api/learn/quiz` | Yes | Generate lesson quiz; the response names the provider recipient (SG-0139) |
+| POST | `/api/learn/grade` | Yes | Grade quiz answers + feedback (pure comparison — no provider call, no `recipient` field) (SG-0139) |
 | GET | `/api/auth/status` | No | Registration open? |
 | POST | `/api/auth/register` | No | Create account |
 | POST | `/api/auth/login` | No | Sign in |
@@ -1631,11 +1634,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/personas` | Yes | File-based persona registry listing (Deep-read Wave-2) |
 | GET | `/api/skills/personas/suggest` | Yes | Task-based persona suggestions (Deep-read Wave-2) |
 | GET | `/api/skills/personas/validate` | Yes | Roster validation report (Deep-read Wave-2) |
-| POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode; splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria |
+| POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode; splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria; the response names the provider recipient (SG-0139) |
 | POST | `/api/teams/debate/scenarios` | Yes | Scenario branches: same debate under 1-3 injected variables, stated as assumptions (Batch 13) |
 | GET | `/api/teams/debate/jobs/{job_id}/report` | Yes | Closing report for a finished debate: position ledger, quoted disagreements, what would change it (Batch 13); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/estimate` | Yes | Debate cost estimate before start (Deep-read Wave-2) |
-| POST | `/api/teams/debate/run` | Yes | Start a capped debate job (202 + poll id) (Deep-read Wave-2) |
+| POST | `/api/teams/debate/run` | Yes | Start a capped debate job (202 + poll id) (Deep-read Wave-2); the 202 response and the job record the provider recipient; 422 when no model is configured (SG-0139) |
 | GET | `/api/teams/debate/jobs/{job_id}` | Yes | Debate job status/result (Deep-read Wave-2); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/jobs/{job_id}/stop` | Yes | Hard-stop a running debate job (Deep-read Wave-2) |
 | GET | `/api/teams/hive/agents` | Yes | Hive agent registry (Deep-read Wave-2) |
