@@ -670,16 +670,43 @@ async def test_db_hot_paths_query_profile(auth_client, tmp_path):
         plan_text = " ".join(str(row) for row in plan)
         assert "ix_messages_chat_history" in plan_text, plan_text
 
-        # (c) Full history GET over HTTP (handler + auth): bounded + fast.
+        # (c) History GET over HTTP (handler + auth): bounded page + fast,
+        # and the whole history still reachable by paging.
+        # Stabilisation batch 5 (D-STAB5-2): the default page is the latest
+        # 200, not the whole history — a 1,000-message chat no longer
+        # serialises 1,000 rows into one response. This assertion used to
+        # pin the unbounded read (len == 1000); the new contract pins the
+        # page (len == 200, has_more, total count) plus a full paged walk.
+        # One warm-up GET first: the first call to this route costs
+        # ~1,030 ms even on the stashed baseline (first-call warm-up,
+        # measured 1,081 ms baseline vs 1,027 ms with paging; steady state
+        # 60 ms baseline vs 21–26 ms paged), so timing the first call
+        # measures warm-up, not the handler. The bound below is the
+        # steady-state handler cost.
+        warmup = await auth_client.get(f"/api/chats/{chat_id}")
+        assert warmup.status_code == 200, warmup.text
         counts["n"] = 0
         started = time.perf_counter()
         resp = await auth_client.get(f"/api/chats/{chat_id}")
         elapsed_ms = (time.perf_counter() - started) * 1000
         assert resp.status_code == 200, resp.text
-        assert len(resp.json()["messages"]) == 1000
+        page = resp.json()
+        assert len(page["messages"]) == 200
+        assert page["has_more"] is True
+        assert page["message_count"] == 1000
         print(f"History GET: {counts['n']} statements, {elapsed_ms:.1f} ms")
         assert counts["n"] <= 8, statements
         assert elapsed_ms <= 1000, elapsed_ms
+        seen = [m["id"] for m in page["messages"]]
+        walk_started = time.perf_counter()
+        while page["has_more"]:
+            page = (await auth_client.get(
+                f"/api/chats/{chat_id}", params={"before": page["messages"][0]["id"]})).json()
+            seen = [m["id"] for m in page["messages"]] + seen
+        walk_ms = (time.perf_counter() - walk_started) * 1000
+        assert len(seen) == 1000 and len(set(seen)) == 1000
+        print(f"History walk: {walk_ms:.1f} ms for 1000 messages in pages")
+        assert walk_ms <= 2000, walk_ms
 
         # (d) File listing over HTTP: bounded statement count.
         counts["n"] = 0

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import llm
+from ..contracts import PaginationParams
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
@@ -119,8 +120,33 @@ def _generated_artifact_payload(item: dict) -> ArtifactIn:
     return ArtifactIn(title=title or "Generated artifact", type=kind, language=language, content=content)
 
 
+async def read_chat_history_summary(db: AsyncSession, chat_id: str) -> tuple[int, str | None]:
+    """Total message count + history revision from ONE aggregate query.
+
+    Stabilisation batch 5 (D-STAB5-3): the old revision read loaded every
+    message id into a Python list (`db.scalars(select(Message.id)...)`) and
+    hashed it — a full scan materialised per stream turn (up to 3× per turn).
+    This query returns a single row: the count and the ids concatenated in
+    id order, hashed exactly the way ``chat_history_revision`` hashes the
+    sorted id list, so the digest is byte-identical to the old one for the
+    same history (SQLite BINARY collation orders lowercase-hex ids the same
+    way Python ``sorted()`` does) and still changes exactly when the id set
+    changes — add/delete only, never on in-place edits (there is no
+    ``Message.updated_at``; the old revision never saw those either).
+    """
+    row = (await db.execute(
+        text("SELECT COUNT(*), group_concat(id, char(0) ORDER BY id) "
+             "FROM messages WHERE chat_id = :chat_id"),
+        {"chat_id": chat_id},
+    )).one()
+    count, concatenated = row[0], row[1]
+    if concatenated is None:
+        return 0, None
+    return count, sha256(concatenated.encode("utf-8")).hexdigest()
+
+
 async def read_chat_history_revision(db: AsyncSession, chat_id: str) -> str | None:
-    return chat_history_revision(await db.scalars(select(Message.id).where(Message.chat_id == chat_id)))
+    return (await read_chat_history_summary(db, chat_id))[1]
 
 
 async def record_reply_failure(db: AsyncSession, chat_id: str, message_id: str, user_id: str, details: dict) -> None:
@@ -770,8 +796,29 @@ async def retry_failed_tool_call(
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)
-async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
-    """Get a chat by ID."""
+async def get_chat(
+    chat_id: str,
+    db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+    limit: int = Query(default=200),
+    before: str | None = Query(default=None, max_length=12),
+):
+    """Get a chat by ID, one page of its history at a time.
+
+    Stabilisation batch 5 (D-STAB5-2): the history read is paged. ``limit``
+    defaults to 200 and clamps to 1–200 (the ``PaginationParams`` rule —
+    clamp, never 422); ``before`` is an exclusive cursor, the id of a
+    message of this chat, and the page holds the messages strictly older
+    than it in ``(created_at, id)`` order. With no ``before`` the page is
+    the LATEST ``limit`` messages — the tail the chat view needs — in
+    chronological order within the page. ``message_count`` is the TOTAL
+    count and ``history_revision`` the FULL-history revision (never the
+    page's); ``has_more`` says whether older messages exist beyond this
+    page. A chat with at most 200 messages behaves exactly as before: one
+    request, the whole history, same JSON shape plus the additive
+    ``has_more``. There is no ``limit=all`` escape — a whole-history read
+    pages with ``before`` cursors, or uses the streaming JSON export.
+    """
+    page = PaginationParams(limit=limit)
     result = await db.execute(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     chat = result.scalar_one_or_none()
     if not chat:
@@ -783,11 +830,35 @@ async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_use
     linked = {(link.message_id, link.position): {"id": link.artifact_id, "revision_id": link.revision_id}
               for link in await _chat_artifact_links(db, chat_id, current_user.id)}
 
-    # Keep one database cursor and send bounded chunks of the existing JSON contract.
-    messages = await db.stream_scalars(
-        select(Message).where(Message.chat_id == chat.id).order_by(Message.created_at)
-        .execution_options(yield_per=200)
-    )
+    anchor = None
+    if before is not None:
+        anchor = (await db.execute(
+            select(Message.created_at, Message.id)
+            .where(Message.id == before, Message.chat_id == chat.id)
+        )).one_or_none()
+        if anchor is None:
+            raise HTTPException(status_code=422, detail="Invalid chat history cursor.")
+
+    # One aggregate query serves both the total count and the
+    # full-history revision (D-STAB5-3); the page itself is bounded.
+    message_count, history_revision = await read_chat_history_summary(db, chat.id)
+
+    query = select(Message).where(Message.chat_id == chat.id)
+    if anchor is not None:
+        stamp, anchor_id = anchor
+        query = query.where(or_(
+            Message.created_at < stamp,
+            and_(Message.created_at == stamp, Message.id < anchor_id),
+        ))
+    # Newest-first with limit+1 (same shape as list_chats), then reversed
+    # so the page reads chronologically; has_more needs no extra query.
+    rows = list(await db.scalars(
+        query.order_by(Message.created_at.desc(), Message.id.desc()).limit(page.limit + 1)
+    ))
+    has_more = len(rows) > page.limit
+    messages = rows[:page.limit]
+    messages.reverse()
+
     details = ChatDetailOut(
         id=chat.id,
         title=chat.title,
@@ -802,30 +873,27 @@ async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_use
         project_allows_model_tools=project.allow_model_tools if project else True,
         project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
         project_context_revision=project_context_revision(project),
+        message_count=message_count,
+        history_revision=history_revision,
+        has_more=has_more,
     )
 
     async def stream_history():
+        # The page is bounded (at most 200 messages), but the response
+        # still streams in 64 KiB chunks like the old whole-history read.
         chunk = bytearray(b'{"messages":[')
-        message_ids: list[str] = []
-        try:
-            async for message in messages:
-                if message_ids:
-                    chunk.extend(b",")
-                entry = MessageOut.model_validate(message)
-                for position, artifact in enumerate(entry.artifacts):
-                    artifact.pop("saved_artifact", None)
-                    if reference := linked.get((message.id, position)):
-                        artifact["saved_artifact"] = reference
-                chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
-                message_ids.append(message.id)
-                if len(chunk) >= 64 * 1024:
-                    yield bytes(chunk)
-                    chunk.clear()
-        finally:
-            with CancelScope(shield=True):
-                await messages.close()
-        details.message_count = len(message_ids)
-        details.history_revision = chat_history_revision(message_ids)
+        for index, message in enumerate(messages):
+            if index:
+                chunk.extend(b",")
+            entry = MessageOut.model_validate(message)
+            for position, artifact in enumerate(entry.artifacts):
+                artifact.pop("saved_artifact", None)
+                if reference := linked.get((message.id, position)):
+                    artifact["saved_artifact"] = reference
+            chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
+            if len(chunk) >= 64 * 1024:
+                yield bytes(chunk)
+                chunk.clear()
         chunk.extend(b"],")
         chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
         yield bytes(chunk)

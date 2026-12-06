@@ -1097,6 +1097,9 @@ server auto-selected for the Code path or the artifact workspace. */
 .chat-scroll{flex:1 1 0px; min-height:0; overflow-y:auto; position:relative;}
 .chat-scroll:has(.welcome-screen:not(.hidden)){overflow-anchor:none;}
 .chat-column{max-width:var(--chat-max-w); margin:0 auto; padding:var(--space-14) var(--space-12) var(--space-6);}
+/* Stabilisation batch 5 (D-STAB5-4): "Load older messages" sits above the
+   rendered page; block-level and centred so it never crowds the first message. */
+.load-older-btn{display:block; margin:0 auto var(--space-6);}
 
 /* Welcome screen — refined, content-first */
 .welcome-screen{

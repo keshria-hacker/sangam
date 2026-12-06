@@ -250,6 +250,10 @@ class ChatDetailOut(ChatOut):
     message_count: int = 0
     messages: list[MessageOut] = Field(default_factory=list)
     history_revision: str | None = None
+    # Stabilisation batch 5 (D-STAB5-2): whether older messages exist
+    # beyond the returned page. Additive — create_chat and other
+    # ChatDetailOut producers leave it False.
+    has_more: bool = False
     instructions: str | None = None
     use_saved_memory: bool = True
     project_allows_model_tools: bool = True
