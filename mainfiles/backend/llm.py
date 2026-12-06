@@ -30,6 +30,7 @@ from .providers.model_discovery import (
     cleanup_ollama,
     fetch_ollama_models,
 )
+from .response_events import redact_secrets
 
 # Backward compatibility: some code mutates this set directly via
 # ``llm.inaccessible_models.add(...)``.
@@ -118,24 +119,16 @@ def _linked_providers(keys: dict[str, str]) -> set[str]:
 
 
 def sanitize_error(msg: str) -> str:
-    """Strip potential API key values from error messages before logging."""
-    import re
+    """Strip potential API key values from error messages before logging.
 
-    patterns = [
-        re.compile(r"sk-[a-zA-Z0-9-_]{20,}"),
-        re.compile(r"sk-ant-[a-zA-Z0-9-_]{20,}"),
-        re.compile(r"AIza[a-zA-Z0-9-_]{35}"),
-        re.compile(r"nvapi-[a-zA-Z0-9-_]{20,}"),
-        re.compile(r"tgp_v1_[a-zA-Z0-9-_]{20,}"),
-        re.compile(r"gsk_[a-zA-Z0-9-_]{20,}"),
-        re.compile(r"sk-or-v1-[a-zA-Z0-9-_]{20,}"),
-        re.compile(r"[A-Za-z0-9+/]{40,}={0,2}"),
-        re.compile(r"[a-fA-F0-9]{40,}"),
-        re.compile(r"Bearer\\s+[a-zA-Z0-9\\-_=]{20,}"),
-    ]
-    for pattern in patterns:
-        msg = pattern.sub("***REDACTED***", msg)
-    return msg
+    Delegates to the canonical set in ``response_events.redact_secrets``
+    (decision D-STAB3-1): this function used to keep its own 10-pattern
+    list, which missed GitHub/AWS/Slack/Hugging Face/GitLab tokens, JWTs
+    and private keys, and over-redacted with two generic 40+-char
+    catch-alls that also ate git SHAs and content hashes. Callers slice
+    the result to 500 chars; that cap is unchanged.
+    """
+    return redact_secrets(msg)
 
 
 # ---------------------------------------------------------------------------

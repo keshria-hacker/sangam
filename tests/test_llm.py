@@ -147,17 +147,22 @@ class SanitizeErrorTests(unittest.TestCase):
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
-    def test_redacts_base64_key(self):
-        """Base64-like key patterns are redacted (40+ chars)."""
+    def test_preserves_base64_content_hash(self):
+        """D-STAB3-1: a bare long base64 run is NOT a secret (was over-redacted).
+
+        The old generic 40+-char catch-all redacted any long base64 run,
+        destroying diagnostic value. Only prefix/shape-bearing secrets
+        are redacted now; a content hash survives.
+        """
         msg = "Error: YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZH"
         result = llm.sanitize_error(msg)
-        self.assertIn("***REDACTED***", result)
+        self.assertEqual(result, msg)
 
-    def test_redacts_hex_key(self):
-        """Long hex strings are redacted (40+ chars)."""
-        msg = "Error: abcdef1234567890abcdef1234567890abcdef123456"
+    def test_preserves_git_sha(self):
+        """D-STAB3-1: a git SHA (40 hex) is NOT a secret (was over-redacted)."""
+        msg = "Error: commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b failed"
         result = llm.sanitize_error(msg)
-        self.assertIn("***REDACTED***", result)
+        self.assertEqual(result, msg)
 
     def test_redacts_bearer_token(self):
         """Bearer tokens are redacted."""

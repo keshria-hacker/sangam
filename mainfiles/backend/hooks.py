@@ -44,6 +44,8 @@ from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from .response_events import redact_secrets
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -188,22 +190,21 @@ def default_guard_registry() -> HookRegistry:
 # After-hook: secret redaction (opt-in)
 # ---------------------------------------------------------------------------
 
-_SECRET_PATTERNS = [
-    (re.compile(r"sk-[A-Za-z0-9_-]{16,}"), "sk-***"),
-    (re.compile(r"ghp_[A-Za-z0-9]{20,}"), "ghp_***"),
-    (re.compile(r"xox[baprs]-[A-Za-z0-9-]+"), "xox***"),
-    (re.compile(r"(?i)(api[_-]?key|password|secret)\s*=\s*\S+"),
-     lambda m: f"{m.group(1)}=***"),
-]
-
-
 def redact_sensitive_hook(tool_name: str, args: dict[str, Any],
                           result: HookedResult,
                           context: dict[str, Any] | None = None) -> HookedResult:
-    """Mask token-like secrets in tool output before it reaches the model."""
+    """Mask token-like secrets in tool output before it reaches the model.
+
+    Content redaction delegates to the canonical set in
+    ``response_events.redact_secrets`` (decision D-STAB3-1): the hook's
+    old 4-pattern list missed Bearer tokens, AWS/Hugging Face/GitLab
+    keys, fine-grained GitHub tokens, JWTs and private keys. The dict-key
+    masking below is separate behaviour (values under secret-named keys
+    are masked whatever their shape) and is unchanged.
+    """
     content = result.content
-    for pattern, replacement in _SECRET_PATTERNS:
-        content = pattern.sub(replacement, content)
+    if isinstance(content, str):
+        content = redact_secrets(content)
     data = result.data
     if isinstance(data, dict):
         redacted = {}
@@ -402,8 +403,6 @@ async def transition_approval_row(db: Any, approval_id: str, status: str,
     """Record an approval's resolved, expired or cancelled state."""
     if db is None or status not in APPROVAL_STATUSES:
         return False
-    from .response_events import redact_secrets
-
     try:
         row = await db.get(AgentApproval, approval_id)
         if row is None:
