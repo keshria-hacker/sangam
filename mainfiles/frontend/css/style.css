@@ -2246,7 +2246,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .workspace-model-dialog .model-list{min-height:0;}
 .file-preview-dialog pre{max-height:55dvh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
   background:var(--bg-elevated); padding:var(--space-6); border-radius:var(--radius-sm);}
-.file-preview-dialog form{display:flex; justify-content:flex-end; margin-top:var(--space-6);}
+.file-preview-dialog form:not([hidden]){display:flex; justify-content:flex-end; margin-top:var(--space-6);}
 .file-preview-dialog [data-transcript-form]{display:grid;gap:var(--space-4);}
 .file-preview-dialog [data-transcript-form] textarea{box-sizing:border-box;width:100%;max-height:55dvh;resize:vertical;}
 .transcript-actions{display:flex;justify-content:flex-end;gap:var(--space-4);flex-wrap:wrap;}
