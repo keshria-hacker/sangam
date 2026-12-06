@@ -555,6 +555,74 @@ def test_unicode_handling():
     assert isinstance(signals, IntentSignal)
 
 
+def test_rq3_user_language_signal():
+    """SG-0187 (D-RQ3-2): a confident non-English message sets
+    user_language; English and unknown messages leave it empty."""
+    assert detect_intent_signals(
+        "Bonjour, je voudrais savoir comment fonctionne ce systeme "
+        "avec les donnees et les utilisateurs de notre entreprise", []
+    ).user_language == "fr"
+    assert detect_intent_signals("What is the capital of France?", []).user_language == ""
+    assert detect_intent_signals("Bonjour", []).user_language == ""
+    assert detect_intent_signals(
+        "Namaste, aap kaise hain, mujhe madad chahiye", []).user_language == ""
+
+
+def test_rq3_prompt_injection_user_language():
+    """SG-0187 (D-RQ3-2): the prompt line names the detected language."""
+    guidance = ResponseGuidance(
+        mode=QueryMode.CONVERSATIONAL,
+        intent=IntentSignal(user_language="es"),
+    )
+    additions = build_system_prompt_additions(guidance)
+    assert any("Reply in Spanish" in a for a in additions)
+    guidance = ResponseGuidance(
+        mode=QueryMode.CONVERSATIONAL,
+        intent=IntentSignal(user_language=""),
+    )
+    assert not any("Reply in " in a for a in build_system_prompt_additions(guidance))
+
+
+def test_rq3_terminology_signal_current_and_history():
+    """SG-0186/SG-0362 (D-RQ3-3): quoted terms set the signal from the
+    current message and from history user turns — never from
+    assistant turns."""
+    assert detect_intent_signals(
+        "In this project, call the cache layer 'Zorb'.", []).needs_terminology_preservation is True
+    history = [
+        {"role": "user", "content": "Call the queue 'Q9'."},
+        {"role": "assistant", "content": "The 'AssistantTerm' is ready."},
+    ]
+    assert detect_intent_signals(
+        "And now use it.", history).needs_terminology_preservation is True
+    assert detect_intent_signals(
+        "What is the capital of France?", []).needs_terminology_preservation is False
+
+
+def test_rq3_prompt_injection_terminology_preservation():
+    """SG-0186/SG-0362 (D-RQ3-3): the generic preserve-terms line."""
+    guidance = ResponseGuidance(
+        mode=QueryMode.CONVERSATIONAL,
+        intent=IntentSignal(needs_terminology_preservation=True),
+    )
+    additions = build_system_prompt_additions(guidance)
+    assert any("exactly as they wrote them" in a for a in additions)
+
+
+def test_rq3_headings_line_only_for_detailed():
+    """SG-0192 (D-RQ3-5): detailed answers get the headings line."""
+    guidance = ResponseGuidance(
+        mode=QueryMode.CONVERSATIONAL,
+        intent=IntentSignal(wants_detailed=True),
+    )
+    assert any("headings and subheadings" in a for a in build_system_prompt_additions(guidance))
+    guidance = ResponseGuidance(
+        mode=QueryMode.CONVERSATIONAL,
+        intent=IntentSignal(wants_detailed=False),
+    )
+    assert not any("headings and subheadings" in a for a in build_system_prompt_additions(guidance))
+
+
 # ============================================================================
 # Run Tests Directly
 # ============================================================================

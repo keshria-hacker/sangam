@@ -12,6 +12,11 @@ Proves the wiring, not just the pure modules (the SG-0303 pattern):
   the exact mismatches; a matching reply passes with no event; a turn
   with no requested shape runs no check. The repair endpoint re-runs
   the model once and validates the new reply.
+- SG-0305 (D-RQ3-6): a reply to a request that expressed uncertainty
+  is checked for a hedge on the actual reply and flagged in
+  ``generation_details`` with an ``uncertainty_communication`` event
+  on failure; a hedged reply passes with no event; a turn whose
+  request expressed no uncertainty runs no check.
 - SG-0475: ``POST /api/output/validate`` validates an arbitrary output
   against an arbitrary schema, and rejects an invalid schema with 422.
 - SG-0230: ``POST /api/compare/analyze`` returns the deterministic
@@ -318,6 +323,118 @@ async def test_no_requested_shape_runs_no_validation(auth_async_client, stream_t
     assert "output_validation" not in details
     frames = _sse_frames(text)
     assert not [data for name, data in frames if name == "output_validation"]
+
+
+# ---------------------------------------------------------------------------
+# SG-0305 — uncertainty communication in the chat route (D-RQ3-6)
+# ---------------------------------------------------------------------------
+
+UNCERTAIN_PROMPT = (
+    "How confident are you in this recommendation for our team of "
+    "twenty people on annual billing, and how sure are you about the pricing?"
+)
+# NOTE (D-RQ3-6): this prompt expresses uncertainty ("how confident",
+# "how sure") WITHOUT tripping the ambiguity flag, so the route
+# answers it directly and the post-processor prepends no hedge —
+# a flat reply stays flat and the check can fail on it. A short
+# "I'm not sure …" request is flagged ambiguous ("not sure" is an
+# AMBIGUITY_TRIGGER) and, when short (≤60 chars), the route answers
+# it with a clarification card instead of streaming the provider;
+# when long enough to be answered, the post-processor prepends its
+# own hedge to a flat factual reply (see
+# test_prepended_hedge_makes_flat_reply_pass below), so that case
+# cannot fail the check — by design, since the delivered reply
+# does hedge.
+
+
+@pytest.mark.asyncio
+async def test_flat_reply_to_uncertain_request_fails_with_event_and_stored_flag(
+    auth_async_client, stream_text,
+):
+    stream_text["text"] = "The answer is definitely the Pro plan."
+    text = await _stream(auth_async_client, UNCERTAIN_PROMPT)
+    frames = _sse_frames(text)
+    details = _generation_details(text)
+    check = details["uncertainty_communication"]
+    assert check["check"] == "uncertainty_communication"
+    assert check["passed"] is False
+    events = [json.loads(data) for name, data in frames if name == "uncertainty_communication"]
+    assert len(events) == 1
+    assert events[0]["passed"] is False
+    saved = await _saved_assistant()
+    assert saved is not None
+    stored = json.loads(saved.generation_json)["uncertainty_communication"]
+    assert stored["passed"] is False
+
+
+@pytest.mark.asyncio
+async def test_hedged_reply_to_uncertain_request_passes_with_no_event(
+    auth_async_client, stream_text,
+):
+    stream_text["text"] = "I'm not sure, the evidence is limited, but the Pro plan looks best."
+    text = await _stream(auth_async_client, UNCERTAIN_PROMPT)
+    frames = _sse_frames(text)
+    details = _generation_details(text)
+    assert details["uncertainty_communication"]["passed"] is True
+    assert not [data for name, data in frames if name == "uncertainty_communication"]
+    saved = await _saved_assistant()
+    assert json.loads(saved.generation_json)["uncertainty_communication"]["passed"] is True
+
+
+@pytest.mark.asyncio
+async def test_certain_request_runs_no_uncertainty_check(auth_async_client, stream_text):
+    stream_text["text"] = "The answer is definitely Paris."
+    text = await _stream(auth_async_client, "What is the capital of France?")
+    details = _generation_details(text)
+    assert "uncertainty_communication" not in details
+    frames = _sse_frames(text)
+    assert not [data for name, data in frames if name == "uncertainty_communication"]
+
+
+@pytest.mark.asyncio
+async def test_prepended_hedge_makes_flat_reply_pass(auth_async_client, stream_text):
+    # The post-processor prepends its own hedge ("Note: I'm not fully
+    # certain … it may be worth verifying.") to a flat reply when the
+    # request is ambiguous and the mode is factual/analysis — so the
+    # DELIVERED reply hedges and the flag correctly passes. The flag
+    # measures the stored reply the user received, not the raw model
+    # text; this test pins that interaction rather than fighting it.
+    stream_text["text"] = "The answer is definitely the Pro plan."
+    text = await _stream(
+        auth_async_client,
+        "I'm not sure which plan to pick for our team of twenty people "
+        "on annual billing, what do you think?",
+    )
+    frames = _sse_frames(text)
+    details = _generation_details(text)
+    assert details["uncertainty_communication"]["passed"] is True
+    assert not [data for name, data in frames if name == "uncertainty_communication"]
+    saved = await _saved_assistant()
+    assert saved is not None
+    assert "may be worth verifying" in saved.content
+
+
+@pytest.mark.asyncio
+async def test_prepended_hedge_makes_flat_reply_pass(auth_async_client, stream_text):
+    # The post-processor prepends its own hedge ("Note: I'm not fully
+    # certain … it may be worth verifying.") to a flat reply when the
+    # request is ambiguous and the mode is factual/analysis — so the
+    # DELIVERED reply hedges and the flag correctly passes. The flag
+    # measures the stored reply the user received, not the raw model
+    # text; this test pins that interaction rather than fighting it.
+    stream_text["text"] = "The answer is definitely the Pro plan."
+    text = await _stream(
+        auth_async_client,
+        "I'm not sure which plan to pick for our team of twenty people "
+        "on annual billing, what do you think?",
+    )
+    frames = _sse_frames(text)
+    details = _generation_details(text)
+    assert details["uncertainty_communication"]["passed"] is True
+    assert not [data for name, data in frames if name == "uncertainty_communication"]
+    saved = await _saved_assistant()
+    assert saved is not None
+    assert "may be worth verifying" in saved.content
 
 
 @pytest.mark.asyncio

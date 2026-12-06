@@ -249,6 +249,17 @@ class ResponseIntelligenceConfig(BaseModel):
         "no disclaimers", "skip the caveats", "no caveats",
         "just answer", "no hedging", "skip the disclaimer",
     ]
+    # No preamble (SG-0185, D-RQ3-4): the user explicitly asks for
+    # no introduction. Every trigger carries its qualifier ("no" /
+    # "skip" / "without" / "straight to" / "get to"), so a request
+    # FOR an introduction ("Give me an introduction to physics",
+    # "Write an intro for my essay") never fires.
+    NO_PREAMBLE_TRIGGERS: list[str] = [
+        "no preamble", "no intro", "no introduction",
+        "skip the intro", "skip the preamble",
+        "without preamble", "without the intro",
+        "straight to the point", "get to the point",
+    ]
 
     # --- History Analysis ---
     HISTORY_WINDOW: int = 10

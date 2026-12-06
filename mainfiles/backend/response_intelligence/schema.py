@@ -44,6 +44,16 @@ class IntentSignal(BaseModel):
     # assistant reply ("fix it", "step 2 is wrong").
     has_corrective_reference: bool = False
 
+    # SG-0187 (D-RQ3-2): the language the user is confidently writing
+    # in, "" when English or unknown. A non-empty value drives a
+    # reply-in-that-language prompt line; "" never does.
+    user_language: str = ""
+
+    # SG-0186/SG-0362 (D-RQ3-3): the user coined or quoted a term in
+    # this message or earlier in this conversation that the reply
+    # must preserve verbatim.
+    needs_terminology_preservation: bool = False
+
     # 5. Context preservation (handled via ConversationProfile)
     # 6. Ambiguity detection
     is_ambiguous: bool = False

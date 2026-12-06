@@ -1196,6 +1196,67 @@ def check_evidence_status(
     )
 
 
+# ---------------------------------------------------------------------------
+# SG-0186/SG-0362 — terminology preservation (D-RQ3-3)
+# ---------------------------------------------------------------------------
+
+def check_terminology_preservation(
+    reply: str, terms: list[str]
+) -> dict[str, Any]:
+    """Pass iff the reply uses every user term verbatim.
+
+    Matching is case-insensitive: a term capitalised only because it
+    starts a sentence is still the same term. A reply that renames
+    a term ("Zorb" -> "the cache") fails. With no terms there is
+    nothing to preserve, so the check passes vacuously.
+    """
+    lowered = (reply or "").lower()
+    missing = [t for t in (terms or []) if t.lower() not in lowered]
+    return _result(
+        "terminology_preservation",
+        not missing,
+        "Reply preserves the user's terminology."
+        if not missing
+        else f"Reply does not preserve these terms: {', '.join(missing)}.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# SG-0192 — headings on long answers (D-RQ3-5)
+# ---------------------------------------------------------------------------
+
+_HEADING_LINE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
+
+# Pinned threshold (like the disclaimer max-1, D-RQ-9): a short reply
+# without headings is fine; a long wall of text without headings
+# fails. 300 words is roughly a screenful of prose.
+HEADING_MIN_WORDS = 300
+
+
+def check_headings(reply: str, *, min_words: int = HEADING_MIN_WORDS) -> dict[str, Any]:
+    """Pass iff a long reply has at least one ATX heading.
+
+    Replies under ``min_words`` pass vacuously — headings are for
+    organising long answers, not for short ones.
+    """
+    reply = reply or ""
+    words = len(reply.split())
+    if words < min_words:
+        return _result(
+            "headings",
+            True,
+            f"Reply is short ({words} words); no headings needed.",
+        )
+    headings = _HEADING_LINE.findall(reply)
+    return _result(
+        "headings",
+        len(headings) >= 1,
+        f"Long reply ({words} words) has {len(headings)} heading(s)."
+        if headings
+        else f"Long reply ({words} words) has no headings.",
+    )
+
+
 __all__ = [
     "run_battery",
     "extract_fenced_code",
@@ -1228,4 +1289,11 @@ __all__ = [
     "check_consistency",
     "check_format_preservation",
     "check_evidence_status",
+    # Live-model response-quality stragglers (SG-0186/0362, SG-0192 —
+    # D-RQ3-3/D-RQ3-5). Same contract as the eval-harness checkers
+    # above: pure, deterministic, over fixture replies only.
+    # Live-model quality is never claimed from these.
+    "check_terminology_preservation",
+    "check_headings",
+    "HEADING_MIN_WORDS",
 ]

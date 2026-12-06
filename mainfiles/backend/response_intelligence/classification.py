@@ -10,7 +10,9 @@ from collections import Counter
 
 from .config import CODE_KEYWORDS, config
 from .corrective_resolution import is_corrective_followup as _is_corrective_followup
+from .language import detect_user_language
 from .proficiency import infer_proficiency
+from .terminology import extract_user_terms
 from .schema import (
     ConversationProfile,
     IntentSignal,
@@ -385,6 +387,16 @@ def detect_intent_signals(
         signals.wants_concise = True
         signals.wants_detailed = False
 
+    # SG-0185 (D-RQ3-4): an explicit no-preamble request ("no
+    # preamble", "skip the intro", "get to the point") is a concise
+    # request even when the message is long — the short-query rule
+    # above only covers messages under CONCISE_THRESHOLD_CHARS.
+    # Same precedence as a detail negation: concise wins over
+    # detailed (a "no preamble" ask is about brevity of form).
+    if any(t in msg_lower for t in config.NO_PREAMBLE_TRIGGERS):
+        signals.wants_concise = True
+        signals.wants_detailed = False
+
     # 3. Direct answer first (factual query)
     if any(t in msg_lower for t in config.DIRECT_ANSWER_TRIGGERS):
         signals.wants_direct_answer = True
@@ -518,6 +530,19 @@ def detect_intent_signals(
         or any(t in msg_lower for t in config.ASSUMPTION_TRIGGERS)
     ):
         signals.needs_assumption_check = True
+
+    # SG-0187 (D-RQ3-2): the user is confidently writing in a
+    # non-English language the detector can name. "" for English,
+    # unknown, or too-short text — "" never drives a prompt line.
+    signals.user_language = detect_user_language(user_message)
+
+    # SG-0186/SG-0362 (D-RQ3-3): the user coined or quoted a term in
+    # this message or earlier in this conversation (history user
+    # turns only — the assistant's words never establish the user's
+    # terminology). Only presence is recorded here; the terms
+    # themselves are never put into the prompt.
+    if extract_user_terms(user_message, conversation_history):
+        signals.needs_terminology_preservation = True
 
     # Phase 7: Capability hints
     signals.capability_hint = _detect_capability_hint(msg_lower, signals)

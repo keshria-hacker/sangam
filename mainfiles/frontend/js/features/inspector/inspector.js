@@ -129,6 +129,16 @@ function generationRows(details) {
         ? `Yes — the reply does not match the requested ${details.output_validation.format || 'shape'}: ${mismatches}`
         : 'Yes — the reply does not match the requested shape']);
   }
+  // SG-0305 (D-RQ3-6): a reply to a request that expressed
+  // uncertainty, with no hedge in it — the flag is set in
+  // generation_details; the row appears only when the check failed,
+  // never on ordinary replies.
+  if (details.uncertainty_communication && details.uncertainty_communication.passed === false) {
+    rows.push(['Uncertainty not communicated',
+      details.uncertainty_communication.note
+        ? `Yes — ${details.uncertainty_communication.note}`
+        : 'Yes — the reply states thin-evidence claims flatly, with no hedge']);
+  }
   return rows.filter(([, value]) => value !== undefined).map(([label, value]) => messageRow(label, value)).join('');
 }
 

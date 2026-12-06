@@ -45,7 +45,10 @@ from ..response_events import (
 from ..response_intelligence import analyze_request, build_system_prompt_additions
 from ..response_intelligence import config as ri_config
 from ..response_intelligence.current_info import decide_auto_search
-from ..response_intelligence.output_eval import check_reply_url_grounding
+from ..response_intelligence.output_eval import (
+    check_reply_url_grounding,
+    check_uncertainty_communication,
+)
 from ..response_intelligence.corrective_resolution import (
     expand_corrective_reference,
     is_corrective_followup,
@@ -1139,6 +1142,10 @@ async def chat_stream(  # noqa: PLR0912
             # (None when the turn used no web search, so no check ran).
             citation_grounding: dict | None = None
             output_validation: dict | None = None
+            # SG-0305 (D-RQ3-6): uncertainty-communication verdict for
+            # this turn (None when the request did not express
+            # uncertainty, so no check ran).
+            uncertainty_communication: dict | None = None
             # Wave-2 evidence collectors (see module helpers above).
             stream_tool_calls: dict[str, dict] = {}
             tool_images: dict[str, dict] = {}
@@ -1209,6 +1216,12 @@ async def chat_stream(  # noqa: PLR0912
                     # stored record, never a rewrite.
                     **({"output_validation": output_validation}
                        if output_validation is not None else {}),
+                    # SG-0305 (D-RQ3-6): uncertainty communication —
+                    # present only when the request expressed
+                    # uncertainty, so the check ran. A failed check is
+                    # a flag in the stored record, never a rewrite.
+                    **({"uncertainty_communication": uncertainty_communication}
+                       if uncertainty_communication is not None else {}),
                     # SG-0246 (D-CODE-2): a length-finished reply WITH
                     # text is partial, not a refusal — flag it so the
                     # Inspector and history can tell it from a normal
@@ -1604,6 +1617,26 @@ async def chat_stream(  # noqa: PLR0912
                         except Exception:  # noqa: BLE001 — never break persistence
                             logger.warning("Structured-output validation failed")
                             output_validation = None
+                # SG-0305 (D-RQ3-6): uncertainty communication for
+                # replies to a request that expressed uncertainty.
+                # Same precedent as citation grounding and structured
+                # output validation: a flag in generation_details
+                # plus an event on failure — never a gate or a
+                # rewrite. Hedge-required direction only: the
+                # solid-answer direction would flag legitimate hedges
+                # in ordinary prose. Runs only when the classifier
+                # detected uncertainty in the request; a turn with no
+                # uncertainty has nothing to check, so no check runs.
+                # The guard keeps a checker bug from ever breaking a
+                # completed stream.
+                if provider_completed and guidance is not None:
+                    if guidance.intent.needs_uncertainty:
+                        try:
+                            uncertainty_communication = check_uncertainty_communication(
+                                collected, requires_hedge=True)
+                        except Exception:  # noqa: BLE001 — never break persistence
+                            logger.warning("Uncertainty-communication check failed")
+                            uncertainty_communication = None
                 await advance_chat_history(stream_db, chat.id, previous_revision, payload.model, user_id=current_user.id)
                 if user_message_id:
                     stream_db.add(Message(id=user_message_id, chat_id=chat.id, role="user",
@@ -1775,6 +1808,11 @@ async def chat_stream(  # noqa: PLR0912
                 # repair endpoint.
                 if output_validation is not None and not output_validation.get("valid", True):
                     yield sse_event(json.dumps(output_validation), event="output_validation")
+                # SG-0305 (D-RQ3-6): live signal for a failed
+                # uncertainty-communication check, alongside the
+                # stored generation_details flag.
+                if uncertainty_communication is not None and not uncertainty_communication.get("passed", True):
+                    yield sse_event(json.dumps(uncertainty_communication), event="uncertainty_communication")
                 if saved_media:
                     yield sse_event(json.dumps({"media": saved_media, "summary": media_summary}), event="saved_media")
                 yield sse_event("[DONE]")
