@@ -3398,16 +3398,27 @@
   "feature_id": "SG-0172",
   "feature_name": "Support plugin or extension APIs with a stable contract rather than hidden internal imports.",
   "priority": "P2",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "tests/test_settings_api.py"
+   "tests/test_settings_api.py",
+   "docs/extensions/CONTRACT.md",
+   "mainfiles/backend/extensions/contract.py",
+   "mainfiles/backend/extensions/examples/hello_extension.py",
+   "tests/test_extension_contract.py"
   ],
   "dependencies": [],
-  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open.",
+  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open. CLOSED 2026-12-06 (D-EXT-1–D-EXT-4): versioned extension contract v1.0.0 (`mainfiles/backend/extensions/contract.py`: CONTRACT_VERSION + PUBLIC_SURFACE allowlist — backend.extensions, backend.contracts, backend.tools.schemas, backend.tools.registry, backend.skills.registry, backend.feature_flags; everything else under backend.* is internal) + worked example extension (`mainfiles/backend/extensions/examples/hello_extension.py`, a read-only greeting tool registered through the public surface only) + AST guard test failing on any hidden internal import + contract doc (`docs/extensions/CONTRACT.md`) + `contract_version` on GET /extensions. No marketplace, no dynamic loading from untrusted sources.",
   "acceptance": "Support plugin or extension APIs with a stable contract rather than hidden internal imports.",
   "tests": [
-   "Evidence in test_settings_api.py."
+   "tests/test_extension_contract.py::TestContractSurface::test_contract_version_is_valid_semver",
+   "tests/test_extension_contract.py::TestContractSurface::test_public_surface_roots_are_importable",
+   "tests/test_extension_contract.py::TestContractSurface::test_is_public_import",
+   "tests/test_extension_contract.py::TestExampleGuard::test_example_uses_only_the_public_surface",
+   "tests/test_extension_contract.py::TestExampleGuard::test_example_manifest_version_is_the_contract_version",
+   "tests/test_extension_contract.py::TestExampleRegistration::test_register_into_isolated_registries",
+   "tests/test_extension_contract.py::TestExampleApi::test_example_listed_with_contract_version",
+   "tests/test_extension_contract.py::TestExampleApi::test_example_toggle_roundtrip"
   ],
   "commits": []
  },
@@ -3463,16 +3474,36 @@
   "feature_id": "SG-0175",
   "feature_name": "Provide custom shortcuts, command palette extensions and theme tokens for advanced users.",
   "priority": "P2",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "tests/test_settings_api.py"
+   "tests/test_settings_api.py",
+   "mainfiles/frontend/js/shared/shortcuts.js",
+   "mainfiles/frontend/js/shared/theme_tokens.js",
+   "mainfiles/frontend/js/features/palette/contributions.js",
+   "mainfiles/frontend/js/features/settings/shortcuts.js",
+   "mainfiles/frontend/js/features/settings/theme_tokens.js",
+   "tests/test_extensibility_settings.py",
+   "tests/e2e/verify_workspace_tabs.py::verify_custom_shortcuts",
+   "tests/e2e/verify_workspace_tabs.py::verify_palette_contributions",
+   "tests/e2e/verify_workspace_tabs.py::verify_theme_tokens"
   ],
   "dependencies": [],
-  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open.",
+  "decision": "The app has typed settings, feature flags, extension contracts and opt-in analytics. The broader settings, update and extensibility acceptance is open. CLOSED 2026-12-06 (D-EXT-5–D-EXT-7): custom shortcuts (11 rebindable actions in `mainfiles/frontend/js/shared/shortcuts.js`; `customShortcuts` setting, capture UI in Settings > General, server-side content validation 422s invalid maps; a rebind takes effect via the effective map and an invalid binding is rejected); command palette extensions (`mainfiles/frontend/js/features/palette/contributions.js` registerPaletteCommand; built-in 'Open Extensions' contributed from outside palette.js); theme tokens (13 overridable tokens in `mainfiles/frontend/js/shared/theme_tokens.js`; `customThemeTokens` setting, Theme tokens section in Settings > Appearance, an override applies live as an inline custom property with --accent-rgb derivation). No theme marketplace; Escape and Ctrl+Enter send are not rebindable.",
   "acceptance": "Provide custom shortcuts, command palette extensions and theme tokens for advanced users.",
   "tests": [
-   "Evidence in test_settings_api.py."
+   "tests/test_extensibility_settings.py::TestValidateCustomShortcuts::test_valid_bindings",
+   "tests/test_extensibility_settings.py::TestValidateCustomShortcuts::test_invalid_bindings",
+   "tests/test_extensibility_settings.py::TestValidateCustomShortcuts::test_duplicate_binding_rejected",
+   "tests/test_extensibility_settings.py::TestValidateCustomThemeTokens::test_valid_colors",
+   "tests/test_extensibility_settings.py::TestValidateCustomThemeTokens::test_invalid_colors",
+   "tests/test_extensibility_settings.py::TestExtensibilitySettingsApi::test_put_valid_shortcuts_stores_them",
+   "tests/test_extensibility_settings.py::TestExtensibilitySettingsApi::test_put_invalid_shortcuts_422_and_nothing_stored",
+   "tests/test_extensibility_settings.py::TestExtensibilitySettingsApi::test_put_valid_theme_tokens_stores_them",
+   "tests/test_extensibility_settings.py::TestExtensibilitySettingsApi::test_put_invalid_theme_tokens_422_and_nothing_stored",
+   "tests/e2e/verify_workspace_tabs.py::verify_custom_shortcuts",
+   "tests/e2e/verify_workspace_tabs.py::verify_palette_contributions",
+   "tests/e2e/verify_workspace_tabs.py::verify_theme_tokens"
   ],
   "commits": []
  },

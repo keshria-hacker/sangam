@@ -125,7 +125,7 @@
 │   │   ├── image_gen/          # Image generation engines
 │   │   ├── voice/              # TTS/STT engines
 │   │   ├── mcp/                # MCP client
-│   │   ├── extensions/         # Extension registry
+│   │   ├── extensions/         # Extension registry + versioned public contract (docs/extensions/CONTRACT.md v1.0.0; contract.py allowlists the stable import roots, examples/hello_extension.py is the worked example)
 │   │   ├── skills/             # Skills registry, executor, packs
 │   │   ├── teams/              # Multi-agent teams (streaming.py)
 │   │   ├── tools/              # Tool-calling registry + executor
@@ -356,9 +356,11 @@ feature owns its own DOM, state, and logic. 50 modules total (verified by
 | `image/` | Image generation UI |
 | `voice/` | Voice controls (TTS/STT) |
 | `composer/` | Composer popovers (Mode, Tools, Tune) |
-| `palette/` | Command palette (Ctrl+P) |
+| `palette/` | Command palette (Ctrl+P); commands are contributed through `features/palette/contributions.js` (`registerPaletteCommand`), never by editing `palette.js` — the built-in "Open Extensions" command is contributed from `builtin_contributions.js` |
 | `presets/` | UI presets (Minimal, Standard, Studio, etc.) |
 | `skills/` | Legacy skills browser (see Library) |
+
+**Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 13 overridable theme tokens live in `shared/theme_tokens.js` (the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme tokens under Appearance).
 
 **Boot sequence (`app.js` `init()`):**
 1. Initialize DOM references
