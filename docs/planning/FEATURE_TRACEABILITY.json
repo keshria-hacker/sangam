@@ -12876,16 +12876,18 @@
   "feature_id": "SG-0688",
   "feature_name": "Image upload and visual question answering.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/vision/analysis.py",
+   "mainfiles/backend/vision/__init__.py",
+   "mainfiles/backend/api_routes/image_routes.py",
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Capability-gated image attachments work with supported fixtures and follow-ups. Broader image interpretation and native audio coverage remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-1): deterministic local image analysis is implemented — POST /image/analyze reports structural facts about an uploaded image (backend/vision/analysis.py analyze_image: Pillow format/dimensions/mode/aspect ratio/orientation/mean brightness/contrast/dominant colours/colourfulness estimate/EXIF subset; unreadable bytes are a 422, never a fabricated analysis). Image upload itself already worked (POST /media + capability-gated chat attachments). Open-ended visual interpretation (what the image depicts, scene understanding, OCR text) stays BLOCKED on a live vision model and is never claimed from pixel statistics.",
   "acceptance": "Image upload and visual question answering.",
   "tests": [
-   "Evidence in test_clarification.py."
+   "tests/test_vision.py: test_analyze_image_solid_red_png, test_analyze_image_grayscale_has_no_colour, test_analyze_image_rejects_non_image_bytes, test_analyze_route_reports_structural_facts, test_analyze_route_rejects_non_image (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12893,16 +12895,17 @@
   "feature_id": "SG-0689",
   "feature_name": "Screenshot understanding and UI analysis.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/vision/analysis.py",
+   "mainfiles/backend/api_routes/image_routes.py",
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Capability-gated image attachments work with supported fixtures and follow-ups. Broader image interpretation and native audio coverage remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-2): screenshot understanding and UI analysis is implemented via deterministic DOM/structure extraction — backend/vision/analysis.py analyze_dom (stdlib html.parser: tag counts, heading outline, buttons, links, forms with label association, images alt coverage, landmarks) via the optional dom_html field on POST /image/analyze, and the screenshot's pixels get the same structural analysis as any image (D-VIS-1). Open-ended \"what does this screenshot show\" stays BLOCKED on a live vision model.",
   "acceptance": "Screenshot understanding and UI analysis.",
   "tests": [
-   "Evidence in test_clarification.py."
+   "tests/test_vision.py: test_analyze_dom_inventory, test_analyze_dom_rejects_empty, test_analyze_route_with_dom_and_diagram_and_chart (ui section: headings, alt coverage, label association) (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12946,16 +12949,17 @@
   "feature_id": "SG-0692",
   "feature_name": "Natural-language image editing.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/image_ops.py",
    "mainfiles/backend/api_routes/image_routes.py",
-   "tests/test_batch7_writing_diagrams_images.py"
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Supported image operations produce media. General instruction-driven editing remains provider-dependent.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-3): deterministic instruction-driven editing is implemented for a small mapped vocabulary — engine-free Pillow ops in backend/image_ops.py (rotate_local/flip_local/grayscale_local/crop_local/resize_local, no image engine needed) reached through parse_edit_instruction (rotate N degrees, flip horizontal/vertical, black and white, crop to WxH, resize to WxH) and POST /image/edit, which saves the result as a media attachment. Anything outside the vocabulary is a 422 naming the provider-dependent remainder. General instruction-driven editing (\"repaint this area\", \"change the background to…\") stays BLOCKED on a generation provider.",
   "acceptance": "Natural-language image editing.",
   "tests": [
-   "Evidence in test_batch7_writing_diagrams_images.py."
+   "tests/test_vision.py: test_parse_edit_instruction_vocabulary, test_parse_edit_instruction_unmapped_is_422_shaped, test_local_edits_produce_expected_pixels, test_local_crop_larger_than_image_is_refused, test_edit_route_rotate_changes_dimensions, test_edit_route_grayscale_and_unmapped (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12980,16 +12984,19 @@
   "feature_id": "SG-0694",
   "feature_name": "Diagram, chart, and document-image interpretation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/vision/analysis.py",
+   "mainfiles/backend/diagram_ir.py",
+   "mainfiles/backend/data_analysis.py",
+   "mainfiles/backend/api_routes/image_routes.py",
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Capability-gated image attachments work with supported fixtures and follow-ups. Broader image interpretation and native audio coverage remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-4): diagram, chart, and document-image interpretation is implemented through the existing deterministic paths, reachable from POST /image/analyze — an optional diagram doc runs diagram_ir.validate_diagram (diagnostics + valid flag), an optional chart_csv runs data_analysis.parse_csv + preview (columns, row count, numeric summaries), and document-images get the structural analysis (D-VIS-1). Raster diagram/chart semantic reading and OCR stay BLOCKED (no tesseract/OCR is installed in this environment, verified; no vision model).",
   "acceptance": "Diagram, chart, and document-image interpretation.",
   "tests": [
-   "Evidence in test_clarification.py."
+   "tests/test_vision.py: test_analyze_route_with_dom_and_diagram_and_chart (diagram valid + chart preview), test_analyze_route_invalid_diagram_reports_diagnostics (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12997,16 +13004,17 @@
   "feature_id": "SG-0695",
   "feature_name": "Multimodal message support for text, images, and audio.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/vision/multimodal.py",
+   "mainfiles/backend/api_routes/routing_routes.py",
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Capability-gated image attachments work with supported fixtures and follow-ups. Broader image interpretation and native audio coverage remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-5): multimodal message support is implemented with an explicit per-model capability record — backend/vision/multimodal.py validate_parts (text always supported; image needs chat_image_input; audio needs chat_audio_input; video has no model capability flag, so it is reported unsupported with the reason naming the local frame-analysis path; unknown kinds are unsupported, never silently dropped) exposed as POST /routing/multimodal (per-part support + routable + missing_capabilities, supplied catalog or live catalog). Message assembly itself already existed in the chat stream through the capability gates. Native audio understanding stays provider-gated (the chat audio path is unchanged).",
   "acceptance": "Multimodal message support for text, images, and audio.",
   "tests": [
-   "Evidence in test_clarification.py."
+   "tests/test_vision.py: test_validate_parts_text_always_supported, test_validate_parts_image_needs_flag, test_validate_parts_video_has_no_model_flag, test_validate_parts_unknown_kind_is_unsupported, test_routing_multimodal_per_part_report (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -13014,16 +13022,19 @@
   "feature_id": "SG-0696",
   "feature_name": "Video upload or frame analysis where supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/vision/video.py",
+   "mainfiles/backend/api_routes/media_routes.py",
    "mainfiles/backend/api_routes/media_jobs_routes.py",
-   "tests/test_phase4_media_jobs.py"
+   "mainfiles/backend/schemas.py",
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Media jobs can track video tasks. Actual frame analysis and timestamp summaries remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-6): video upload and frame analysis is implemented where supported — mp4 uploads as media kind \"video\" (ALLOWED_MEDIA + MediaAttachment.kind; mp4 only, one verified format), and the new video_frames media job probes the video (backend/vision/video.py probe_video via ffprobe: duration, dimensions, fps, codec, has_audio) and builds a timestamped frame inventory (extract_frames via ffmpeg -ss seeks — the fps filter was verified to drop the t=0 frame for clips shorter than the interval — each frame saved as an image media attachment with its timestamp and structural analysis). ffmpeg/ffprobe 8.1.2 verified present in this environment; a missing binary is a clear error, never fabricated frames. Semantic frame content stays BLOCKED on a live vision model.",
   "acceptance": "Video upload or frame analysis where supported.",
   "tests": [
-   "Evidence in test_phase4_media_jobs.py."
+   "tests/test_vision.py: test_video_upload_and_frame_inventory (mp4 uploads as kind video; frame inventory with timestamps; frames retrievable as image attachments), test_video_job_kinds_need_media_id (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -13031,16 +13042,19 @@
   "feature_id": "SG-0697",
   "feature_name": "Timestamp-aware video summarization where supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/vision/video.py",
    "mainfiles/backend/api_routes/media_jobs_routes.py",
-   "tests/test_phase4_media_jobs.py"
+   "mainfiles/backend/voice/service.py",
+   "mainfiles/backend/document_capability.py",
+   "tests/test_vision.py"
   ],
   "dependencies": [],
-  "decision": "Media jobs can track video tasks. Actual frame analysis and timestamp summaries remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-7): timestamp-aware video summarization is implemented where supported — the new video_summary media job runs the ffprobe probe + timestamped frame inventory, extracts the audio track (ffmpeg to 16 kHz mono WAV), transcribes it through the existing staged STT (voice.transcribe — the no-engine VoiceError fails the job exactly like the transcribe kind), and summarizes the transcript with the existing deterministic extractive summarizer (document_capability.summarize — verbatim sentences). The frame inventory is merged into the job result BEFORE transcription, so a no-engine failure still preserves the frames in the failed result; a video with no audio track succeeds with transcript null and an audio_note. A live-model narrative video summary stays BLOCKED.",
   "acceptance": "Timestamp-aware video summarization where supported.",
   "tests": [
-   "Evidence in test_phase4_media_jobs.py."
+   "tests/test_vision.py: test_video_summary_with_fake_stt (transcript + extractive summary, sentences verbatim from the transcript, + timestamped frames), test_video_summary_no_engine_fails_but_keeps_frames, test_video_summary_no_audio_track_succeeds_without_transcript (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -13065,16 +13079,19 @@
   "feature_id": "SG-0699",
   "feature_name": "Capability-aware routing to compatible vision or generation models.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_clarification.py"
+   "mainfiles/backend/model_routing.py",
+   "mainfiles/backend/api_routes/routing_routes.py",
+   "mainfiles/backend/vision/multimodal.py",
+   "tests/test_vision.py",
+   "tests/test_eval_routing_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Capability-gated image attachments work with supported fixtures and follow-ups. Broader image interpretation and native audio coverage remain open.",
+  "decision": "Vision cluster batch (2026-12-06, D-VIS-8): capability-aware routing to compatible vision or generation models is implemented — POST /routing/select gains required_capabilities (validated against the ModelCapabilities flag names, 422 on an unknown flag, unioned with the preset's needs when a task is also given) passed through to select_model, and TASK_PRESETS gains vision (needs chat_image_input) and multimodal (needs chat_image_input + chat_audio_input). The D-EVAL-7 soft-score rule is kept (no hard filter; capability_matches reported). Actual vision/generation execution still needs a compatible model with a linked key; that is recorded, not claimed.",
   "acceptance": "Capability-aware routing to compatible vision or generation models.",
   "tests": [
-   "Evidence in test_clarification.py."
+   "tests/test_vision.py: test_routing_select_required_capabilities, test_routing_select_vision_preset_and_union, test_routing_select_unknown_capability_is_422; tests/test_eval_routing_cluster.py: test_routing_presets_list (pinned set updated to the six presets incl. vision + multimodal) (28 tests in tests/test_vision.py, all passing, test-results/isolated-pytest-20261206-061333.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },

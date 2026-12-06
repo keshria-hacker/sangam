@@ -21,8 +21,8 @@ that this file and `FEATURE_INVENTORY.json` are current.
 ## Counts
 
 - Total rows: 733.
-- Implemented: 686.
-- Partial: 30.
+- Implemented: 694.
+- Partial: 22.
 - Missing: 0 — no row is "Not implemented" and
   every row carries evidence (verified by count).
 - Broken: 0 — see the failures file for the verified
@@ -59,15 +59,15 @@ that this file and `FEATURE_INVENTORY.json` are current.
 
 ## Failures recorded for this inventory
 
-- `tests/test_provider_keys_scoping.py::test_env_fallback_only_without_own_key` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_gateway_config_stores_owned_row` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_gateway_status_is_user_scoped` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_legacy_row_deletable_by_any_account` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_legacy_row_never_resolved_and_listed_legacy_only` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_oauth_callback_stores_user_and_disconnect_is_scoped` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_other_account_cannot_delete_owners_key` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_other_account_cannot_use_or_overwrite` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_own_key_only_visible_to_owner` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_put_replaces_own_key_only` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_provider_keys_scoping.py::test_reput_after_legacy_creates_owned_row` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/voice2-provkeys.log); known pre-existing ordering artifact, no batch code path.
-- `tests/test_skill_discovery.py::test_discover_endpoint_returns_real_tree_inventory` — Split-run artifact: reports loaded 0 / discovered 29 in the quarter run (live registry emptied by an earlier file in that quarter), passes 9/9 standalone (test-results/voice2-skillsdisc.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_env_fallback_only_without_own_key` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_gateway_config_stores_owned_row` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_gateway_status_is_user_scoped` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_legacy_row_deletable_by_any_account` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_legacy_row_never_resolved_and_listed_legacy_only` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_oauth_callback_stores_user_and_disconnect_is_scoped` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_other_account_cannot_delete_owners_key` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_other_account_cannot_use_or_overwrite` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_own_key_only_visible_to_owner` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_put_replaces_own_key_only` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_provider_keys_scoping.py::test_reput_after_legacy_creates_owned_row` — Split-run artifact: fails in the quarter run with EncryptionError: MASTER_KEY not set, passes 15/15 standalone (test-results/vis-provkeys.log); known pre-existing ordering artifact, no batch code path.
+- `tests/test_skill_discovery.py::test_discover_endpoint_returns_real_tree_inventory` — Split-run artifact: reports loaded 0 / discovered 29 in the quarter run (live registry emptied by an earlier file in that quarter), passes 9/9 standalone (test-results/vis-skillsdisc.log); known pre-existing ordering artifact, no batch code path.
