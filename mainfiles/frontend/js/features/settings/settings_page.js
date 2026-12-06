@@ -30,6 +30,8 @@ import {
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
 import { renderPrivacySection } from './privacy.js';
+import { renderShortcutsSection } from './shortcuts.js';
+import { renderThemeTokensSection } from './theme_tokens.js';
 import { wireSettingsPortability } from './settings_portability.js';
 import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
@@ -41,6 +43,12 @@ const CUSTOM_SECTIONS = [
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
     terms: 'about version changelog credits documentation support notices' },
+  { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
+    description: 'Rebind the keyboard shortcuts.',
+    terms: 'shortcuts keyboard keys rebind hotkeys' },
+  { id: 'theme-tokens', category: 'appearance', label: 'Theme tokens', render: renderThemeTokensSection,
+    description: 'Override theme colors and the corner radius.',
+    terms: 'theme tokens colors accent background radius custom' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },

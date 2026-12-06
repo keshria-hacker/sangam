@@ -12487,6 +12487,197 @@ def verify_about_section(page, url):
         page.unroute('**/api/**', route_about)
 
 
+def verify_custom_shortcuts(page, url):
+    # D-EXT-5 (SG-0175a): the Shortcuts settings section lists the 11
+    # rebindable actions with their defaults; capturing a new binding
+    # saves it (PUT /user/settings) and the effective map resolves the
+    # new binding (and no longer the old one); a reserved binding is
+    # refused with a message and nothing is saved.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="shortcutsTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    puts = []
+
+    def route_settings(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/user/settings' and method == 'GET':
+            route.fulfill(json={'settings': {}, 'migrated': False, 'migration': None})
+        elif path == '/user/settings' and method == 'PUT':
+            puts.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'migrated': False, 'migration': None})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_settings)
+    try:
+        page.evaluate('''async () => {
+            localStorage.clear();
+            const store = await import('/js/shared/settings_store.js');
+            store.initSettingsAccount('ext-test-user');
+            await store.loadSettings();
+            const {renderShortcutsSection} = await import('/js/features/settings/shortcuts.js');
+            renderShortcutsSection(document.querySelector('#shortcutsTest'));
+        }''')
+        root = page.locator('#shortcutsTest')
+        expect(root.locator('[data-shortcut-capture]')).to_have_count(11)
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Ctrl')
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('T')
+        print('PASS: Shortcuts section lists all 11 rebindable actions with defaults')
+
+        # Rebind toggle-theme to Ctrl+Shift+Y via capture.
+        root.locator('[data-shortcut-capture="toggle-theme"]').click()
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Press keys')
+        page.keyboard.press('Control+Shift+y')
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Y')
+        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        assert puts, 'no settings PUT captured after rebind'
+        saved = puts[-1]['settings']['customShortcuts']
+        assert json.loads(saved) == {'toggle-theme': 'ctrl+shift+y'}, saved
+        print('PASS: capture rebind saves the override to the server')
+
+        # The effective map resolves the new binding, not the old one.
+        resolved = page.evaluate('''async () => {
+            const {matchShortcutEvent} = await import('/js/shared/shortcuts.js');
+            const {getSetting} = await import('/js/shared/settings_store.js');
+            const stored = getSetting('customShortcuts');
+            const mk = (key, opts) => new KeyboardEvent('keydown', {key, ...opts});
+            return {
+                fresh: matchShortcutEvent(mk('y', {ctrlKey: true, shiftKey: true}), stored),
+                stale: matchShortcutEvent(mk('t', {ctrlKey: true, shiftKey: true}), stored),
+            };
+        }''')
+        assert resolved == {'fresh': 'toggle-theme', 'stale': None}, resolved
+        print('PASS: effective map resolves the new binding and drops the old one')
+
+        # A reserved binding is refused with a message; nothing is saved.
+        before = len(puts)
+        root.locator('[data-shortcut-capture="new-chat"]').click()
+        page.keyboard.press('Control+w')
+        expect(root.locator('[data-shortcuts-error]')).to_contain_text('reserved')
+        page.wait_for_timeout(1500)
+        assert len(puts) == before, 'a refused binding must not be saved'
+        print('PASS: reserved binding is refused and not saved')
+    finally:
+        page.unroute('**/api/**', route_settings)
+
+
+def verify_palette_contributions(page, url):
+    # D-EXT-6 (SG-0175b): commands contributed through
+    # registerPaletteCommand appear in the palette and run; a duplicate
+    # id or a missing run is refused; the built-in "Open Extensions"
+    # command (contributed from outside palette.js) is listed.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+
+    def route_palette(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/features':
+            route.fulfill(json={'features': {}})
+        else:
+            route.fulfill(json={'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})
+
+    page.route('**/api/**', route_palette)
+    try:
+        page.evaluate('''async () => {
+            const contrib = await import('/js/features/palette/contributions.js');
+            contrib.clearPaletteCommands();
+            window.__extRan = false;
+            window.__extOk = contrib.registerPaletteCommand({
+                id: 'ext-test-command', label: 'Extension test command',
+                run: () => { window.__extRan = true; },
+            });
+            window.__extDup = contrib.registerPaletteCommand({
+                id: 'ext-test-command', label: 'Duplicate', run: () => {},
+            });
+            window.__extBad = contrib.registerPaletteCommand({
+                id: 'ext-no-run', label: 'No run',
+            });
+            await import('/js/features/palette/builtin_contributions.js');
+            const {openPalette} = await import('/js/features/palette/palette.js');
+            await openPalette();
+        }''')
+        assert page.evaluate('window.__extOk') is True
+        assert page.evaluate('window.__extDup') is False
+        assert page.evaluate('window.__extBad') is False
+        print('PASS: palette contribution registry accepts one command, refuses duplicate and run-less')
+        palette_list = page.locator('#paletteList')
+        expect(palette_list.get_by_role('option', name='Extension test command')).to_be_visible()
+        expect(palette_list.get_by_role('option', name='Open Extensions')).to_be_visible()
+        print('PASS: contributed test command and built-in Open Extensions are listed in the palette')
+        palette_list.get_by_role('option', name='Extension test command').click()
+        assert page.evaluate('window.__extRan') is True
+        print('PASS: clicking the contributed command runs it')
+    finally:
+        page.unroute('**/api/**', route_palette)
+
+
+def verify_theme_tokens(page, url):
+    # D-EXT-7 (SG-0175c): the Theme tokens section lists the overridable
+    # tokens; setting --accent applies it live as an inline custom
+    # property (and derives --accent-rgb); an invalid value is refused
+    # with a message and the live value is unchanged.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="tokensTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    puts = []
+
+    def route_settings(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/user/settings' and method == 'GET':
+            route.fulfill(json={'settings': {}, 'migrated': False, 'migration': None})
+        elif path == '/user/settings' and method == 'PUT':
+            puts.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'migrated': False, 'migration': None})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_settings)
+    try:
+        page.evaluate('''async () => {
+            localStorage.clear();
+            const store = await import('/js/shared/settings_store.js');
+            store.initSettingsAccount('ext-test-user');
+            await store.loadSettings();
+            const {initAppearance} = await import('/js/features/settings/appearance.js');
+            initAppearance();
+            const {renderThemeTokensSection} = await import('/js/features/settings/theme_tokens.js');
+            renderThemeTokensSection(document.querySelector('#tokensTest'));
+        }''')
+        root = page.locator('#tokensTest')
+        expect(root.locator('[data-token-input]')).to_have_count(13)
+        print('PASS: Theme tokens section lists all 13 overridable tokens')
+
+        accent = root.locator('[data-token-input="--accent"]')
+        accent.fill('#2F6FB3')
+        accent.dispatch_event('change')
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#2F6FB3'")
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent-rgb')") == '47, 111, 179'
+        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        assert puts, 'no settings PUT captured after token override'
+        saved = puts[-1]['settings']['customThemeTokens']
+        assert json.loads(saved) == {'--accent': '#2F6FB3'}, saved
+        print('PASS: accent override applies live, derives --accent-rgb, and is saved')
+
+        accent.fill('red')
+        accent.dispatch_event('change')
+        expect(root.locator('[data-tokens-error]')).to_contain_text('Invalid value for --accent')
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent')") == '#2F6FB3'
+        print('PASS: invalid token value is refused and the live value is unchanged')
+    finally:
+        page.unroute('**/api/**', route_settings)
+
+
 def verify_scheduled_briefings(page, url):
     # D-WF2-7/8/9 (SG-0724): a briefing automation's card offers a
     # Deliveries list (latest delivery + "Open briefing chat"), Run now
@@ -13834,6 +14025,9 @@ def main():
             verify_agents_tasks_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_tasks_knowledge(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_about_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_custom_shortcuts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_palette_contributions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_theme_tokens(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_long_run_heap(page, f'http://127.0.0.1:{server.server_port}/package.json')

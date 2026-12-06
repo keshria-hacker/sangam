@@ -8,7 +8,9 @@
 
 import { apiFetch } from '../../shared/http.js';
 import { downloadConversationExport } from '../../shared/downloads.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
+import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
+import { listPaletteCommands } from './contributions.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 console.log('[Module] palette.js loaded');
@@ -105,6 +107,11 @@ function buildActions() {
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'usage'); }),
     });
   }
+  // SG-0175 (D-EXT-6): commands contributed through the palette extension
+  // point (features/palette/contributions.js), not hard-coded here. A
+  // contribution whose id collides with a built-in is skipped.
+  const builtInIds = new Set(actions.map((a) => a.id));
+  actions.push(...listPaletteCommands().filter((c) => !builtInIds.has(c.id)));
   if (workspaceTabs) {
     actions.push(...workspaceTabs.getOpenWorkspaceTabs().map(({ id, title }) => ({
       id: `tab:${id}`, label: `Switch to ${title}`, hint: 'Open tab',
@@ -426,10 +433,13 @@ export async function initPalette() {
     await openPalette({ searchContent: true, focusOnClose });
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+    // SG-0175 (D-EXT-5): the palette openers are rebindable actions; the
+    // effective binding comes from the `customShortcuts` setting.
+    const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+    if (bindingMatchesEvent(effective['open-palette'], e)) {
       e.preventDefault();
       isPaletteOpen() ? closePalette() : openPalette();
-    } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+    } else if (bindingMatchesEvent(effective['search-content'], e)) {
       e.preventDefault();
       openPalette({ searchContent: true });
     } else if (e.key === 'Escape' && isPaletteOpen()) {

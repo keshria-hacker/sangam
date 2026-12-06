@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from ..extensions import ExtensionKind, initialize_extensions, is_initialized
+from ..extensions.contract import CONTRACT_VERSION
 from ..extensions.registry import extensions
 from .common import router
 
@@ -29,6 +30,9 @@ class ExtensionOut(BaseModel):
 
 class ExtensionListOut(BaseModel):
     extensions: list[ExtensionOut]
+    # SG-0172 (D-EXT-1): the extension-contract version this server speaks,
+    # so an extension can declare the contract it was written against.
+    contract_version: str = CONTRACT_VERSION
 
 
 class ExtensionToggleOut(BaseModel):

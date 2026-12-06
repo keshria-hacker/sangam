@@ -28,6 +28,9 @@ the backend must not depend on frontend file layout at import time.
 
 from __future__ import annotations
 
+import json
+import re
+
 # ---------------------------------------------------------------- settings
 
 CURRENT_SETTINGS_VERSION = 1
@@ -37,6 +40,13 @@ SETTINGS_VERSION_KEY = "settingsVersion"
 # Mirrors SETTINGS_SCHEMA in mainfiles/frontend/js/shared/settings_schema.js.
 SETTINGS_TABLE: dict[str, dict] = {
     "language": {"type": "select", "default": "en", "options": ["en", "hi"]},
+    # SG-0175 (D-EXT-5/D-EXT-7): JSON-string settings whose *content* is
+    # validated too (see validate_custom_shortcuts /
+    # validate_custom_theme_tokens below, mirroring the frontend modules
+    # shared/shortcuts.js and shared/theme_tokens.js). The drift test pins
+    # only type/default here; the content rules live in the validators.
+    "customShortcuts": {"type": "string", "default": "{}"},
+    "customThemeTokens": {"type": "string", "default": "{}"},
     "theme": {"type": "select", "default": "dark",
               "options": ["dark", "light", "system", "contrast"]},
     "density": {"type": "select", "default": "comfortable",
@@ -91,6 +101,143 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+# ------------------------------------------------- SG-0175 content validators
+# Mirrors shared/shortcuts.js (customShortcuts) and shared/theme_tokens.js
+# (customThemeTokens). Both settings are stored as JSON strings; the plain
+# "string" type check would accept any text, so these validators check the
+# parsed content. Keep the rules in sync with the frontend modules.
+
+_SHORTCUT_ACTION_IDS = frozenset({
+    "new-chat", "open-palette", "search-content", "open-settings",
+    "switch-model", "copy-last", "regenerate", "toggle-theme",
+    "toggle-web-search", "shortcuts-help", "focus-composer",
+})
+_SHORTCUT_MODIFIERS = ("ctrl", "alt", "shift")  # canonical order; meta is an alias for ctrl
+_RESERVED_BINDINGS = frozenset({
+    "ctrl+w", "ctrl+t", "ctrl+n", "ctrl+q",
+    "ctrl+shift+w", "ctrl+shift+n",
+})
+_FKEY_RE = re.compile(r"^f([1-9]|1[0-2])$")
+
+_THEME_TOKENS = {
+    "--accent": "color", "--accent-soft": "color", "--on-accent": "color",
+    "--bg-base": "color", "--bg-surface": "color", "--bg-elevated": "color",
+    "--bg-elevated-2": "color", "--text-primary": "color",
+    "--text-secondary": "color", "--text-tertiary": "color",
+    "--border": "color", "--border-strong": "color",
+    "--radius-md": "length",
+}
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_RGB_COLOR_RE = re.compile(
+    r"^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*"
+    r"(?:,\s*(0|1|0?\.\d+)\s*)?\)$")
+_HSL_COLOR_RE = re.compile(
+    r"^hsla?\(\s*(\d{1,3})\s*,\s*(\d{1,3})%\s*,\s*(\d{1,3})%\s*"
+    r"(?:,\s*(0|1|0?\.\d+)\s*)?\)$")
+_LENGTH_RE = re.compile(r"^(\d+(?:\.\d+)?)(px|rem)$")
+
+
+def _normalize_binding(value) -> str | None:
+    """Canonical binding string, or None when invalid (see shortcuts.js)."""
+    if not isinstance(value, str):
+        return None
+    parts = [p for p in value.strip().lower().split("+") if p != ""]
+    if not parts:
+        return None
+    key = parts[-1]
+    modifiers = ["ctrl" if m == "meta" else m for m in parts[:-1]]
+    if len(set(modifiers)) != len(modifiers) or len(modifiers) > 3:
+        return None
+    if any(m not in _SHORTCUT_MODIFIERS for m in modifiers):
+        return None
+    is_single_char = len(key) == 1 and not key.isspace()
+    is_fkey = _FKEY_RE.match(key) is not None
+    if not is_single_char and not is_fkey:
+        return None
+    if not modifiers and key != "/" and not is_fkey:
+        return None
+    ordered = "+".join(sorted(modifiers, key=_SHORTCUT_MODIFIERS.index))
+    return f"{ordered}+{key}" if ordered else key
+
+
+def validate_custom_shortcuts(value) -> bool:
+    """True when ``value`` is a valid customShortcuts JSON string."""
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    seen: set[str] = set()
+    for action_id, binding in parsed.items():
+        if action_id not in _SHORTCUT_ACTION_IDS:
+            return False
+        normalized = _normalize_binding(binding)
+        if normalized is None or normalized in _RESERVED_BINDINGS:
+            return False
+        if normalized in seen:
+            return False
+        seen.add(normalized)
+    return True
+
+
+def _is_valid_color(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if _HEX_COLOR_RE.match(text):
+        return True
+    match = _RGB_COLOR_RE.match(text)
+    if match:
+        is_rgba = text.lower().startswith("rgba")
+        if not is_rgba and match.group(4) is not None:
+            return False
+        return all(int(match.group(i)) <= 255 for i in (1, 2, 3))
+    match = _HSL_COLOR_RE.match(text)
+    if match:
+        is_hsla = text.lower().startswith("hsla")
+        if not is_hsla and match.group(4) is not None:
+            return False
+        return (int(match.group(1)) <= 360 and int(match.group(2)) <= 100
+                and int(match.group(3)) <= 100)
+    return False
+
+
+def _is_valid_length(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    match = _LENGTH_RE.match(value.strip())
+    if not match:
+        return False
+    amount = float(match.group(1))
+    px = amount * 16 if match.group(2) == "rem" else amount
+    return 0 <= px <= 64
+
+
+def validate_custom_theme_tokens(value) -> bool:
+    """True when ``value`` is a valid customThemeTokens JSON string."""
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    for name, token_value in parsed.items():
+        kind = _THEME_TOKENS.get(name)
+        if kind is None:
+            return False
+        if kind == "color":
+            if not _is_valid_color(token_value):
+                return False
+        elif not _is_valid_length(token_value):
+            return False
+    return True
+
+
 def validate_setting_value(key: str, value) -> bool:
     """True when ``value`` is valid for the schema entry ``key``.
 
@@ -103,6 +250,12 @@ def validate_setting_value(key: str, value) -> bool:
     entry = SETTINGS_TABLE.get(key)
     if entry is None:
         return False
+    # SG-0175: the two JSON-string settings validate their parsed content,
+    # not just the string type — an invalid map is a 422, never stored.
+    if key == "customShortcuts":
+        return validate_custom_shortcuts(value)
+    if key == "customThemeTokens":
+        return validate_custom_theme_tokens(value)
     kind = entry["type"]
     if kind == "boolean":
         return isinstance(value, bool)

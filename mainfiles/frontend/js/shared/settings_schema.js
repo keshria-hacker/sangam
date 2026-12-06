@@ -38,6 +38,8 @@ export const SETTINGS_SCHEMA = [
   // ---- General ----
   { key: 'language', label: 'Language', description: 'Interface language.', type: 'select',
     options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi' }], default: 'en', category: 'general' },
+  { key: 'customShortcuts', label: 'Custom shortcuts', description: 'Keyboard shortcut overrides as JSON (action id → binding, e.g. {"toggle-theme": "ctrl+shift+y"}). The Shortcuts section below is the easier way to edit these.', type: 'string',
+    default: '{}', category: 'general' },
 
   // ---- Appearance ----
   { key: 'theme', label: 'Theme', description: 'Color theme.', type: 'select',
@@ -58,6 +60,8 @@ export const SETTINGS_SCHEMA = [
   { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
     options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
     default: 'auto', category: 'appearance' },
+  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Theme tokens section below is the easier way to edit these.', type: 'string',
+    default: '{}', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
 
