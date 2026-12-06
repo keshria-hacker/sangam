@@ -1317,7 +1317,7 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
     The signed-in owner claims the legacy fixture design, a second
     account (inserted into the isolated smoke database, since the app
     is single-registration) is denied the preview, download and direct
-    API reads with 403, and the owner can still open the now-owned
+    API reads with 404, and the owner can still open the now-owned
     design. The frontend and API run on different ports, so this also
     exercises the production-style origin pair for an owned design.
     """
@@ -1348,9 +1348,9 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
     assert status == 200, f'Second-account login failed: {status} {body!r}'
     other_token = json.loads(body)['access_token']
     status, _body = _api_request(backend_url, '/api/designs/proj-browser-fixture/index.html', other_token)
-    assert status == 403, f'Other account read expected 403, got {status}'
+    assert status == 404, f'Other account read expected 404, got {status}'
     status, _body = _api_request(backend_url, '/api/designs/proj-browser-fixture/claim', other_token, method='POST', data={})
-    assert status == 403, f'Other account claim expected 403, got {status}'
+    assert status == 404, f'Other account claim expected 404, got {status}'
 
     context = browser.new_context(service_workers='block')
     try:
@@ -1366,10 +1366,10 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
         expect(viewer.locator('#authOverlay')).to_be_hidden(timeout=15000)
         design = open_fixture_design(viewer)
         expect(design.locator('#dsPreviewStatus')).to_contain_text(
-            'This design belongs to another account', timeout=15000)
+            'Design not found. It may belong to another account', timeout=15000)
         expect(design.get_by_role('button', name='Download HTML')).to_be_disabled()
         expect(design.locator('iframe')).not_to_have_attribute('srcdoc', re.compile('Private Design fixture'))
-        print('PASS: a second account sees the owned Design as belonging to another account in the real app', flush=True)
+        print('PASS: a second account sees the owned Design as not found (may belong to another account) in the real app', flush=True)
     finally:
         context.close()
 

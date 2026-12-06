@@ -190,15 +190,15 @@ async def test_legacy_design_readable_by_both_accounts_until_claimed(auth_client
         assert audit[0][0] == owner_id
         assert "legacy" in audit[0][1]
 
-        assert (await other.post("/api/designs/legacy-project/claim")).status_code == 403
+        assert (await other.post("/api/designs/legacy-project/claim")).status_code == 404
         # A refused claim by another account writes no audit row.
         assert len(await _claim_audit_rows("legacy-project")) == 1
         for method in ("get", "head"):
             response = await getattr(other, method)("/api/designs/legacy-project/index.html")
-            assert response.status_code == 403, response.text
-        assert (await other.get("/api/designs/legacy-project/index.html?preview=1")).status_code == 403
-        assert (await other.get("/api/designs/legacy-project/styles/preview.css")).status_code == 403
-        assert (await other.get("/api/designs/legacy-project/missing.html")).status_code == 403
+            assert response.status_code == 404, response.text
+        assert (await other.get("/api/designs/legacy-project/index.html?preview=1")).status_code == 404
+        assert (await other.get("/api/designs/legacy-project/styles/preview.css")).status_code == 404
+        assert (await other.get("/api/designs/legacy-project/missing.html")).status_code == 404
 
         # The owner keeps full access, and re-claiming is a no-op.
         assert (await auth_client.get("/api/designs/legacy-project/index.html")).status_code == 200

@@ -370,7 +370,11 @@ async def test_synthesize_combines_replies(auth_client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_synthesize_failure_returns_null_not_500(auth_client, monkeypatch):
+async def test_synthesize_failure_is_502_envelope(auth_client, monkeypatch):
+    """D-STAB7-3: a failed synthesis call is a 502 with the pinned
+    error envelope — the synthesis is the whole response of this
+    endpoint, so the old 200-with-``synthesis: null`` + ``error``
+    body is retired (the review endpoint's rule governs it)."""
     from backend import llm
 
     monkeypatch.setattr(llm, "stream_completion", _stub_stream({"mock::synth": None}))
@@ -382,11 +386,13 @@ async def test_synthesize_failure_returns_null_not_500(auth_client, monkeypatch)
         ],
         "synthesis_model": "mock::synth",
     })
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 502, resp.text
     body = resp.json()
-    assert body["synthesis"] is None
-    assert body["error"]
-    assert body["sources"][0]["model"] == "mock::first"
+    assert body["detail"] == "Fixture provider failure"
+    assert body["request_id"] == body["correlation_id"]
+    assert body["error"]["code"] == "bad_gateway"
+    assert body["error"]["message"] == "Fixture provider failure"
+    assert "synthesis" not in body
 
 
 @pytest.mark.asyncio

@@ -22,7 +22,7 @@ This batch proves the provenance fix:
 * POST /memory/import restores a legacy row as legacy, refuses
   another account's row with 422, and imports the importer's own
   row, with an audit row; POST /memory/{id}/claim follows the
-  file-claim precedent (legacy -> claimer, other-owned -> 403,
+  file-claim precedent (legacy -> claimer, other-owned -> 404,
   no-op re-claim writes nothing).
 
 Chats, projects, files and audit rows are seeded directly in the DB;
@@ -630,16 +630,16 @@ def test_memory_claim_legacy_other_owned_and_noop(client):
     assert r.status_code == 200 and r.json()["legacy"] is False
     assert len(_audit_rows(legacy.id, "memory.claim")) == 1
 
-    # Another account's memory is refused 403 and unchanged.
+    # Another account's memory is refused 404 and unchanged.
     r = bob_client.post(f"/api/memory/{legacy.id}/claim", headers=h_bob)
-    assert r.status_code == 403, r.text
+    assert r.status_code == 404, r.text
     assert _get_memory(legacy.id).user_id == alice_id
     assert len(_audit_rows(legacy.id, "memory.claim")) == 1
 
     # A memory owned by Bob from the start is refused the same way.
     bobs = _seed_memory("Bob's own fact.", user_id=bob_id)
     r = client.post(f"/api/memory/{bobs.id}/claim", headers=h_alice)
-    assert r.status_code == 403, r.text
+    assert r.status_code == 404, r.text
     assert _get_memory(bobs.id).user_id == bob_id
     assert _audit_rows(bobs.id, "memory.claim") == []
 

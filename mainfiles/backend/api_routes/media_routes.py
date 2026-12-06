@@ -312,11 +312,12 @@ async def claim_media(
 
     Legacy migration Phase 2, second category (SG-0094/SG-0147).
     Mirrors ``POST /files/{id}/claim``: claiming a sidecar that
-    already belongs to another account returns 403 and never
-    changes its owner; claiming your own sidecar, or a legacy one,
-    returns its owner and whether it was legacy before this call.
-    A media id with no sidecar (missing, malformed, or bytes with
-    no sidecar at all) returns 404. Only the claiming account's
+    already belongs to another account returns 404 with the same
+    "Media not found" message as a missing sidecar (D-STAB7-4)
+    and never changes its owner; claiming your own sidecar, or a
+    legacy one, returns its owner and whether it was legacy
+    before this call. A media id with no sidecar (missing,
+    malformed, or bytes with no sidecar at all) returns 404. Only the claiming account's
     future access changes — after the claim the media is servable
     only by the claimer, via the existing ``load_media_attachment``
     owner check; there is no media list or delete route, so a claim
@@ -330,7 +331,7 @@ async def claim_media(
         raise HTTPException(status_code=404, detail="Media not found")
     claimed = await claim_media_sidecar(db, media_id, current_user.id)
     if claimed is None:
-        raise HTTPException(status_code=403, detail="Media belongs to another account")
+        raise HTTPException(status_code=404, detail="Media not found")
     return claimed
 
 

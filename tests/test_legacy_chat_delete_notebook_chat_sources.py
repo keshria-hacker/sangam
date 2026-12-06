@@ -16,8 +16,8 @@ with the ``kind="file"`` / ``kind="url"`` detach in
 to the deleter's own sources (``user_id == current_user.id``,
 ``kind == "chat"``, ``ref == chat_id``, every notebook of theirs)
 and runs in the same commit as the chat delete, after the
-effective-owner gate — a refused delete (403) leaves every source
-in place.
+effective-owner gate — a refused delete (404/403) leaves every
+source in place.
 
 Scoping is deliberate, NOT an oversight: a ``kind="chat"`` source's
 ``user_id`` is its adder, and another account's source row is that
@@ -443,10 +443,11 @@ def test_refused_delete_leaves_chat_source_in_place(client):
         _seed_message("444444444444", chat_id, content="bobs-chat-content")
         nb_bob = _make_notebook(bob_client, h_bob)
         src_bob = _add_source(bob_client, h_bob, nb_bob, "chat", chat_id)
-        # Alice is not the effective owner: 403, nothing changes.
+        # Alice is not the effective owner: 404 (D-STAB7-4),
+        # nothing changes.
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
-        assert r.status_code == 403, r.text
-        assert "another account" in r.json()["detail"]
+        assert r.status_code == 404, r.text
+        assert r.json()["detail"] == "Chat not found"
         assert _chat_exists(chat_id) is True
         assert _chat_source_rows(ref=chat_id) == [
             (src_bob["id"], "chat", chat_id, bob_id)]

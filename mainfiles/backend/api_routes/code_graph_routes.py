@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
@@ -61,14 +61,45 @@ def _resolve_root(root: str | None) -> Path:
 
 
 def _graph_or_error(root: str | None):
+    """(graph, warning). A failure is RAISED with the pinned error
+    envelope (D-STAB7-3), never returned as a bare 200
+    ``{"error": ...}`` body: a root escaping the workspace is a 400,
+    an unbuildable graph is a 503 with the build warning.
+    """
     try:
         base = _resolve_root(root)
     except ValueError as exc:
-        return None, None, {"error": str(exc)}
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     graph, warning = ensure_fresh_graph(base)
     if graph is None:
-        return None, warning, {"error": warning or "code graph unavailable"}
-    return graph, warning, None
+        raise HTTPException(
+            status_code=503,
+            detail=warning or "code graph unavailable",
+        )
+    return graph, warning
+
+
+def _raise_for_query_error(result: dict) -> dict:
+    """Translate a code-graph query dict at the HTTP boundary
+    (D-STAB7-3): the library functions return ``{"error": ...}``
+    dicts for agent-tool and internal consumers, which keep that
+    shape; a route turns them into the pinned envelope instead of
+    returning them as a 200 body. Ambiguous symbol → 422 with the
+    candidates in ``error.details``; not found / unresolvable → 404;
+    invalid regex / bad direction → 400. A result without ``error``
+    passes through untouched.
+    """
+    message = result.get("error")
+    if not message:
+        return result
+    if message.startswith("Ambiguous symbol:"):
+        raise HTTPException(status_code=422, detail={
+            "error": message, "candidates": result.get("candidates", []),
+        })
+    if message.startswith(("Symbol not found:", "Could not resolve:",
+                           "No such file in graph:")):
+        raise HTTPException(status_code=404, detail=message)
+    raise HTTPException(status_code=400, detail=message)
 
 
 @router.get("/knowledge/graph/check")
@@ -78,18 +109,26 @@ async def graph_check(root: str | None = Query(default=None),
     vs the last BUILT graph. This endpoint never rebuilds — it diffs
     against the cached graph (building a baseline only when no graph
     has ever been built for this root), so drift is actually visible
-    instead of being rebuilt away before the diff."""
+    instead of being rebuilt away before the diff. A root escaping
+    the workspace is a 400 and an unbuildable graph a 503 (D-STAB7-3);
+    an unreadable tree once a graph exists stays a drift report with
+    an ``error`` finding, never a failure (``check_freshness``'s
+    contract — the check ran, the tree could not be fingerprinted).
+    """
     try:
         base = _resolve_root(root)
     except ValueError as exc:
-        return {"error": str(exc), "fresh": False}
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     graph = cached_graph(base)
     baseline = False
     if graph is None:
         graph, warning = ensure_fresh_graph(base)
         baseline = True
         if graph is None:
-            return {"fresh": False, "error": warning}
+            raise HTTPException(
+                status_code=503,
+                detail=warning or "code graph unavailable",
+            )
     drift = check_freshness_tool(base, graph)
     drift["baseline_built"] = baseline
     return drift
@@ -102,9 +141,7 @@ async def graph_export(format: str = Query(default="json"),
     """Graph export (closes the Knowledge Export gap: it exported
     memories JSON only). JSON is the directed node/edge dump; HTML is
     a standalone file://-openable viewer with everything inlined."""
-    graph, warning, err = _graph_or_error(root)
-    if err:
-        return err
+    graph, warning = _graph_or_error(root)
     if format == "html":
         return HTMLResponse(content=export_graph_html(graph))
     out = export_graph_json(graph)
@@ -117,9 +154,7 @@ async def graph_find_code(q: str = Query(min_length=1),
                           top_k: int = Query(default=10, ge=1, le=50),
                           root: str | None = Query(default=None),
                           user=Depends(get_current_user)):
-    graph, warning, err = _graph_or_error(root)
-    if err:
-        return err
+    graph, warning = _graph_or_error(root)
     base = _resolve_root(root)
     out = find_code(graph, q, top_k=top_k, root=base)
     out["warning"] = warning
@@ -130,28 +165,22 @@ async def graph_find_code(q: str = Query(min_length=1),
 async def graph_file_api(file: str = Query(min_length=1),
                          root: str | None = Query(default=None),
                          user=Depends(get_current_user)):
-    graph, _warning, err = _graph_or_error(root)
-    if err:
-        return err
-    return file_api(graph, file)
+    graph, _warning = _graph_or_error(root)
+    return _raise_for_query_error(file_api(graph, file))
 
 
 @router.get("/code-graph/find-all")
 async def graph_find_all(pattern: str = Query(min_length=1),
                          root: str | None = Query(default=None),
                          user=Depends(get_current_user)):
-    graph, _warning, err = _graph_or_error(root)
-    if err:
-        return err
-    return find_all(graph, pattern)
+    graph, _warning = _graph_or_error(root)
+    return _raise_for_query_error(find_all(graph, pattern))
 
 
 @router.get("/code-graph/repo-map")
 async def graph_repo_map(root: str | None = Query(default=None),
                          user=Depends(get_current_user)):
-    graph, _warning, err = _graph_or_error(root)
-    if err:
-        return err
+    graph, _warning = _graph_or_error(root)
     return repo_map(graph)
 
 
@@ -161,21 +190,28 @@ async def graph_trace(symbol: str = Query(min_length=1),
                       depth: str = Query(default="1"),
                       root: str | None = Query(default=None),
                       user=Depends(get_current_user)):
-    graph, _warning, err = _graph_or_error(root)
-    if err:
-        return err
-    return trace_calls(graph, symbol, direction=direction,
-                       depth=depth if depth == "all" else int(depth))
+    # D-STAB7-3 drive-by: a non-integer depth used to raise ValueError
+    # → 500; a bad query value is a 400, like a bad direction.
+    if depth != "all":
+        try:
+            depth_parsed = int(depth)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail=f"depth must be an integer or 'all', got {depth!r}",
+            ) from None
+    else:
+        depth_parsed = "all"
+    graph, _warning = _graph_or_error(root)
+    return _raise_for_query_error(trace_calls(
+        graph, symbol, direction=direction, depth=depth_parsed))
 
 
 @router.get("/code-graph/affected")
 async def graph_affected(symbol: str = Query(min_length=1),
                          root: str | None = Query(default=None),
                          user=Depends(get_current_user)):
-    graph, _warning, err = _graph_or_error(root)
-    if err:
-        return err
-    return affected(graph, symbol)
+    graph, _warning = _graph_or_error(root)
+    return _raise_for_query_error(affected(graph, symbol))
 
 
 @router.get("/code-graph/impact")
@@ -184,10 +220,8 @@ async def graph_impact(symbol: str = Query(min_length=1),
                        user=Depends(get_current_user)):
     """Cross-file impact analysis for one symbol (callers, files
     touched, risk note, evidence block)."""
-    graph, warning, err = _graph_or_error(root)
-    if err:
-        return err
-    out = impact_analysis(graph, symbol)
+    graph, warning = _graph_or_error(root)
+    out = _raise_for_query_error(impact_analysis(graph, symbol))
     out["warning"] = warning
     return out
 
@@ -197,9 +231,7 @@ async def graph_orphans(root: str | None = Query(default=None),
                         user=Depends(get_current_user)):
     """Dead-code candidates: symbols with no caller, not exported,
     not a main entry point. Candidates only — nothing is deleted."""
-    graph, warning, err = _graph_or_error(root)
-    if err:
-        return err
+    graph, warning = _graph_or_error(root)
     out = find_orphans(graph)
     out["warning"] = warning
     return out
@@ -215,10 +247,11 @@ async def graph_explain_change(payload: ExplainChangeIn,
                                user=Depends(get_current_user)):
     """Explain a unified diff via the graph: files touched, symbols
     in those files, and each mentioned symbol's impact. Read-only
-    over the graph; the diff itself is never applied."""
-    graph, warning, err = _graph_or_error(payload.root)
-    if err:
-        return err
+    over the graph; the diff itself is never applied. Per-symbol
+    impacts keep their library ``{"error": ...}`` shape — they are
+    nested data about one symbol, not this request's failure
+    (D-STAB7-3)."""
+    graph, warning = _graph_or_error(payload.root)
     out = explain_change(graph, payload.diff)
     out["warning"] = warning
     return out
@@ -230,9 +263,7 @@ async def graph_diagram(root: str | None = Query(default=None),
     """Architecture diagram IR generated FROM the code graph, so it
     is measured by default (pinned to the workspace git revision
     when the workspace is a git checkout)."""
-    graph, warning, err = _graph_or_error(root)
-    if err:
-        return err
+    graph, warning = _graph_or_error(root)
     base = _resolve_root(root)
     doc = diagram_from_code_graph(graph, repo_root=base)
     return {"diagram": doc, "validation": validate_diagram(doc),

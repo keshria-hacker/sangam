@@ -249,11 +249,12 @@ async def claim_memory_endpoint(memory_id: str,
     Exports-owner-fields batch (SG-0094/SG-0147): the missing memory
     claim endpoint, following the file-claim precedent — a legacy
     memory had no honest path at all before this. A memory owned by
-    another account returns 403 and is unchanged, with no audit row;
-    a re-claim by the current owner is a 200 no-op that writes no
-    second audit row. Only the ``user_id`` metadata changes. (Chroma
-    and the SQL audit log are separate stores, so the audit write is
-    best-effort after the claim itself succeeds.)
+    another account returns 404 with the same "Memory not found"
+    message as a missing memory (D-STAB7-4) and is unchanged, with
+    no audit row; a re-claim by the current owner is a 200 no-op
+    that writes no second audit row. Only the ``user_id`` metadata
+    changes. (Chroma and the SQL audit log are separate stores, so
+    the audit write is best-effort after the claim itself succeeds.)
     """
     import logging
 
@@ -263,7 +264,7 @@ async def claim_memory_endpoint(memory_id: str,
     if record is None:
         raise HTTPException(status_code=404, detail="Memory not found")
     if record.user_id not in ("", user.id):
-        raise HTTPException(status_code=403, detail="Memory belongs to another account")
+        raise HTTPException(status_code=404, detail="Memory not found")
     if record.user_id == user.id:
         return {"memory_id": memory_id, "owner_id": user.id, "legacy": False}
     claimed = await claim_memory(memory_id, user.id)

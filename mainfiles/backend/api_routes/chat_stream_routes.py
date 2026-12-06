@@ -1916,10 +1916,14 @@ async def repair_structured_output(
     mismatches, validates the new reply (against the requested format
     and, when supplied, the arbitrary ``json_schema``), and returns 200
     with the validation — a still-failing repair returns 200 with the
-    validation failure, never a fabricated fix (the
-    ``/compare/synthesize`` 200-with-error precedent). An invalid
-    ``json_schema`` is a 422 with the exact schema errors. A previous
-    reply that already validates is returned as-is with attempts 0.
+    validation failure, never a fabricated fix. A TRANSPORT failure
+    (the provider call itself raises, or returns no reply) is a 502
+    with the pinned error envelope (D-STAB7-3): the repair is the
+    whole response here, and a 200 with ``repaired_output: null`` +
+    ``error`` could not be told apart from a validation result
+    without knowing this endpoint. An invalid ``json_schema`` is a
+    422 with the exact schema errors. A previous reply that already
+    validates is returned as-is with attempts 0.
     """
     import json as _json
 
@@ -1973,13 +1977,10 @@ async def repair_structured_output(
         if not repaired.strip():
             raise ValueError("The model returned no reply.")
     except Exception as exc:
-        return {
-            "repaired_output": None,
-            "validation": None,
-            "schema_validation": None,
-            "attempts": 1,
-            "error": sanitize_error(str(exc))[:500],
-        }
+        raise HTTPException(
+            status_code=502,
+            detail=sanitize_error(str(exc))[:500],
+        ) from exc
     new_validation = validate_requested_shape(payload.requested_format, repaired)
     schema_validation = None
     if payload.json_schema is not None:

@@ -185,12 +185,14 @@ async def claim_design(project_id: str, db: AsyncSession = Depends(get_db),
     """Claim a legacy (ownerless) Design project for the signed-in account.
 
     The project directory must already exist. Claiming a project that
-    already belongs to another account returns 403 and never changes
-    its owner; claiming your own project, or a legacy project, returns
-    its owner and whether it was legacy before this call. This is the
-    explicit migration path for designs created before ownership: no
-    historic file is rewritten and nothing is claimed implicitly by
-    merely reading a preview or download.
+    already belongs to another account returns 404 with the same
+    "Design project not found" message as a missing project
+    (D-STAB7-4) and never changes its owner; claiming your own
+    project, or a legacy project, returns its owner and whether it
+    was legacy before this call. This is the explicit migration path
+    for designs created before ownership: no historic file is
+    rewritten and nothing is claimed implicitly by merely reading a
+    preview or download.
     """
     from fastapi import HTTPException
 
@@ -203,7 +205,7 @@ async def claim_design(project_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Design project not found")
     claimed = await claim_design_project(db, project_id, user.id)
     if claimed is None:
-        raise HTTPException(status_code=403, detail="Design belongs to another account")
+        raise HTTPException(status_code=404, detail="Design project not found")
     return claimed
 
 
@@ -215,10 +217,15 @@ async def serve_design_file(project_id: str, filename: str, request: Request, pr
     """Serve a generated design file for the sandboxed preview iframe.
 
     Authenticated and owner-scoped: a project with a recorded owner is
-    served only to that account (403 otherwise, for preview, download,
-    and every linked asset, which all go through this route). A legacy
-    project with no recorded owner stays readable by any authenticated
-    account, so designs created before ownership keep working.
+    served only to that account — another account gets 404 with the
+    same "Not found" message as a missing project or file (D-STAB7-4:
+    a project with no owner row passes the access check, so a
+    nonexistent project answers 404 "Not found" from the file checks
+    below, and only that message is indistinguishable from it), for
+    preview, download, and every linked asset, which all go through
+    this route. A legacy project with no recorded owner stays
+    readable by any authenticated account, so designs created before
+    ownership keep working.
     """
     from fastapi import HTTPException
     # Keep a preview within the selected project, including resolved paths.
@@ -228,7 +235,7 @@ async def serve_design_file(project_id: str, filename: str, request: Request, pr
         raise HTTPException(status_code=400, detail="Bad filename")
     from ..design_ownership import can_access_design
     if not await can_access_design(db, project_id, user.id):
-        raise HTTPException(status_code=403, detail="Design belongs to another account")
+        raise HTTPException(status_code=404, detail="Not found")
     from ..tools.builtin import _get_workspace_root
     root = (_get_workspace_root() / "designs").resolve()
     project = root / project_id

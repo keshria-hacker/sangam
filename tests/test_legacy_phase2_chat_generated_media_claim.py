@@ -15,8 +15,8 @@ findings and the exact claim rule):
   bytes only to the claimer — via chat scope plus the
   ownership check in the attachment route;
 * a blob referenced by another account's chat is refused
-  (403) and unchanged; a multi-owner blob (referenced by
-  chats of different owners) stays legacy (403 for either
+  (404) and unchanged; a multi-owner blob (referenced by
+  chats of different owners) stays legacy (404 for either
   claimer);
 * a blob with no referencing chats is unclaimable (409) — no
   provenance; prunable only, never claimable;
@@ -25,7 +25,7 @@ findings and the exact claim rule):
   blob becomes claimable only after the chat itself is
   claimed (Phase 2, next category);
 * an already-claimed blob cannot be re-claimed by someone
-  else (403), and a re-claim by the current owner is a 200
+  else (404), and a re-claim by the current owner is a 200
   no-op that writes no second audit row;
 * an unauthenticated claim is rejected and the blob stays
   unclaimed; a missing blob returns 404;
@@ -288,7 +288,7 @@ def test_blob_referenced_only_by_claimers_chat_claimed(client):
         assert bob_client.get(
             _attachment_url(chat_id, message_id, media_id), headers=h_bob).status_code == 404
         r = bob_client.post(f"/api/chat-generated-media/{media_id}/claim", headers=h_bob)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _ownership_row(media_id) == alice_id
         assert len(_claim_audit_rows(media_id)) == 1
         # Alice re-claiming her own blob is a 200 no-op that
@@ -313,7 +313,7 @@ def test_blob_referenced_by_other_account_chat_refused(client):
         _seed_chat(chat_id, owner_id=bob_id)
         _seed_reference(message_id, chat_id, media_id)
         r = client.post(f"/api/chat-generated-media/{media_id}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         # Refused and unchanged: no ownership row, no audit row,
         # and Bob can still serve the blob through his chat.
         assert _ownership_row(media_id) is None
@@ -347,9 +347,9 @@ def test_multi_owner_blob_stays_legacy(client):
         # Neither account owns every referencing chat, so
         # neither can claim it; it stays legacy for both.
         r = client.post(f"/api/chat-generated-media/{media_id}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         r = bob_client.post(f"/api/chat-generated-media/{media_id}/claim", headers=h_bob)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _ownership_row(media_id) is None
         assert _claim_audit_rows(media_id) == []
         # Both can still serve it through their own chats.
@@ -430,7 +430,7 @@ def test_blob_referenced_by_project_chats(client):
         # Alice does not own Bob's project chat, so his blob is
         # refused to her — and claimable by him.
         r = client.post(f"/api/chat-generated-media/{bob_media}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _ownership_row(bob_media) is None
         r = bob_client.post(f"/api/chat-generated-media/{bob_media}/claim", headers=h_bob)
         assert r.status_code == 200, r.text

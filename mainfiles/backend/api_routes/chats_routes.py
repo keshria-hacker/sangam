@@ -1026,9 +1026,11 @@ async def claim_chat_generated_media(
     when the caller effectively owns every referencing chat
     (``Chat.owner_id``, else the owning user of its project) —
     a blob referenced by another account's chat, or by chats of
-    different owners, returns 403 and stays legacy, and a blob
-    with no referencing chats or with an ownerless referencing
-    chat returns 409 (no provenance, or claim the chat first).
+    different owners, returns 404 with the same "Chat-generated
+    media not found" message as a missing blob (D-STAB7-4) and
+    stays legacy, and a blob with no referencing chats or with an
+    ownerless referencing chat returns 409 (no provenance, or
+    claim the chat first).
     Claiming your own blob, or a legacy one you own every
     reference to, returns its owner and whether it was legacy
     before this call; a missing blob returns 404. Ownership is
@@ -1046,7 +1048,7 @@ async def claim_chat_generated_media(
     if status == "missing":
         raise HTTPException(status_code=404, detail="Chat-generated media not found")
     if status == "forbidden":
-        raise HTTPException(status_code=403, detail="Chat-generated media belongs to another account")
+        raise HTTPException(status_code=404, detail="Chat-generated media not found")
     if status == "unclaimable":
         raise HTTPException(status_code=409, detail=payload or "Chat-generated media cannot be claimed")
     return payload
@@ -1062,10 +1064,11 @@ async def claim_chat(
     Mirrors ``POST /files/{id}/claim``: claiming a chat that is
     effectively owned by another account — directly
     (``Chat.owner_id``) or via its project (``Project.user_id``)
-    — returns 403 and never changes its owner; claiming your own
-    chat, or a legacy chat, returns its owner and whether it was
-    legacy before this call. A chat that does not exist returns
-    404. Only the claiming account's future access changes — after
+    — returns 404 with the same "Chat not found" message as a
+    missing chat (D-STAB7-4) and never changes its owner;
+    claiming your own chat, or a legacy chat, returns its owner
+    and whether it was legacy before this call. A chat that does
+    not exist returns 404. Only the claiming account's future access changes — after
     the claim a chat with no project is listed, read and deleted
     only by the claimer, via the existing ``visible_to`` / scope
     checks; messages and their attachments inherit the chat owner
@@ -1082,7 +1085,7 @@ async def claim_chat(
         raise HTTPException(status_code=404, detail="Chat not found")
     claimed = await claim_chat_row(db, chat_id, current_user.id)
     if claimed is None:
-        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+        raise HTTPException(status_code=404, detail="Chat not found")
     return claimed
 
 
@@ -1249,12 +1252,15 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # 204 delete; effectively owned by another account — including
     # a chat directly owned by another account inside the caller's
     # own project, where the direct owner wins over the project —
-    # -> 403; ownerless with no effective owner (no project) -> 403
-    # too: no owner exists to consent, so the intended path is
-    # claim-then-delete, which also leaves a durable audit trail.
-    # 403 (not 404) for refusals: the claim route already returns
-    # 403 for exactly these rows, so 404 buys no secrecy and 403
-    # gives the UI a meaningful message. Refusals write nothing.
+    # -> 404 with the same "Chat not found" message as a missing
+    # chat (D-STAB7-4: a wrong-owner id is indistinguishable from a
+    # nonexistent id); ownerless with no effective owner (no
+    # project) -> 403 "claim it before deleting it" — the one
+    # refusal that stays 403, because no other owner exists to
+    # protect and the chat is legacy-readable by the caller, so
+    # 404 would contradict the list/read they already see and
+    # hide the only pointer to the claim-then-delete path.
+    # Refusals write nothing.
     from ..chat_ownership import effective_chat_owner
     from ..security_guardrails import audit_row
     from .notebooks_routes import NotebookSource
@@ -1269,7 +1275,7 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
             detail="Chat is legacy; claim it before deleting it",
         )
     if effective_owner != current_user.id:
-        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+        raise HTTPException(status_code=404, detail="Chat not found")
     title = record.title
     # Lock the chat before gathering assets so a parallel reply cannot leave unreferenced media.
     # The lock scopes by id only: the effective-owner gate above
@@ -1304,8 +1310,8 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # deletion without a gate. Those rows stay dangling and degrade
     # gracefully ("Chat not found; its messages are unavailable.").
     # Runs in the same commit as the chat delete, after the
-    # effective-owner gate above, so a refused delete (403) leaves
-    # every source in place.
+    # effective-owner gate above, so a refused delete (404/403)
+    # leaves every source in place.
     await db.execute(delete(NotebookSource).where(
         NotebookSource.user_id == current_user.id,
         NotebookSource.kind == "chat",
