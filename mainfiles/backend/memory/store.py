@@ -26,6 +26,17 @@ logger = logging.getLogger(__name__)
 COLLECTION_NAME = "conversation_memories"
 EXPORT_BATCH_SIZE = 200
 
+# D-STAB4-4: minimum interval between access-stat writes for one
+# record. Recall is a read path, but `access_count` / `last_accessed`
+# are ranking inputs (scoring.access_boost / recency_factor), not just
+# telemetry, so touches are throttled, not removed: the first recall
+# of a record always touches (preserving the `should_prune`
+# "never recalled" guard), later touches happen at most once an hour.
+# `access_count` / `last_accessed` are therefore hour-granular, not
+# per-turn exact. Judged from the record's own fetched metadata, so
+# the throttle costs no extra Chroma read.
+TOUCH_MIN_INTERVAL_SECONDS = 3600
+
 _collection: Any = None
 
 
@@ -224,8 +235,32 @@ async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
 
 
 async def touch_memory(record: MemoryRecord) -> None:
-    """Bump access stats after a successful recall (best-effort)."""
+    """Bump access stats after a successful recall (best-effort).
+
+    D-STAB4-4: throttled, not per-turn. A recall used to issue one
+    Chroma ``update`` per recalled record per turn; now a record is
+    touched only on its first recall (``access_count == 0``) or when
+    its ``last_accessed`` is older than ``TOUCH_MIN_INTERVAL_SECONDS``.
+    The steady-state per-turn cost is zero writes, while the recency /
+    access feedback loop that ranking depends on keeps working at
+    hour granularity. A missing ``last_accessed`` is treated as stale
+    (touch), and a naive one is read as UTC — neither ever silently
+    skips the write.
+    """
     try:
+        # A missing, naive, or unparsable last_accessed is stale
+        # (touch) — never a reason to skip the write.
+        stale = True
+        last = record.last_accessed
+        if record.access_count > 0 and last is not None:
+            try:
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=UTC)
+                stale = (datetime.now(UTC) - last).total_seconds() >= TOUCH_MIN_INTERVAL_SECONDS
+            except Exception:  # noqa: BLE001 — treat as stale, touch below
+                stale = True
+        if not stale:
+            return
         record.access_count += 1
         record.last_accessed = datetime.now(UTC)
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])

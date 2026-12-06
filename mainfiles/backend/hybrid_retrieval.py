@@ -64,6 +64,55 @@ RRF_K = 60
 RERANK_VECTOR_WEIGHT = 0.6
 RERANK_KEYWORD_WEIGHT = 0.4
 
+# D-STAB4-3: keyword-pool prefilter bound. At most this many distinct
+# non-stopword query terms are turned into `$contains` clauses (three
+# case variants each, so at most 3 * this many clauses). Queries with
+# more content terms are vanishingly rare in chat; the first N terms
+# still prefilter, and the vector side covers the rest.
+KEYWORD_PREFILTER_MAX_TERMS = 32
+
+
+def _case_variants(term: str) -> list[str]:
+    """Case variants of one lowercased query term for `$contains`.
+
+    ChromaDB 1.5.9 sets ``PRAGMA case_sensitive_like = ON``, so
+    ``where_document $contains`` is a case-SENSITIVE substring match
+    while BM25 tokenizes case-insensitively. The three variants cover
+    the casings real text uses — lowercase, sentence-initial
+    Capitalised, UPPER/acronym — but a mixed-case token (``iPhone``,
+    ``GitHub``) matches none of them: see ``keyword_where_document``.
+    """
+    return sorted({term, term.capitalize(), term.upper()})
+
+
+def keyword_where_document(query: str) -> dict[str, object] | None:
+    """A ``where_document`` clause matching docs BM25 could score > 0.
+
+    Returns ``None`` when the query has no non-stopword terms (BM25
+    would score every candidate 0, so the keyword side contributes
+    nothing and the caller should skip the pool fetch entirely).
+    Otherwise an ``$or`` of ``$contains`` over the case variants of
+    each term (see ``_case_variants``).
+
+    The clause is a SUPERSET filter for the BM25>0 set modulo the
+    documented gap: a document whose only occurrence of a term is in
+    mixed case (``iPhone``) is missed by the keyword side. The vector
+    side is case-insensitive (embedding), so such a document is still
+    found semantically unless it is also outside the vector pool; and
+    callers fall back to the unfiltered pool when the prefilter
+    matches nothing at all, which covers the case where the term
+    exists only in non-covered casing.
+    """
+    terms = list(dict.fromkeys(tokenize(query)))[:KEYWORD_PREFILTER_MAX_TERMS]
+    if not terms:
+        return None
+    ors: list[dict[str, str]] = [
+        {"$contains": variant} for term in terms for variant in _case_variants(term)
+    ]
+    if len(ors) == 1:
+        return ors[0]
+    return {"$or": ors}
+
 
 def tokenize(text: str) -> list[str]:
     """Lowercase alphanumeric tokens, stopwords removed."""

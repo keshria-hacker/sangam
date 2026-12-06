@@ -101,34 +101,52 @@ async def recall(
     ``db`` and ``graph_user_id`` feed the entity boost. Memory visibility
     is controlled by the owner and conversation arguments. Without a
     DB session the hybrid rerank still runs; without either, the
-    vector-only ranking is the fallback.
+    vector-only ranking is the fallback. The embedding is skipped
+    entirely when the calling account has no in-scope memories
+    (D-STAB4-2), and recalled records are touched at most once an
+    hour after their first touch (D-STAB4-4), so a steady-state
+    recall performs no Chroma writes.
     """
     try:
         query = (query or "").strip()
         if not query:
             return []
         col = _get_collection()
-        # SG-0210 (D-PERF-1): the query below embeds the prompt through
-        # the ONNX model (~350 ms per call, ~720 ms per turn measured
-        # 2026-12-05) even when the collection holds nothing to recall.
-        # Skip the embedding entirely when the collection is empty — an
-        # empty collection has no records for any scope, so the result is
-        # [] either way. When the collection is non-empty but this
-        # account has no memories, the embedding still runs (correct,
-        # just not skipped); only the provably-empty case is skipped.
-        # A count() failure falls through to the query: recall never
-        # raises, and a failed count must not lose real memories.
-        try:
-            if col.count() == 0:
-                return []
-        except Exception:  # noqa: BLE001 — fall through to the query
-            pass
+        # Scope first: the `where` below is exactly the filter the
+        # vector query will use, so the emptiness probes can reuse it.
         kwargs: dict[str, Any] = {"n_results": max(top_k * 3, 10)}
         filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
         if kinds:
             kind_values = [k.value if isinstance(k, MemoryKind) else str(k) for k in kinds]
             filters.append({"kind": {"$in": kind_values}})
         where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else {}
+        # SG-0210 (D-PERF-1): the query below embeds the prompt through
+        # the ONNX model (~350 ms per call, ~720 ms per turn measured
+        # 2026-12-05) even when there is nothing to recall. Skip the
+        # embedding entirely when the collection is empty — an empty
+        # collection has no records for any scope, so the result is
+        # [] either way.
+        # D-STAB4-2: the whole-collection check is not enough — when
+        # the collection is non-empty but THIS account has no in-scope
+        # memories, the embedding still ran and returned nothing. A
+        # cheap scoped existence probe (`get`, ids only, limit 1) now
+        # skips the embedding in that case too. The probe uses the
+        # same `where` as the query, so an empty probe means the query
+        # would return nothing. A probe failure falls through to the
+        # query: recall never raises, and a failed probe must not lose
+        # real memories. (`count(where=...)` does not exist in
+        # ChromaDB 1.5.9 — `count()` takes no filter.)
+        try:
+            if col.count() == 0:
+                return []
+        except Exception:  # noqa: BLE001 — fall through to the probe/query
+            pass
+        try:
+            probe = col.get(where=where or None, include=[], limit=1) or {}
+            if not (probe.get("ids") or []):
+                return []
+        except Exception:  # noqa: BLE001 — fall through to the query
+            pass
         if where:
             kwargs["where"] = where
         results = col.query(
@@ -192,7 +210,7 @@ async def _hybrid_recall(
     vector baseline). Raises only on unexpected errors, which the
     caller converts into the vector-only fallback.
     """
-    from ..hybrid_retrieval import hybrid_rank
+    from ..hybrid_retrieval import hybrid_rank, keyword_where_document
 
     if not vector_records:
         return []
@@ -200,14 +218,55 @@ async def _hybrid_recall(
         {"id": r.id, "text": r.content, "vector_score": dist_by_id.get(r.id)}
         for r in vector_records
     ]
-    # Keyword pool: the full memory pool for this filter (cap 500),
-    # fetched keyword-side only — a keyword-only hit that vector
-    # search missed is exactly what this path rescues.
-    pool = col.get(
-        where=where or None,
-        limit=KEYWORD_POOL_LIMIT,
-        include=["documents", "metadatas"],
-    ) or {}
+    # Keyword pool (D-STAB4-3): bounded by term relevance, not by an
+    # insertion-ordered cap — a small-multiple cap would keep the
+    # oldest rows and silently drop keyword-only hits in newer rows.
+    # The prefilter fetches full documents only for records whose text
+    # contains a query term (the exact set BM25 can score > 0, modulo
+    # the mixed-case gap documented on keyword_where_document). The
+    # 500 cap stays as the degenerate-case bound. A stopwords-only
+    # query has no prefilter clause and skips the fetch entirely
+    # (BM25 would score everything 0). When the prefilter matches
+    # nothing, fall back to the unfiltered scoped pool: that is either
+    # a genuinely term-less pool (same result, one extra fetch) or a
+    # pool whose terms exist only in non-covered casing (rescued).
+    pool: dict[str, Any] = {}
+    clause = keyword_where_document(query)
+    if clause is not None:
+        unfiltered_fetched = False
+        try:
+            pool = col.get(
+                where=where or None,
+                where_document=clause,
+                limit=KEYWORD_POOL_LIMIT,
+                include=["documents", "metadatas"],
+            ) or {}
+        except Exception:
+            # Prefilter unsupported/failed: fall back to the
+            # unfiltered pool. If THAT fails too, the exception
+            # propagates and the caller keeps the vector-only
+            # ranking (the pre-existing degradation contract).
+            pool = col.get(
+                where=where or None,
+                limit=KEYWORD_POOL_LIMIT,
+                include=["documents", "metadatas"],
+            ) or {}
+            unfiltered_fetched = True
+        if not (pool.get("ids") or []) and not unfiltered_fetched:
+            # Prefilter matched nothing: either the terms are
+            # genuinely absent (same result, one extra fetch) or they
+            # exist only in non-covered casing (rescued by the full
+            # pool). A failure here just yields an empty keyword
+            # side — the prefilter itself succeeded, so this is a
+            # transient read, not a backend limitation.
+            try:
+                pool = col.get(
+                    where=where or None,
+                    limit=KEYWORD_POOL_LIMIT,
+                    include=["documents", "metadatas"],
+                ) or {}
+            except Exception:
+                pool = {}
     pool_ids = pool.get("ids") or []
     pool_docs = pool.get("documents") or []
     pool_metas = pool.get("metadatas") or []
