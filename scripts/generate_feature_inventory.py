@@ -10,7 +10,11 @@ the five states from the traceability file + the verified suite result:
   verb such as pass/verify/check/cover).
 - Partial: observed Partially implemented.
 - Not Verified: observed Implemented but tests describe no executed check
-  (a pure doc pointer such as "Evidence in CODEX_PROGRESS.md.").
+  (a pure doc pointer such as "Evidence in CODEX_PROGRESS.md."). A Not
+  Verified row may carry an explicit recorded reason for having no runtime
+  acceptance test (a ``tests`` entry beginning "No runtime acceptance test");
+  it stays Not Verified by definition, with the reason cross-referenced in
+  the rendered file and in the row's ``reason`` (see SG-0134 close-out).
 - Missing: observed "Not implemented", or a row with no evidence at all.
   (0 after inspection: no row is "Not implemented" and every row carries
   evidence — verified by count, not assumed.)
@@ -49,9 +53,24 @@ CHECK_RE = re.compile(
 )
 TEST_FILE_RE = re.compile(r"(test_[\w]+\.py|verify_[\w]+\.py)")
 
+# Prefix of a ``tests`` entry that records explicitly why a row has no
+# runtime acceptance test (SG-0134 close-out). Kept in sync with
+# generate_acceptance_coverage.py. A row carrying one stays Not Verified by
+# definition — the definition is not bent — but the reason names where the
+# disposition is recorded. The reason text must not contain a CHECK_RE
+# keyword, or has_executed_check would count it as a named test.
+RECORDED_REASON_PREFIX = "No runtime acceptance test"
+
 
 def has_executed_check(row: dict) -> bool:
     return any(CHECK_RE.search(t) for t in row.get("tests", []))
+
+
+def recorded_reason(row: dict) -> str | None:
+    return next(
+        (t for t in row.get("tests", []) if t.startswith(RECORDED_REASON_PREFIX)),
+        None,
+    )
 
 
 def named_test_files(row: dict) -> set[str]:
@@ -95,6 +114,9 @@ def classify(traceability: list[dict], failures: dict[str, str]) -> dict:
                 state, reason = "Implemented", "observed Implemented with a named executed check"
             else:
                 state, reason = "Not Verified", "observed Implemented but tests name no executed check"
+                if recorded_reason(row) is not None:
+                    reason += ("; no runtime acceptance test by recorded reason "
+                               "(see ACCEPTANCE_TEST_COVERAGE.md)")
         else:
             state, reason = "Not Verified", f"unrecognised observed_status {status!r}"
         rows.append({"feature_id": fid, "inspection": state, "reason": reason})
@@ -142,6 +164,15 @@ def render_md(result: dict, failures: dict[str, str], total: int) -> str:
     ]
     if by_state["Not Verified"]:
         lines += [f"- {fid}" for fid in by_state["Not Verified"]]
+        with_reason = [r["feature_id"] for r in result["rows"]
+                       if r["inspection"] == "Not Verified" and "recorded reason" in r["reason"]]
+        if with_reason:
+            lines += [
+                "",
+                "Each of these carries a recorded reason for having no runtime",
+                "acceptance test in `ACCEPTANCE_TEST_COVERAGE.md` (SG-0134): "
+                + ", ".join(with_reason) + ".",
+            ]
     else:
         lines.append("(none)")
     lines += [

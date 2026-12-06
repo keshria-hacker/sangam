@@ -107,10 +107,13 @@ def test_acceptance_coverage_is_current_and_implemented_have_tests():
     # Every Implemented row has a non-empty tests entry (true for all 733 rows).
     traceability = json.loads((PLANNING / "FEATURE_TRACEABILITY.json").read_text(encoding="utf-8"))
     assert all(r.get("tests") for r in traceability if r["observed_status"] == "Implemented")
-    # The 17 Implemented rows with no named executed check are the known
-    # remainder (FEATURE_INVENTORY.json "Not Verified"). The enforcement is
-    # that the set cannot GROW: no row may flip to Implemented without naming
-    # an executed check, and it can only shrink by recording one.
+    # SG-0134 close-out (D-CLOSE-2): every Implemented row must name an
+    # executed acceptance test or carry an explicit recorded reason for
+    # having no runtime acceptance test. The rows with no named check are
+    # exactly FEATURE_INVENTORY.json's "Not Verified" set, and every one of
+    # them carries a recorded reason — the unresolved set is empty and can
+    # never grow: no row may flip to Implemented without naming an executed
+    # check or recording its reason.
     inventory_rows = json.loads((PLANNING / "FEATURE_INVENTORY.json").read_text(encoding="utf-8"))["rows"]
     not_verified = {r["feature_id"] for r in inventory_rows if r["inspection"] == "Not Verified"}
     without_test = {r["feature_id"] for r in impl if not r["has_acceptance_test"]}
@@ -119,6 +122,15 @@ def test_acceptance_coverage_is_current_and_implemented_have_tests():
         f"Not Verified set; extra={sorted(without_test - not_verified)}, "
         f"missing={sorted(not_verified - without_test)}"
     )
+    recorded = {r["feature_id"] for r in impl if r["acceptance_disposition"] == "recorded-reason"}
+    unresolved = {r["feature_id"] for r in impl if r["acceptance_disposition"] == "unresolved"}
+    assert recorded == without_test, (
+        f"every Implemented row without a named test must carry a recorded "
+        f"reason; without_reason={sorted(without_test - recorded)}"
+    )
+    assert unresolved == set(), f"Implemented rows with neither a test nor a reason: {sorted(unresolved)}"
+    assert result["counts"]["implemented_unresolved"] == 0
+    assert result["counts"]["implemented_with_acceptance_test"] + len(recorded) == len(impl)
 
 
 def test_historical_reports_retrievable_from_git():

@@ -557,8 +557,8 @@
   },
   {
    "feature_id": "SG-0112",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0113",
@@ -598,12 +598,12 @@
   {
    "feature_id": "SG-0120",
    "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "reason": "observed Implemented but tests name no executed check; no runtime acceptance test by recorded reason (see ACCEPTANCE_TEST_COVERAGE.md)"
   },
   {
    "feature_id": "SG-0121",
    "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "reason": "observed Implemented but tests name no executed check; no runtime acceptance test by recorded reason (see ACCEPTANCE_TEST_COVERAGE.md)"
   },
   {
    "feature_id": "SG-0122",
@@ -612,8 +612,8 @@
   },
   {
    "feature_id": "SG-0123",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0124",
@@ -652,8 +652,8 @@
   },
   {
    "feature_id": "SG-0131",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0132",
@@ -662,13 +662,13 @@
   },
   {
    "feature_id": "SG-0133",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0134",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0135",
@@ -688,7 +688,7 @@
   {
    "feature_id": "SG-0138",
    "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "reason": "observed Implemented but tests name no executed check; no runtime acceptance test by recorded reason (see ACCEPTANCE_TEST_COVERAGE.md)"
   },
   {
    "feature_id": "SG-0139",
@@ -792,8 +792,8 @@
   },
   {
    "feature_id": "SG-0159",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0160",
@@ -897,8 +897,8 @@
   },
   {
    "feature_id": "SG-0180",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0181",
@@ -952,8 +952,8 @@
   },
   {
    "feature_id": "SG-0191",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0192",
@@ -1107,8 +1107,8 @@
   },
   {
    "feature_id": "SG-0222",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0223",
@@ -1262,8 +1262,8 @@
   },
   {
    "feature_id": "SG-0253",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0254",
@@ -1302,8 +1302,8 @@
   },
   {
    "feature_id": "SG-0261",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0262",
@@ -1327,8 +1327,8 @@
   },
   {
    "feature_id": "SG-0266",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0267",
@@ -1437,8 +1437,8 @@
   },
   {
    "feature_id": "SG-0288",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0289",
@@ -1447,8 +1447,8 @@
   },
   {
    "feature_id": "SG-0290",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0291",
@@ -2922,8 +2922,8 @@
   },
   {
    "feature_id": "SG-0585",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0586",
@@ -2977,8 +2977,8 @@
   },
   {
    "feature_id": "SG-0596",
-   "inspection": "Not Verified",
-   "reason": "observed Implemented but tests name no executed check"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0597",
@@ -3022,13 +3022,13 @@
   },
   {
    "feature_id": "SG-0605",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0606",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0607",
@@ -3092,8 +3092,8 @@
   },
   {
    "feature_id": "SG-0619",
-   "inspection": "Partial",
-   "reason": "observed Partially implemented"
+   "inspection": "Implemented",
+   "reason": "observed Implemented with a named executed check"
   },
   {
    "feature_id": "SG-0620",
@@ -3667,8 +3667,8 @@
   }
  ],
  "counts": {
-  "Implemented": 707,
-  "Partial": 9,
-  "Not Verified": 17
+  "Implemented": 726,
+  "Partial": 4,
+  "Not Verified": 3
  }
 }

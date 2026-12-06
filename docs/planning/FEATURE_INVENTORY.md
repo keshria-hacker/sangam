@@ -21,33 +21,22 @@ that this file and `FEATURE_INVENTORY.json` are current.
 ## Counts
 
 - Total rows: 733.
-- Implemented: 707.
-- Partial: 9.
+- Implemented: 726.
+- Partial: 4.
 - Missing: 0 — no row is "Not implemented" and
   every row carries evidence (verified by count).
 - Broken: 0 — see the failures file for the verified
   run's failures and their exclusions.
-- Not Verified: 17 — listed below.
+- Not Verified: 3 — listed below.
 
 ## Not Verified rows
 
-- SG-0112
 - SG-0120
 - SG-0121
-- SG-0123
-- SG-0131
-- SG-0133
 - SG-0138
-- SG-0180
-- SG-0191
-- SG-0222
-- SG-0253
-- SG-0261
-- SG-0266
-- SG-0288
-- SG-0290
-- SG-0585
-- SG-0596
+
+Each of these carries a recorded reason for having no runtime
+acceptance test in `ACCEPTANCE_TEST_COVERAGE.md` (SG-0134): SG-0120, SG-0121, SG-0138.
 
 ## Broken rows
 

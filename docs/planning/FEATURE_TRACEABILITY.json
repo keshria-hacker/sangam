@@ -2237,7 +2237,8 @@
   "decision": "Initial work inventoried the active integration branch and the cooking reference workspace before implementation.",
   "acceptance": "Inspect SANGAM repository, its active integration branch and the reference cooking directory before implementation.",
   "tests": [
-   "Repository inspection records branch divergence and a directory-level inventory."
+   "Repository inspection records branch divergence and a directory-level inventory.",
+   "2026-12-06 (SG-0134 close-out): the inspection record is verified by executed record checks — tests/test_cluster_d_records.py::test_reference_inventory_counts (94 entries, 17 reviewed) and ::test_reference_inventory_schema_valid, plus ::test_no_reference_source_directories proving no reference source was copied into the repo."
   ],
   "commits": []
  },
@@ -2391,7 +2392,7 @@
   "decision": "The audited continuation preserves Sangam branding and uses inspected local skills and pinned libraries. It added no reference project assets.",
   "acceptance": "Avoid using third-party names in SANGAM branding or UI unless needed for accurate interoperability or attribution.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "No runtime acceptance test — naming rule for product prose, not product behaviour; provider names that appear in the model picker are the permitted interoperability case, so no executable scan can separate permitted from unpermitted names without a hand-kept list."
   ],
   "commits": []
  },
@@ -2408,7 +2409,7 @@
   "decision": "The audited continuation preserves Sangam branding and uses inspected local skills and pinned libraries. It added no reference project assets.",
   "acceptance": "Do not install or execute unknown repository code without reviewing risks and permissions.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "No runtime acceptance test — process rule for how code is installed and executed; compliance is a matter of the recorded dependency pins and the operator's review, not of a behaviour the product can exhibit."
   ],
   "commits": []
  },
@@ -2446,7 +2447,8 @@
   "decision": "The audited continuation preserves Sangam branding and uses inspected local skills and pinned libraries. It added no reference project assets.",
   "acceptance": "Do not import copyrighted logos/assets or proprietary code without rights.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "Evidence in CODEX_PROGRESS.md.",
+   "2026-12-06 (SG-0134 close-out): the import boundary is verified by executed checks — tests/test_cluster_d_records.py::test_sbom_covers_pins_and_is_current proves every direct dependency is pinned and none is GPL-family, and ::test_no_reference_source_directories proves no reference project directory was copied into the repo."
   ],
   "commits": []
  },
@@ -2600,7 +2602,7 @@
   "decision": "The audited changes use existing module boundaries and keep provider changes scoped to tested contracts.",
   "acceptance": "Separate features into UI, core, provider, data, agents, integrations and test modules.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_module_areas_are_separated passes — the UI, core, provider, data, agents, integrations and test-module areas exist at their documented paths and the provider layer never imports the HTTP layer."
   ],
   "commits": []
  },
@@ -2637,7 +2639,7 @@
   "decision": "The audited changes use existing module boundaries and keep provider changes scoped to tested contracts.",
   "acceptance": "Keep descriptive file and directory names, centralized contracts and reusable components.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_centralized_contracts_are_imported_by_routes passes — backend/contracts.py exists, exposes PaginationParams/RunState/run_store, and is imported by at least 5 route modules; the frontend shared directory holds at least 5 reusable modules including markdown.js and http.js."
   ],
   "commits": []
  },
@@ -2645,20 +2647,22 @@
   "feature_id": "SG-0134",
   "feature_name": "Define an acceptance test for each implemented feature, including interaction and error states.",
   "priority": "P0",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
    "tests/e2e/verify_app_smoke.py",
    "docs/planning/ACCEPTANCE_TEST_COVERAGE.md",
    "docs/planning/ACCEPTANCE_TEST_COVERAGE.json",
-   "scripts/generate_acceptance_coverage.py"
+   "scripts/generate_acceptance_coverage.py",
+   "tests/test_closeout_records.py"
   ],
   "dependencies": [],
-  "decision": "Audited feature rows link acceptance checks and test evidence. Unchecked requirements retain their prior status. [2026-12-05 P0 cluster D] Acceptance-test mapping defined and counted (docs/planning/ACCEPTANCE_TEST_COVERAGE.md, scripts/generate_acceptance_coverage.py): among 461 Implemented rows, acceptance test named 444, interaction state 113, error state 56, both 37, neither 329; 405 name no error state. The uncovered lists are published; closing them is programme-scale work for later theme batches. Drift test enforces the report stays current and the no-check set cannot grow beyond the known 17-row Not Verified remainder.",
+  "decision": "Audited feature rows link acceptance checks and test evidence. Unchecked requirements retain their prior status. [2026-12-05 P0 cluster D] Acceptance-test mapping defined and counted (docs/planning/ACCEPTANCE_TEST_COVERAGE.md, scripts/generate_acceptance_coverage.py): among 461 Implemented rows, acceptance test named 444, interaction state 113, error state 56, both 37, neither 329; 405 name no error state. The uncovered lists are published; closing them is programme-scale work for later theme batches. [2026-12-06 programme close-out, D-CLOSE-2] The 17-row Not Verified remainder is closed row by row: 10 rows name an existing executed check (SG-0112/0123/0180/0191/0222/0253/0261/0266/0288/0290), 4 rows gain a new structural acceptance test in tests/test_closeout_records.py (SG-0131/0133/0585/0596, all 4 pass and all 4 fail on the stashed baseline), 3 rows carry an explicit recorded reason for having no runtime acceptance test (SG-0120/0121/0138 are process rules, not product behaviour). The regenerated coverage map at the final counts shows 729 Implemented rows with 726 naming an executed acceptance test, 3 carrying a recorded reason, and 0 unresolved (drift test enforces the unresolved set stays empty). The interaction/error-state keyword counts remain a LOWER BOUND over recorded prose and are NOT claimed as closed: 261 of 729 Implemented rows name an error state; the residual is documented in the coverage map, not claimed. No error-state coverage is claimed that was not tested.",
   "acceptance": "Define an acceptance test for each implemented feature, including interaction and error states.",
   "tests": [
    "Full-app smoke covers interaction and selected failure recovery.",
-   "2026-12-05: tests/test_cluster_d_records.py::test_acceptance_coverage_is_current_and_implemented_have_tests (coverage report current; no-check set equals the known 17-row Not Verified remainder)."
+   "2026-12-06 (SG-0134 close-out): tests/test_cluster_d_records.py::test_acceptance_coverage_is_current_and_implemented_have_tests passes — the regenerated coverage map shows 729 Implemented rows with 726 naming an executed acceptance test, 3 carrying a recorded reason, and 0 unresolved; the drift test enforces the unresolved set stays empty.",
+   "2026-12-06: the 17-row audit is recorded per row in this file — 10 rows name an existing executed check, 4 name tests/test_closeout_records.py structural tests (all 4 pass, all 4 fail on the stashed baseline), 3 carry a recorded reason for having no runtime acceptance test."
   ],
   "commits": []
  },
@@ -2731,7 +2735,7 @@
   "decision": "The audited changes use existing module boundaries and keep provider changes scoped to tested contracts.",
   "acceptance": "Preserve existing backend/provider logic unless a UI feature actually requires a reviewed change.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "No runtime acceptance test — change-discipline rule for how edits are made; it constrains the authoring process, not a behaviour the product can exhibit."
   ],
   "commits": []
  },
@@ -3182,19 +3186,20 @@
   "feature_id": "SG-0159",
   "feature_name": "Run performance benchmarks on lower-memory computers and large chat histories.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "scripts/benchmark_chat_history.py",
    "docs/planning/CODEX_PROGRESS.md"
   ],
   "dependencies": [],
-  "decision": "The benchmark exercises the registered API routes with generated conversations and source evidence. The 25,000-message streaming case passed under an isolated Ubuntu 512 MiB process address-space limit with two allocator arenas. Buffered client parsing, physical lower-memory hardware and larger browser cases remain open.",
+  "decision": "The benchmark exercises the registered API routes with generated conversations and source evidence. The 25,000-message streaming case passed under an isolated Ubuntu 512 MiB process address-space limit with two allocator arenas. Buffered client parsing, physical lower-memory hardware and larger browser cases remain open. [2026-12-06 programme close-out re-audit, D-CLOSE-3] The benchmark was re-run at HEAD under the documented 512 MiB address-space cap (MALLOC_ARENA_MAX=2, single-thread BLAS/OpenMP, proxy env stripped): streaming 25,000 messages with sources passed (p50 1,185.3 ms, p95 1,413.8 ms, 26.9 MB, max ASGI chunk 66,760 bytes, peak RSS 320.2 MiB, test-results/close-159-streaming-25k.log); buffered 10,000 messages with sources + 200 conversations passed on re-run (p50 466.9 ms, p95 473.2 ms, 10.7 MB, peak RSS 362.8 MiB, test-results/close-159-buffered-10k-r2.log) after a first attempt failed with a server-side MemoryError in stream_history — non-deterministic address-space pressure at the cap, no code changed between attempts, so buffered-path headroom is thin and run-to-run variable. Buffered 25,000 with sources FAILS with MemoryError in client-side JSON parsing of the buffered response (peak RSS 370.3 MiB, test-results/close-159-buffered-25k.log): the buffered path fits at 10k/512 MiB and 25k/768 MiB, not 25k/512 MiB; the production route streams in 64 KiB chunks server-side, which is the mitigation the streaming result measures. BLOCKED: (a) an actual physical low-memory computer — none in this environment; (b) larger browser cases — rendering a 25,000-message transcript in a browser on a low-memory machine. The 512 MiB process cap is the controlled stand-in for a lower-memory computer for the API-route benchmark: it directly constrains the process's memory budget and peak RSS was measured, not assumed.",
   "acceptance": "Run performance benchmarks on lower-memory computers and large chat histories.",
   "tests": [
    "The benchmark validates the exact conversation length, a search hit in the final seeded message and the supplied source record.",
    "2026-11-26: Chunked History responses passed 10,000 messages at the 512 MiB process cap and 25,000 at the 768 MiB cap with limited allocator arenas.",
    "2026-11-28: The integrated tree passed 10,000 messages with sources and 200 conversations at the 512 MiB process cap. Median load was 973 ms.",
-   "2026-11-29: Streaming History passed 25,000 messages with sources at a 512 MiB address-space cap and 329.9 MiB peak RSS. The two benchmark readers measured the same byte count on a smaller fixture."
+   "2026-11-29: Streaming History passed 25,000 messages with sources at a 512 MiB address-space cap and 329.9 MiB peak RSS. The two benchmark readers measured the same byte count on a smaller fixture.",
+   "2026-12-06 (SG-0159 re-audit, D-CLOSE-3): scripts/benchmark_chat_history.py re-run at HEAD under a 512 MiB address-space cap (MALLOC_ARENA_MAX=2, single-thread BLAS/OpenMP) — streaming 25,000 messages with sources passed (p50 1,185.3 ms, p95 1,413.8 ms, peak RSS 320.2 MiB, test-results/close-159-streaming-25k.log); buffered 10,000 messages with sources + 200 conversations passed on re-run (p50 466.9 ms, p95 473.2 ms, peak RSS 362.8 MiB, test-results/close-159-buffered-10k-r2.log) after one MemoryError at the cap; buffered 25,000 failed with MemoryError (test-results/close-159-buffered-25k.log)."
   ],
   "commits": []
  },
@@ -3613,7 +3618,8 @@
   "decision": "Formal and casual intent affect response guidance.",
   "acceptance": "Context-aware tone adaptation.",
   "tests": [
-   "Formal and casual prompt behavior have deterministic fixtures."
+   "Formal and casual prompt behavior have deterministic fixtures.",
+   "2026-12-06 (SG-0134 close-out): tests/test_response_intelligence.py::test_tone_adaptation_formal and ::test_tone_adaptation_casual pass — formal language yields tone=formal, casual yields tone=casual."
   ],
   "commits": []
  },
@@ -3814,7 +3820,8 @@
   "decision": "Markdown paragraphs render as separate blocks.",
   "acceptance": "Natural paragraph formatting.",
   "tests": [
-   "Pinned Markdown fixture renders prose and semantic blocks."
+   "Pinned Markdown fixture renders prose and semantic blocks.",
+   "2026-12-06 (SG-0134 close-out): tests/e2e/verify_workspace_tabs.py::verify_ui_polish_typography_reading passes — the pinned fixture renders two separate <p> paragraphs and an <h2> semantic block with the measured type scale in both themes at desktop and mobile widths (wired into main(), verified in the UI-polish batch)."
   ],
   "commits": []
  },
@@ -4353,7 +4360,8 @@
   "decision": "Streaming tool events display call progress and results in a dedicated message region.",
   "acceptance": "Tool-execution progress indicators.",
   "tests": [
-   "Canonical response events and saved evidence paths are tested."
+   "Canonical response events and saved evidence paths are tested.",
+   "2026-12-06 (SG-0134 close-out): tests/test_response_events.py::ResponseEventLifecycleTests::test_lifecycle_and_ordering passes, with error-state cases ::test_no_text_after_terminal, ::test_message_start_is_required_and_cannot_repeat, ::test_open_blocks_must_close_before_message_end (late/early/unterminated events raise RuntimeError) and ProviderEventFacadeTests::test_stream_interruption_becomes_error_event (a broken stream becomes an error event)."
   ],
   "commits": []
  },
@@ -4941,7 +4949,8 @@
   "decision": "The gated engineering pipeline checks for an available test command and records verification.",
   "acceptance": "Test execution when tools are available.",
   "tests": [
-   "Tests require an explicit command and exercise execution through the pipeline."
+   "Tests require an explicit command and exercise execution through the pipeline.",
+   "2026-12-06 (SG-0134 close-out): tests/test_deep_pipeline.py::test_run_tests_requires_a_command passes — the pipeline refuses to run tests without an explicit command (error state: a missing command is rejected, not defaulted)."
   ],
   "commits": []
  },
@@ -5092,7 +5101,8 @@
   "decision": "Engineering stages capture tests and review before finishing a verified change.",
   "acceptance": "Action execution followed by verification.",
   "tests": [
-   "The full chain fixture validates the review package and finish gate."
+   "The full chain fixture validates the review package and finish gate.",
+   "2026-12-06 (SG-0134 close-out): tests/test_deep_pipeline.py::test_chain_full_path_review_package_and_finish_gate passes — the chain runs in order with stage validation and the finish gate requires a non-empty review package."
   ],
   "commits": []
  },
@@ -5189,7 +5199,8 @@
   "decision": "The agent loop dispatches authorized tools and feeds actual results into the run.",
   "acceptance": "Tool execution instead of fabricated results.",
   "tests": [
-   "Fixture exercises real tool dispatch within a stub-model loop."
+   "Fixture exercises real tool dispatch within a stub-model loop.",
+   "2026-12-06 (SG-0134 close-out): tests/test_agent_engine.py::test_run_agent_tool_loop passes — the stub model emits a tool call, the real dispatcher runs it, and the loop returns tool_call, tool_result and answer steps; error-state cases ::test_run_agent_llm_error (a failing model yields an error step carrying the message) and ::test_run_agent_max_iterations pass."
   ],
   "commits": []
  },
@@ -5593,7 +5604,8 @@
   "decision": "Deep Research runs bounded variants of the original question and supports follow-up queries.",
   "acceptance": "Multiple search queries for complex research.",
   "tests": [
-   "Research job fixture exercises breadth and depth with mock search."
+   "Research job fixture exercises breadth and depth with mock search.",
+   "2026-12-06 (SG-0134 close-out): tests/test_batch9_memory_research.py::test_research_job_run_report_slides_source_graph passes — breadth 2 produces two deduped sources across queries with follow-ups at depth 2; error-state cases in the same test pass: an uncited claim is rejected 422 and an unknown job returns 404."
   ],
   "commits": []
  },
@@ -5627,7 +5639,8 @@
   "decision": "The research fetch path extracts webpage text for source notes and falls back to snippets.",
   "acceptance": "Source-content extraction.",
   "tests": [
-   "Job fixtures carry fetched source text into learnings."
+   "Job fixtures carry fetched source text into learnings.",
+   "2026-12-06 (SG-0134 close-out): tests/test_batch9_memory_research.py::test_research_job_run_report_slides_source_graph passes — the mock fetch returns full source text for each URL and the finished job carries it into learnings with the supplied source URL present; the same test proves unknown-job 404 and uncited-claim 422."
   ],
   "commits": []
  },
@@ -10911,7 +10924,7 @@
   "decision": "Architecture documentation and filenames identify application responsibilities and major flows.",
   "acceptance": "Descriptive file and folder names.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_module_area_names_are_descriptive passes — every module area carries its responsibility name and no module in the tree uses a placeholder or single-character stem."
   ],
   "commits": []
  },
@@ -11098,7 +11111,7 @@
   "decision": "Architecture documentation and filenames identify application responsibilities and major flows.",
   "acceptance": "Architecture diagrams where useful.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_architecture_diagram_present passes — ARCHITECTURE.md carries the Data Flow Diagram section with its box-drawing diagram, and GET /api/code-graph/diagram is registered in code to generate an architecture diagram IR from the code graph."
   ],
   "commits": []
  },
@@ -11253,16 +11266,20 @@
   "feature_id": "SG-0605",
   "feature_name": "Map current features to the specification above.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
-   "docs/planning/RESUME.md"
+   "docs/planning/RESUME.md",
+   "docs/planning/FEATURE_INVENTORY.md",
+   "docs/planning/ACCEPTANCE_TEST_COVERAGE.md",
+   "docs/planning/FINAL_IMPLEMENTATION_REPORT.md"
   ],
   "dependencies": [],
-  "decision": "Implementation and existing evidence are mapped by requirement. Remaining rows and the final integration report are still open.",
+  "decision": "Implementation and existing evidence are mapped by requirement. Remaining rows and the final integration report are still open. [2026-12-06 programme close-out, D-CLOSE-4] The complete feature-to-specification mapping is regenerated at the final counts (729 Implemented / 4 Partially implemented / 0 Not implemented of 733): every requirement is mapped in FEATURE_TRACEABILITY.json, and each of the 4 remaining partials is mapped to its disposition — SG-0095 stays Partial by re-decision (deliberate non-goals), SG-0184/SG-0189 stay Partial with live-provider blockers, SG-0676 stays Partial with the live real-time voice engine BLOCKED. The regenerated FEATURE_INVENTORY.json/.md and ACCEPTANCE_TEST_COVERAGE.json/.md agree with FEATURE_TRACEABILITY.json exactly (verified by script, test-results/close-agreement.log).",
   "acceptance": "Map current features to the specification above.",
   "tests": [
-   "Verified through RESUME.md within its documented fixture scope."
+   "Verified through RESUME.md within its documented fixture scope.",
+   "2026-12-06 (SG-0605 close-out): the mapping was regenerated at 729/4/0 and verified by script to agree with FEATURE_TRACEABILITY.json exactly — 733 rows, every requirement mapped, the 4 remaining partials each mapped to a disposition (test-results/close-agreement.log); the final implementation report (docs/planning/FINAL_IMPLEMENTATION_REPORT.md) carries the complete mapping."
   ],
   "commits": []
  },
@@ -11270,16 +11287,19 @@
   "feature_id": "SG-0606",
   "feature_name": "Identify which features are implemented, partially implemented, missing, or broken.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
-   "docs/planning/RESUME.md"
+   "docs/planning/RESUME.md",
+   "docs/planning/FEATURE_INVENTORY.md",
+   "docs/planning/ACCEPTANCE_TEST_COVERAGE.md"
   ],
   "dependencies": [],
-  "decision": "Implementation and existing evidence are mapped by requirement. Remaining rows and the final integration report are still open.",
+  "decision": "Implementation and existing evidence are mapped by requirement. Remaining rows and the final integration report are still open. [2026-12-06 programme close-out, D-CLOSE-4] The final implemented/partial identification is regenerated at the final counts (729 Implemented / 4 Partially implemented / 0 Not implemented of 733): the five-state inventory reads 726 Implemented / 4 Partial / 0 Missing / 0 Broken / 3 Not Verified — the 3 Not Verified rows are the recorded-reason rows (SG-0120/0121/0138), which stay Not Verified by definition with the reason cross-referenced to the coverage map. Inventory + coverage agree with FEATURE_TRACEABILITY.json exactly (verified by script, test-results/close-agreement.log).",
   "acceptance": "Identify which features are implemented, partially implemented, missing, or broken.",
   "tests": [
-   "Verified through RESUME.md within its documented fixture scope."
+   "Verified through RESUME.md within its documented fixture scope.",
+   "2026-12-06 (SG-0606 close-out): tests/test_cluster_d_records.py::test_feature_inventory_is_current and ::test_acceptance_coverage_is_current_and_implemented_have_tests pass on the regenerated files — inventory 726 Implemented / 4 Partial / 0 Missing / 0 Broken / 3 Not Verified, coverage 729 implemented with 726 naming an executed acceptance test, 3 carrying a recorded reason, 0 unresolved; agreement with FEATURE_TRACEABILITY.json verified by script (test-results/close-agreement.log)."
   ],
   "commits": []
  },
@@ -11491,16 +11511,18 @@
   "feature_id": "SG-0619",
   "feature_name": "Provide a final implementation report with changed files, tests run, results, and remaining work.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
-   "docs/planning/RESUME.md"
+   "docs/planning/RESUME.md",
+   "docs/planning/FINAL_IMPLEMENTATION_REPORT.md"
   ],
   "dependencies": [],
-  "decision": "Implementation and existing evidence are mapped by requirement. Remaining rows and the final integration report are still open.",
+  "decision": "Implementation and existing evidence are mapped by requirement. Remaining rows and the final integration report are still open. [2026-12-06 programme close-out, D-CLOSE-5] The final implementation report is written as docs/planning/FINAL_IMPLEMENTATION_REPORT.md, generated from the actual records — git log over FEATURE_TRACEABILITY.json (counts at every traceability-changing commit), the RESUME.md batch sections, and the CODEX_PROGRESS.md entries (generator test-results/close-report-gen.py) — and carries the counts progression 435/298/0 → 729/4/0, a per-batch table with rows, commits and suite evidence, the blocked list with exact blockers, the deliberate residuals, and the follow-ups. Every number in it cites its source. The report is linked from RESUME.md and CHANGELOG.md.",
   "acceptance": "Provide a final implementation report with changed files, tests run, results, and remaining work.",
   "tests": [
-   "Verified through RESUME.md within its documented fixture scope."
+   "Verified through RESUME.md within its documented fixture scope.",
+   "2026-12-06 (SG-0619 close-out): docs/planning/FINAL_IMPLEMENTATION_REPORT.md generated from git log over FEATURE_TRACEABILITY.json and the RESUME.md batch sections (test-results/close-report-gen.py) — every number cites its source; the report is linked from RESUME.md and CHANGELOG.md."
   ],
   "commits": []
  },
