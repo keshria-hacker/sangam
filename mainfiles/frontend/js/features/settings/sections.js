@@ -131,6 +131,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   list.querySelectorAll('.remove-key-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
+      // SG-0384 (D-SN-2): the stored key value is unrecoverable once
+      // deleted and must be re-entered, so it confirms first.
+      if (!window.confirm(`Remove the stored ${providerLabel(btn.dataset.provider)} key? You will need to enter it again to use this provider.`)) return;
       setPending(true);
       const pid = btn.dataset.provider;
       try {

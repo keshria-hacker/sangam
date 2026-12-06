@@ -588,6 +588,37 @@ class BriefingDelivery(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
+class Notification(Base):
+    """One durable scheduled-task notification (SG-0647, D-SN-7).
+
+    The inbox record for the delivery guarantee: exactly one row per
+    scheduled-task execution (automation run, workflow run), recorded
+    in the same transaction as the run's terminal state, even when the
+    run fails. ``dedup_key`` is unique — a second recording attempt
+    for the same execution is a no-op (see
+    ``notifications.record_notification``) — so retries can never
+    duplicate a notification, and reconciliation can backfill a
+    missing one under the same key. ``read`` is the inbox state; the
+    row itself is never deleted by recording. Live external delivery
+    (email/push) is out of scope: this row + its ``security_audit``
+    row IS the guarantee.
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    dedup_key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(32), index=True)  # automation_* | workflow_*
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    source_type: Mapped[str] = mapped_column(String(32), index=True)  # automation | workflow
+    source_id: Mapped[str] = mapped_column(String(32), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    read: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class ProjectMember(Base):
     """One account granted access to a project (SG-0732, D-WF2-10).
 

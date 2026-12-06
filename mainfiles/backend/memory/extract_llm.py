@@ -144,6 +144,11 @@ async def complete_text(
     Returns None when no model is configured (callers turn this into
     503 / a ``model_used: false`` response, never fake content).
     Provider errors propagate so callers can also answer 503 honestly.
+
+    This is the single seam tests patch: route modules call it as
+    ``extract_llm.complete_text(...)`` so a monkeypatch on this module
+    attribute takes effect everywhere — including inside
+    ``complete_text_with_recipient`` below, which delegates to it.
     """
     from ..llm import default_model_id, stream_completion
 
@@ -161,6 +166,33 @@ async def complete_text(
     return "".join(parts).strip()
 
 
+async def complete_text_with_recipient(
+    db: Any, messages: list[dict], user_id: str | None = None,
+) -> tuple[str | None, str | None]:
+    """One non-streaming completion + the model id actually used.
+
+    SG-0139 (D-SN-15): the completion goes through the patchable
+    ``complete_text`` seam, called exactly as its existing callers
+    call it (no ``max_tokens`` — a test double patching the seam
+    with a ``(db, messages, user_id=None)`` signature keeps working),
+    and the recipient is then the configured default, resolved from
+    the same session with no writes between the two resolutions, so
+    in unpatched use the returned id is the recipient the text was
+    actually sent to. When the seam is patched, no real provider is
+    called and the recipient is the configured default if one
+    exists, else None — never invented. Returns ``(text,
+    model_id)``; ``(None, None)`` when no model is configured.
+    Provider errors propagate so callers can answer 503 honestly.
+    """
+    from ..llm import default_model_id
+
+    text = await complete_text(db, messages, user_id=user_id)
+    if text is None:
+        return None, None
+    model_id = await default_model_id(db, user_id=user_id)
+    return text, model_id
+
+
 async def extract_facts_llm(
     text: str, db: Any, chat_id: str = "", user_id: str = ""
 ) -> dict[str, Any]:
@@ -172,13 +204,14 @@ async def extract_facts_llm(
     """
     from .models import MemoryKind
     from .store import save_memory
+    from ..llm import recipient_for_model
 
     text = (text or "").strip()
     if not text:
         return {"facts": [], "entities": [], "relations": [],
-                "saved": [], "model_used": False}
+                "saved": [], "model_used": False, "recipient": None}
     try:
-        raw = await complete_text(
+        raw, used_model = await complete_text_with_recipient(
             db,
             [
                 {"role": "system", "content": EXTRACTION_SYSTEM},
@@ -189,10 +222,10 @@ async def extract_facts_llm(
     except Exception as exc:  # noqa: BLE001 — extraction must never crash a request
         logger.warning("LLM extraction failed: %s", exc)
         return {"facts": [], "entities": [], "relations": [],
-                "saved": [], "model_used": False, "error": str(exc)[:200]}
+                "saved": [], "model_used": False, "recipient": None, "error": str(exc)[:200]}
     if raw is None:
         return {"facts": [], "entities": [], "relations": [],
-                "saved": [], "model_used": False}
+                "saved": [], "model_used": False, "recipient": None}
     parsed = parse_extraction(raw)
     saved = []
     for fact in parsed["facts"]:
@@ -202,7 +235,8 @@ async def extract_facts_llm(
         )
         if record is not None:
             saved.append({"id": record.id, "content": record.content})
-    return {**parsed, "saved": saved, "model_used": True}
+    return {**parsed, "saved": saved, "model_used": True,
+            "recipient": recipient_for_model(used_model)}
 
 
 # ---------------------------------------------------------------------------
@@ -371,7 +405,9 @@ async def extract_chat_memories_llm(
     access stats). Never raises: no model, a failed call, or
     unparseable output all yield empty results and ``model_used``
     False (no model) or True with no saves (bad output).
-    Returns {"saved": [...], "model_used": bool, "facts": [...]}.
+    Returns {"saved": [...], "model_used": bool, "facts": [...],
+    "recipient": {"model", "provider"} | None} — the recipient is the
+    model the turn was actually sent to (SG-0139, D-SN-15).
     """
     from .models import MemoryKind
     from .retrieval import find_near_duplicate, recall
@@ -382,7 +418,7 @@ async def extract_chat_memories_llm(
         turns_source = [*turns_source, {"role": "assistant", "content": str(assistant_text)}]
     turns = _turns_from_messages(turns_source)
     if not turns:
-        return {"facts": [], "saved": [], "model_used": False}
+        return {"facts": [], "saved": [], "model_used": False, "recipient": None}
     if recalled is None:
         last_user = next((t["content"] for t in reversed(turns) if t["role"] == "user"), "")
         try:
@@ -394,11 +430,12 @@ async def extract_chat_memories_llm(
             logger.warning("chat extraction recall failed: %s", exc)
             recalled = []
     prompt, id_map = build_additive_prompt(turns_source, recalled or [], observation_date)
+    used_model: str | None = None
     try:
         from ..database import AsyncSessionLocal
 
         async with AsyncSessionLocal() as bg_db:
-            raw = await complete_text(
+            raw, used_model = await complete_text_with_recipient(
                 bg_db,
                 [
                     {"role": "system", "content": ADDITIVE_EXTRACTION_SYSTEM},
@@ -406,13 +443,41 @@ async def extract_chat_memories_llm(
                 ],
                 user_id=user_id or None,
             )
+            # SG-0139 (D-SN-15): per-call recipient record for the
+            # background chat path. The audit row is the surfacing: the
+            # caller is fire-and-forget, so the returned dict is never
+            # read. Best-effort in this same session — an audit failure
+            # is logged and rolled back, and never turns a successful
+            # extraction into a failure. No row when no model was
+            # configured: nothing left the machine, so there is nothing
+            # to disclose.
+            if raw is not None and used_model and user_id:
+                try:
+                    from ..security_guardrails import audit_row
+                    from uuid import uuid4
+
+                    bg_db.add(audit_row(
+                        run_id=f"memext-{uuid4().hex[:12]}", user_id=user_id,
+                        action="memory.extract",
+                        summary=(f"Background chat extraction sent the turn to "
+                                 f"{used_model} (provider "
+                                 f"{used_model.split('::', 1)[0] if '::' in used_model else 'unknown'}) "
+                                 f"for chat {chat_id or 'unknown'}."),
+                    ))
+                    await bg_db.commit()
+                except Exception as exc:  # noqa: BLE001 — audit never breaks extraction
+                    logger.warning("memory extraction audit failed: %s", exc)
+                    try:
+                        await bg_db.rollback()
+                    except Exception:  # noqa: BLE001 — best effort
+                        pass
     except Exception as exc:  # noqa: BLE001 — extraction must never crash chat
         logger.warning("chat LLM extraction failed: %s", exc)
-        return {"facts": [], "saved": [], "model_used": False, "error": str(exc)[:200]}
+        return {"facts": [], "saved": [], "model_used": False, "recipient": None, "error": str(exc)[:200]}
     if raw is None:
         # No model configured: heuristic extraction (already run by the
         # caller) stays the fallback; nothing is invented here.
-        return {"facts": [], "saved": [], "model_used": False}
+        return {"facts": [], "saved": [], "model_used": False, "recipient": None}
     facts = parse_additive_extraction(raw, id_map)
     seen_hashes = {md5_dedup_key(getattr(r, "content", "") if not isinstance(r, tuple) else r[1])
                    for r in (recalled or [])}
@@ -444,4 +509,7 @@ async def extract_chat_memories_llm(
                 "linked_memory_ids": record.linked_memory_ids,
                 "attributed_to": fact["attributed_to"],
             })
-    return {"facts": facts, "saved": saved, "model_used": True}
+    from ..llm import recipient_for_model
+
+    return {"facts": facts, "saved": saved, "model_used": True,
+            "recipient": recipient_for_model(used_model)}

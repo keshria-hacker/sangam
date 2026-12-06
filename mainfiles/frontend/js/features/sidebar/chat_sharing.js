@@ -177,6 +177,9 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
   });
   revoke.addEventListener('click', () => {
     if (!activeShareId) return;
+    // SG-0384 (D-SN-2): revoking kills the published URL permanently
+    // (re-publish mints a new link), so it confirms first.
+    if (!window.confirm('Revoke this public link? Anyone with the link will lose access. You can publish a new link later.')) return;
     publicStatus.textContent = 'Revoking the public link…';
     void act(async () => {
       await apiFetch(sharePath({ expected: activeShareId }), { method: 'DELETE' });

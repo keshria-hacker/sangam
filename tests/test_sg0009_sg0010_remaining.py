@@ -221,6 +221,14 @@ async def test_debate_stop_control_ends_a_running_debate(tmp_path, monkeypatch):
                 return complete
 
             monkeypatch.setattr("backend.api_routes.deep_routes._completer", slow_completer)
+            # SG-0139 (D-SN-13): debate_run resolves the model at
+            # creation and 422s with none configured, so the stop
+            # control test seeds a default the same way other route
+            # tests do (the patched completer never calls a provider).
+            async def _fake_default(db, user_id=None):
+                return "ollama::fixture-model"
+
+            monkeypatch.setattr("backend.llm.default_model_id", _fake_default)
             r = await client.post("/api/teams/debate/run",
                                   json={"topic": "Should we ship?", "persona_ids": ["skeptic", "planner"], "rounds": 3})
             assert r.status_code == 202, r.text

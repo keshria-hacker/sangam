@@ -11,6 +11,7 @@ from __future__ import annotations
 from .engines import EngineStatus, VoiceInfo
 from .service import (
     VoiceError,
+    describe_recipient,
     list_voices,
     reset_voice_for_testing,
     synthesize,
@@ -46,6 +47,7 @@ __all__ = [
     "EngineStatus",
     "VoiceError",
     "VoiceInfo",
+    "describe_recipient",
     "list_voices",
     "register_voice_extension",
     "reset_voice_for_testing",

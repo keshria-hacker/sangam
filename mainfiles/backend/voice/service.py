@@ -173,6 +173,37 @@ def synthesize_chunked(text: str, voice_id: str | None = None,
             "gaps_ms": [gap_ms] * (len(parts) - 1)}
 
 
+def describe_recipient(kind: str) -> dict[str, str] | None:
+    """Per-call recipient record for a voice engine (SG-0139, D-SN-14).
+
+    Resolves through the SAME ``_tts()`` / ``_stt()`` selection that
+    ``synthesize`` / ``transcribe`` use, so the recorded recipient is
+    the engine the audio/text is actually passed to — never invented.
+    Returns ``{"provider", "engine", "endpoint"}`` or None when no
+    engine resolves (the caller then fails with VoiceError, and no
+    recipient is recorded). Provider: ``local`` for on-device engines
+    (kokoro / faster-whisper); for the OpenAI-compatible engine the
+    provider is ``openai`` when the configured base host is
+    ``api.openai.com`` and ``openai-compatible`` otherwise, with the
+    base host as ``endpoint`` — the engine posts to any configured
+    server, so the host is the honest recipient, not the brand.
+    """
+    from urllib.parse import urlparse
+
+    engine = _tts() if kind == "tts" else _stt() if kind == "stt" else None
+    if engine is None:
+        return None
+    name = getattr(engine, "name", None) or "unknown"
+    if name in ("kokoro", "faster-whisper"):
+        return {"provider": "local", "engine": name, "endpoint": "local"}
+    if name == "openai":
+        base = (settings.VOICE_OPENAI_BASE_URL or "").strip()
+        host = urlparse(base).hostname if base else ""
+        provider = "openai" if host == "api.openai.com" else "openai-compatible"
+        return {"provider": provider, "engine": name, "endpoint": host or base or "unconfigured"}
+    return {"provider": "unknown", "engine": name, "endpoint": "unknown"}
+
+
 def transcribe_segments(audio: bytes, filename: str = "audio.webm") -> list[dict]:
     """Timed ASR segments, when the STT engine exposes them.
 

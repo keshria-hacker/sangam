@@ -107,6 +107,7 @@ async def extract_memory_llm(
         "facts": result["facts"], "entities": result["entities"],
         "relations": result["relations"], "saved": result["saved"],
         "model_used": result["model_used"],
+        "recipient": result.get("recipient"),
     }
 
 
@@ -166,6 +167,7 @@ async def extract_entities(
                      "heuristically (Capitalized phrases only) — this is "
                      "not LLM output."),
             "model_used": False,
+            "recipient": None,
         }
     entities: dict[str, dict] = {}
     for ent in result["entities"]:
@@ -183,7 +185,8 @@ async def extract_entities(
         relations.append(relation_out(row))
     await db.commit()
     return {"entities": list(entities.values()), "relations": relations,
-            "saved_facts": result["saved"], "model_used": True}
+            "saved_facts": result["saved"], "model_used": True,
+            "recipient": result.get("recipient")}
 
 
 class TranscriptIn(BaseModel):

@@ -114,6 +114,13 @@ def test_debate_run_stores_owner_and_job_is_owner_scoped(client, monkeypatch):
 
     monkeypatch.setattr(deep_routes, "_run_debate_job", _fake_runner)
     monkeypatch.setattr(deep_routes, "_DEBATE_JOBS", {})
+    # SG-0139 (D-SN-13): debate_run resolves the model at creation
+    # and 422s with none configured, so seed a default the same way
+    # the stop-control test does (the fake runner never calls a provider).
+    async def _fake_default(db, user_id=None):
+        return "ollama::fixture-model"
+
+    monkeypatch.setattr("backend.llm.default_model_id", _fake_default)
 
     r = client.post("/api/teams/debate/run", json={
         "topic": "Should tabs warn before closing?", "persona_ids": ["p1", "p2"], "rounds": 2,

@@ -91,6 +91,9 @@ function wireChatShareReview(details) {
 
   async function revoke(share, button) {
     if (read || revoking) return;
+    // SG-0384 (D-SN-2): revoking kills the published URL permanently
+    // (re-publish mints a new link), so it confirms first.
+    if (!window.confirm('Revoke this public link? Anyone with the link will lose access. You can publish a new link later.')) return;
     const hadFocus = document.activeElement === button;
     revoking = true;
     details.setAttribute('data-workspace-pending-action', '');

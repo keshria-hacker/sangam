@@ -49,6 +49,27 @@ def _model_id_for(provider: str, litellm_id: str) -> str:
     return f"{provider}::{litellm_id}"
 
 
+def recipient_for_model(model_id: str | None) -> dict[str, str] | None:
+    """Per-call recipient record for an LLM model id (SG-0139, D-SN-12).
+
+    Returns ``{"model": <id>, "provider": <provider>}`` for the id the
+    caller actually passes to the provider, or None when there is no
+    model id (no provider call). Provider parsing mirrors
+    ``_resolve_model``: ``provider::litellm_id`` splits on ``::`` and
+    the legacy ``ollama:<model>`` form maps to provider ``ollama``.
+    Nothing is invented: an unparseable id still names itself as the
+    model with provider ``unknown`` rather than guessing a provider.
+    """
+    if not model_id or not str(model_id).strip():
+        return None
+    model_id = str(model_id).strip()
+    if model_id.startswith("ollama:") and not model_id.startswith("ollama::"):
+        return {"model": f"ollama::{model_id.split(':', 1)[1]}", "provider": "ollama"}
+    if "::" in model_id:
+        return {"model": model_id, "provider": model_id.split("::", 1)[0] or "unknown"}
+    return {"model": model_id, "provider": "unknown"}
+
+
 def _resolve_model(model_id: str) -> ModelInfo | None:
     """Resolve a model ID string to a ModelInfo (None for unknown formats)."""
     if model_id == MOCK_MODEL_ID and not mock_enabled():

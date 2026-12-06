@@ -4951,7 +4951,16 @@ def verify_devices_drafts(page, url):
     devices.click()
     expect(section.locator('[data-pair-code]')).to_have_text('123456')
     expect(name).to_have_value('Newer phone draft')
+    # SG-0384 (D-SN-2): single-device revoke now confirms in-app, like
+    # revoke-all below — Escape sends nothing, confirming sends DELETE.
     section.get_by_role('button', name='Revoke', exact=True).click()
+    single_confirm = page.get_by_role('dialog', name='Revoke this device?')
+    expect(single_confirm.get_by_role('button', name='Cancel')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(single_confirm).to_have_count(0)
+    assert page.evaluate('deviceWrites.length') == 2
+    section.get_by_role('button', name='Revoke', exact=True).click()
+    single_confirm.get_by_role('button', name='Revoke', exact=True).click()
     page.wait_for_function('deviceWrites.length === 3')
     general.click()
     page.once('dialog', cancel_close)
@@ -4978,6 +4987,150 @@ def verify_devices_drafts(page, url):
     close.click()
     expect(section).to_have_count(0)
     print('PASS: Devices retain pairing drafts, guard pending writes, and confirm bulk revocation in the app')
+
+
+def verify_destructive_confirmations_sn(page, url):
+    """SG-0384 (D-SN-2/D-SN-5): the three audit gaps now confirm.
+
+    Single-device revoke shows the in-app confirm (Escape sends
+    nothing; confirming sends DELETE /devices/{id}); provider-key
+    removal shows a native confirm (dismiss sends nothing; accepting
+    sends DELETE /settings/providers/{id}/key); public-link revoke
+    shows a native confirm (dismiss sends nothing; accepting sends
+    DELETE /chats/{id}/share). Each dismiss is asserted to send no
+    request, so the check fails on the stashed frontend baseline where
+    all three fired immediately.
+    """
+    requests = []
+
+    def serve(route):
+        requests.append((route.request.method, route.request.url))
+        path = route.request.url.split('/api/', 1)[-1]
+        path = f'/api/{path}'
+        if route.request.method != 'GET':
+            route.fulfill(json={})
+            return
+        fixtures = {
+            '/api/settings/providers': [
+                {'provider_id': 'openai', 'label': 'OpenAI', 'linked': True,
+                 'masked_key': 'sk-•••4'},
+            ],
+            '/api/devices': {'devices': [
+                {'id': 'existing', 'device_name': 'Existing phone'}]},
+            '/api/devices/lan': {},
+            '/api/devices/pairing': {'pairings': []},
+            '/api/devices/cert': {},
+            '/api/projects?archived=false': {'projects': []},
+            '/api/projects?archived=true': {'projects': []},
+            '/api/connectors': {'connectors': []},
+            '/api/privacy/archive-review': {'conversations': []},
+            '/api/memory/stats': {'total': 0, 'by_kind': {}},
+            '/api/privacy/chat-shares?offset=0': {
+                'shares': [{'id': 'share-1', 'chat_id': 'chat-1',
+                            'title': 'Fixture chat',
+                            'expires_at': '2026-12-31T00:00:00+00:00'}],
+                'next_offset': None},
+        }
+        route.fulfill(json=fixtures.get(path, {}))
+
+    def has_request(method, suffix):
+        # suffix keeps its leading slash; the split drops it, so add it
+        # back, and strip any query string (share revoke sends ?expected=).
+        def _path(url):
+            return '/' + url.split('/api/', 1)[-1].split('?', 1)[0]
+
+        return any(m == method and _path(u).endswith(suffix) for m, u in requests)
+
+    def wait_for_request(method, suffix, timeout=5.0):
+        # Poll with a Playwright wait (not time.sleep): a plain sleep
+        # blocks the sync driver's message pump, so the Python route
+        # handler that records the request can never run while polling.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if has_request(method, suffix):
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    page.route('**/api/**', serve)
+    try:
+        # --- single-device revoke: in-app confirm -------------------
+        page.goto(url)
+        page.set_content('<main id="sn-devices"></main>')
+        page.evaluate('''async () => {
+            const {setSetting} = await import('/js/shared/settings_store.js');
+            const {renderDevicesSection} = await import('/js/features/settings/devices.js');
+            setSetting('LAN_ENABLED', true);
+            window.SangamQR = { drawToCanvas: () => true };
+            await renderDevicesSection(document.getElementById('sn-devices'));
+        }''')
+        section = page.locator('[data-devices-section]')
+        revoke = section.get_by_role('button', name='Revoke', exact=True)
+        expect(revoke).to_be_visible()
+        revoke.click()
+        confirm = page.get_by_role('dialog', name='Revoke this device?')
+        expect(confirm.get_by_role('button', name='Cancel')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(confirm).to_have_count(0)
+        expect(revoke).to_be_focused()
+        page.wait_for_timeout(300)
+        assert not has_request('DELETE', '/devices/existing'), 'dismissed revoke sent a request'
+        revoke.click()
+        confirm.get_by_role('button', name='Revoke', exact=True).click()
+        assert wait_for_request('DELETE', '/devices/existing'), 'confirmed revoke sent no request'
+        print('PASS: single-device revoke confirms in-app and sends nothing on dismiss')
+
+        # --- provider-key removal: native confirm -------------------
+        page.goto(url)
+        page.set_content('<main id="sn-keys"></main>')
+        page.evaluate('''async () => {
+            const {renderProviderKeysSection} = await import('/js/features/settings/sections.js');
+            await renderProviderKeysSection(document.getElementById('sn-keys'));
+        }''')
+        keys = page.locator('#sn-keys')
+        remove_key = keys.get_by_role('button', name='Remove key')
+        expect(remove_key).to_be_visible()
+        confirmations = []
+
+        def capture(dialog, accept):
+            confirmations.append(dialog.message)
+            dialog.accept() if accept else dialog.dismiss()
+
+        page.once('dialog', lambda dialog: capture(dialog, False))
+        remove_key.click()
+        assert 'Remove the stored OpenAI key?' in confirmations[-1]
+        page.wait_for_timeout(300)
+        assert not has_request('DELETE', '/settings/providers/openai/key'), 'dismissed key removal sent a request'
+        page.once('dialog', lambda dialog: capture(dialog, True))
+        remove_key.click()
+        assert wait_for_request('DELETE', '/settings/providers/openai/key'), 'confirmed key removal sent no request'
+        print('PASS: provider-key removal confirms and sends nothing on dismiss')
+
+        # --- public-link revoke: native confirm ---------------------
+        page.goto(url)
+        page.set_content('<main id="sn-privacy"></main>')
+        page.evaluate('''async () => {
+            const {initDraftRecovery} = await import('/js/features/chat/draft_recovery.js');
+            const {initDocumentDraftRecovery} = await import('/js/features/create/document_drafts.js');
+            const {renderPrivacySection} = await import('/js/features/settings/privacy.js');
+            initDraftRecovery('sn-privacy-fixture');
+            initDocumentDraftRecovery('sn-privacy-fixture');
+            await renderPrivacySection(document.getElementById('sn-privacy'));
+        }''')
+        page.get_by_text('Review public conversation links', exact=True).press('Enter')
+        share_revoke = page.get_by_role('button', name='Revoke link for Fixture chat')
+        expect(share_revoke).to_be_visible()
+        page.once('dialog', lambda dialog: capture(dialog, False))
+        share_revoke.click()
+        assert 'Revoke this public link?' in confirmations[-1]
+        page.wait_for_timeout(300)
+        assert not has_request('DELETE', '/chats/chat-1/share'), 'dismissed share revoke sent a request'
+        page.once('dialog', lambda dialog: capture(dialog, True))
+        share_revoke.click()
+        assert wait_for_request('DELETE', '/chats/chat-1/share'), 'confirmed share revoke sent no request'
+        print('PASS: public-link revoke confirms and sends nothing on dismiss')
+    finally:
+        page.unroute('**/api/**')
 
 
 def verify_model_fit_recovery(page, url):
@@ -8944,6 +9097,30 @@ def verify_knowledge_state(page, url):
     expect(research).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: Inline Research tracks creation and execution and retries the saved job without duplicating it')
     page.unroute('**/js/features/learn/learn.js')
+
+
+def verify_learn_recipient(page, url):
+    """SG-0139 (D-SN-13/D-SN-16): a generated lesson names the provider
+    that received the prompt. Fails on the stashed frontend baseline,
+    where the lesson response carried no visible recipient."""
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-recipient"></main>')
+    page.evaluate('''async () => {
+        const {renderLearnTab} = await import('/js/features/learn/learn.js');
+        window.fetch = async () => Response.json({topic:'Complete lessons', lesson:'Lesson body.',
+            recipient:{model:'openai::gpt-4o', provider:'openai'}});
+        renderLearnTab(document.querySelector('#study-recipient'));
+    }''')
+    root = page.locator('#study-recipient')
+    topic = root.get_by_role('textbox', name='Topic')
+    topic.fill('Complete lessons')
+    topic.press('Enter')
+    passage = root.get_by_role('region', name='Lesson text')
+    expect(passage).to_contain_text('Lesson body.')
+    recipient = root.locator('[data-learn-recipient]')
+    expect(recipient).to_contain_text('Generated by openai')
+    expect(recipient).to_contain_text('openai::gpt-4o')
+    print('PASS: Learn lessons name the provider that generated them')
 
 
 def verify_study_scenes(page, url):
@@ -14212,6 +14389,7 @@ def main():
             verify_runs_live_announcements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_destructive_confirmations_sn(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_model_fit_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_writing_preview_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_privacy_overview(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -14305,6 +14483,7 @@ def main():
             verify_knowledge_graph_canvas_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_learn_recipient(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_scenes(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_skill_import_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_library_version_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')
