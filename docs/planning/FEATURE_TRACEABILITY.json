@@ -10766,16 +10766,24 @@
   "feature_id": "SG-0579",
   "feature_name": "Accessibility checks.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/css/style.css",
+   "mainfiles/frontend/index.html",
+   "mainfiles/frontend/js/features/agents/hub.js",
+   "mainfiles/frontend/js/features/chat/agent_mode.js",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "mainfiles/frontend/js/features/create/hub.js",
+   "mainfiles/frontend/js/shared/toast.js",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Keyboard navigation, labels, focus and mobile layout are checked. A complete accessibility audit remains open.",
+  "decision": "Complete accessibility audit done 2026-12-06 (D-A11Y-1–D-A11Y-8): every surface audited against the defined checklist (keyboard operability incl. focus order/visibility/traps, labels/names, ARIA roles/states/live regions, contrast, reduced-motion, zoom/reflow at 200%, touch targets, error identification) with a per-surface before/after table in RESUME.md — 6 failures found and fixed (2 unnamed delete buttons, live-region announcement spam on streaming/static replies, silent agent-mode run progress, toast atomicity, 2 sub-24px targets) plus one documented exception: the 10px sidebar resize separator stays thin by design (widening would steal pointer hits from the adjacent chat list / main content) and is fully keyboard-operable instead (arrows/Home/End + aria-valuenow). Regression check verify_accessibility_audit walks the real app shell. Physical screen-reader validation stays BLOCKED (out of reach here) and is not claimed.",
   "acceptance": "Accessibility checks.",
   "tests": [
-   "Verified through verify_workspace_tabs.py within its documented fixture scope."
+   "verify_accessibility_audit in tests/e2e/verify_workspace_tabs.py: real-shell audit — accessible names for every visible control, dialog roles + labels, single h1 / no heading skips, no broken aria refs, no positive tabindex, search 24px / token 24px targets, keyboard walk to Send in 18 stops with visible focus and no trap, no horizontal overflow at 640px and 360px, reduced-motion CSS guard (12 PASS lines with verify_accessibility_tree_main_flows, test-results/a11y-checks.log; both checks fail on the stashed frontend baseline, test-results/a11y-checks-baseline.log).",
+   "verify_accessibility_tree_main_flows in tests/e2e/verify_workspace_tabs.py: accessible-tree assertions on the main flows — message nodes without live content, phase status announcing completion, agent-mode status announcements, RunLog approval naming, toast roles, both named delete buttons."
   ],
   "commits": []
  },
@@ -13653,16 +13661,24 @@
   "feature_id": "SG-0728",
   "feature_name": "Accessibility: Keyboard-first navigation, screen-reader support, reduced motion, and configurable typography.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
-   "mainfiles/frontend/js/features/settings/appearance.js",
+   "mainfiles/frontend/css/style.css",
+   "mainfiles/frontend/index.html",
+   "mainfiles/frontend/js/features/agents/hub.js",
+   "mainfiles/frontend/js/features/chat/agent_mode.js",
+   "mainfiles/frontend/js/features/chat/chat.js",
+   "mainfiles/frontend/js/features/chat/message_view.js",
+   "mainfiles/frontend/js/features/create/hub.js",
+   "mainfiles/frontend/js/shared/toast.js",
    "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Keyboard, typography and reduced-motion controls exist. Screen-reader and visual acceptance is still incomplete.",
+  "decision": "Keyboard-first navigation, screen-reader code-level support, reduced motion and configurable typography complete 2026-12-06 (D-A11Y-1–D-A11Y-8): reply content is never a live region — generation progress and completion are announced once, by status only (chat phase status announces 'Done — Ns'; agent mode gains a sr-only status announcing completion, failure, and approval requests, and never claims 'finished' while an approval is pending); error toasts are assertive alerts and the toast container announces only the added toast; both delete buttons carry item-named labels. 'Visual acceptance' is defined in RESUME.md as the WCAG AA contrast checks passing unchanged + the visual-baseline record standing + this batch's audit table with no 200%/320px regression — not a fresh human design review. Physical screen-reader validation stays BLOCKED (out of reach in this environment) — the physical pass is NOT claimed.",
   "acceptance": "Accessibility: Keyboard-first navigation, screen-reader support, reduced motion, and configurable typography.",
   "tests": [
-   "Evidence in verify_workspace_tabs.py."
+   "verify_accessibility_tree_main_flows in tests/e2e/verify_workspace_tabs.py: message nodes expose articles/actions but no live content regions, the phase status announces 'Done — 12s', agent mode announces 'Agent response complete' / 'Agent run paused — approval needed for tool read_file' / failure, RunLog approval buttons are named Approve/Deny, error toasts are role=alert while info toasts stay polite, Agent Hub 'Delete Reviewer' and Create editor 'Delete Fixture doc' buttons are named (12 PASS lines with verify_accessibility_audit, test-results/a11y-checks.log; fails on the stashed frontend baseline, test-results/a11y-checks-baseline2.log).",
+   "verify_accessibility_audit in tests/e2e/verify_workspace_tabs.py: real-shell sweep proving the checklist holds on the live shell (see SG-0579)."
   ],
   "commits": []
  },
