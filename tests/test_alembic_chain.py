@@ -40,6 +40,11 @@ _BUILD_SCRIPT = """\
 import asyncio, sys
 sys.path.insert(0, sys.argv[1])
 import backend.api  # noqa: F401 - registers all route-module models
+# D-STAB6-5: backend.api now registers hook_approvals /
+# phone_approval_tokens too (deep_routes imports them at top level),
+# so the startup metadata is 82 tables; import them explicitly as
+# well so the builder matches init_db even if the route import moves.
+from backend import hook_monitor, phone_approval  # noqa: F401
 from backend.database import Base
 from backend.models import message_history_index
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -131,10 +136,12 @@ def _single_head(revisions: dict[str, str | None]) -> str:
 
 def test_chain_has_no_duplicates_and_exactly_one_head() -> None:
     revisions, files = _parse_chain()
-    # 13 revisions: the 12 pre-existing files (one renamed) + the
-    # ee0d4b2b6eb5 catch-up. A smaller count means a revision went missing.
-    assert len(revisions) == len(files) >= 13, (
-        f"expected >= 13 revision files, got {len(revisions)}"
+    # 14 revisions: the 13 from batch 1 (12 pre-existing + the
+    # ee0d4b2b6eb5 catch-up) + the 668a2ccbe121 hook-approval tables
+    # revision (stabilisation batch 6). A smaller count means a
+    # revision went missing.
+    assert len(revisions) == len(files) >= 14, (
+        f"expected >= 14 revision files, got {len(revisions)}"
     )
     assert len(revisions) == len(set(revisions)), "duplicate revision id in versions/"
     for rev, down in revisions.items():
@@ -238,13 +245,11 @@ def test_upgrade_head_matches_create_all(tmp_path: Path) -> None:
     # provider_keys PK is already composite).
     #
     # Built in a FRESH interpreter on purpose: Base.metadata is
-    # process-global, and other test files can register extra models
-    # (e.g. hook_monitor / phone_approval define tables that backend.api
-    # never imports — deep_routes imports them lazily inside handlers —
-    # so an in-process create_all builds 82 tables when those tests ran
-    # first, and this test fails order-dependently). The subprocess
-    # imports exactly backend.api, i.e. the true app-startup metadata
-    # (80 tables), so the comparison is order-independent.
+    # process-global, and other test files can register extra models,
+    # so an in-process create_all is order-dependent. The subprocess
+    # imports exactly backend.api plus hook_monitor / phone_approval
+    # (D-STAB6-5: the true app-startup metadata, 82 tables), so the
+    # comparison is order-independent.
     proc = subprocess.run(
         [sys.executable, "-c", _BUILD_SCRIPT, str(BACKEND.parent), str(create_db)],
         cwd=str(ROOT),
@@ -264,7 +269,7 @@ def test_upgrade_head_matches_create_all(tmp_path: Path) -> None:
         f"table sets differ: only in alembic={sorted(set(alembic) - set(created))}, "
         f"only in create_all={sorted(set(created) - set(alembic))}"
     )
-    assert len(alembic) >= 80, f"expected >= 80 tables, got {len(alembic)}"
+    assert len(alembic) >= 82, f"expected >= 82 tables, got {len(alembic)}"
     for table in sorted(alembic):
         a_cols = {name for name, _notnull, _pk in alembic[table]["cols"]}
         c_cols = {name for name, _notnull, _pk in created[table]["cols"]}

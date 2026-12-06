@@ -87,6 +87,8 @@ from __future__ import annotations
 import asyncio
 import json
 import json as _json
+
+from .jsonutil import loads_or
 import os
 import re
 import uuid
@@ -957,7 +959,12 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
         )).scalars().first()
         if existing:
             return existing
-    definition = _json.loads(wf.definition_json or "{}")
+    # D-STAB6-3: a corrupt stored definition cannot run — raise the
+    # WorkflowError callers already turn into a failed run.
+    definition = loads_or(wf.definition_json, None)
+    if not isinstance(definition, dict):
+        raise WorkflowError(
+            f"Workflow {wf.id}: stored definition is corrupt and cannot run")
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
         workflow_id=wf.id,
@@ -1015,15 +1022,17 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         raise WorkflowError(f"run is {old_run.status}, not resumable")
     from .models import WorkflowRun
 
-    merged = _json.loads(old_run.input_json or "{}")
+    # D-STAB6-3: corrupt old input/results degrade to {} — the resume
+    # replays with no checkpoint reuse; nodes re-execute.
+    merged = loads_or(old_run.input_json, {})
     if human_input:
         merged_human = dict(merged.get("human_input") or {})
         merged_human.update(human_input)
         merged["human_input"] = merged_human
     if input_patch:
         merged.update(input_patch)
-    old_results = _json.loads(old_run.node_results_json or "{}")
-    old_outputs = _json.loads(old_run.output_json or "{}")
+    old_results = loads_or(old_run.node_results_json, {})
+    old_outputs = loads_or(old_run.output_json, {})
     # Only succeeded nodes are reused; failed / skipped / pending /
     # awaiting nodes are (re-)evaluated against the merged input.
     resume_results = {nid: r for nid, r in old_results.items()

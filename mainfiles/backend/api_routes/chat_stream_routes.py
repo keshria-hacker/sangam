@@ -24,6 +24,7 @@ from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import AsyncSessionLocal, get_db
+from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
     extract_from_turn_background,
@@ -547,8 +548,13 @@ async def chat_stream(  # noqa: PLR0912
             vision_provider=image_provider,
             user_id=current_user.id,
         )
-        attachments = json.loads(user_media_json) if user_media_json else []
-        has_images = any(attachment["kind"] == "image" for attachment in attachments)
+        # D-STAB6-3: resolve_media_json builds this in-process, so a
+        # corrupt value is near-impossible — but a corrupt value must
+        # degrade to "no attachments" (and 422 honestly when images
+        # were required), never 500 the turn.
+        attachments = loads_or(user_media_json, [])
+        has_images = any(isinstance(attachment, dict) and attachment.get("kind") == "image"
+                         for attachment in attachments)
         if payload.require_image_input and (not has_images or len(attachments) != len(set(payload.media_ids))):
             raise HTTPException(status_code=422, detail="An attached image is unavailable. Attach it again before sending.")
         if has_images:
@@ -785,8 +791,13 @@ async def chat_stream(  # noqa: PLR0912
         )
 
     if user_media_json and not image_parts:
-        names = ", ".join(attachment["filename"] for attachment in json.loads(user_media_json))
-        messages[-1]["content"] += f"\n\n[Attached media: {names}]"
+        # D-STAB6-3: a corrupt media listing must never kill the SSE
+        # stream mid-response — skip the annotation and stream on.
+        attachments = loads_or(user_media_json, [])
+        names = ", ".join(attachment.get("filename", "") for attachment in attachments
+                          if isinstance(attachment, dict))
+        if names:
+            messages[-1]["content"] += f"\n\n[Attached media: {names}]"
 
     # --- Phase 6: Response Intelligence ---
     # Analyze request and inject guidance as system prompt additions.

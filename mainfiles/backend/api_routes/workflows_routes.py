@@ -33,6 +33,7 @@ from ..auth import get_current_user
 from ..automations import parse_schedule
 from ..contracts import PaginationParams
 from ..database import get_db
+from ..jsonutil import loads_or
 from ..models import Workflow, WorkflowRun, WorkflowRunEvent
 from ..workflows import (
     WorkflowError,
@@ -53,9 +54,12 @@ RUN_STATUSES = {"pending", "running", "succeeded", "failed",
 
 
 def _wf_out(wf: Workflow) -> dict:
+    # D-STAB6-3: a corrupt definition degrades to {} — the workflow
+    # stays listed/readable; executing it fails honestly via
+    # WorkflowError in run_workflow_row.
     return {
         "id": wf.id, "name": wf.name,
-        "definition": json.loads(wf.definition_json or "{}"),
+        "definition": loads_or(wf.definition_json, {}),
         "version": wf.version,
         "trigger": wf.trigger, "enabled": wf.enabled,
         "webhook_token_set": bool(wf.webhook_token),
@@ -65,12 +69,14 @@ def _wf_out(wf: Workflow) -> dict:
 
 
 def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
-    node_results = json.loads(run.node_results_json or "{}")
+    # D-STAB6-3: corrupt run JSON degrades to {} — the run stays
+    # listed/pollable with its other fields intact.
+    node_results = loads_or(run.node_results_json, {})
     summary = run_summary(definition or {}, node_results)
     return {
         "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
-        "input": json.loads(run.input_json or "{}"),
-        "output": json.loads(run.output_json or "{}"),
+        "input": loads_or(run.input_json, {}),
+        "output": loads_or(run.output_json, {}),
         "node_results": node_results,
         # D-WF-8 (SG-0645): derived final summary — completed/failed/
         # skipped/awaiting_input/pending counts + the blocked node.
@@ -99,7 +105,7 @@ async def _get_owned_run(db: AsyncSession, user, workflow_id: str,
 
 
 def _definition_of(wf: Workflow) -> dict:
-    return json.loads(wf.definition_json or "{}")
+    return loads_or(wf.definition_json, {})
 
 
 async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
@@ -220,7 +226,10 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
         validate_definition(payload.definition)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if json.loads(wf.definition_json or "{}") != payload.definition:
+    # D-STAB6-3: a corrupt stored definition compares as {} — it
+    # differs from any valid payload, so the update bumps the version
+    # and overwrites it with the valid definition.
+    if loads_or(wf.definition_json, {}) != payload.definition:
         wf.version = (wf.version or 1) + 1
     wf.name = payload.name
     wf.definition_json = json.dumps(payload.definition)
@@ -322,8 +331,8 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
     return {"runs": [
         {"id": run_id, "workflow_name": name, "status": run_status,
          "started_at": started_at.isoformat() if started_at else None,
-         "summary": run_summary(json.loads(definition_json or "{}"),
-                                json.loads(node_results_json or "{}"))}
+         "summary": run_summary(loads_or(definition_json, {}),
+                                loads_or(node_results_json, {}))}
         for run_id, name, run_status, started_at, node_results_json, definition_json in rows
     ]}
 
@@ -450,7 +459,7 @@ async def replay_run(workflow_id: str, run_id: str,
     ``replay_of`` and executes it in the background; returns 202."""
     wf, old = await _get_owned_run(db, user, workflow_id, run_id)
     run = await _queue_background_run(
-        db, wf, json.loads(old.input_json or "{}"), background_tasks, user,
+        db, wf, loads_or(old.input_json, {}), background_tasks, user,
         replay_of=old.id)
     return _run_out(run, _definition_of(wf))
 

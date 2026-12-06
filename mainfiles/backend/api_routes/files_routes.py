@@ -316,11 +316,18 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     content_length = request.headers.get("content-length")
     if content_length:
+        # D-STAB6-4: a malformed (non-numeric or negative) Content-Length
+        # is a client error — 400, not a silent fall-through to the
+        # read-based check (which would accept a request whose declared
+        # length disagrees with its body). Oversize stays 413.
         try:
-            if int(content_length) > max_bytes:
-                raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit")
+            declared = int(content_length)
         except ValueError:
-            pass  # Malformed header — fall through to the read-based check below
+            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer") from None
+        if declared < 0:
+            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer")
+        if declared > max_bytes:
+            raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit")
 
     contents = await file.read(max_bytes + 1)
     if len(contents) > max_bytes:

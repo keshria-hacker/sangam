@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
+from ..jsonutil import loads_or
 
 OBSERVATION_KINDS = ("fact", "decision", "preference", "correction")
 VERDICTS = ("supports", "contradicts", "extends")
@@ -83,8 +84,10 @@ def observation_out(row: Observation) -> dict:
         "id": row.id,
         "kind": row.kind,
         "claim": row.claim,
-        "evidence": json.loads(row.evidence_json or "[]"),
-        "refinement_history": json.loads(row.refinement_history_json or "[]"),
+        # D-STAB6-3: corrupt evidence/history degrade to [] — the
+        # observation stays readable with its other fields intact.
+        "evidence": loads_or(row.evidence_json, []),
+        "refinement_history": loads_or(row.refinement_history_json, []),
         "proof_count": row.proof_count,
         "strength": round(float(row.strength), 3),
         "status": row.status,
@@ -128,10 +131,10 @@ async def mint_observation(
         )
     )).scalars().first()
     if existing is not None:
-        seen = {_evidence_key(e) for e in json.loads(existing.evidence_json or "[]")}
+        seen = {_evidence_key(e) for e in loads_or(existing.evidence_json, [])}
         fresh = [e for e in (evidence or []) if _evidence_key(e) not in seen]
         if fresh:
-            items = json.loads(existing.evidence_json or "[]") + fresh
+            items = loads_or(existing.evidence_json, []) + fresh
             existing.evidence_json = json.dumps(items)
             existing.proof_count = len(items)
             existing.strength = min(1.0, float(existing.strength) + 0.1 * len(fresh))
@@ -164,10 +167,10 @@ async def refine_observation(
     row = await db.get(Observation, observation_id)
     if row is None or row.user_id != user_id:
         return None
-    items = json.loads(row.evidence_json or "[]")
+    items = loads_or(row.evidence_json, [])
     seen = {_evidence_key(e) for e in items}
     fresh = [e for e in (evidence or []) if _evidence_key(e) not in seen]
-    history = json.loads(row.refinement_history_json or "[]")
+    history = loads_or(row.refinement_history_json, [])
     history.append({
         "verdict": verdict, "at": _now().isoformat(),
         "new_evidence": len(fresh), "strength_before": float(row.strength),

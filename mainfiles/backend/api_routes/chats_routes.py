@@ -23,6 +23,7 @@ from .. import llm
 from ..contracts import PaginationParams
 from ..auth import get_current_user
 from ..database import get_db
+from ..jsonutil import loads_or
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
@@ -918,7 +919,11 @@ async def get_last_failed_turn(
             raise HTTPException(status_code=404, detail="Conversation not found")
     else:
         row = await db.get(ChatTurnFailure, (current_user.id, "new"))
-    attempt = {"id": row.attempt_id, **json.loads(row.details_json)} if row and row.attempt_id else None
+    # D-STAB6-3: corrupt details_json degrades to the id only — the
+    # record still signals a failure happened, instead of 500ing a
+    # diagnostic read.
+    details = loads_or(row.details_json, {}) if row and row.attempt_id else {}
+    attempt = {"id": row.attempt_id, **details} if row and row.attempt_id else None
     return JSONResponse({"attempt": attempt}, headers={"Cache-Control": "no-store"})
 
 
@@ -939,7 +944,14 @@ async def get_last_reply_failure(
     )).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Saved reply not found")
-    return JSONResponse({"attempt": json.loads(row.details_json) if row.details_json else None},
+    # D-STAB6-3: corrupt details_json degrades to the id only (see
+    # get_last_failed_turn above); the valid shape is unchanged.
+    if not row.details_json:
+        attempt = None
+    else:
+        details = loads_or(row.details_json, None)
+        attempt = details if isinstance(details, dict) else {"id": row.id}
+    return JSONResponse({"attempt": attempt},
                         headers={"Cache-Control": "no-store"})
 
 

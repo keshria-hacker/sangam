@@ -39,6 +39,14 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import get_current_user
 from ..database import get_db
 from ..feature_flags import is_enabled
+
+# D-STAB6-5: imported at module top level (not lazily inside the
+# handlers) so these modules' tables register with Base.metadata when
+# backend.api is imported — startup create_all then creates
+# hook_approvals / phone_approval_tokens. Both modules import only
+# database/token_hash + stdlib, so there is no import cycle.
+from ..hook_monitor import ApprovalQueue
+from ..phone_approval import PhoneApprovalStore
 from .common import router
 
 
@@ -115,14 +123,10 @@ def _hive():
 
 
 def _queue():
-    from ..hook_monitor import ApprovalQueue
-
     return ApprovalQueue()
 
 
 def _phone_store():
-    from ..phone_approval import PhoneApprovalStore
-
     return PhoneApprovalStore()
 
 
