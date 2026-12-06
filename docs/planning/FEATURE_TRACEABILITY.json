@@ -1981,16 +1981,22 @@
   "feature_id": "SG-0099",
   "feature_name": "Discover supported skills already present in the repository and external cooking reference workspace.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "docs/planning/REFERENCE_INVENTORY.json",
-   "tests/test_skill_registry.py"
+   "tests/test_skill_registry.py",
+   "mainfiles/backend/skills/discovery.py",
+   "mainfiles/backend/api_routes/skills_v2_routes.py",
+   "mainfiles/frontend/js/features/library/library.js",
+   "tests/test_skill_discovery.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "The app loads supported tracked skills and the reference inventory records candidate sources. External candidate acceptance remains open.",
+  "decision": "The app loads supported tracked skills and the reference inventory records candidate sources. External candidate acceptance remains open. 2026-12-06: the discovery gap is closed (D-SK2-1–D-SK2-3) — new skills/discovery.py scans the repo's skill sources (mainfiles/config/skills + packs/*/skills) reusing the registry's own parser, and GET /skills/discover returns all 29 parseable skills with status loaded (5 config skills) / discovered (24 pack skills, packs disabled) / unparseable (0), plus the provenance license per skill; the Library Skills tab renders the discovered set with status badges, pack Enable buttons and licenses. Discovery never auto-enables packs and never changes registry loading. Cooking workspace: IDENTIFIED as D:/projects/cooking (66 cloned repositories, recorded in the Oct 2026 research docs — 00-master-index-V2.md:3, ALL_PROJECTS_COMPLETE_ANALYSIS.md:1), correcting the earlier 'no path is recorded anywhere' claim; it is not present in this checkout so 0 of its skills can be scanned here, reported explicitly as absent with the reason, and the same discovery path scans a cooking/ directory if one ever appears.",
   "acceptance": "Discover supported skills already present in the repository and external cooking reference workspace.",
   "tests": [
-   "Evidence in test_skill_registry.py."
+   "Evidence in test_skill_registry.py.",
+   "2026-12-06: tests/test_skill_discovery.py (9 tests: tmp-root config/pack/unparseable/duplicate/cooking-absent/cooking-present scans + real-tree 29/5/24/0 + GET /skills/discover round-trip incl. discovery never enabling packs; fail on the stashed baseline as collection errors) — test_config_skill_is_loaded_and_pack_skill_is_discovered, test_enabled_pack_skill_reports_pack_enabled, test_unparseable_skill_is_reported_with_reason, test_duplicate_id_reports_shadowed_copy, test_cooking_workspace_absent_is_recorded_explicitly, test_cooking_workspace_present_is_scanned_through_the_same_path, test_real_tree_discovers_all_twenty_nine_skills, test_discover_endpoint_returns_real_tree_inventory, test_discover_endpoint_requires_auth; browser check verify_skill_discovery_section in tests/e2e/verify_workspace_tabs.py (Skills tab shows discovered skills with status, license, pack enable, and the cooking-workspace record; fails on the stashed frontend baseline)."
   ],
   "commits": []
  },
@@ -2161,16 +2167,21 @@
   "feature_id": "SG-0109",
   "feature_name": "Publish skill provenance, licenses and any required attribution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "THIRD_PARTY_CREDITS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/CODEX_PROGRESS.md",
+   "mainfiles/backend/skills/provenance.py",
+   "mainfiles/backend/api_routes/skills_v2_routes.py",
+   "mainfiles/frontend/js/features/library/library.js",
+   "tests/test_skill_provenance.py"
   ],
   "dependencies": [],
-  "decision": "Credits and inventory preserve known skill provenance. Complete per-skill license review remains open.",
+  "decision": "Credits and inventory preserve known skill provenance. Complete per-skill license review remains open. 2026-12-06: the review is complete (D-SK2-4–D-SK2-6) — new skills/provenance.py derives one record per discovered skill (source, author, license, attribution requirement), published at GET /skills/provenance, in THIRD_PARTY_CREDITS.md (per-skill table, all 29), and as the license on each discovered-skill card in the Skills surface. All 29 skills carry MIT (Sangam project LICENSE): no license: frontmatter is declared in any SKILL.md and ADAPTED_CODE_REGISTER.md §1 records no third-party source copied into mainfiles/, so the skill text is original Sangam code; attribution is the MIT notice preserved in LICENSE with no separate in-app display required (P0 cluster D display audit). Author is UNKNOWN for every skill — no author is recorded in any frontmatter or pack.yaml. Upstream inspiration is recorded separately: agent-loop ← earendil-works/pi and spec-driven ← github/the spec chain are inspiration only (no code copied), their upstream licenses UNKNOWN (not legally assessed in REFERENCE_INVENTORY.json). Nothing is guessed. This covers skills only; THIRD_PARTY_NOTICES.md / SBOM.json (dependency scope) are untouched.",
   "acceptance": "Publish skill provenance, licenses and any required attribution.",
   "tests": [
-   "Evidence in CODEX_PROGRESS.md."
+   "Evidence in CODEX_PROGRESS.md.",
+   "2026-12-06: tests/test_skill_provenance.py (9 tests: a record per discovered skill, license-or-explicit-UNKNOWN on every record, project license on all 29, upstream UNKNOWN records, unparseable-skill UNKNOWN license, THIRD_PARTY_CREDITS.md table covers every discovered skill id with matching licenses, GET /skills/provenance round-trip; fail on the stashed baseline as collection errors) — test_every_discovered_skill_has_a_provenance_record, test_every_record_has_a_license_or_an_explicit_unknown, test_all_repo_skills_carry_the_project_license, test_upstream_inspiration_is_recorded_with_unknown_upstream_license, test_unparseable_skill_gets_unknown_license_with_reason, test_credits_table_covers_every_discovered_skill, test_credits_table_licenses_match_the_review, test_provenance_endpoint_returns_a_record_per_discovered_skill, test_provenance_endpoint_requires_auth."
   ],
   "commits": []
  },

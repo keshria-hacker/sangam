@@ -894,6 +894,8 @@ Runtime limits (enforced in `SkillExecutor`, not merely declared): dependency de
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/skills/` | GET | List all skills (filterable by category, invocation, search) |
+| `/api/skills/discover` | GET | Discover supported skills already present in the repository — every SKILL.md under the config + pack sources with its load status (loaded / discovered / unparseable), the provenance license per skill, and the external cooking reference workspace record (D:/projects/cooking, absent in this checkout) |
+| `/api/skills/provenance` | GET | Complete per-skill provenance review — one record per discovered skill (source, author, license, attribution requirement) |
 | `/api/skills/categories` | GET | List available categories |
 | `/api/skills/{id}` | GET | Get skill detail with params, dependencies, prompt preview |
 | `/api/skills/execute` | POST | Execute a skill with parameters |
@@ -912,6 +914,7 @@ Skills are browsed in the **Library tab** (`features/library/`), which provides:
 - **Detail panel** — parameters with validation, dependencies, execute button
 - **Execution** — runs `/api/skills/execute`, shows result
 - **Skill packs** — enable/disable bundled packs (spec-driven, diagramming, science, agent-loop)
+- **Discovered in this repository (SG-0099/SG-0109)** — the Library Skills tab lists every SKILL.md found in the repo with its status (Loaded, Available in a disabled pack with an Enable button, or Unparseable with the reason), its provenance license, and the external cooking reference workspace record (`D:/projects/cooking`, identified in the Oct 2026 research docs, not present in this checkout — 0 skills scanned). Discovery never enables packs and never changes what the registry loads; the per-skill provenance review (source, author UNKNOWN where unrecorded, MIT project license, attribution requirement, upstream inspiration with UNKNOWN upstream license where not legally assessed) is published at `GET /skills/provenance` and in `THIRD_PARTY_CREDITS.md`.
 
 The legacy skills modal (`features/skills/skills.js`) is deprecated in favor of the Library tab.
 - `loadSkills()` moved from `init()` to `openSkillsModal()` so it runs after authentication (fixes 401 on first load)
@@ -1519,6 +1522,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/checks` | Yes | Repo-wide skill checks (frontmatter, links, parse, eval) |
 | GET | `/api/skills/lock` | Yes | Skills lockfile verification status |
 | GET | `/api/skills/config-audit` | Yes | Config audit: secret-looking keys in skill configs (values redacted) |
+| GET | `/api/skills/discover` | Yes | Repository skill discovery (loaded / discovered / unparseable + cooking workspace record) |
+| GET | `/api/skills/provenance` | Yes | Per-skill provenance review (source, author, license, attribution) |
 | GET | `/api/skills/{name}/checks` | Yes | Per-skill checks |
 | POST | `/api/skills/install` | Yes | Hash-verified skill install + auto-scan |
 | POST | `/api/skills/install/dry-run` | Yes | Install preview (files + hashes, writes nothing) |
