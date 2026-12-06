@@ -29,10 +29,10 @@ class MessageContentPart(BaseModel):
 
 
 class MediaAttachment(BaseModel):
-    """A persisted media file attached to a message (image or audio)."""
+    """A persisted media file attached to a message (image, audio, or video)."""
 
     id: str
-    kind: Literal["image", "audio"]
+    kind: Literal["image", "audio", "video"]
     filename: str
     mime_type: str
     size_bytes: int

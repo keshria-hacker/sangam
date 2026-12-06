@@ -451,11 +451,15 @@ async def test_routing_presets_list(auth_client):
     resp = await auth_client.get("/api/routing/presets")
     assert resp.status_code == 200, resp.text
     presets = {p["task"]: p for p in resp.json()["presets"]}
-    assert set(presets) == {"coding", "research", "writing", "learning"}
+    # Vision batch (D-VIS-8): the vision + multimodal presets join the set.
+    assert set(presets) == {"coding", "research", "writing", "learning",
+                            "vision", "multimodal"}
     assert presets["coding"]["needs"] == ["tools", "reasoning"]
     assert presets["research"]["needs"] == ["citations", "documents"]
     assert presets["writing"]["needs"] == ["structured_output"]
     assert presets["learning"]["needs"] == []
+    assert presets["vision"]["needs"] == ["chat_image_input"]
+    assert presets["multimodal"]["needs"] == ["chat_image_input", "chat_audio_input"]
 
 
 @pytest.mark.asyncio

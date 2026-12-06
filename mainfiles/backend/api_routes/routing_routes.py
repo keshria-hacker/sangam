@@ -50,6 +50,22 @@ class RoutingSelectIn(BaseModel):
     est_input_tokens: int = Field(default=1000, ge=0, le=1_000_000)
     est_output_tokens: int = Field(default=500, ge=0, le=1_000_000)
     days: int = Field(default=14, ge=1, le=90)
+    # Vision batch (D-VIS-8): capability-aware routing. Required flags
+    # are validated against the ModelCapabilities flag names (422 on an
+    # unknown flag) and unioned with the preset's needs when a task is
+    # also given. The soft-score rule (D-EVAL-7) still applies: a model
+    # missing a need is ranked down, never hard-filtered.
+    required_capabilities: list[str] | None = None
+
+
+class MultimodalPartIn(BaseModel):
+    kind: str = Field(min_length=1, max_length=20)
+
+
+class RoutingMultimodalIn(BaseModel):
+    model_id: str = Field(min_length=1, max_length=200)
+    parts: list[MultimodalPartIn] = Field(min_length=1, max_length=20)
+    candidates: list[RoutingCandidateIn] | None = None
 
 
 def evaluate_routing_rules(message: str, rules: object) -> str | None:
@@ -138,12 +154,16 @@ async def routing_select(
 
     ``candidates`` may be supplied (tests / callers with a catalog in
     hand); when omitted, the live model catalog is used. ``task`` applies
-    a named preset (coding/research/writing/learning). ``max_cost_usd``
-    is the caller's configured per-run cap (0/None = no limit); models
-    whose estimated cost exceeds it are excluded, and the selection
-    refuses when none remain.
+    a named preset (coding/research/writing/learning/vision/multimodal).
+    ``required_capabilities`` (D-VIS-8) names ModelCapabilities flags the
+    model should have; they are unioned with the preset's needs when a
+    task is also given, and validated against the known flag names (422
+    on an unknown flag). ``max_cost_usd`` is the caller's configured
+    per-run cap (0/None = no limit); models whose estimated cost exceeds
+    it are excluded, and the selection refuses when none remain.
     """
     from .. import llm
+    from ..vision.multimodal import KNOWN_CAPABILITY_FLAGS
 
     if payload.task is not None and payload.task not in TASK_PRESETS:
         from fastapi import HTTPException
@@ -151,6 +171,16 @@ async def routing_select(
         raise HTTPException(
             status_code=422,
             detail=f"Unknown preset task: {payload.task!r} (expected one of {sorted(TASK_PRESETS)})",
+        )
+    required = list(payload.required_capabilities or [])
+    unknown = [flag for flag in required if flag not in KNOWN_CAPABILITY_FLAGS]
+    if unknown:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown capability flag(s): {unknown} "
+                   f"(expected one of {sorted(KNOWN_CAPABILITY_FLAGS)})",
         )
     if payload.candidates is not None:
         candidates = [c.model_dump() for c in payload.candidates]
@@ -184,8 +214,68 @@ async def routing_select(
         "est_output_tokens": payload.est_output_tokens,
     }
     if payload.task is not None:
-        decision = select_preset(payload.task, candidates, stats, **kwargs)
+        if required:
+            # Union with the preset's needs (select_preset cannot take
+            # a second required_capabilities, so select_model is called
+            # directly with the union + the preset's preference).
+            preset = TASK_PRESETS[payload.task]
+            needs = list(dict.fromkeys([*preset["needs"], *required]))
+            decision = select_model(
+                candidates, stats, required_capabilities=needs,
+                prefer=preset["prefer"], **kwargs)
+            decision.update({
+                "task": payload.task,
+                "preset_label": preset["label"],
+                "preset_blurb": preset["blurb"],
+            })
+        else:
+            decision = select_preset(payload.task, candidates, stats, **kwargs)
     else:
-        decision = select_model(candidates, stats, **kwargs)
+        decision = select_model(candidates, stats,
+                                required_capabilities=required, **kwargs)
     decision["performance_days"] = payload.days
     return decision
+
+
+@router.post("/routing/multimodal")
+async def routing_multimodal(
+    payload: RoutingMultimodalIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Pre-flight check for a multimodal message against one model's
+    recorded capabilities (D-VIS-5).
+
+    ``parts`` are ``{kind}`` entries (``text`` / ``image`` / ``audio`` /
+    ``video``). ``candidates`` may be supplied (a catalog in hand, as
+    with ``POST /routing/select``); when omitted, the live model catalog
+    is used. Returns per-part support, whether the message is routable
+    to this model at all, and the missing capability flags. Video has
+    no model capability flag: it is always reported unsupported, with
+    the reason naming the local frame-analysis path instead.
+    """
+    from .. import llm
+    from ..vision.multimodal import validate_parts
+
+    if payload.candidates is not None:
+        candidates = [c.model_dump() for c in payload.candidates]
+    else:
+        models = await llm.list_models(db, user_id=user.id)
+        candidates = []
+        for model in models:
+            caps = getattr(model, "capabilities", None)
+            candidates.append({
+                "id": model.id,
+                "capabilities": caps.model_dump() if caps is not None and hasattr(caps, "model_dump") else None,
+            })
+    match = next((c for c in candidates if c.get("id") == payload.model_id), None)
+    if match is None:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown model: {payload.model_id!r} (not in the supplied/live catalog)",
+        )
+    checked = validate_parts([p.model_dump() for p in payload.parts],
+                             match.get("capabilities"))
+    return {"model_id": payload.model_id, **checked}

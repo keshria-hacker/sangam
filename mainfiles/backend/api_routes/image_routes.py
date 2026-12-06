@@ -21,7 +21,15 @@ from ..feature_flags import is_enabled
 from ..image_gen import ImageGenError, generate_images, image_status
 from ..image_gen import openrouter as hosted_images
 from ..image_gen.engines import PromptControls, LoRARef, UnsupportedImageControl
-from ..image_ops import UnsupportedOp, image_prompt, inpaint, outpaint, upscale, vary
+from ..image_ops import (
+    UnsupportedOp,
+    edit_by_instruction,
+    image_prompt,
+    inpaint,
+    outpaint,
+    upscale,
+    vary,
+)
 from .common import router
 from .media_routes import save_media_file
 
@@ -320,3 +328,81 @@ async def describe_image_endpoint(
             detail="The configured model returned no description for this image.",
         )
     return {"description": description, "model_id": model_id}
+
+
+# ------------------------------------------------------------ Vision batch:
+# deterministic local analysis + instruction-driven local edits
+# (D-VIS-1–D-VIS-4). No live vision/generation provider is involved:
+# analysis reports structural facts only, and edits map a small
+# documented instruction vocabulary to Pillow ops. Anything beyond
+# that is a 422 naming the provider-dependent remainder.
+
+class ImageAnalyzeIn(BaseModel):
+    image_b64: str | None = None
+    dom_html: str | None = None
+    diagram: dict | None = None
+    chart_csv: str | None = None
+
+
+@router.post("/image/analyze")
+async def analyze_image_endpoint(payload: ImageAnalyzeIn, current_user=Depends(get_current_user)):
+    """Deterministic local analysis of an uploaded image.
+
+    Always returns ``analysis`` (format, dimensions, brightness,
+    contrast, dominant colours, EXIF subset — facts about pixels, never
+    a description of what the image depicts). Optional ``dom_html``
+    adds a ``ui`` inventory for screenshot UI analysis; optional
+    ``diagram`` adds ``diagram`` validation diagnostics; optional
+    ``chart_csv`` adds a ``chart`` dataset preview. Open-ended visual
+    interpretation and OCR stay provider-dependent (see /image/describe).
+    """
+    _require_image_gen()
+    from ..vision.analysis import (
+        analyze_dom,
+        analyze_image,
+        describe_chart_csv,
+        validate_diagram_doc,
+    )
+
+    img = _decode_b64(payload.image_b64, "image_b64")
+    try:
+        analysis = analyze_image(img)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    out: dict = {
+        "analysis": analysis,
+        "note": ("Deterministic local structural analysis only: facts about "
+                 "pixels, never a description of what the image depicts. "
+                 "Open-ended visual interpretation needs a live vision model."),
+    }
+    if payload.dom_html is not None:
+        try:
+            out["ui"] = analyze_dom(payload.dom_html)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.diagram is not None:
+        out["diagram"] = validate_diagram_doc(payload.diagram)
+    if payload.chart_csv is not None:
+        try:
+            out["chart"] = describe_chart_csv(payload.chart_csv)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return out
+
+
+class ImageEditIn(BaseModel):
+    image_b64: str | None = None
+    instruction: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/image/edit")
+async def edit_image_endpoint(payload: ImageEditIn, current_user=Depends(get_current_user)):
+    """Instruction-driven local image editing (D-VIS-3).
+
+    The instruction maps to one Pillow op — rotate N degrees, flip
+    horizontal/vertical, black and white, crop to WxH, resize to WxH.
+    Anything else is a 422: general instruction-driven editing needs a
+    generation provider and is never faked locally.
+    """
+    img = _decode_b64(payload.image_b64, "image_b64")
+    return _run_op(edit_by_instruction, img, payload.instruction, owner_id=current_user.id)

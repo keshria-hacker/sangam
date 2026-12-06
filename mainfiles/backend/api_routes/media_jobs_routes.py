@@ -8,7 +8,11 @@ the observable state. GET /media-jobs/{id} polls it.
 Kinds: transcribe (audio media_id -> text), tts (text -> audio
 media), dub (text + voice -> audio media, i.e. VOICING A SCRIPT —
 true dubbing lives at POST /voice/dub), image (prompt -> generated
-image attachments), audiobook (plan + rendered chapters).
+image attachments), audiobook (plan + rendered chapters),
+video_frames (video media_id -> ffprobe probe + timestamped frame
+inventory, frames saved as image media attachments), video_summary
+(video media_id -> frame inventory + audio-track transcript +
+deterministic extractive summary, timestamps on the frames).
 
 Voice cloning is deliberately NOT a kind here: the plan proposed it
 as gated on consent + audit, and the user has not confirmed it.
@@ -28,7 +32,8 @@ from ..database import AsyncSessionLocal, get_db
 from ..models import MediaJob
 from .common import router
 
-JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook"}
+JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
+             "video_frames", "video_summary"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -207,7 +212,71 @@ def _recipient_for_kind(kind: str) -> dict | None:
         from ..image_gen.service import describe_image_recipient
 
         return describe_image_recipient()
+    if kind == "video_summary":
+        # The transcript half goes to the staged STT engine; the frame
+        # inventory is local ffmpeg work and has no engine recipient.
+        from ..voice import describe_recipient
+
+        return describe_recipient("stt")
     return None
+
+
+def _load_video_media(media_id: str, user_id: str):
+    """Load a video media attachment's stored file (D-VIS-6).
+
+    Mirrors ``_transcribe_job_audio``: legacy-allowance (Phase 5) —
+    the video belongs to this caller's own media job, so an ownerless
+    sidecar stays usable here; a sidecar owned by another account
+    still loads to nothing for this caller.
+    """
+    from .media_routes import _stored_media_file, load_media_attachment
+
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=False)
+    if attachment is None or attachment.kind != "video":
+        raise RuntimeError("Video media not found")
+    path = _stored_media_file(attachment)
+    if path is None:
+        raise RuntimeError("Video file not found on disk")
+    return path
+
+
+def _video_frame_inventory(video_path, user_id: str,
+                           interval_s: float = 5.0) -> tuple[dict, list[dict]]:
+    """Probe a video and build its timestamped frame inventory.
+
+    Returns ``(probe, frames)`` where each frame is ``{timestamp_s,
+    media_id, url, width, height, analysis}`` — the frame PNG is saved
+    as an image media attachment owned by the job owner, so it stays
+    retrievable through the normal media routes. A missing
+    ffmpeg/ffprobe binary raises VideoToolError (a job failure with
+    the plain message), never fabricated frames.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from ..vision.video import extract_frames, probe_video
+    from .media_routes import save_media_file
+
+    probe = probe_video(video_path)
+    frames: list[dict] = []
+    with tempfile.TemporaryDirectory(prefix="sangam-video-frames-") as tmp:
+        extracted = extract_frames(video_path, interval_s=interval_s,
+                                   out_dir=tmp)
+        for frame in extracted:
+            png = Path(frame["file"])
+            att = save_media_file(
+                png.read_bytes(), f"video-frame-{frame['timestamp_s']:.3f}.png",
+                "image/png", owner_id=user_id)
+            analysis = frame["analysis"]
+            frames.append({
+                "timestamp_s": frame["timestamp_s"],
+                "media_id": att.id,
+                "url": att.url,
+                "width": analysis["width"],
+                "height": analysis["height"],
+                "analysis": analysis,
+            })
+    return probe, frames
 
 
 def _job_out(job: MediaJob) -> dict:
@@ -380,6 +449,41 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                     size=inp.get("size"), n=int(inp.get("n", 1)), owner_id=user_id,
                 )
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
+            elif job.kind == "video_frames":
+                # D-VIS-6: probe + timestamped frame inventory. No engine
+                # is involved (local ffmpeg work); semantic frame content
+                # stays provider-dependent and is not claimed here.
+                video_path = _load_video_media(inp.get("media_id", ""), user_id)
+                probe, frames = _video_frame_inventory(video_path, user_id)
+                result = {"probe": probe, "frames": frames,
+                          "frame_count": len(frames)}
+            elif job.kind == "video_summary":
+                # D-VIS-7: timestamp-aware summary. The frame inventory is
+                # merged into the result BEFORE transcription, so a
+                # no-engine failure still preserves the frames in the
+                # failed result (the existing failed-result pattern).
+                from ..document_capability import summarize
+                from ..vision.video import extract_audio_wav
+                from ..voice import transcribe
+
+                video_path = _load_video_media(inp.get("media_id", ""), user_id)
+                probe, frames = _video_frame_inventory(video_path, user_id)
+                result = {"probe": probe, "frames": frames,
+                          "frame_count": len(frames),
+                          "transcript": None, "summary": None}
+                if probe.get("has_audio"):
+                    import tempfile
+
+                    with tempfile.TemporaryDirectory(prefix="sangam-video-audio-") as tmp:
+                        wav_path = extract_audio_wav(video_path, f"{tmp}/audio.wav")
+                        transcript = transcribe(wav_path.read_bytes(), "video-audio.wav")
+                    summary = summarize(transcript, style="medium", format="paragraph")
+                    result["transcript"] = transcript
+                    result["summary"] = summary["summary"]
+                    result["summary_sentences"] = summary["sentences"]
+                else:
+                    result["audio_note"] = ("This video has no audio track, "
+                                            "so there is no transcript to summarize.")
             else:
                 raise RuntimeError(f"Unknown media job kind: {job.kind}")
             # SG-0139 (D-SN-14): the single-kind branches above reassign
@@ -444,6 +548,8 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
     if payload.kind == "transcribe" and not payload.media_id:
         raise HTTPException(status_code=422, detail="transcribe needs media_id")
+    if payload.kind in ("video_frames", "video_summary") and not payload.media_id:
+        raise HTTPException(status_code=422, detail=f"{payload.kind} needs media_id")
     if payload.kind in ("tts", "dub") and not (payload.text or "").strip():
         raise HTTPException(status_code=422, detail=f"{payload.kind} needs text")
     if payload.kind == "audiobook" and not (payload.text or "").strip() \
