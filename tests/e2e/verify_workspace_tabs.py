@@ -10718,9 +10718,13 @@ def verify_ink_paper_visual_language(page, url):
     # transparent. #pageProbe uses the same tokens the body rule uses
     # (background:var(--bg-base); color:var(--text-primary)).
     for theme, expected in (
+        # Light accent is #96501A (D-UI-11: #B8651B failed WCAG AA at
+        # 3.79:1; the contrast fix predates this batch — the old
+        # rgb(184, 101, 27) expectation was stale since the UI-polish
+        # batch, proven failing identically on the pre-batch baseline).
         ('light', {'bg': 'rgb(244, 241, 234)', 'surface': 'rgb(248, 246, 241)',
-                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(184, 101, 27)',
-                   'selected': 'rgba(184, 101, 27, 0.08)'}),
+                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(150, 80, 26)',
+                   'selected': 'rgba(150, 80, 26, 0.08)'}),
         ('dark', {'bg': 'rgb(30, 29, 27)', 'surface': 'rgb(36, 35, 33)',
                   'text': 'rgb(236, 232, 223)', 'accent': 'rgb(217, 154, 98)',
                   'selected': 'rgba(217, 154, 98, 0.08)'}),
@@ -11004,7 +11008,9 @@ def verify_ui_polish_typography_reading(page, url):
             }''')
             assert m['bodyFont'] == 15, m
             assert abs(m['bodyLine'] - 1.55) < 0.02, m
-            assert m['msgFont'] == 14.5, m
+            # msgFont 14 (was 14.5): D-P0X-1 rounds the half-pixel literal
+            # to --text-body (14px); the .msg-content rule is tokenized.
+            assert m['msgFont'] == 14, m
             assert abs(m['msgLine'] - 1.7) < 0.02, m
             assert abs(m['respFont'] - expected_resp) < 0.15, m
             assert abs(m['respLine'] - 1.7) < 0.02, m
@@ -13463,6 +13469,190 @@ def verify_perf_long_run_heap(page, url):
           f"({result['before']} -> {result['after']} bytes), all controllers retired clean")
 
 
+def verify_type_scale_computed_values(page, url):
+    # SG-0031 (D-P0X-1/D-P0X-2): the type/spacing scales are tokenized —
+    # the computed values at the rounded sites must be the NEW values.
+    # Fails on the stashed baseline (9px nav padding, 25px auth h1,
+    # 28px welcome h1, 13.5px suggestion card, 22px home hero).
+    page.goto(url)
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <button class="tool-nav-item"><span>Nav</span></button>
+        <div class="auth-card"><h1>Auth</h1></div>
+        <div class="welcome-screen"><h1>Welcome</h1></div>
+        <div class="suggestion-card">Suggest</div>
+        <div class="home-hero"><h2>Hero</h2></div>''')
+    values = page.evaluate('''() => {
+      const cs = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+      return {
+        navPaddingTop: cs('.tool-nav-item', 'paddingTop'),
+        authH1: cs('.auth-card h1', 'fontSize'),
+        welcomeH1: cs('.welcome-screen h1', 'fontSize'),
+        suggestion: cs('.suggestion-card', 'fontSize'),
+        heroH2: cs('.home-hero h2', 'fontSize'),
+      };
+    }''')
+    assert values == {
+        'navPaddingTop': '10px', 'authH1': '24px', 'welcomeH1': '32px',
+        'suggestion': '13px', 'heroH2': '20px',
+    }, values
+    print('PASS: type/spacing scales compute to the token values '
+          '(nav 10px, auth h1 24px, welcome h1 32px, suggestion 13px, hero 20px)')
+
+
+def verify_hub_run_panel_model_picker(page, url):
+    # SG-0045 (D-P0X-5/D-P0X-6): the Agents Hub run panel lists the
+    # caller's models with tool-support truthfulness, blocks runs with no
+    # usable model, and sends the picked model on both run paths.
+    tooler = {'id': 'tooler', 'name': 'Tool model', 'provider': 'fixture',
+              'capabilities': {'tools': True}}
+    plain = {'id': 'plain', 'name': 'Plain model', 'provider': 'fixture',
+             'capabilities': {}}
+    sse_done = ('data: {"kind": "answer", "content": "done"}\n\n'
+                'data: {"kind": "end"}\n\n')
+    state = {'models': [plain, tooler], 'agents': [], 'runs': []}
+
+    def route_models(route):
+        # Access-Control-Expose-Headers: the harness serves the page from
+        # the static test server while the API base is 127.0.0.1:8001, so
+        # the fetch is cross-origin and the custom header stays hidden
+        # without an expose list (same-origin in the real app).
+        route.fulfill(json={'models': state['models']},
+                      headers={'X-Sangam-Incomplete-Providers': 'broken-provider',
+                               'Access-Control-Expose-Headers': 'X-Sangam-Incomplete-Providers'})
+    def route_agents(route):
+        route.fulfill(json=state['agents'])
+    def route_run(route):
+        state['runs'].append(route.request.post_data_json)
+        route.fulfill(status=200, headers={'Content-Type': 'text/event-stream'},
+                      body=sse_done)
+    page.route('**/api/models**', route_models)
+    page.route('**/api/agents', route_agents)
+    page.route('**/api/agent/run', route_run)
+    page.route('**/api/agents/*/run', route_run)
+    try:
+        def render():
+            page.goto(url)
+            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+                <div id="toastContainer"></div>
+                <div id="hubTest" class="tool-tab-body"></div>''')
+            page.evaluate('''async () => {
+                const {renderAgentHub} = await import('/js/features/agents/hub.js');
+                await renderAgentHub(document.getElementById('hubTest'));
+            }''')
+
+        def open_builtin(builtin_id):
+            page.locator(f'[data-builtin="{builtin_id}"]').click()
+            expect(page.locator('#hubRunModel')).to_be_visible()
+
+        # A: built-in with tools — tool-less model disabled with its
+        # reason, the tool-capable model is the default, the partial
+        # catalog is named, and the picked model reaches /agent/run.
+        render()
+        open_builtin('researcher')
+        expect(page.locator('#hubRunModel option')).to_have_count(2)
+        # Playwright's to_be_disabled() does not reflect an <option>'s
+        # disabled attribute — assert the DOM property directly.
+        assert page.evaluate(
+            "document.querySelector('#hubRunModel option[value=\"plain\"]').disabled") is True
+        expect(page.locator('#hubRunModel option[value="plain"]')).to_contain_text(
+            'no tool calling')
+        assert page.evaluate(
+            "document.getElementById('hubRunModel').value") == 'tooler'
+        expect(page.locator('#hubRunModelNote')).to_contain_text(
+            'Tool model (fixture) — supports tool calling')
+        expect(page.locator('#hubRunModelNote')).to_contain_text('broken-provider')
+        page.locator('#hubTask').fill('Research X')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('done')
+        # The Run button reappears only in the handler's finally — wait
+        # for it, otherwise the next panel open hits the "stop the current
+        # run?" confirm (auto-dismissed in Playwright) and never opens.
+        expect(page.locator('#hubRunBtn')).to_be_visible()
+        assert len(state['runs']) == 1, state['runs']
+        assert state['runs'][0]['model'] == 'tooler', state['runs'][0]
+        assert state['runs'][0]['message'] == 'Research X'
+        assert 'web_search' in state['runs'][0]['tools']
+        print('PASS: Hub run panel lists models, disables the tool-less one, '
+              'and sends the picked model to /agent/run')
+
+        # B: tool-free built-in (Writer) — the tool-less model is
+        # selectable and runs.
+        open_builtin('writer')
+        assert page.evaluate(
+            "document.querySelector('#hubRunModel option[value=\"plain\"]').disabled") is False
+        page.select_option('#hubRunModel', 'plain')
+        page.locator('#hubTask').fill('Draft a note')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('done')
+        expect(page.locator('#hubRunBtn')).to_be_visible()
+        assert len(state['runs']) == 2, state['runs']
+        assert state['runs'][1]['model'] == 'plain', state['runs'][1]
+        assert state['runs'][1]['tools'] == []
+        print('PASS: Hub run panel lets a tool-free run use a tool-less model')
+
+        # C: every model tool-less, run needs tools — blocked, no request.
+        state['models'] = [plain]
+        render()
+        open_builtin('researcher')
+        expect(page.locator('#hubRunModel option')).to_have_count(1)
+        page.locator('#hubTask').fill('Research Y')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text(
+            'does not support tool calling')
+        assert len(state['runs']) == 2, state['runs']
+        print('PASS: Hub run panel blocks a tool-needing run when no model '
+              'supports tool calling (no request sent)')
+
+        # D: empty catalog — blocked with the no-model message, no request.
+        state['models'] = []
+        render()
+        open_builtin('researcher')
+        expect(page.locator('#hubRunModel')).to_contain_text('No model available')
+        page.locator('#hubTask').fill('Research Z')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text(
+            'Choose a model before starting the run.')
+        assert len(state['runs']) == 2, state['runs']
+        print('PASS: Hub run panel blocks a run with no model available '
+              '(no request sent)')
+
+        # E: custom agent whose saved model is gone — shown as unavailable
+        # and selected, the run blocks until another model is picked, and
+        # the picked model rides in the override field.
+        state['models'] = [tooler]
+        state['agents'] = [{'id': 'a1', 'name': 'Helper', 'model_id': 'gone::model',
+                            'tool_names': ['read_file'], 'description': '',
+                            'approval_policy': 'default'}]
+        render()
+        page.locator('.hub-card[data-id="a1"] [data-act="run"]').click()
+        expect(page.locator('#hubRunModel')).to_be_visible()
+        assert page.evaluate('''() => {
+            const sel = document.getElementById('hubRunModel');
+            return {value: sel.value,
+                    text: sel.selectedOptions[0].textContent,
+                    disabled: sel.selectedOptions[0].disabled};
+        }''') == {'value': 'gone::model', 'text': 'Unavailable: gone::model',
+                  'disabled': True}
+        page.locator('#hubTask').fill('Help me')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('no longer available')
+        assert len(state['runs']) == 2, state['runs']
+        page.select_option('#hubRunModel', 'tooler')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('done')
+        assert len(state['runs']) == 3, state['runs']
+        assert state['runs'][2] == {'task': 'Help me', 'model': 'tooler'}, \
+            state['runs'][2]
+        print('PASS: Hub run panel shows a stale agent model as unavailable, '
+              'blocks the run, and sends the picked model override')
+    finally:
+        page.unroute('**/api/models**')
+        page.unroute('**/api/agents')
+        page.unroute('**/api/agent/run')
+        page.unroute('**/api/agents/*/run')
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -14023,6 +14213,8 @@ def main():
             verify_code_edit_diff(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_runs_history_kind_filter(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_agents_tasks_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_type_scale_computed_values(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_hub_run_panel_model_picker(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_tasks_knowledge(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_about_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_custom_shortcuts(page, f'http://127.0.0.1:{server.server_port}/package.json')

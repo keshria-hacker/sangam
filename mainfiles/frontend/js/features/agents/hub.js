@@ -29,16 +29,34 @@ const ALL_TOOLS = ['web_search', 'read_file', 'list_files', 'write_file', 'edit_
   'run_bash', 'execute_code', 'code_map', 'generate_image'];
 
 let modelsCache = null;
+let modelsPartialProviders = [];
+
+/** Providers whose catalogs failed to refresh on the last /models fetch
+ *  (the X-Sangam-Incomplete-Providers header); models from those
+ *  providers may be missing from the list. */
+function getModelsPartialProviders() {
+  return [...modelsPartialProviders];
+}
 
 async function getModels() {
   if (modelsCache) return modelsCache;
   try {
-    const data = await (await apiFetch('/models')).json();
+    const res = await apiFetch('/models');
+    modelsPartialProviders = (res.headers.get('X-Sangam-Incomplete-Providers') || '')
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    const data = await res.json();
     modelsCache = data.models || data || [];
   } catch {
     modelsCache = [];
   }
   return modelsCache;
+}
+
+/** True when the model can be used for a tool-using run (same rule as the
+ *  backend /agent/run 422 gate: tools or chart_tools). */
+function modelSupportsTools(model) {
+  const caps = model?.capabilities || {};
+  return Boolean(caps.tools || caps.chart_tools);
 }
 
 export async function renderAgentHub(bodyEl) {
@@ -187,7 +205,13 @@ async function loadMine(bodyEl) {
       const id = card.dataset.id;
       card.querySelector('[data-act="run"]')?.addEventListener('click', async () => {
         const agent = agents.find((x) => x.id === id);
-        openRunPanel(bodyEl, { name: agent.name, agentId: id });
+        // SG-0045 (D-P0X-5): the run panel needs the agent's tools (to
+        // know whether the run needs tool calling) and its saved model
+        // (to show it, even when it is no longer listed).
+        openRunPanel(bodyEl, {
+          name: agent.name, agentId: id,
+          tools: agent.tool_names || [], modelId: agent.model_id || null,
+        });
       });
       card.querySelector('[data-act="edit"]')?.addEventListener('click', async () => {
         const request = Symbol();
@@ -432,9 +456,17 @@ function openRunPanel(bodyEl, target) {
   if (previousRun) {
     if (!window.confirm('Stop the current Agent run and open a new one?')) return;
     previousRun.abort();
-  } else if (wrap.hasAttribute('data-workspace-draft')
+  } else if (wrap.dataset.workspaceDraft === 'true'
       && !window.confirm('Discard the unsaved Agent task and open a new run?')) return;
   setWorkspaceDraftStatus(wrap, false);
+  // SG-0045 (D-P0X-5/D-P0X-6): the run panel picks the model for the run
+  // from the caller's own models (GET /models, owner-scoped) and blocks
+  // the run up front when no model can run it — the backend 422 stays as
+  // the safety net, this picker + pre-check is the UX close.
+  const runTools = target.agentId
+    ? (target.tools || [])
+    : (target.builtin?.tools || []);
+  const needsTools = runTools.length > 0;
   wrap.innerHTML = `
     <div class="hub-run">
       <h4><i class="fa-solid fa-play"></i> Run: ${escapeHtml(target.name)}</h4>
@@ -443,12 +475,95 @@ function openRunPanel(bodyEl, target) {
         <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
         <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop"></i> Stop</button>
       </div>
+      <label class="settings-hint">Model
+        <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run">
+          <option value="">Loading models…</option>
+        </select>
+      </label>
+      <p class="settings-hint" id="hubRunModelNote" role="status">Loading models…</p>
       <div class="hub-log" id="hubLog"></div>
     </div>`;
   const logEl = wrap.querySelector('#hubLog');
   const taskEl = wrap.querySelector('#hubTask');
   const runBtn = wrap.querySelector('#hubRunBtn');
   const stopBtn = wrap.querySelector('#hubStopBtn');
+  const modelSelect = wrap.querySelector('#hubRunModel');
+  const modelNote = wrap.querySelector('#hubRunModelNote');
+  let runModels = [];
+  const usable = (m) => !needsTools || modelSupportsTools(m);
+  const describeModel = (m) => {
+    if (!m) return '';
+    const label = `${m.name || m.id} (${m.provider || 'model'})`;
+    return needsTools
+      ? `${label} — ${modelSupportsTools(m) ? 'supports tool calling' : 'does not support tool calling'}`
+      : label;
+  };
+  const syncModelNote = () => {
+    const selected = runModels.find((m) => m.id === modelSelect.value);
+    const partial = getModelsPartialProviders();
+    const parts = [];
+    if (!runModels.length) {
+      parts.push('No model is available. Link a provider key in Settings or start Ollama, then reopen this run panel.');
+    } else if (selected) {
+      parts.push(`Model: ${describeModel(selected)}.`);
+      if (needsTools && !modelSupportsTools(selected)) {
+        parts.push('This run needs tool calling — choose a model that supports it.');
+      }
+    } else if (modelSelect.value) {
+      parts.push(`Model ${modelSelect.value} is no longer available. Choose another model.`);
+    }
+    if (partial.length) {
+      parts.push(`Some provider catalogs could not refresh (${partial.join(', ')}) — models from those providers may be missing.`);
+    }
+    if (modelNote) modelNote.textContent = parts.join(' ');
+  };
+  // Fill the model list after the panel is visible — discovery can be
+  // slow or blocked, and the panel must never wait on it to appear.
+  getModels().then((models) => {
+    if (!modelSelect?.isConnected) return;
+    runModels = models;
+    const savedModel = target.agentId ? (target.modelId || null) : null;
+    const stale = savedModel && !models.some((m) => m.id === savedModel);
+    if (!models.length) {
+      modelSelect.replaceChildren(
+        new Option('No model available — link a provider or start Ollama', ''));
+    } else {
+      const options = models.map((m) => {
+        const opt = new Option(
+          `${m.name || m.id} (${m.provider || 'model'})${usable(m) ? '' : ' — no tool calling'}`,
+          m.id);
+        if (!usable(m)) opt.disabled = true;
+        return opt;
+      });
+      if (stale) {
+        // The agent's saved model is gone: show it, disabled, selected —
+        // the pre-check blocks the run until another model is picked.
+        const staleOpt = new Option(`Unavailable: ${savedModel}`, savedModel);
+        staleOpt.disabled = true;
+        options.unshift(staleOpt);
+      }
+      modelSelect.replaceChildren(...options);
+      if (stale) {
+        modelSelect.value = savedModel;
+      } else if (savedModel) {
+        // The agent's saved model is its identity: keep it selected even
+        // when it cannot call tools — the pre-check blocks the run with
+        // the reason instead of silently switching models.
+        modelSelect.value = savedModel;
+      } else {
+        const first = models.find(usable) || models[0];
+        if (first) modelSelect.value = first.id;
+      }
+    }
+    syncModelNote();
+  }).catch(() => {
+    if (!modelSelect?.isConnected) return;
+    runModels = [];
+    modelSelect.replaceChildren(
+      new Option('No model available — link a provider or start Ollama', ''));
+    syncModelNote();
+  });
+  modelSelect.addEventListener('change', syncModelNote);
   let abort = null;
   let completedTask = '';
   const syncDraft = () => {
@@ -463,6 +578,26 @@ function openRunPanel(bodyEl, target) {
     if (abort) return;
     const task = taskEl.value.trim();
     if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); return; }
+    // SG-0045 (D-P0X-6): pre-check — block before any request when no
+    // model can run this task. The backend 422 stays as the safety net.
+    const modelId = modelSelect.value;
+    const selectedModel = runModels.find((m) => m.id === modelId);
+    const blockRun = (message) => {
+      appendStep(logEl, { kind: 'error', content: message });
+      showToast({ type: 'error', title: 'Cannot start run', message });
+    };
+    if (!modelId) {
+      blockRun('Choose a model before starting the run.');
+      return;
+    }
+    if (!selectedModel) {
+      blockRun(`Model ${modelId} is no longer available. Choose another model.`);
+      return;
+    }
+    if (needsTools && !modelSupportsTools(selectedModel)) {
+      blockRun(`Model ${modelId} does not support tool calling. Choose a model that supports tool calling to use Agent mode.`);
+      return;
+    }
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -479,13 +614,16 @@ function openRunPanel(bodyEl, target) {
       let url, body;
       if (target.agentId) {
         url = `/agents/${target.agentId}/run`;
-        body = { task };
+        // SG-0045 (D-P0X-7): the picker override rides in the new
+        // AgentRunIn.model field; the backend falls back to the agent's
+        // saved model (then the default) when it is absent.
+        body = { task, model: modelId };
       } else {
         // Built-in: map to the generic agent endpoint with the builtin's tools
         url = '/agent/run';
         // SG-0045: honour the "Default max steps" setting instead of the
         // old hardcoded 8. Clamped to the /agent/run backend limit of 15.
-        body = { message: task, tools: target.builtin.tools,
+        body = { message: task, tools: target.builtin.tools, model: modelId,
           max_steps: Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8)) };
       }
       const res = await apiFetch(url, {

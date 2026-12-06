@@ -24,7 +24,7 @@ export function renderMemorySection(host) {
   host.dataset.memWired = '1';
   host.innerHTML = `
     <div class="memory-stats" data-mem-stats></div>
-    <div class="memory-controls" style="display:flex;gap:8px;margin:8px 0">
+    <div class="memory-controls" style="display:flex;gap:var(--space-4);margin:var(--space-4) 0">
       <input class="provider-key-input" data-mem-search placeholder="Search memories…" aria-label="Search memories" style="flex:1">
       <button class="btn-secondary btn-sm" type="button" data-mem-tidy>Tidy up</button>
     </div>

@@ -37,7 +37,7 @@ export async function renderWorkflowsTab(bodyEl) {
           <button class="btn-secondary" id="wfCreateBtn">Create</button>
           <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
         </div>
-        <textarea id="wfDefinition" class="provider-key-input" rows="12" style="width:100%;margin-top:8px;font-family:monospace" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
+        <textarea id="wfDefinition" class="provider-key-input" rows="12" style="width:100%;margin-top:var(--space-4);font-family:var(--font-mono)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
         <div id="wfCreateStatus" class="settings-hint" role="status"></div>
         <div id="wfPreviewStatus" role="status"></div>
       </section>

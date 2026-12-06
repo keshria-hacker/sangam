@@ -361,15 +361,15 @@ export function renderGatewaySection(container) {
     <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
-      <div class="gateway-presets" style="display:flex;gap:8px;margin-bottom:8px">
+      <div class="gateway-presets" style="display:flex;gap:var(--space-4);margin-bottom:var(--space-4)">
         <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1">Local</button>
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div style="display:flex;gap:var(--space-4);flex-wrap:wrap">
         <input class="provider-key-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint" style="flex:2;min-width:220px">
         <input class="provider-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key" style="flex:1;min-width:140px">
       </div>
-      <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+      <div style="display:flex;gap:var(--space-4);margin-top:var(--space-4);align-items:center">
         <button class="btn-primary btn-sm" type="button" data-or-save>Save</button>
         <button class="btn-secondary btn-sm" type="button" data-or-sync>Sync models</button>
         <span class="settings-hint" data-or-status role="status"></span>
@@ -745,7 +745,7 @@ export function renderQualityPreview(container) {
     <div class="sp-section-body">
       <textarea class="provider-key-input" data-qp-input rows="5" style="width:100%;box-sizing:border-box"
         placeholder="Paste AI-generated text here…" aria-label="Text to preview"></textarea>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <div style="display:flex;gap:var(--space-4);margin-top:var(--space-4);flex-wrap:wrap">
         <select class="provider-key-input" data-qp-mode aria-label="Preview mode">
           <option value="edit">Preview edits</option>
           <option value="detect">Find repeated phrases</option>
@@ -755,7 +755,7 @@ export function renderQualityPreview(container) {
       </div>
       <p role="status" data-qp-status></p>
       <button class="btn-secondary btn-sm" type="button" data-qp-retry hidden>Retry check</button>
-      <div data-qp-out style="margin-top:8px"></div>
+      <div data-qp-out style="margin-top:var(--space-4)"></div>
     </div>`;
   container.appendChild(wrap);
   const input = wrap.querySelector('[data-qp-input]');

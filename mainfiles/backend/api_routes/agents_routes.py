@@ -44,6 +44,9 @@ class AgentIn(BaseModel):
 
 class AgentRunIn(BaseModel):
     task: str = Field(min_length=1)
+    # SG-0045 (D-P0X-7): per-run model override from the Hub run-panel
+    # picker. None means the agent's saved model (or the default).
+    model: str | None = None
 
 
 def _out(agent: CustomAgent) -> dict:
@@ -362,7 +365,11 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
     if not task:
         raise HTTPException(status_code=422, detail="Task is required")
 
-    model_id = agent.model_id or await llm.default_model_id(db, user_id=current_user.id)
+    # SG-0045 (D-P0X-7): a per-run picker override wins; otherwise the
+    # agent's saved model, otherwise the default. No tool-support gate
+    # here by design — the Hub pre-check is the gate, /agent/run's 422 is
+    # the safety net for built-ins.
+    model_id = payload.model or agent.model_id or await llm.default_model_id(db, user_id=current_user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available")
     try:

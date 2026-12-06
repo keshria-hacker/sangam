@@ -37,7 +37,7 @@ export function renderDevQaPage(bodyEl) {
         <h3>Writing check</h3>
         <p class="settings-hint">Paste text to check it. Suggestions only — nothing is rewritten for you.</p>
         <textarea id="dqLintText" class="provider-key-input" rows="4" style="width:100%" aria-label="Text to check"></textarea>
-        <button type="button" class="btn-secondary" id="dqLintBtn" style="margin-top:8px" disabled>Check writing</button>
+        <button type="button" class="btn-secondary" id="dqLintBtn" style="margin-top:var(--space-4)" disabled>Check writing</button>
         <p class="settings-hint" id="dqLintStatus" role="status"></p>
         <div id="dqLintOut" class="kn-mem-list">${EMPTY('No text checked yet.')}</div>
       </section>

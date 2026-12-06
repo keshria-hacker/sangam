@@ -99,7 +99,7 @@ export async function renderDiagramsSection(bodyEl) {
       <div class="diagrams-editor-row">
         <textarea class="provider-key-input" data-diag-editor rows="12" style="width:100%;box-sizing:border-box;font-family:monospace" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+      <div style="display:flex;gap:var(--space-4);flex-wrap:wrap;margin:var(--space-4) 0">
         <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
         <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-lint>Run lint</button>
