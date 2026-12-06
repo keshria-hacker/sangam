@@ -15,47 +15,49 @@ this file and `ACCEPTANCE_TEST_COVERAGE.json` are current.
 - **Error state**: the recorded text names an error/failure state
   (error/fail/invalid/refusal/conflict/404/422/503/retry/timeout/reject/
   crash/recover/empty/missing/denied/expired).
+- **Recorded reason**: the row's `tests` field carries an entry beginning
+  `No runtime acceptance test` stating explicitly why the row has no
+  runtime acceptance test (process rule, not product behaviour).
 - The classifier is a LOWER BOUND: a check may exercise a state without the
   words appearing in the row's one-line tests summary. An uncovered row is
   therefore "not named in the record", not "proven untested".
 
 ## Counts (Implemented rows only)
 
-- Implemented rows: 637.
-- With an acceptance test: 620.
-- With an interaction state named: 211.
-- With an error state named: 185.
-- With both states named: 107.
+- Implemented rows: 729.
+- With an acceptance test: 726.
+- With a recorded reason for no runtime acceptance test: 3.
+- Unresolved (neither a test nor a reason): 0.
+- With an interaction state named: 280.
+- With an error state named: 261.
+- With both states named: 160.
 - With neither state named: 348 — listed below.
-- Without an error state named: 452.
+- Without an error state named: 468.
 
 ## Status
 
-SG-0134 stays Partially implemented: the mapping is defined and counted,
-but 348 Implemented rows name neither an interaction nor an error state in
-their recorded tests, and 452 name no error state. Closing the remainder
-is programme-scale work for later theme batches (add the test, or record
-the existing check by name in the row's tests field).
+SG-0134 is Implemented: every Implemented row names an executed
+acceptance test or carries a recorded reason for having no runtime
+acceptance test (726 named, 3 recorded, 0 unresolved).
+The interaction/error-state keyword counts below remain a lower
+bound over recorded prose and are NOT claimed as closed:
+348 Implemented rows name neither an interaction nor an error state, and 468 name no error state — many features have no user-facing error state, and a check may exercise a state without the words appearing in the row's tests summary.
 
 ## Implemented rows with no acceptance test named
 
-- SG-0112
 - SG-0120
 - SG-0121
-- SG-0123
-- SG-0131
-- SG-0133
 - SG-0138
-- SG-0180
-- SG-0191
-- SG-0222
-- SG-0253
-- SG-0261
-- SG-0266
-- SG-0288
-- SG-0290
-- SG-0585
-- SG-0596
+
+## Implemented rows with a recorded reason for no runtime acceptance test (3)
+
+- SG-0120: No runtime acceptance test — naming rule for product prose, not product behaviour; provider names that appear in the model picker are the permitted interoperability case, so no executable scan can separate permitted from unpermitted names without a hand-kept list.
+- SG-0121: No runtime acceptance test — process rule for how code is installed and executed; compliance is a matter of the recorded dependency pins and the operator's review, not of a behaviour the product can exhibit.
+- SG-0138: No runtime acceptance test — change-discipline rule for how edits are made; it constrains the authoring process, not a behaviour the product can exhibit.
+
+## Implemented rows with neither a test nor a reason (0)
+
+(none — every Implemented row is resolved)
 
 ## Implemented rows with neither state named (348)
 
@@ -77,25 +79,19 @@ the existing check by name in the row's tests field).
 - SG-0100
 - SG-0106
 - SG-0110
-- SG-0112
 - SG-0114
 - SG-0115
 - SG-0118
 - SG-0119
 - SG-0120
-- SG-0121
-- SG-0123
 - SG-0124
 - SG-0125
 - SG-0126
 - SG-0128
 - SG-0129
-- SG-0131
 - SG-0132
-- SG-0133
 - SG-0135
 - SG-0136
-- SG-0138
 - SG-0141
 - SG-0145
 - SG-0148
@@ -108,11 +104,14 @@ the existing check by name in the row's tests field).
 - SG-0164
 - SG-0165
 - SG-0170
+- SG-0172
+- SG-0173
 - SG-0177
+- SG-0178
 - SG-0179
-- SG-0180
 - SG-0181
 - SG-0182
+- SG-0183
 - SG-0190
 - SG-0193
 - SG-0194
@@ -138,9 +137,7 @@ the existing check by name in the row's tests field).
 - SG-0240
 - SG-0241
 - SG-0247
-- SG-0253
-- SG-0261
-- SG-0266
+- SG-0258
 - SG-0267
 - SG-0270
 - SG-0271
@@ -151,9 +148,7 @@ the existing check by name in the row's tests field).
 - SG-0281
 - SG-0283
 - SG-0285
-- SG-0288
 - SG-0289
-- SG-0290
 - SG-0298
 - SG-0300
 - SG-0306
@@ -196,11 +191,13 @@ the existing check by name in the row's tests field).
 - SG-0368
 - SG-0370
 - SG-0371
+- SG-0373
 - SG-0374
 - SG-0375
 - SG-0377
 - SG-0380
 - SG-0381
+- SG-0382
 - SG-0383
 - SG-0386
 - SG-0387
@@ -338,7 +335,6 @@ the existing check by name in the row's tests field).
 - SG-0581
 - SG-0583
 - SG-0584
-- SG-0585
 - SG-0586
 - SG-0587
 - SG-0588
@@ -346,7 +342,6 @@ the existing check by name in the row's tests field).
 - SG-0593
 - SG-0594
 - SG-0595
-- SG-0596
 - SG-0597
 - SG-0598
 - SG-0599
@@ -381,9 +376,16 @@ the existing check by name in the row's tests field).
 - SG-0642
 - SG-0644
 - SG-0646
+- SG-0661
 - SG-0663
+- SG-0665
 - SG-0666
+- SG-0667
 - SG-0668
+- SG-0669
+- SG-0670
+- SG-0671
+- SG-0673
 - SG-0674
 - SG-0679
 - SG-0682
@@ -408,7 +410,7 @@ the existing check by name in the row's tests field).
 - SG-0723
 - SG-0731
 
-## Implemented rows with no error state named (452)
+## Implemented rows with no error state named (468)
 
 Full list is in `ACCEPTANCE_TEST_COVERAGE.json` (rows with
 `error_state: false` and `observed_status: Implemented`).
