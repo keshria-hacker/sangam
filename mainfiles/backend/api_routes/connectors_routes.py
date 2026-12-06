@@ -1,45 +1,136 @@
 """
-api_routes/connectors_routes.py — Phase 5: OAuth connector framework API.
+api_routes/connectors_routes.py — Phase 5: OAuth connector framework API,
+plus the connector programme (SG-0660–SG-0673, D-CONN-1–D-CONN-10).
 
-GET  /connectors — definitions + connected status + configured flag
-GET  /connectors/{name}/authorize — authorize URL (or 422 unconfigured)
-GET  /connectors/{name}/callback — exchange code for a token, store encrypted
+GET    /connectors — definitions + connected status + configured flag
+POST   /connectors — install a custom connector from a manifest (SG-0664/SG-0672)
+GET    /connectors/search — search across the caller's connected apps (SG-0670/SG-0673)
+GET    /connectors/{name}/authorize — authorize URL (or 422 unconfigured)
+GET    /connectors/{name}/callback — exchange code for a token, store encrypted
 DELETE /connectors/{name} — disconnect (delete the stored token)
+GET    /connectors/{name}/search — search one connected service (SG-0661)
+GET    /connectors/{name}/items/{item_id} — read one item (SG-0661)
+POST   /connectors/{name}/actions — perform an authorized action (SG-0662)
+PUT    /connectors/{name}/permissions — narrow the granted set (SG-0665)
+GET    /connectors/{name}/health — connection health (SG-0667)
+GET    /connectors/{name}/audit — owner-scoped connector audit rows (SG-0669)
 
 The callback's redirect_uri must match the one used at authorize
 time; the frontend passes it as a query param, and the server builds
 the same value from the request's own base URL when absent.
+
+Capability routes go through ``connector_service`` — never around it —
+so capability gating, permission enforcement, audit, and source
+attribution apply identically to the HTTP routes and the unified tool
+interface (``connector_<name>_<search|read|action>`` tools).
 """
 import json
 
 from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..connectors import authorize_url, get_registry, make_state, verify_state
+from ..connector_service import (
+    ConnectorError,
+    connector_action,
+    connector_audit,
+    connector_health,
+    connector_read,
+    connector_search,
+    connector_search_all,
+    get_mock_backend,
+    register_connector_tools,
+    unregister_connector_tools,
+    update_permissions,
+)
+from ..connectors import (
+    authorize_url,
+    get_registry,
+    make_state,
+    manifest_to_definition,
+    register_connector,
+    validate_manifest,
+    verify_state,
+)
 from ..database import get_db
 from ..models import ProviderKey
 from .common import router
 
 
+class PermissionsIn(BaseModel):
+    permissions: list[str]
+
+
+class ActionIn(BaseModel):
+    action: str
+    item_id: str
+
+
+def _connector_out(d, granted: list[str] | None, connected: bool) -> dict:
+    return {
+        "name": d.name, "label": d.label, "scopes": d.scopes,
+        "configured": d.configured,
+        "connected": connected,
+        "source": d.source,
+        "capabilities": list(d.capabilities or []),
+        "permissions": list(d.permissions or []),
+        "granted_permissions": granted,
+        "backend": ("mock" if get_mock_backend(d.name) is not None
+                    else "external" if d.source == "builtin" else "none"),
+    }
+
+
 @router.get("/connectors")
 async def list_connectors(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    from ..provider_keys import list_provider_key_rows
+    from ..provider_keys import get_owned_provider_key_row, list_provider_key_rows
 
     rows = await list_provider_key_rows(db, user.id)
     # Own oauth rows only: another account's connected service, and a
     # legacy (ownerless) oauth row, are not the caller's connection.
     connected = {r.provider_id for r in rows if r.user_id == user.id}
-    return {
-        "connectors": [
-            {
-                "name": d.name, "label": d.label, "scopes": d.scopes,
-                "configured": d.configured,
-                "connected": f"oauth:{d.name}" in connected,
-            }
-            for d in get_registry().values()
-        ]
-    }
+    out = []
+    for d in get_registry().values():
+        granted: list[str] | None = None
+        if f"oauth:{d.name}" in connected:
+            row = await get_owned_provider_key_row(db, f"oauth:{d.name}", user.id)
+            if row is not None:
+                try:
+                    token = json.loads(row.api_key or "{}")
+                except (ValueError, TypeError):
+                    token = {}
+                granted = token.get("permissions") if isinstance(token, dict) else None
+                if not isinstance(granted, list) or not granted:
+                    granted = list(d.permissions or [])
+        out.append(_connector_out(d, granted, f"oauth:{d.name}" in connected))
+    return {"connectors": out}
+
+
+@router.post("/connectors", status_code=201)
+async def install_connector(payload: dict, user=Depends(get_current_user)):
+    """Install a custom connector from a manifest (SG-0664/SG-0672).
+
+    The manifest is validated before anything is registered; an invalid
+    manifest is refused with every reason named. Nothing is fetched
+    from anywhere and no code is loaded — installation is registration.
+    """
+    try:
+        manifest = validate_manifest(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if manifest.name in get_registry():
+        raise HTTPException(status_code=409,
+                            detail=f"Connector {manifest.name} is already registered")
+    definition = manifest_to_definition(manifest)
+    register_connector(definition)
+    return {"installed": True, "connector": _connector_out(definition, None, False)}
+
+
+@router.get("/connectors/search")
+async def search_all_connectors(q: str = "", db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Search across the caller's connected apps (SG-0670/SG-0673)."""
+    return await connector_search_all(db, user.id, q)
 
 
 @router.get("/connectors/{name}/authorize")
@@ -76,8 +167,10 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     redirect_uri = str(request.base_url).rstrip("/") + f"/api/connectors/{name}/callback"
     import httpx
 
+    from ..config import http_fetch_timeout
+
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0)) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout()) as client:
             resp = await client.post(
                 definition.token_url,
                 data={
@@ -102,6 +195,9 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
         "refresh_token": token_data.get("refresh_token"),
         "expires_at": token_data.get("expires_in"),
         "token_type": token_data.get("token_type", "Bearer"),
+        # Granted permissions (D-CONN-5): the full declared set at
+        # connect time; narrowed only via PUT .../permissions.
+        "permissions": list(definition.permissions or []),
     })
     from ..provider_keys import audit_provider_key, get_owned_provider_key_row
 
@@ -117,6 +213,13 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     row.api_key = stored  # hybrid property encrypts at rest
     audit_provider_key(db, user_id=user_id, action="provider_key.set", provider_id=f"oauth:{name}")
     await db.commit()
+    # Unified tool interface (SG-0671, D-CONN-9): the connector's
+    # capabilities become tools in the global registry. A failure here
+    # must never fail the connect itself.
+    try:
+        register_connector_tools(name, user_id)
+    except Exception:
+        pass
     return {"connected": True, "connector": name}
 
 
@@ -135,4 +238,73 @@ async def disconnect_connector(name: str, db: AsyncSession = Depends(get_db),
     await delete_provider_key_row(db, f"oauth:{name}", user.id)
     audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=f"oauth:{name}")
     await db.commit()
+    unregister_connector_tools(name)
     return {"ok": True, "connector": name}
+
+
+def _translate(exc: ConnectorError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.get("/connectors/{name}/search")
+async def search_connector(name: str, q: str = "", db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    try:
+        results = await connector_search(db, user.id, name, q)
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+    return {"connector": name, "results": results}
+
+
+@router.get("/connectors/{name}/items/{item_id}")
+async def read_connector_item(name: str, item_id: str, db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    try:
+        item = await connector_read(db, user.id, name, item_id)
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+    return {"connector": name, "item": item}
+
+
+@router.post("/connectors/{name}/actions")
+async def perform_connector_action(name: str, payload: ActionIn,
+                                   db: AsyncSession = Depends(get_db),
+                                   user=Depends(get_current_user)):
+    try:
+        item = await connector_action(db, user.id, name, payload.action, payload.item_id)
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+    return {"connector": name, "item": item}
+
+
+@router.put("/connectors/{name}/permissions")
+async def set_connector_permissions(name: str, payload: PermissionsIn,
+                                    db: AsyncSession = Depends(get_db),
+                                    user=Depends(get_current_user)):
+    """Narrow the granted permission set (SG-0665, D-CONN-5)."""
+    try:
+        granted = await update_permissions(db, user.id, name, list(payload.permissions))
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"connector": name, "granted_permissions": granted}
+
+
+@router.get("/connectors/{name}/health")
+async def connector_health_route(name: str, db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    try:
+        return await connector_health(db, user.id, name)
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+
+
+@router.get("/connectors/{name}/audit")
+async def connector_audit_route(name: str, db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    try:
+        rows = await connector_audit(db, user.id, name)
+    except ConnectorError as exc:
+        raise _translate(exc) from exc
+    return {"connector": name, "audit": rows}

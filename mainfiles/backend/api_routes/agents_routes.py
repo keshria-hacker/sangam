@@ -6,7 +6,7 @@ Sangam-native; no external product names in the API.
 import json
 
 from fastapi import Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,10 +15,16 @@ from .. import llm
 from ..auth import get_current_user
 from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
 from ..database import get_db
-from ..models import CustomAgent
+from ..models import CustomAgent, CustomAgentKnowledgeSource, Project, ProjectFile, UploadedFile
 from .common import router
 
 ALL_TOOLS = sorted(set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS))
+
+# SG-0720 (D-WF2-3): per-source excerpt cap and total knowledge budget
+# for the context block prepended to a custom agent's system prompt.
+AGENT_KNOWLEDGE_SOURCE_CHARS = 2000
+AGENT_KNOWLEDGE_TOTAL_CHARS = 8000
+KNOWLEDGE_SOURCE_KINDS = {"file", "project", "notebook"}
 
 
 APPROVAL_POLICIES = {"default", "automatic", "always_ask"}
@@ -38,6 +44,9 @@ class AgentIn(BaseModel):
 
 class AgentRunIn(BaseModel):
     task: str = Field(min_length=1)
+    # SG-0045 (D-P0X-7): per-run model override from the Hub run-panel
+    # picker. None means the agent's saved model (or the default).
+    model: str | None = None
 
 
 def _out(agent: CustomAgent) -> dict:
@@ -80,6 +89,196 @@ async def _get_owned(agent_id: str, user_id: str, db: AsyncSession) -> CustomAge
     if not agent or agent.user_id != user_id:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
+
+
+class KnowledgeSourceIn(BaseModel):
+    kind: str = Field(max_length=16)  # file | project | notebook
+    ref: str = Field(min_length=1, max_length=64)  # the source id
+
+
+def _knowledge_source_out(source: CustomAgentKnowledgeSource) -> dict:
+    return {
+        "id": source.id,
+        "agent_id": source.agent_id,
+        "kind": source.kind,
+        "ref": source.ref,
+        "created_at": source.created_at.isoformat() if source.created_at else None,
+    }
+
+
+async def _validate_knowledge_source(db: AsyncSession, kind: str, ref: str,
+                                     user_id: str) -> str:
+    """Return the source's display title, or raise 422.
+
+    The source must exist AND be owned by the caller (D-WF2-2).
+    Legacy-visible files are NOT attachable.
+    """
+    if kind == "file":
+        row = await db.scalar(select(UploadedFile).where(
+            UploadedFile.id == ref, UploadedFile.owner_id == user_id,
+            UploadedFile.deletion_pending.is_(False)))
+        if row is None:
+            raise HTTPException(status_code=422, detail="File not found or not owned by you")
+        return row.filename
+    if kind == "project":
+        row = await db.scalar(select(Project).where(
+            Project.id == ref, Project.user_id == user_id))
+        if row is None:
+            raise HTTPException(status_code=422, detail="Project not found or not owned by you")
+        return row.name
+    if kind == "notebook":
+        from .notebooks_routes import Notebook
+        row = await db.scalar(select(Notebook).where(
+            Notebook.id == ref, Notebook.user_id == user_id))
+        if row is None:
+            raise HTTPException(status_code=422, detail="Notebook not found or not owned by you")
+        return row.name
+    raise HTTPException(status_code=422, detail="kind must be file, project, or notebook")
+
+
+async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
+                                  user_id: str,
+                                  budget: int = AGENT_KNOWLEDGE_TOTAL_CHARS) -> list[dict]:
+    """Resolve an agent's attached knowledge sources to bounded excerpts (D-WF2-3).
+
+    Ownership is re-checked at build time and missing/inaccessible
+    sources are skipped, so a source that was deleted or claimed away
+    after attach never leaks into a run. Returns a list of
+    {kind, ref, title, text} in attach order, capped per source and in
+    total. Pure read — no model call.
+    """
+    rows = (await db.execute(
+        select(CustomAgentKnowledgeSource)
+        .where(CustomAgentKnowledgeSource.agent_id == agent.id,
+               CustomAgentKnowledgeSource.user_id == user_id)
+        .order_by(CustomAgentKnowledgeSource.created_at, CustomAgentKnowledgeSource.id)
+    )).scalars().all()
+    from .notebooks_routes import Notebook, NotebookNote, NotebookSource
+    out: list[dict] = []
+    remaining = budget
+    for source in rows:
+        if remaining <= 0:
+            break
+        text = ""
+        title = source.ref
+        if source.kind == "file":
+            row = await db.scalar(select(UploadedFile).where(
+                UploadedFile.id == source.ref, UploadedFile.owner_id == user_id,
+                UploadedFile.deletion_pending.is_(False)))
+            if row is None:
+                continue
+            title = row.filename
+            text = row.extracted_text or ""
+        elif source.kind == "project":
+            project = await db.scalar(select(Project).where(
+                Project.id == source.ref, Project.user_id == user_id))
+            if project is None:
+                continue
+            title = project.name
+            file_ids = (await db.scalars(select(ProjectFile.file_id).where(
+                ProjectFile.project_id == project.id))).all()
+            parts = []
+            if file_ids:
+                files = (await db.execute(select(UploadedFile).where(
+                    UploadedFile.id.in_(file_ids), UploadedFile.owner_id == user_id,
+                    UploadedFile.deletion_pending.is_(False)))).scalars().all()
+                for f in files:
+                    if f.extracted_text:
+                        parts.append(f"{f.filename}:\n{f.extracted_text}")
+            text = "\n\n".join(parts)
+        elif source.kind == "notebook":
+            notebook = await db.scalar(select(Notebook).where(
+                Notebook.id == source.ref, Notebook.user_id == user_id))
+            if notebook is None:
+                continue
+            title = notebook.name
+            notes = (await db.execute(select(NotebookNote).where(
+                NotebookNote.notebook_id == notebook.id,
+                NotebookNote.user_id == user_id))).scalars().all()
+            sources = (await db.execute(select(NotebookSource).where(
+                NotebookSource.notebook_id == notebook.id,
+                NotebookSource.user_id == user_id))).scalars().all()
+            parts = [f"{n.title}:\n{n.content}" for n in notes if n.content]
+            parts += [s.summary_text for s in sources if s.summary_text]
+            text = "\n\n".join(parts)
+        else:
+            continue
+        text = (text or "").strip()
+        if not text:
+            continue
+        cap = min(AGENT_KNOWLEDGE_SOURCE_CHARS, remaining)
+        out.append({"kind": source.kind, "ref": source.ref, "title": title,
+                    "text": text[:cap]})
+        remaining -= min(len(text), cap)
+    return out
+
+
+def format_agent_knowledge_context(sources: list[dict]) -> str:
+    """Render resolved knowledge excerpts as a system-prompt block."""
+    if not sources:
+        return ""
+    blocks = []
+    for s in sources:
+        blocks.append(f"[{s['kind']}: {s['title']}]\n{s['text']}")
+    return ("Assistant knowledge — use these attached sources when they "
+            "are relevant to the task:\n\n" + "\n\n".join(blocks))
+
+
+@router.get("/agents/{agent_id}/knowledge-sources")
+async def list_knowledge_sources(agent_id: str, db: AsyncSession = Depends(get_db),
+                                 current_user=Depends(get_current_user)):
+    """List the knowledge sources attached to the caller's agent."""
+    agent = await _get_owned(agent_id, current_user.id, db)
+    rows = (await db.execute(
+        select(CustomAgentKnowledgeSource)
+        .where(CustomAgentKnowledgeSource.agent_id == agent.id,
+               CustomAgentKnowledgeSource.user_id == current_user.id)
+        .order_by(CustomAgentKnowledgeSource.created_at, CustomAgentKnowledgeSource.id)
+    )).scalars().all()
+    return {"knowledge_sources": [_knowledge_source_out(r) for r in rows]}
+
+
+@router.post("/agents/{agent_id}/knowledge-sources", status_code=201)
+async def attach_knowledge_source(agent_id: str, payload: KnowledgeSourceIn,
+                                  db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    """Attach a caller-owned file, project, or notebook to an agent.
+
+    Idempotent: attaching the same source twice returns the existing
+    row with 200. Other accounts' sources are rejected with 422.
+    """
+    agent = await _get_owned(agent_id, current_user.id, db)
+    kind = (payload.kind or "").strip().lower()
+    if kind not in KNOWLEDGE_SOURCE_KINDS:
+        raise HTTPException(status_code=422, detail="kind must be file, project, or notebook")
+    await _validate_knowledge_source(db, kind, payload.ref.strip(), current_user.id)
+    existing = await db.scalar(select(CustomAgentKnowledgeSource).where(
+        CustomAgentKnowledgeSource.agent_id == agent.id,
+        CustomAgentKnowledgeSource.kind == kind,
+        CustomAgentKnowledgeSource.ref == payload.ref.strip()))
+    if existing is not None:
+        # Idempotent re-attach: the existing row, with 200 (not 201).
+        return JSONResponse(_knowledge_source_out(existing), status_code=200)
+    source = CustomAgentKnowledgeSource(
+        agent_id=agent.id, user_id=current_user.id, kind=kind, ref=payload.ref.strip())
+    db.add(source)
+    await db.commit()
+    await db.refresh(source)
+    return _knowledge_source_out(source)
+
+
+@router.delete("/agents/{agent_id}/knowledge-sources/{source_id}")
+async def detach_knowledge_source(agent_id: str, source_id: str,
+                                  db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    """Detach a knowledge source from the caller's agent."""
+    agent = await _get_owned(agent_id, current_user.id, db)
+    source = await db.get(CustomAgentKnowledgeSource, source_id)
+    if not source or source.agent_id != agent.id or source.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Knowledge source not found")
+    await db.delete(source)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.get("/agents")
@@ -166,7 +365,11 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
     if not task:
         raise HTTPException(status_code=422, detail="Task is required")
 
-    model_id = agent.model_id or await llm.default_model_id(db, user_id=current_user.id)
+    # SG-0045 (D-P0X-7): a per-run picker override wins; otherwise the
+    # agent's saved model, otherwise the default. No tool-support gate
+    # here by design — the Hub pre-check is the gate, /agent/run's 422 is
+    # the safety net for built-ins.
+    model_id = payload.model or agent.model_id or await llm.default_model_id(db, user_id=current_user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available")
     try:
@@ -176,10 +379,21 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
     tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
     max_steps = max(1, min(int(agent.max_steps or 8), 25))
 
+    # SG-0720 (D-WF2-4): the agent's attached knowledge sources are
+    # resolved (owner re-checked, bounded) and prepended to the system
+    # prompt. The run itself still needs a live model; live-run
+    # acceptance stays BLOCKED in the SG-0720 row.
+    knowledge = await agent_knowledge_context(db, agent, current_user.id)
+    knowledge_block = format_agent_knowledge_context(knowledge)
+
     async def _stream():
         kwargs = {}
         if agent.system_prompt and agent.system_prompt.strip():
             kwargs["system_prompt"] = agent.system_prompt.strip()
+        if knowledge_block:
+            base = kwargs.get("system_prompt", "")
+            kwargs["system_prompt"] = (f"{base}\n\n{knowledge_block}" if base
+                                       else knowledge_block)
         # Approval policy + cost budget come from the saved agent config.
         kwargs["require_approval"] = _policy_to_require_approval(
             agent.approval_policy, tool_names)

@@ -147,6 +147,10 @@ from .api_routes import permissions_routes  # noqa: F401
 # Batch 12: importing the module registers all /devqa/* endpoints.
 from .api_routes import devqa_routes  # noqa: F401
 from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
+from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
+from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
+from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt library
+from .api_routes import suggestions_routes  # noqa: F401 — SG-0733 proactive suggestions
 from .api_routes import chat_share_routes  # noqa: F401
 from .api_routes.compare_routes import (  # noqa: F401
     arena_leaderboard,

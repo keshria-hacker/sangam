@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+import json
 
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -58,6 +59,48 @@ async def record_chat_stream(
     _require_analytics()
     await record_event(db, current_user.id, events.CHAT_STREAM_SAMPLE, sample.model_dump())
     return Response(status_code=204)
+
+
+@router.get("/analytics/my-events")
+async def analytics_my_events(
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Inspection path for the caller's own recorded telemetry (SG-0174).
+
+    Returns exactly what was recorded about this account — event type plus
+    the stored properties — newest first. This is the local-only record:
+    nothing is ever sent anywhere else. Only the caller's own rows, only
+    when the analytics feature flag is on (events cannot exist otherwise).
+    """
+    from sqlalchemy import desc, select
+
+    from ..models import AnalyticsEvent
+
+    _require_analytics()
+    limit = max(1, min(limit, 100))
+    rows = (
+        await db.execute(
+            select(AnalyticsEvent)
+            .where(AnalyticsEvent.user_id == current_user.id)
+            .order_by(desc(AnalyticsEvent.created_at))
+            .limit(limit)
+        )
+    ).scalars().all()
+    events_out = []
+    for row in rows:
+        try:
+            properties = json.loads(row.properties) if row.properties else {}
+        except (ValueError, TypeError):
+            properties = {}
+        events_out.append({
+            "id": row.id,
+            "event_type": row.event_type,
+            "properties": properties if isinstance(properties, dict) else {},
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        })
+    return {"events": events_out, "limit": limit}
 
 
 @router.get("/analytics/stats")

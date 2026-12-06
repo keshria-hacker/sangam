@@ -7,7 +7,7 @@ Gated by FEATURE_ANALYTICS (default off).
 from __future__ import annotations
 
 from . import events
-from .events import optional_user_id, record_event
+from .events import is_telemetry_opted_in, optional_user_id, record_event
 from .stats import get_stats
 
 
@@ -29,4 +29,4 @@ def register_analytics_extension() -> bool:
     return True
 
 
-__all__ = ["events", "get_stats", "optional_user_id", "record_event", "register_analytics_extension"]
+__all__ = ["events", "get_stats", "is_telemetry_opted_in", "optional_user_id", "record_event", "register_analytics_extension"]
