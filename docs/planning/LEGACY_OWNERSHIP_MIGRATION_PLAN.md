@@ -64,8 +64,9 @@ rest:
    file rewritten.
 3. First authenticated write to a legacy project claims it for the
    writer.
-4. Owned content is then strict: preview/download/assets return 403
-   for another account.
+4. Owned content is then strict: preview/download/assets return 404
+   "Not found" for another account — indistinguishable from a missing
+   project (stabilisation batch 7, D-STAB7-4).
 5. A real claim is recorded twice, never silent: the row itself and
    a durable `security_audit` row (action `design.claim`,
    `run_id` carrying the project id) in the same commit — closed
@@ -489,13 +490,16 @@ owned by the caller (directly, or via the caller's project with
 `owner_id` NULL) → 204; effectively owned by another account —
 including a chat directly owned by another account inside the
 caller's own project, where the direct owner wins over the
-project — → 403; ownerless with no effective owner (no project)
-→ 403, the intended path being claim-then-delete, which also
-leaves a durable audit trail. 403, not 404, for refusals: the
-claim route already returns 403 for exactly these rows, so 404
-buys no secrecy and 403 gives the UI a meaningful message (the
-sidebar delete handler surfaces the body's `detail` in its
-toast). A successful delete writes a `security_audit` row
+project — → 404 "Chat not found", indistinguishable from a missing
+chat (stabilisation batch 7, D-STAB7-4, superseding the 403 in the
+original split: the old "404 buys no secrecy" argument collapsed
+once the claim routes also 404); ownerless with no effective owner
+(no project) → 403, the intended path being claim-then-delete,
+which also leaves a durable audit trail. The 403 stays for the
+ownerless refusal because no other owner exists to protect and the
+caller can already read the legacy chat, so 404 would contradict
+the list/read and hide the claim-then-delete path. A successful
+delete writes a `security_audit` row
 (action `chat.delete`, `run_id` carrying the chat id) in the
 same transaction; refusals write nothing. The lock update scopes
 by chat id only — the gate is the sole authorization check — so
@@ -524,7 +528,8 @@ Scoping to the deleter's own sources is deliberate: another
 account's source row is that account's notebook data, and
 deleting it would be cross-account deletion without a gate, so
 those rows stay dangling and degrade gracefully with the
-existing "Chat not found" note; a refused delete (403) leaves
+existing "Chat not found" note; a refused delete (404 for another
+account's chat, 403 for an ownerless chat — D-STAB7-4) leaves
 every source in place. A dangling chat source with stored
 `summary_text` still served stale summary text in summary mode —
 deleting the row removes that stale text too, which is intended.
