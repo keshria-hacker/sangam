@@ -277,3 +277,58 @@ def test_agent_run_explicit_empty_tool_list(tmp_path, monkeypatch):
     assert calls == [[], []]
     assert "unavailable for the current Agent run" in response.text
     assert '"kind": "answer", "content": "Draft complete."' in response.text
+
+
+def test_agent_run_model_override(tmp_path, monkeypatch):
+    """SG-0045 (D-P0X-7): the Hub run-panel picker override wins over the
+    agent's saved model; omitted it falls back to the agent model, then
+    to the default. No new gate: an override is accepted as-is, exactly
+    like a saved model_id."""
+    import backend.api_routes.agents_routes as ar
+
+    seen = []
+
+    async def fake_run(task, model_id, db, **kwargs):
+        seen.append(model_id)
+        from backend.code_agent import AgentStep
+        yield AgentStep(kind="done", content="ok")
+        yield AgentStep(kind="end", content="")
+
+    monkeypatch.setattr(ar, "run_agent", fake_run)
+
+    async def fake_default(db, user_id=None):
+        return "openai::gpt-4o-mini"
+
+    import backend.llm as llm_mod
+    monkeypatch.setattr(llm_mod, "default_model_id", fake_default)
+
+    client = _api_client(tmp_path, monkeypatch)
+    h = _auth_headers(client)
+    r = client.post("/api/agents", json={
+        "name": "Pinned", "model_id": "openai::gpt-4o",
+    }, headers=h)
+    assert r.status_code == 200, r.text
+    pinned = r.json()["id"]
+    r = client.post("/api/agents", json={"name": "Defaulted"}, headers=h)
+    assert r.status_code == 200, r.text
+    defaulted = r.json()["id"]
+
+    # Override wins over the agent's saved model.
+    r = client.post(f"/api/agents/{pinned}/run",
+                    json={"task": "go", "model": "anthropic::claude-x"},
+                    headers=h)
+    assert r.status_code == 200, r.text
+    assert seen[-1] == "anthropic::claude-x"
+    # Omitted -> the agent's saved model.
+    r = client.post(f"/api/agents/{pinned}/run", json={"task": "go"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert seen[-1] == "openai::gpt-4o"
+    # Omitted + no saved model -> the default.
+    r = client.post(f"/api/agents/{defaulted}/run", json={"task": "go"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert seen[-1] == "openai::gpt-4o-mini"
+    # Empty-string override is falsy -> the agent's saved model.
+    r = client.post(f"/api/agents/{pinned}/run",
+                    json={"task": "go", "model": ""}, headers=h)
+    assert r.status_code == 200, r.text
+    assert seen[-1] == "openai::gpt-4o"

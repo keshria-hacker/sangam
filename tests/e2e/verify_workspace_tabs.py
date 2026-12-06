@@ -1523,7 +1523,7 @@ def verify_rich_chat_replies(page, url):
     }''')
     expect(copy_selection).to_have_count(0)
     page.evaluate('window.getSelection().removeAllRanges()')
-    more = page.get_by_role('button', name='More message actions')
+    more = page.locator('.msg.assistant').get_by_role('button', name='More message actions')
     more.press('Enter')
     page.get_by_role('button', name='Save as document').press('Escape')
     expect(more).to_be_focused()
@@ -3401,6 +3401,75 @@ def verify_skill_catalog_details(page, url):
         page.unroute('**/api/**', route_skills)
 
 
+def verify_skill_discovery_section(page, url):
+    # SG-0099/SG-0109 (D-SK2-3, D-SK2-5): the Library Skills tab surfaces
+    # the repository discovery inventory — a loaded skill, a discovered
+    # pack skill with its Enable control and license, and the external
+    # cooking workspace record (absent in this checkout).
+    page.goto(url)
+    page.set_content('<main id="skillsTest"></main>')
+    state = {'enabled': False}
+
+    def discover_payload():
+        pack_skill = {'id': 'fixture-pack-skill', 'name': 'Fixture Pack Skill',
+                      'description': 'Pack helper', 'category': 'engineering',
+                      'origin': 'pack', 'pack': 'fixture-pack', 'pack_enabled': state['enabled'],
+                      'path': 'mainfiles/backend/skills/packs/fixture-pack/skills/fixture-pack-skill/SKILL.md',
+                      'license': 'MIT (Sangam project LICENSE)',
+                      'status': 'loaded' if state['enabled'] else 'discovered', 'reason': ''}
+        return {'skills': [
+            {'id': 'fixture-loaded', 'name': 'Fixture Loaded', 'description': 'Built-in helper',
+             'category': 'engineering', 'origin': 'config', 'pack': None, 'pack_enabled': True,
+             'path': 'mainfiles/config/skills/fixture-loaded/SKILL.md',
+             'license': 'MIT (Sangam project LICENSE)', 'status': 'loaded', 'reason': ''},
+            pack_skill],
+            'totals': {'total': 2, 'loaded': 2 if state['enabled'] else 1,
+                       'discovered': 0 if state['enabled'] else 1, 'unparseable': 0},
+            'cooking': {'identified_as': 'D:/projects/cooking (66 cloned repositories)',
+                        'present': False, 'status': 'absent',
+                        'reason': 'Not present in this checkout.', 'scanned': 0}}
+
+    def route_skills(route):
+        endpoint = route.request.url.split('/api', 1)[1]
+        if endpoint == '/extensions':
+            route.fulfill(json={'extensions': []})
+        elif endpoint == '/skills/discover':
+            route.fulfill(json=discover_payload())
+        elif endpoint == '/skills/recommend':
+            route.fulfill(json={'detected_stack': [], 'recommended': []})
+        elif endpoint == '/skills/packs':
+            route.fulfill(json=[])
+        elif endpoint == '/skills/lock':
+            route.fulfill(json={'skills': []})
+        elif endpoint == '/skills':
+            route.fulfill(json=[])
+        elif endpoint == '/skills/packs/fixture-pack/enable' and route.request.method == 'POST':
+            state['enabled'] = True
+            route.fulfill(json={'name': 'fixture-pack', 'enabled': True, 'skills': ['fixture-pack-skill']})
+        else:
+            route.fulfill(json={'skills': [], 'recommendations': [], 'recommended': [], 'packs': []})
+    page.route('**/api/**', route_skills)
+    try:
+        page.evaluate('''async () => {
+          const {renderLibrarySection} = await import('/js/features/library/library.js');
+          await renderLibrarySection(document.getElementById('skillsTest'), 'skills');
+        }''')
+        page.get_by_text('Advanced skill tools', exact=True).click()
+        body = page.locator('#skillsTest')
+        expect(body.get_by_text('Discovered in this repository', exact=True)).to_be_visible(timeout=15000)
+        expect(body.get_by_text('Fixture Loaded', exact=True)).to_be_visible()
+        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_visible()
+        expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True).first).to_be_visible()
+        expect(body.locator('#libDiscovery')).to_contain_text('not present in this checkout — 0 skills scanned.')
+        with page.expect_request('**/api/skills/packs/fixture-pack/enable'):
+            body.get_by_role('button', name='Enable pack fixture-pack').click()
+        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_hidden(timeout=15000)
+        expect(body.locator('[data-discovered-skill="fixture-pack-skill"]')).to_contain_text('Loaded')
+        print('PASS: Skills tab shows discovered repository skills with status, license, pack enable, and the cooking-workspace record')
+    finally:
+        page.unroute('**/api/**', route_skills)
+
+
 def verify_engineering_drafts(page, url):
     page.goto(url)
     page.set_content('<style>.hidden{display:none}</style><main id="engTest" class="tool-tab-body"></main>')
@@ -4483,6 +4552,205 @@ def verify_live_activity(page, url):
         page.unroute(workflow_pattern)
 
 
+def verify_browser_br2_controls(page, url):
+    """SG-0652 / SG-0655 / SG-0656 (D-BR2-3–D-BR2-5): the Runs-centre
+    browser controls (Pause → Pausing… → Paused + Resume, Abandon,
+    Downloads toggle) and the Security page per-run surfaces
+    (Downloads list, access-barrier handoff). All endpoints are
+    mocked; nothing here runs a real browser or driver."""
+    # ---- Runs centre: pause / resume / abandon / downloads. ----
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    server_runs = [
+        {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
+         'state': 'succeeded', 'browser_running': True, 'browser_mode': 'automation',
+         'browser_progress': {'action_index': 0, 'action': 'navigate',
+                              'completed': 1, 'total': 3,
+                              'updated_at': '2026-12-06T10:00:00Z'}},
+    ]
+    pause_requests = []
+    resume_requests = []
+
+    def route_live(route):
+        route.fulfill(json={'runs': server_runs})
+
+    def route_pause(route):
+        pause_requests.append(route.request.url)
+        route.fulfill(json={'run_id': 'sec-live', 'pause_requested': True,
+                            'browser_running': True})
+
+    def route_resume(route):
+        resume_requests.append(route.request.post_data_json)
+        route.fulfill(json={'run_id': 'sec-live', 'resumed': True,
+                            'abandoned': bool(route.request.post_data_json.get('abandon')),
+                            'paused': False})
+
+    def route_downloads(route):
+        route.fulfill(json={'run_id': 'sec-live', 'downloads': [
+            {'filename': 'report.pdf', 'size_bytes': 1234}]})
+
+    page.route('**/api/runs/live**', route_live)
+    page.route('**/api/security/runs/sec-live/browser/pause', route_pause)
+    page.route('**/api/security/runs/sec-live/browser/resume', route_resume)
+    page.route('**/api/security/runs/sec-live/downloads', route_downloads)
+    page.route('**/api/runs?*', lambda route: route.fulfill(
+        json={'runs': [], 'pagination': {'total': 0}}))
+    page.route('**/api/workflow-runs?*', lambda route: route.fulfill(json={'runs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            window.activityJobs = await import('/js/core/jobs.js');
+            const original = window.setInterval;
+            const originalClear = window.clearInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        live = page.get_by_role('region', name='Live runs')
+        # SG-0655 (D-BR2-4): Pause posts the pause endpoint with no
+        # confirm dialog (pausing is reversible via Resume).
+        pause = live.get_by_role('button', name='Pause browser run Security browser run')
+        expect(pause).to_be_visible()
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/pause')):
+            pause.click()
+        assert len(pause_requests) == 1
+        server_runs[0]['browser_pause_requested'] = True
+        page.evaluate('activityTick()')
+        pausing = live.get_by_role('button', name='Pause browser run Security browser run')
+        expect(pausing).to_be_disabled()
+        expect(pausing).to_have_text('Pausing…')
+        print('PASS: Runs centre Pause button posts the browser pause endpoint and reads Pausing… while requested')
+        # The next poll reports the run paused with 2 actions left.
+        server_runs[0]['browser_running'] = False
+        server_runs[0]['browser_paused'] = True
+        server_runs[0]['browser_paused_remaining'] = 2
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 2 actions left', exact=True)).to_be_visible()
+        expect(live.get_by_role('button', name='Pause browser run Security browser run')).to_have_count(0)
+        # SG-0652 (D-BR2-3): the Downloads toggle lists the run's
+        # files with same-origin links and no server path.
+        downloads = live.get_by_role('button', name='Show browser downloads for Security browser run')
+        expect(downloads).to_be_visible()
+        downloads.click()
+        panel = live.locator('[data-browser-downloads="sec-live"]')
+        expect(panel.get_by_text('report.pdf', exact=True)).to_be_visible()
+        expect(panel.locator('a')).to_have_attribute(
+            'href', re.compile(r'/api/security/runs/sec-live/downloads/report\.pdf$'))
+        expect(panel).not_to_contain_text('.sangam-browser-profiles')
+        print('PASS: Runs centre Browser downloads toggle lists the run downloads with same-origin links')
+        # SG-0655 (D-BR2-4): Resume posts an empty body.
+        resume = live.get_by_role('button', name='Resume browser run Security browser run')
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
+            resume.click()
+        assert resume_requests == [{}]
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 2 actions left', exact=True)).to_have_count(0)
+        print('PASS: Runs centre Resume button posts the browser resume endpoint for a paused run')
+        # A second paused run exercises Abandon (confirm accepted).
+        server_runs.append({'run_id': 'sec-live', 'title': 'Security browser run',
+                            'kind': 'security', 'state': 'succeeded',
+                            'browser_paused': True, 'browser_paused_remaining': 1,
+                            'browser_mode': 'automation'})
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 1 action left', exact=True)).to_be_visible()
+        page.once('dialog', lambda dialog: dialog.accept())
+        abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
+        with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
+            abandon.click()
+        assert resume_requests[-1] == {'abandon': True}
+        server_runs.pop(0)
+        page.evaluate('activityTick()')
+        expect(live.get_by_text('Paused — 1 action left', exact=True)).to_have_count(0)
+        print('PASS: Runs centre Abandon button posts abandon=true for a paused run')
+        page.evaluate('disposeActivity();')
+        assert page.evaluate('activityCleared')
+    finally:
+        page.unroute('**/api/runs/live**')
+        page.unroute('**/api/security/runs/sec-live/browser/pause')
+        page.unroute('**/api/security/runs/sec-live/browser/resume')
+        page.unroute('**/api/security/runs/sec-live/downloads')
+        page.unroute('**/api/runs?*')
+        page.unroute('**/api/workflow-runs?*')
+
+    # ---- Security page: downloads list + barrier handoff. ----
+    page.goto(url)
+    page.set_content('''
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+
+    def route_security(route):
+        request = route.request
+        if request.url.endswith('/security/allowlist'):
+            route.fulfill(json={'targets': []})
+        elif request.url.endswith('/security/catalog'):
+            route.fulfill(json={'tools': [], 'exclusions': []})
+        elif request.url.endswith('/security/runs/sec-1/findings'):
+            route.fulfill(json={'findings': []})
+        elif request.url.endswith('/security/runs/sec-2/findings'):
+            route.fulfill(json={'findings': []})
+        elif request.url.endswith('/security/runs/sec-1/browser/barrier'):
+            route.fulfill(json={'run_id': 'sec-1', 'barrier': {
+                'kind': 'login', 'url': 'https://app.example.com/login',
+                'detected_at': '2026-12-06T10:00:00Z'}})
+        elif request.url.endswith('/security/runs/sec-2/browser/barrier'):
+            route.fulfill(json={'run_id': 'sec-2', 'barrier': None})
+        elif request.url.endswith('/security/runs/sec-1/downloads'):
+            route.fulfill(json={'run_id': 'sec-1', 'downloads': [
+                {'filename': 'report.pdf', 'size_bytes': 1234}]})
+        elif request.url.endswith('/security/runs/sec-2/downloads'):
+            route.fulfill(json={'run_id': 'sec-2', 'downloads': []})
+        elif request.url.endswith('/security/runs'):
+            route.fulfill(json={'runs': [
+                {'id': 'sec-1', 'target': 'https://app.example.com',
+                 'status': 'executed', 'phase': 'recon',
+                 'tool_class': 'browser-automation',
+                 'isolation': 'workspace-fallback'},
+                {'id': 'sec-2', 'target': 'https://app.example.com/other',
+                 'status': 'executed', 'phase': 'recon',
+                 'tool_class': 'browser-automation',
+                 'isolation': 'workspace-fallback'}]})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown fixture path'})
+
+    page.route('**/api/security/**', route_security)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          const {renderSecurityPage} = await import('/js/features/security/security.js');
+          tabs.initTabs();
+          tabs.registerTabRenderer('work', renderSecurityPage);
+          tabs.openToolTab('work');
+        }''')
+        root = page.locator('#tabbody-tool-work')
+        # SG-0656 (D-BR2-5): the handoff shows the barrier type + the
+        # blocked URL + what the user can do next — once, for the run
+        # that hit the barrier; the other run shows no block.
+        barrier = root.locator('[data-barrier="sec-1"]')
+        expect(barrier).to_contain_text('Access blocked: login')
+        expect(barrier).to_contain_text('https://app.example.com/login')
+        expect(barrier).to_contain_text('review flow')
+        expect(root.locator('[data-barrier]')).to_have_count(1)
+        print('PASS: Security page shows the access-barrier handoff (type + blocked URL + next steps) for the barriered run only')
+        # SG-0652 (D-BR2-3): per-run downloads list with a same-origin
+        # link; the run without downloads reports that honestly.
+        root.get_by_role('button', name='Show downloads for https://app.example.com', exact=True).click()
+        downloads_list = root.locator('[data-downloads-list="sec-1"]')
+        expect(downloads_list.get_by_text('report.pdf', exact=True)).to_be_visible()
+        expect(downloads_list.locator('a')).to_have_attribute(
+            'href', re.compile(r'/api/security/runs/sec-1/downloads/report\.pdf$'))
+        expect(downloads_list).not_to_contain_text('.sangam-browser-profiles')
+        root.get_by_role('button', name='Show downloads for https://app.example.com/other', exact=True).click()
+        expect(root.locator('[data-downloads-list="sec-2"]')).to_contain_text('No downloads saved for this run yet.')
+        print('PASS: Security page per-run downloads list links the saved files and reports an empty run honestly')
+    finally:
+        page.unroute('**/api/security/**')
+
+
 def verify_runs_live_announcements(page, url):
     page.goto(url)
     page.set_content('<main id="activityTest"></main>')
@@ -4752,7 +5020,16 @@ def verify_devices_drafts(page, url):
     devices.click()
     expect(section.locator('[data-pair-code]')).to_have_text('123456')
     expect(name).to_have_value('Newer phone draft')
+    # SG-0384 (D-SN-2): single-device revoke now confirms in-app, like
+    # revoke-all below — Escape sends nothing, confirming sends DELETE.
     section.get_by_role('button', name='Revoke', exact=True).click()
+    single_confirm = page.get_by_role('dialog', name='Revoke this device?')
+    expect(single_confirm.get_by_role('button', name='Cancel')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(single_confirm).to_have_count(0)
+    assert page.evaluate('deviceWrites.length') == 2
+    section.get_by_role('button', name='Revoke', exact=True).click()
+    single_confirm.get_by_role('button', name='Revoke', exact=True).click()
     page.wait_for_function('deviceWrites.length === 3')
     general.click()
     page.once('dialog', cancel_close)
@@ -4779,6 +5056,150 @@ def verify_devices_drafts(page, url):
     close.click()
     expect(section).to_have_count(0)
     print('PASS: Devices retain pairing drafts, guard pending writes, and confirm bulk revocation in the app')
+
+
+def verify_destructive_confirmations_sn(page, url):
+    """SG-0384 (D-SN-2/D-SN-5): the three audit gaps now confirm.
+
+    Single-device revoke shows the in-app confirm (Escape sends
+    nothing; confirming sends DELETE /devices/{id}); provider-key
+    removal shows a native confirm (dismiss sends nothing; accepting
+    sends DELETE /settings/providers/{id}/key); public-link revoke
+    shows a native confirm (dismiss sends nothing; accepting sends
+    DELETE /chats/{id}/share). Each dismiss is asserted to send no
+    request, so the check fails on the stashed frontend baseline where
+    all three fired immediately.
+    """
+    requests = []
+
+    def serve(route):
+        requests.append((route.request.method, route.request.url))
+        path = route.request.url.split('/api/', 1)[-1]
+        path = f'/api/{path}'
+        if route.request.method != 'GET':
+            route.fulfill(json={})
+            return
+        fixtures = {
+            '/api/settings/providers': [
+                {'provider_id': 'openai', 'label': 'OpenAI', 'linked': True,
+                 'masked_key': 'sk-•••4'},
+            ],
+            '/api/devices': {'devices': [
+                {'id': 'existing', 'device_name': 'Existing phone'}]},
+            '/api/devices/lan': {},
+            '/api/devices/pairing': {'pairings': []},
+            '/api/devices/cert': {},
+            '/api/projects?archived=false': {'projects': []},
+            '/api/projects?archived=true': {'projects': []},
+            '/api/connectors': {'connectors': []},
+            '/api/privacy/archive-review': {'conversations': []},
+            '/api/memory/stats': {'total': 0, 'by_kind': {}},
+            '/api/privacy/chat-shares?offset=0': {
+                'shares': [{'id': 'share-1', 'chat_id': 'chat-1',
+                            'title': 'Fixture chat',
+                            'expires_at': '2026-12-31T00:00:00+00:00'}],
+                'next_offset': None},
+        }
+        route.fulfill(json=fixtures.get(path, {}))
+
+    def has_request(method, suffix):
+        # suffix keeps its leading slash; the split drops it, so add it
+        # back, and strip any query string (share revoke sends ?expected=).
+        def _path(url):
+            return '/' + url.split('/api/', 1)[-1].split('?', 1)[0]
+
+        return any(m == method and _path(u).endswith(suffix) for m, u in requests)
+
+    def wait_for_request(method, suffix, timeout=5.0):
+        # Poll with a Playwright wait (not time.sleep): a plain sleep
+        # blocks the sync driver's message pump, so the Python route
+        # handler that records the request can never run while polling.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if has_request(method, suffix):
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    page.route('**/api/**', serve)
+    try:
+        # --- single-device revoke: in-app confirm -------------------
+        page.goto(url)
+        page.set_content('<main id="sn-devices"></main>')
+        page.evaluate('''async () => {
+            const {setSetting} = await import('/js/shared/settings_store.js');
+            const {renderDevicesSection} = await import('/js/features/settings/devices.js');
+            setSetting('LAN_ENABLED', true);
+            window.SangamQR = { drawToCanvas: () => true };
+            await renderDevicesSection(document.getElementById('sn-devices'));
+        }''')
+        section = page.locator('[data-devices-section]')
+        revoke = section.get_by_role('button', name='Revoke', exact=True)
+        expect(revoke).to_be_visible()
+        revoke.click()
+        confirm = page.get_by_role('dialog', name='Revoke this device?')
+        expect(confirm.get_by_role('button', name='Cancel')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(confirm).to_have_count(0)
+        expect(revoke).to_be_focused()
+        page.wait_for_timeout(300)
+        assert not has_request('DELETE', '/devices/existing'), 'dismissed revoke sent a request'
+        revoke.click()
+        confirm.get_by_role('button', name='Revoke', exact=True).click()
+        assert wait_for_request('DELETE', '/devices/existing'), 'confirmed revoke sent no request'
+        print('PASS: single-device revoke confirms in-app and sends nothing on dismiss')
+
+        # --- provider-key removal: native confirm -------------------
+        page.goto(url)
+        page.set_content('<main id="sn-keys"></main>')
+        page.evaluate('''async () => {
+            const {renderProviderKeysSection} = await import('/js/features/settings/sections.js');
+            await renderProviderKeysSection(document.getElementById('sn-keys'));
+        }''')
+        keys = page.locator('#sn-keys')
+        remove_key = keys.get_by_role('button', name='Remove key')
+        expect(remove_key).to_be_visible()
+        confirmations = []
+
+        def capture(dialog, accept):
+            confirmations.append(dialog.message)
+            dialog.accept() if accept else dialog.dismiss()
+
+        page.once('dialog', lambda dialog: capture(dialog, False))
+        remove_key.click()
+        assert 'Remove the stored OpenAI key?' in confirmations[-1]
+        page.wait_for_timeout(300)
+        assert not has_request('DELETE', '/settings/providers/openai/key'), 'dismissed key removal sent a request'
+        page.once('dialog', lambda dialog: capture(dialog, True))
+        remove_key.click()
+        assert wait_for_request('DELETE', '/settings/providers/openai/key'), 'confirmed key removal sent no request'
+        print('PASS: provider-key removal confirms and sends nothing on dismiss')
+
+        # --- public-link revoke: native confirm ---------------------
+        page.goto(url)
+        page.set_content('<main id="sn-privacy"></main>')
+        page.evaluate('''async () => {
+            const {initDraftRecovery} = await import('/js/features/chat/draft_recovery.js');
+            const {initDocumentDraftRecovery} = await import('/js/features/create/document_drafts.js');
+            const {renderPrivacySection} = await import('/js/features/settings/privacy.js');
+            initDraftRecovery('sn-privacy-fixture');
+            initDocumentDraftRecovery('sn-privacy-fixture');
+            await renderPrivacySection(document.getElementById('sn-privacy'));
+        }''')
+        page.get_by_text('Review public conversation links', exact=True).press('Enter')
+        share_revoke = page.get_by_role('button', name='Revoke link for Fixture chat')
+        expect(share_revoke).to_be_visible()
+        page.once('dialog', lambda dialog: capture(dialog, False))
+        share_revoke.click()
+        assert 'Revoke this public link?' in confirmations[-1]
+        page.wait_for_timeout(300)
+        assert not has_request('DELETE', '/chats/chat-1/share'), 'dismissed share revoke sent a request'
+        page.once('dialog', lambda dialog: capture(dialog, True))
+        share_revoke.click()
+        assert wait_for_request('DELETE', '/chats/chat-1/share'), 'confirmed share revoke sent no request'
+        print('PASS: public-link revoke confirms and sends nothing on dismiss')
+    finally:
+        page.unroute('**/api/**')
 
 
 def verify_model_fit_recovery(page, url):
@@ -5753,6 +6174,77 @@ def verify_compare_and_arena(page, url):
         page.set_viewport_size(original_viewport)
 
 
+def verify_compare_analysis(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderCompareTab} = await import('/js/features/compare/compare.js');
+        window.compareCalls = [];
+        window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+        });
+        window.finishCompare = (path, data, status=200, headers={}) => compareCalls
+            .filter(call => call.path.endsWith(path)).at(-1).resolve(new Response(JSON.stringify(data), {status, headers}));
+        window.finishComparisonStream = (frames) => compareCalls.filter(call => call.path.endsWith('/compare/stream')).at(-1)
+            .resolve(new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join('')));
+        renderCompareTab(document.querySelector('#compare-test'));
+    }''')
+    root = page.locator('#compare-test')
+    prompt = root.get_by_role('textbox', name='Compare prompt')
+    prompt.fill('How long is the drive from Paris to Lyon?')
+    page.evaluate("finishCompare('/models', {}, 503)")
+    root.get_by_role('button', name='Reload models').press('Enter')
+    page.evaluate('''() => {
+        window.compareFixtures = [
+            {id:'local::alpha', name:'Alpha', provider:'local', provider_label:'Local provider'},
+            {id:'cloud::beta', name:'Beta', provider:'cloud', provider_label:'Cloud provider'},
+        ];
+        finishCompare('/models', {models: compareFixtures});
+    }''')
+    run = root.get_by_role('button', name='Compare', exact=True)
+    run.press('Enter')
+    page.evaluate('''finishComparisonStream([
+        {type:'model_chunk', model:'local::alpha', text:'Yes, take the train. The drive takes about 5 hours, while the train takes 2 hours.'},
+        {type:'model_done', model:'local::alpha', elapsed_s:1},
+        {type:'model_chunk', model:'cloud::beta', text:'No, drive instead. The drive takes about 6 hours, while the train takes 2 hours.'},
+        {type:'model_done', model:'cloud::beta', elapsed_s:1},
+        {type:'compare_done'},
+    ])''')
+    status = root.locator('#cmpStatus')
+    expect(status).to_have_text('2 of 2 models returned a reply.')
+    analyse = root.get_by_role('button', name='Analyse the replies')
+    expect(analyse).to_be_visible()
+    analyse.press('Enter')
+    assert page.evaluate('''() => {
+        const calls = compareCalls.filter(call => call.path.endsWith('/compare/analyze'));
+        return calls.length === 1
+            && calls[0].body.prompt === 'How long is the drive from Paris to Lyon?'
+            && calls[0].body.replies.length === 2
+            && calls[0].body.replies[0].output.includes('5 hours');
+    }''')
+    page.evaluate('''finishCompare('/compare/analyze', {analysis: {
+        prompt: 'How long is the drive from Paris to Lyon?',
+        models: ['local::alpha', 'cloud::beta'],
+        per_model: {
+            'local::alpha': {model: 'local::alpha', chars: 84, words: 16, lines: 1, code_blocks: 0, headings: 0, list_items: 0, tables: 0, urls: [], url_count: 0},
+            'cloud::beta': {model: 'cloud::beta', chars: 83, words: 15, lines: 1, code_blocks: 0, headings: 0, list_items: 0, tables: 0, urls: [], url_count: 0},
+        },
+        shared_claims: [{text: 'The train takes 2 hours.', models: ['local::alpha', 'cloud::beta']}],
+        unique_claims: {'local::alpha': ['The drive takes about 5 hours.'], 'cloud::beta': ['The drive takes about 6 hours.']},
+        disagreements: [{kind: 'numeric_conflict', unit: 'hours', values: {'local::alpha': ['2', '5'], 'cloud::beta': ['2', '6']}, detail: 'different hours values: cloud::beta says 2, 6, local::alpha says 2, 5'}],
+        cited_sources: {shared: [], per_model: {'local::alpha': [], 'cloud::beta': []}},
+        summary: 'Alpha is 1.1x longer than Beta (16 vs 15 words); 1 shared claim(s), 2 unique claim(s); 1 disagreement(s).',
+    }})''')
+    out = root.locator('#cmpAnalysisOut')
+    expect(out).to_contain_text('1.1x longer than Beta')
+    expect(out.get_by_role('table', name='Reply statistics').get_by_role('rowheader', name='Alpha')).to_be_visible()
+    expect(out).to_contain_text('different hours values: cloud::beta says 2, 6, local::alpha says 2, 5')
+    expect(out).to_contain_text('The train takes 2 hours.')
+    expect(out).to_contain_text('The drive takes about 6 hours.')
+    print('PASS: Compare analysis renders stats, shared/unique claims, and disagreements from fixture replies')
+
+
 def verify_compare_reply_cap_disclosed(page, url):
     # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
     # so instead of leaving the cap undisclosed.
@@ -6711,6 +7203,114 @@ def verify_markdown_images_streaming(page, url):
         print('PASS: Streaming Markdown gates remote images and keeps a click-loaded image loaded across re-renders')
     finally:
         page.unroute('**/tracker.example/**')
+
+
+def verify_markdown_external_links(page, url):
+    # SG-0094 third-party URLs (D-OWN2-2): the shared renderer retargets
+    # external links in rendered Markdown to a new tab, so clicking one
+    # never navigates the app tab away from Chat. Same-origin links,
+    # #fragment links and mailto: links are untouched; an author-set
+    # target on an external link is forced to _blank (the renderer is
+    # the enforcement point — model output is an untrusted author).
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksTest"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    # Context-level routes: the popup the link opens is a different page
+    # in the same context, so page-level routes would not intercept it.
+    page.context.route('**/example.com/**', lambda route: route.fulfill(
+        status=200, body='<title>External</title><h1>External page</h1>', content_type='text/html'))
+    page.context.route('**/tracker.example/**', lambda route: route.fulfill(
+        status=200, body='<title>External</title><h1>External page</h1>', content_type='text/html'))
+    try:
+        page.evaluate('''async (fixture) => {
+            const {parseMarkdown, renderMarkdownStream} = await import('/js/shared/markdown.js');
+            const host = document.getElementById('mdLinksTest');
+            host.innerHTML = parseMarkdown(fixture.markdown);
+            window.__mdLinksStreamSame = renderMarkdownStream(fixture.markdown) === parseMarkdown(fixture.markdown);
+        }''', {'markdown': '\n\n'.join([
+            '[External guide](https://example.com/guide)',
+            '[Plain http](http://example.com/plain)',
+            '[Protocol-relative](//tracker.example/proto)',
+            '[Same-origin file](/api/files/abcdef123456/download)',
+            '[Jump](#section)',
+            '[Write us](mailto:someone@example.com)',
+            '<a href="https://example.com/raw" target="_self">Raw self</a>',
+        ])})
+        host = page.locator('#mdLinksTest')
+        external = page.get_by_role('link', name='External guide')
+        expect(external).to_have_attribute('target', '_blank')
+        expect(external).to_have_attribute('rel', 'noopener noreferrer')
+        plain = page.get_by_role('link', name='Plain http')
+        expect(plain).to_have_attribute('target', '_blank')
+        expect(plain).to_have_attribute('rel', 'noopener noreferrer')
+        proto = page.get_by_role('link', name='Protocol-relative')
+        expect(proto).to_have_attribute('target', '_blank')
+        expect(proto).to_have_attribute('rel', 'noopener noreferrer')
+        raw = page.get_by_role('link', name='Raw self')
+        expect(raw).to_have_attribute('target', '_blank')
+        expect(raw).to_have_attribute('rel', 'noopener noreferrer')
+        # Same-origin, fragment and mailto links keep their default
+        # behaviour: no target is added to any of them.
+        for name in ('Same-origin file', 'Jump', 'Write us'):
+            expect(page.get_by_role('link', name=name)).not_to_have_attribute('target', '_blank')
+            expect(page.get_by_role('link', name=name)).not_to_have_attribute('target', '_self')
+        assert page.evaluate('window.__mdLinksStreamSame') is True
+        print('PASS: Markdown external links open in a new tab with noopener noreferrer; same-origin, fragment and mailto links are untouched')
+        # Clicking an external link opens a popup and leaves the app page
+        # exactly where it was — Chat is not replaced.
+        page_url = page.url
+        with page.expect_popup(timeout=5000) as popup_info:
+            external.click()
+        popup = popup_info.value
+        expect(popup).to_have_url('https://example.com/guide')
+        expect(popup.locator('h1')).to_have_text('External page')
+        expect(page).to_have_url(page_url)
+        expect(host.locator('a')).to_have_count(7)
+        print('PASS: Clicking a Markdown external link opens a popup while the app page stays on Chat')
+    finally:
+        page.context.unroute('**/example.com/**')
+        page.context.unroute('**/tracker.example/**')
+
+
+def verify_markdown_external_links_streaming(page, url):
+    # SG-0094 third-party URLs (D-OWN2-2), streaming path:
+    # updateStreamMarkdown retargets external links exactly like the final
+    # render, and a further streamed update keeps the retarget.
+    fixture_root = ROOT / 'test-results'
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js']
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
+        return
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksStream"></main>')
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    page.evaluate('''async () => {
+        const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+        const host = document.getElementById('mdLinksStream');
+        updateStreamMarkdown(host, 'See [External guide](https://example.com/guide) for details.', true);
+        updateStreamMarkdown(host, 'See [External guide](https://example.com/guide) for details.\\n\\nStill streaming', true);
+    }''')
+    host = page.locator('#mdLinksStream')
+    link = page.get_by_role('link', name='External guide')
+    expect(link).to_have_attribute('target', '_blank')
+    expect(link).to_have_attribute('rel', 'noopener noreferrer')
+    expect(host).to_contain_text('Still streaming')
+    page.evaluate('''async () => {
+        const {updateStreamMarkdown} = await import('/js/shared/markdown.js');
+        const host = document.getElementById('mdLinksStream');
+        updateStreamMarkdown(host, 'See [External guide](https://example.com/guide) for details.\\n\\nStill streaming\\n\\nMore text', true);
+    }''')
+    expect(link).to_have_attribute('target', '_blank')
+    expect(link).to_have_attribute('rel', 'noopener noreferrer')
+    expect(host).to_contain_text('More text')
+    print('PASS: Streaming Markdown retargets external links and keeps the retarget across re-renders')
 
 
 def verify_stream_frame_measurements(page, url):
@@ -8568,6 +9168,30 @@ def verify_knowledge_state(page, url):
     page.unroute('**/js/features/learn/learn.js')
 
 
+def verify_learn_recipient(page, url):
+    """SG-0139 (D-SN-13/D-SN-16): a generated lesson names the provider
+    that received the prompt. Fails on the stashed frontend baseline,
+    where the lesson response carried no visible recipient."""
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-recipient"></main>')
+    page.evaluate('''async () => {
+        const {renderLearnTab} = await import('/js/features/learn/learn.js');
+        window.fetch = async () => Response.json({topic:'Complete lessons', lesson:'Lesson body.',
+            recipient:{model:'openai::gpt-4o', provider:'openai'}});
+        renderLearnTab(document.querySelector('#study-recipient'));
+    }''')
+    root = page.locator('#study-recipient')
+    topic = root.get_by_role('textbox', name='Topic')
+    topic.fill('Complete lessons')
+    topic.press('Enter')
+    passage = root.get_by_role('region', name='Lesson text')
+    expect(passage).to_contain_text('Lesson body.')
+    recipient = root.locator('[data-learn-recipient]')
+    expect(recipient).to_contain_text('Generated by openai')
+    expect(recipient).to_contain_text('openai::gpt-4o')
+    print('PASS: Learn lessons name the provider that generated them')
+
+
 def verify_study_scenes(page, url):
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-scenes"></main>')
@@ -9671,6 +10295,112 @@ def verify_settings_portability(page, url):
     print('PASS: JSON settings exports round-trip through reviewed imports, stale edits and account switching at 320 pixels')
 
 
+def verify_export_download_surfaces(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="exportTest"></main>')
+    snapshot = {'version': 1, 'project': {'name': 'Exportable'}, 'conversations': []}
+    chat_json = {'format': 'sangam.chat', 'version': 1,
+                 'conversation': {'id': 'chat-1', 'title': 'Export chat'},
+                 'messages': [{'role': 'user', 'content': 'hello export'}]}
+
+    def export_route(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path.startswith('/artifacts?'):
+            route.fulfill(json={'artifacts': [{'id': 'art-1', 'title': 'Saved note', 'type': 'doc'}],
+                                'pagination': {'total': 1}})
+        elif path == '/artifacts/art-1/signed-url':
+            route.fulfill(json={'url': '/api/artifacts/download?token=fixture-token',
+                                'expires_in': 900})
+        elif path == '/chats/chat-1/export?format=json':
+            route.fulfill(content_type='application/json', body=json.dumps(chat_json))
+        elif path == '/chats/chat-1/export':
+            route.fulfill(content_type='text/markdown', body='# Export chat\n\nhello export\n')
+        elif path == '/files/file-1/download':
+            route.fulfill(content_type='text/plain', body='original file bytes')
+        elif path == '/projects?archived=false':
+            route.fulfill(json={'projects': [{'id': 'one', 'name': 'Exportable'}]})
+        elif path == '/projects/one':
+            route.fulfill(json={'id': 'one', 'name': 'Exportable', 'chats': [], 'files': [],
+                                'documents': [], 'notes': [], 'webpages': []})
+        elif path == '/projects/one/plan':
+            route.fulfill(json={'items': [], 'done': 0})
+        elif path == '/projects/one/export':
+            route.fulfill(content_type='application/json', body=json.dumps(snapshot))
+        elif path == '/chats':
+            route.fulfill(json=[])
+        elif path == '/projects/one/note-options':
+            route.fulfill(json={'notes': []})
+        elif path == '/projects/one/webpage-options':
+            route.fulfill(json={'webpages': []})
+        elif path == '/files':
+            route.fulfill(json={'files': []})
+        else:
+            route.fulfill(status=404, json={'detail': 'Unknown export fixture path'})
+
+    page.route('**/api/**', export_route)
+    try:
+        with page.expect_download() as exported_json:
+            page.evaluate("""async () => {
+                const {downloadConversationExport} = await import('/js/shared/downloads.js');
+                await downloadConversationExport('chat-1', 'json');
+            }""")
+        assert exported_json.value.suggested_filename == 'sangam-chat-chat-1.json'
+        assert json.loads(exported_json.value.path().read_bytes())['conversation']['title'] == 'Export chat'
+        with page.expect_download() as exported_md:
+            page.evaluate("""async () => {
+                const {downloadConversationExport} = await import('/js/shared/downloads.js');
+                await downloadConversationExport('chat-1', 'md');
+            }""")
+        assert exported_md.value.suggested_filename == 'sangam-chat-chat-1.md'
+        assert 'Export chat' in exported_md.value.path().read_text(encoding='utf-8')
+        page.evaluate("""async () => {
+            const {originalFileDownload} = await import('/js/shared/downloads.js');
+            document.getElementById('exportTest').append(
+                originalFileDownload({file_id: 'file-1', filename: 'notes.txt'}));
+        }""")
+        with page.expect_download() as original:
+            page.get_by_role('button', name='Download original notes.txt').click()
+        assert original.value.suggested_filename == 'notes.txt'
+        assert original.value.path().read_bytes() == b'original file bytes'
+        page.evaluate("""async () => {
+            const {resolveFeature, getFeatureRenderer} = await import('/js/features/tabs/features.js');
+            const feature = resolveFeature('work.artifacts');
+            const render = await getFeatureRenderer(feature.id);
+            const host = document.createElement('div');
+            host.id = 'artifactsHost';
+            document.getElementById('exportTest').append(host);
+            await render(host);
+        }""")
+        expect(page.get_by_role('heading', name='Artifacts')).to_be_visible()
+        page.evaluate("() => { window.openedUrls = []; window.open = (u) => { window.openedUrls.push(u); return null; }; }")
+        page.get_by_role('button', name='Download artifact Saved note').click()
+        page.wait_for_function('window.openedUrls.length === 1')
+        assert page.evaluate('window.openedUrls[0]').endswith('/api/artifacts/download?token=fixture-token')
+        page.evaluate("""async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            const host = document.createElement('div');
+            host.id = 'projectsHost';
+            document.getElementById('exportTest').append(host);
+            await renderProjectsWorkspace(host);
+        }""")
+        root = page.locator('#projectsHost')
+        picker = root.get_by_role('combobox', name='Project', exact=True)
+        expect(picker.get_by_role('option', name='Exportable')).to_have_count(1)
+        picker.select_option('one')
+        export_btn = root.get_by_role('button', name='Export project snapshot')
+        expect(export_btn).to_be_visible()
+        confirmations = []
+        page.once('dialog', lambda dialog: (confirmations.append(dialog.message), dialog.accept()))
+        with page.expect_download() as snapshot_dl:
+            export_btn.click()
+        assert 'Review the downloaded file before sharing it' in confirmations[-1]
+        assert snapshot_dl.value.suggested_filename == 'sangam-project-one.json'
+        assert json.loads(snapshot_dl.value.path().read_bytes())['project']['name'] == 'Exportable'
+        print('PASS: chat/project exports, original-file download and the artifact signed-download wiring all produce downloads')
+    finally:
+        page.unroute('**/api/**', export_route)
+
+
 def verify_http_auth_response_scope(page, url):
     page.goto(url)
     result = page.evaluate('''async () => {
@@ -10305,9 +11035,13 @@ def verify_ink_paper_visual_language(page, url):
     # transparent. #pageProbe uses the same tokens the body rule uses
     # (background:var(--bg-base); color:var(--text-primary)).
     for theme, expected in (
+        # Light accent is #96501A (D-UI-11: #B8651B failed WCAG AA at
+        # 3.79:1; the contrast fix predates this batch — the old
+        # rgb(184, 101, 27) expectation was stale since the UI-polish
+        # batch, proven failing identically on the pre-batch baseline).
         ('light', {'bg': 'rgb(244, 241, 234)', 'surface': 'rgb(248, 246, 241)',
-                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(184, 101, 27)',
-                   'selected': 'rgba(184, 101, 27, 0.08)'}),
+                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(150, 80, 26)',
+                   'selected': 'rgba(150, 80, 26, 0.08)'}),
         ('dark', {'bg': 'rgb(30, 29, 27)', 'surface': 'rgb(36, 35, 33)',
                   'text': 'rgb(236, 232, 223)', 'accent': 'rgb(217, 154, 98)',
                   'selected': 'rgba(217, 154, 98, 0.08)'}),
@@ -10591,7 +11325,9 @@ def verify_ui_polish_typography_reading(page, url):
             }''')
             assert m['bodyFont'] == 15, m
             assert abs(m['bodyLine'] - 1.55) < 0.02, m
-            assert m['msgFont'] == 14.5, m
+            # msgFont 14 (was 14.5): D-P0X-1 rounds the half-pixel literal
+            # to --text-body (14px); the .msg-content rule is tokenized.
+            assert m['msgFont'] == 14, m
             assert abs(m['msgLine'] - 1.7) < 0.02, m
             assert abs(m['respFont'] - expected_resp) < 0.15, m
             assert abs(m['respLine'] - 1.7) < 0.02, m
@@ -11167,6 +11903,1672 @@ def verify_ui_polish_lazy_mounts(page, url):
     print('PASS: failed lazy mount shows an error with a Retry button that recovers')
 
 
+def verify_engineering_advance_close(page, url):
+    # D-UIP2-1 (SG-0010): the Engineering caller already holds the tab
+    # pending marker while an advance POST is in flight
+    # (engineering.js, including the subagent-stage team run) — this
+    # is the browser proof: close warns, cancel keeps the tab, and
+    # the advance status line names the stage while it runs.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    running = []
+    pipelines = [{'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'subagent', 'stages': []}]
+
+    def route_engineering(route):
+        if route.request.url.endswith('/advance'):
+            running.append(route)
+        elif route.request.method == 'GET':
+            route.fulfill(json=pipelines)
+        else:
+            route.fulfill(json={'id': 'eng-one'})
+
+    route_pattern = '**/api/engineering**'
+    page.route(route_pattern, route_engineering)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('work.engineering');
+        }''')
+        body = page.locator('#tabbody-feat-work\\.engineering')
+        first = body.locator('[data-pipe="eng-one"]')
+        expect(first.get_by_role('button', name='Advance pipeline stage')).to_be_visible()
+        with page.expect_request('**/engineering/eng-one/advance'):
+            first.get_by_role('button', name='Advance pipeline stage').click()
+        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to subagent…')
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
+        prompts = []
+
+        def cancel_close(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+
+        page.once('dialog', cancel_close)
+        page.locator('#toolViewClose').click()
+        assert 'submitted server requests running' in prompts[0]
+        expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(1)
+        pipelines[0]['next_stage'] = 'review-spec'
+        running[0].fulfill(json={'stage': 'subagent'})
+        expect(body).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(first.get_by_text('Advance to review-spec')).to_be_visible()
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('')
+        # No dialog is expected now: nothing is dirty or pending, so
+        # do NOT pre-register a dialog handler here.
+        page.locator('#toolViewClose').click()
+        expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(0)
+        print('PASS: closing an Engineering tab warns while a stage advance runs, names the stage, and closes once it finishes')
+    finally:
+        page.unroute(route_pattern, route_engineering)
+
+
+def verify_knowledge_crawl_close(page, url):
+    # D-UIP2-1 (SG-0010): the Knowledge crawl caller (knowledge.js)
+    # keeps the tab pending for the whole synchronous crawl POST, so
+    # the close dialog warns; approval is explicit in the UI because
+    # the backend 422s without approved: true.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
+        content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        const {renderKnowledgeTab} = await import('/js/features/knowledge/knowledge.js');
+        window.crawlFixture = [];
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.includes('/knowledge/crawl') && options?.method === 'POST') {
+                return new Promise((resolve) => window.crawlFixture.push(
+                    {payload: JSON.parse(options.body), resolve}));
+            }
+            if (path.includes('/knowledge/graph?')) {
+                return Promise.resolve(Response.json({nodes: [], edges: [], stats: {}}));
+            }
+            if (path.includes('/memory')) return Promise.resolve(Response.json([]));
+            if (path.endsWith('/research/search-provider')) {
+                return Promise.resolve(Response.json({provider: 'tavily', enabled: true}));
+            }
+            if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
+            return original(url, options);
+        };
+        tabs.initTabs();
+        tabs.registerTabRenderer('knowledge', renderKnowledgeTab);
+        tabs.openToolTab('knowledge');
+    }''')
+    body = page.locator('#toolViewBody .knowledge-view')
+    form = body.locator('#knCrawlForm')
+    expect(form.get_by_role('textbox', name='Seed URL to crawl')).to_be_visible()
+    # Without the approval tick nothing is sent.
+    form.get_by_role('textbox', name='Seed URL to crawl').fill('https://example.com/docs')
+    form.get_by_role('button', name='Start crawl').click()
+    expect(body.locator('#knCrawlStatus')).to_have_text(
+        'Crawling fetches third-party sites — tick the approval box to start.')
+    assert page.evaluate('() => window.crawlFixture.length') == 0
+    form.locator('#knCrawlApproved').check()
+    form.locator('#knCrawlMax').fill('5')
+    # The fetch is overridden in-page (no network request), so wait
+    # on the fixture array, not page.expect_request.
+    form.get_by_role('button', name='Start crawl').click()
+    page.wait_for_function('() => window.crawlFixture.length > 0')
+    expect(form).to_have_attribute('data-workspace-pending-action', '')
+    expect(body.locator('#knCrawlStatus')).to_have_text('Crawling https://example.com/docs…')
+    assert page.evaluate('() => window.crawlFixture[0].payload') == {
+        'seed_url': 'https://example.com/docs', 'max_pages': 5, 'approved': True}
+    prompts = []
+
+    def cancel_close(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', cancel_close)
+    page.locator('#toolViewClose').click()
+    assert 'submitted server requests running' in prompts[0]
+    expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(1)
+    page.evaluate('''() => window.crawlFixture[0].resolve(new Response(JSON.stringify(
+        {job: {id: 'crawl-1', status: 'done'}, pages: [], indexed: 3, errors: [], cancelled: false})))''')
+    expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 page(s) into Knowledge.')
+    expect(form).not_to_have_attribute('data-workspace-pending-action', '')
+    page.locator('#toolViewClose').click()
+    expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(0)
+    print('PASS: closing a Knowledge tab warns while a crawl runs, requires explicit approval, and reports the indexed pages')
+
+
+def verify_teams_debate_close(page, url):
+    # D-UIP2-1 (SG-0010): the Teams debate caller (teams.js) is a 202
+    # + poll — the tab keeps its pending marker while the debate runs,
+    # so the close dialog warns; the result renders when the poll
+    # reports done.
+    page.goto(url)
+    page.set_content(_TAB_SHELL)
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        window.debateFixture = {polls: []};
+        window.fetch = (url, options) => {
+            const path = String(url);
+            if (path.endsWith('/agents')) return Promise.resolve(Response.json([]));
+            if (path.endsWith('/teams') && (!options?.method || options.method === 'GET')) {
+                return Promise.resolve(Response.json([{id: 'alpha', name: 'Alpha'}]));
+            }
+            if (path.endsWith('/skills/personas')) {
+                return Promise.resolve(Response.json({personas: [
+                    {id: 'p1', name: 'Optimist'}, {id: 'p2', name: 'Skeptic'}]}));
+            }
+            if (path.endsWith('/teams/debate/run')) {
+                return Promise.resolve(Response.json({job_id: 'deb-1', status: 'running'}));
+            }
+            if (path.includes('/teams/debate/jobs/')) {
+                return new Promise((resolve) => window.debateFixture.polls.push(resolve));
+            }
+            return Promise.resolve(new Response('{}'));
+        };
+        tabs.initTabs();
+        // 'teams' is an alias for the Agents hub (features.js), so the
+        // debate section is reached through the hub's Teams section tab.
+        tabs.openToolTab('work.agents');
+    }''')
+    agents = page.locator('#tabbody-feat-work\\.agents')
+    agents.locator('[data-agentsub="teams"]').click()
+    body = agents.get_by_role('tabpanel', name='Teams')
+    form = body.locator('#teamsDebateForm')
+    expect(form.get_by_role('textbox', name='Debate topic')).to_be_visible()
+    expect(body.locator('#teamsDebatePersonas option')).to_have_count(2)
+    # Fewer than two personas: no run, just the status message.
+    form.get_by_role('textbox', name='Debate topic').fill('Tabs should warn before closing')
+    form.get_by_role('button', name='Start debate').click()
+    expect(body.locator('[data-debate-status]')).to_have_text('Pick at least two personas to debate.')
+    body.locator('#teamsDebatePersonas').select_option(['p1', 'p2'])
+    # The fetch is overridden in-page (no network request), so the
+    # run POST is proven by the poll that follows it, not by
+    # page.expect_request.
+    form.get_by_role('button', name='Start debate').click()
+    page.wait_for_function('() => window.debateFixture.polls.length > 0', timeout=10000)
+    expect(form).to_have_attribute('data-workspace-pending-action', '')
+    expect(body.locator('[data-debate-status]')).to_have_text('Debating “Tabs should warn before closing”…')
+    prompts = []
+
+    def cancel_close(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once('dialog', cancel_close)
+    page.locator('#toolViewClose').click()
+    assert 'submitted server requests running' in prompts[0]
+    expect(body).to_have_count(1)
+    page.evaluate('''() => window.debateFixture.polls[0](Response.json({job_id: 'deb-1', status: 'done',
+        result: {topic: 'Tabs should warn before closing', synthesis: 'Warn, but never cancel the run.',
+                 transcript: [{speaker: 'Optimist', round: 1, content: 'A warning saves work.'}]}, error: null}))''')
+    expect(body.locator('[data-debate-status]')).to_have_text('Debate finished.')
+    expect(body.locator('[data-debate-result]')).to_contain_text('Warn, but never cancel the run.')
+    expect(body.locator('[data-debate-result]')).to_contain_text('A warning saves work.')
+    expect(form).not_to_have_attribute('data-workspace-pending-action', '')
+    page.locator('#toolViewClose').click()
+    expect(page.locator('#tabbody-feat-work\\.agents')).to_have_count(0)
+    print('PASS: closing a Teams tab warns while a debate runs and renders the synthesis when it finishes')
+
+
+def _open_code_tab(page, url):
+    # Shared mount for the Code Agent checks: the real tab shell with
+    # the real Code page, and a controllable SSE stream for
+    # POST /code-agent/run (each enqueue is one step, asserted in
+    # order by the caller).
+    page.goto(url)
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      window.$ = selector => document.querySelector(selector);
+      const tabs = await import('/js/features/tabs/tabs.js');
+      const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+      window.codeFixture = [];
+      window.codeStream = null;
+      const realFetch = window.fetch;
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname;
+        if (path.endsWith('/code-agent/run')) {
+          return new Promise((resolve) => {
+            const stream = new ReadableStream({start(controller) { window.codeStream = controller; }});
+            window.codeFixture.push({data: JSON.parse(options.body), resolve});
+            resolve(new Response(stream, {headers: {'Content-Type': 'text/event-stream'}}));
+          });
+        }
+        return realFetch(url, options);
+      };
+      tabs.initTabs();
+      tabs.registerTabRenderer('work', renderCodePage);
+      tabs.openToolTab('work');
+    }''')
+    expect(page.locator('#caTask')).to_be_visible()
+
+
+def _sse_enqueue(page, payload):
+    frame = 'data: ' + json.dumps(payload) + '\n\n'
+    page.evaluate('(frame) => window.codeStream.enqueue(new TextEncoder().encode(frame))', frame)
+
+
+def verify_code_agent_phase_line(page, url):
+    # D-UIP2-3 (SG-0233): the Code Agent run shows a concise phase
+    # line (role=status) updated per SSE step — Starting, per-step
+    # tool/thinking, Done — without reading the whole log.
+    _open_code_tab(page, url)
+    page.locator('#caTask').fill('Add a test for the phase line')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('() => window.codeFixture.length > 0')
+    assert page.evaluate('() => window.codeFixture[0].data.task') == 'Add a test for the phase line'
+    phase = page.locator('[data-ca-phase]')
+    expect(phase).to_have_text('Starting…')
+    page.wait_for_function('() => window.codeStream')
+    _sse_enqueue(page, {'kind': 'thought', 'content': 'Looking at the code…'})
+    expect(phase).to_have_text('Step 1/12 · Thinking…')
+    _sse_enqueue(page, {'kind': 'tool_call', 'tool': 'run_command', 'content': 'pytest -q'})
+    expect(phase).to_have_text('Step 2/12 · Running run_command…')
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'run_command', 'content': '3 passed'})
+    expect(phase).to_have_text('Step 2/12 · Running run_command…')
+    _sse_enqueue(page, {'kind': 'done', 'content': 'All green.'})
+    expect(phase).to_have_text('Done')
+    _sse_enqueue(page, {'kind': 'end'})
+    # The run finishes and the Run button returns.
+    expect(page.get_by_role('button', name='Run agent')).to_be_visible()
+    expect(phase).to_have_text('Done')
+    expect(page.locator('#caLog')).to_contain_text('All green.')
+    page.evaluate('() => window.codeStream.close()')
+    print('PASS: Code Agent shows a concise phase line per step and Done on completion')
+
+
+def verify_code_terminal_viewer(page, url):
+    # D-UIP2-4 (SG-0255) + D-UIP2-5 (SG-0259): the terminal viewer is
+    # a separate region from the run log showing the raw command
+    # output — ANSI stripped, error lines highlighted, long lines
+    # wrapped, searchable, copyable — on real execution output.
+    _open_code_tab(page, url)
+    # The formatter itself, pinned by direct import.
+    fmt = page.evaluate('''async () => {
+        const {formatTerminalLine, stripAnsi} = await import('/js/shared/terminal.js');
+        return {
+            err: formatTerminalLine('\\u001b[31mError: boom\\u001b[0m'),
+            ok: formatTerminalLine('plain line'),
+            ctrl: stripAnsi('a\\u0007b\\u0008c'),
+        };
+    }''')
+    assert fmt == {'err': {'text': 'Error: boom', 'kind': 'err'},
+                  'ok': {'text': 'plain line', 'kind': 'out'},
+                  'ctrl': 'abc'}, fmt
+    page.locator('#caTask').fill('Run the suite and show the output')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('() => window.codeFixture.length > 0')
+    page.wait_for_function('() => window.codeStream')
+    output = '\u001b[32mPASS\u001b[0m test_one\n\u001b[31mFAIL\u001b[0m test_two: Error: boom\n' + 'x' * 400 + '\nplain line'
+    _sse_enqueue(page, {'kind': 'tool_call', 'tool': 'run_command', 'content': 'pytest -q'})
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'run_command', 'content': output})
+    _sse_enqueue(page, {'kind': 'error', 'content': 'Traceback (most recent call last): boom'})
+    _sse_enqueue(page, {'kind': 'done', 'content': 'Finished with failures.'})
+    _sse_enqueue(page, {'kind': 'end'})
+    log = page.locator('.term-log')
+    expect(page.locator('.term-line')).to_have_count(5)
+    expect(page.locator('.term-line.term-err')).to_have_count(2)
+    expect(log).to_contain_text('PASS test_one')
+    expect(log).to_contain_text('FAIL test_two: Error: boom')
+    assert not page.evaluate("() => document.querySelector('.term-log').textContent.includes('\\u001b')")
+    assert page.evaluate("() => { const el = document.querySelector('.term-log'); return el.scrollWidth <= el.clientWidth; }")
+    # Search filters to matches and reports the count.
+    page.locator('.term-search').fill('FAIL')
+    expect(page.locator('.term-count')).to_contain_text('1 of 5 lines match')
+    assert page.evaluate("() => [...document.querySelectorAll('.term-line')].filter((el) => !el.hidden).length") == 1
+    page.locator('.term-search').fill('')
+    expect(page.locator('.term-count')).to_contain_text('5 lines')
+    # Copy writes the visible lines and confirms.
+    page.locator('.term-copy').click()
+    expect(page.locator('#toastContainer')).to_contain_text('Terminal output copied')
+    assert 'PASS test_one' in page.evaluate('navigator.clipboard.readText()')
+    page.evaluate('() => window.codeStream.close()')
+    print('PASS: terminal viewer shows real execution output stripped, error-highlighted, wrapped, searchable and copyable')
+
+
+def verify_command_code_separation(page, url):
+    # D-UIP2-5 (SG-0258): commands, code and output occupy separate
+    # regions — in the Code tab (task input / run log / terminal are
+    # distinct siblings) and in a chat message (code block, tool call
+    # and prose are distinct elements with their own controls).
+    _open_code_tab(page, url)
+    agent = page.locator('.code-agent')
+    task = agent.locator('#caTask')
+    log = agent.locator('#caLog')
+    terminal = agent.locator('.ca-terminal')
+    assert page.evaluate('''() => {
+        const els = [document.querySelector('#caTask'), document.querySelector('#caLog'),
+                     document.querySelector('.ca-terminal')];
+        return els.every(Boolean) && new Set(els).size === 3
+            && els.every((el) => el.closest('.code-agent') === document.querySelector('.code-agent'))
+            && !document.querySelector('.ca-terminal').contains(document.querySelector('#caLog'))
+            && !document.querySelector('#caLog').contains(document.querySelector('.ca-terminal'));
+    }''')
+    expect(terminal.locator('h3')).to_have_text('Terminal')
+    expect(terminal.locator('.term-search')).to_be_visible()
+    expect(terminal.locator('.term-copy')).to_be_visible()
+    # A chat message keeps its code block, tool call and prose apart.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div class="messages" id="messages"></div>''')
+    if not _load_markdown_libs(page):
+        return
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Here is the fix:\\n\\n```python\\ndef sample():\\n    return 1\\n```\\n\\nIt returns one.',
+             created_at: '2026-12-05T10:00:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}',
+                           status: 'completed', result: '2'}]},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msg = page.locator('#messages > .msg').first
+    code = msg.locator('.code-block')
+    tool = msg.locator('.tool-call')
+    expect(code).to_have_count(1)
+    expect(tool).to_have_count(1)
+    expect(code.locator('.copy-code-btn[aria-label="Copy code"]')).to_have_count(1)
+    expect(tool.locator('.tool-call-status')).to_have_text('Completed')
+    assert page.evaluate('''() => {
+        const code = document.querySelector('#messages .code-block');
+        const tool = document.querySelector('#messages .tool-call');
+        return code !== tool && !code.contains(tool) && !tool.contains(code);
+    }''')
+    expect(msg.locator('.assistant-response')).to_contain_text('It returns one.')
+    print('PASS: commands, code and output occupy separate regions in the Code tab and in chat messages')
+
+
+def verify_response_action_parity(page, url):
+    # D-UIP2-5 (SG-0385): the same core actions (Copy message,
+    # thumbs up/down) on every persisted response type, plus the
+    # type-specific action where the type supports it — Copy code on
+    # code blocks, Retry on a failed retryable tool call, Save as
+    # document on artifacts.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    if not _load_markdown_libs(page):
+        return
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getActiveChatId: () => 'a1b2c3d4e5f6',
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Plain streamed answer.', created_at: '2026-12-05T10:00:00Z'},
+            {role: 'assistant', id: 'b2c3d4e5f6a7', content: 'Here is the document.', created_at: '2026-12-05T10:01:00Z',
+             artifacts: [{id: 'art-1', type: 'doc', title: 'Report', content: '# Report\\n\\nBody text.'}]},
+            {role: 'assistant', id: 'c3d4e5f6a7b8', content: 'Here is the code:\\n\\n```python\\ndef sample():\\n    return 1\\n```', created_at: '2026-12-05T10:02:00Z'},
+            {role: 'assistant', id: 'd4e5f6a7b8c9', content: 'The rover landed in 2021.', created_at: '2026-12-05T10:03:00Z',
+             citations: [{title: 'Rover landing', url: 'https://example.com/rover', source_type: 'web_search'}]},
+            {role: 'assistant', id: 'e5f6a7b8c9d0', content: 'Calculated.', created_at: '2026-12-05T10:04:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}', status: 'completed', result: '2'}]},
+            {role: 'assistant', id: 'f6a7b8c9d0e1', content: '', created_at: '2026-12-05T10:05:00Z',
+             media: [{id: 'a1b2c3d4e5f7', kind: 'image', url: img, filename: 'chart.png'}]},
+            {role: 'assistant', id: 'a7b8c9d0e1f2', content: 'The division failed.', created_at: '2026-12-05T10:06:00Z',
+             tool_calls: [{id: 'call-9', name: 'calculate_arithmetic', arguments: '{"expression": "1/0"}',
+                           status: 'failed', error: 'Division by zero', retryable: true, result: null}]},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(7)
+    labels = ['plain', 'doc artifact', 'code', 'citation', 'tool-call', 'media', 'failed tool-call']
+    for index, label in enumerate(labels):
+        msg = msgs.nth(index)
+        expect(msg.locator('.copy-msg-btn'), f'Copy missing on {label}').to_have_count(1)
+        msg.locator('.msg-more-btn').click()
+        menu = msg.locator('.msg-more-menu')
+        expect(menu).to_be_visible()
+        expect(menu.locator('.feedback-btn[data-value="up"]'), f'thumbs-up missing on {label}').to_be_visible()
+        expect(menu.locator('.feedback-btn[data-value="down"]'), f'thumbs-down missing on {label}').to_be_visible()
+        page.keyboard.press('Escape')
+        print(f'PASS: core actions (Copy, thumbs up/down) present on {label}')
+    expect(msgs.nth(2).locator('.code-block .copy-code-btn[aria-label="Copy code"]')).to_have_count(1)
+    print('PASS: code blocks carry their own Copy code action')
+    expect(msgs.nth(1).locator('.save-artifact-btn')).to_have_count(1)
+    print('PASS: doc artifacts carry Save as document')
+    expect(msgs.nth(6).locator('.tool-call-retry-btn')).to_have_count(1)
+    expect(msgs.nth(6).locator('.tool-call-status')).to_have_text('Failed')
+    print('PASS: a failed retryable tool call carries Retry')
+
+
+def verify_feedback_thumbs_down(page, url):
+    # D-UIP2-6 (SG-0373): the dedicated thumbs-down UI acceptance —
+    # click down on every persisted reply shape posts {"value":
+    # "down"} to the right message, flips the button active, toggles
+    # off on re-click, and a message saved with feedback "down"
+    # renders active on load. (Thumbs-up is already proven by
+    # verify_chat_feedback_matrix; backend persistence by
+    # tests/test_message_feedback.py — both cited, not re-proven.)
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    feedback_calls = []
+    page.on('request', lambda req: feedback_calls.append(req)
+            if req.method == 'POST' and '/messages/' in req.url and req.url.endswith('/feedback') else None)
+    page.route('**/messages/*/feedback', lambda route: route.fulfill(
+        status=200, content_type='application/json', body='{"status": "ok", "feedback": "down"}'))
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        const img = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Plain streamed answer.', created_at: '2026-12-05T10:00:00Z'},
+            {role: 'assistant', id: 'b2c3d4e5f6a7', content: 'Here is the document.', created_at: '2026-12-05T10:01:00Z',
+             artifacts: [{id: 'art-1', type: 'doc', title: 'Report', content: '# Report\\n\\nBody text.'}]},
+            {role: 'assistant', id: 'c3d4e5f6a7b8', content: 'Here is the code:\\n\\n```python\\ndef sample():\\n    return 1\\n```', created_at: '2026-12-05T10:02:00Z'},
+            {role: 'assistant', id: 'd4e5f6a7b8c9', content: 'The rover landed in 2021.', created_at: '2026-12-05T10:03:00Z',
+             citations: [{title: 'Rover landing', url: 'https://example.com/rover', source_type: 'web_search'}]},
+            {role: 'assistant', id: 'e5f6a7b8c9d0', content: 'Calculated.', created_at: '2026-12-05T10:04:00Z',
+             tool_calls: [{id: 'call-1', name: 'calculate_arithmetic', arguments: '{"expression": "1+1"}', status: 'completed', result: '2'}]},
+            {role: 'assistant', id: 'f6a7b8c9d0e1', content: '', created_at: '2026-12-05T10:05:00Z',
+             media: [{id: 'a1b2c3d4e5f7', kind: 'image', url: img, filename: 'chart.png'}]},
+            {role: 'assistant', id: 'a7b8c9d0e1f2', content: 'Already disliked answer.', feedback: 'down', created_at: '2026-12-05T10:07:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(7)
+    for index, message_id in enumerate(
+            ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
+        msg = msgs.nth(index)
+        msg.locator('.msg-more-btn').click()
+        menu = msg.locator('.msg-more-menu')
+        expect(menu).to_be_visible()
+        down = menu.locator('.feedback-btn[data-value="down"]')
+        expect(down).to_be_visible()
+        before = len(feedback_calls)
+        down.click()
+        for _ in range(50):
+            if len(feedback_calls) > before:
+                break
+            page.wait_for_timeout(100)
+        assert len(feedback_calls) == before + 1, f'no feedback POST for {message_id}'
+        call = feedback_calls[-1]
+        assert call.url.endswith(f'/messages/{message_id}/feedback'), call.url
+        assert call.post_data_json == {'value': 'down'}, call.post_data_json
+        expect(down).to_have_class(re.compile('feedback-active'))
+        expect(down).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
+        msg.locator('.msg-more-btn').click()
+        expect(menu).to_be_visible()
+        before = len(feedback_calls)
+        down.click()
+        for _ in range(50):
+            if len(feedback_calls) > before:
+                break
+            page.wait_for_timeout(100)
+        assert len(feedback_calls) == before + 1, f'no toggle-off POST for {message_id}'
+        assert feedback_calls[-1].post_data_json == {'value': 'down'}
+        expect(down).not_to_have_class(re.compile('feedback-active'))
+        print(f'PASS: thumbs-down posts and toggles off for {message_id}')
+    # A message saved with feedback "down" renders active on load.
+    saved = msgs.nth(6)
+    saved.locator('.msg-more-btn').click()
+    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_class(re.compile('feedback-active'))
+    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_attribute('aria-pressed', 'true')
+    expect(saved.locator('.feedback-btn[data-value="up"]')).not_to_have_class(re.compile('feedback-active'))
+    print('PASS: saved thumbs-down renders active on load')
+
+
+def verify_feedback_states_matrix(page, url):
+    # D-UIP2-7 (SG-0382): the full feedback-state pass — every
+    # action/state pair in one check: copy success + failure toasts,
+    # feedback toast, in-progress status + disabled controls, failed
+    # action error toast + inline recovery, toast dismiss, and
+    # visually distinct toast types.
+    page.goto(url)
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.route('**/messages/*/feedback', lambda route: route.fulfill(
+        status=200, content_type='application/json', body='{"status": "ok", "feedback": "up"}'))
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Copyable answer.', created_at: '2026-12-05T10:00:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+    }''')
+    msg = page.locator('#messages > .msg').first
+    toasts = page.locator('#toastContainer')
+    # (1) Copy success -> success toast.
+    msg.locator('.copy-msg-btn').click()
+    expect(toasts.locator('.toast.success')).to_contain_text('Message copied')
+    print('PASS: copy success shows a success toast')
+    # (2) Copy failure (clipboard rejects) -> error toast, distinct type.
+    page.evaluate('''() => {
+        window.__origWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
+        navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+    }''')
+    msg.locator('.copy-msg-btn').click()
+    expect(toasts.locator('.toast.error')).to_contain_text('Could not copy the message')
+    print('PASS: copy failure shows an error toast')
+    page.evaluate('() => { navigator.clipboard.writeText = window.__origWrite; }')
+    # (3) Feedback click -> thanks toast.
+    msg.locator('.msg-more-btn').click()
+    msg.locator('.feedback-btn[data-value="up"]').click()
+    expect(toasts).to_contain_text('Thanks!')
+    print('PASS: feedback click shows a thanks toast')
+    # (6) Toast dismiss removes the toast.
+    first = toasts.locator('.toast').first
+    first.locator('.toast-close').click()
+    expect(toasts.locator('.toast')).to_have_count(2)
+    print('PASS: dismissing a toast removes it')
+    # (4)+(5) In-progress + failed action, on an Engineering advance:
+    # held open it shows the status line and disables the controls;
+    # failed, it shows an error toast and recovers the controls.
+    page.goto(url)
+    page.set_content(_TAB_SHELL + '<div id="toastContainer"></div>')
+    running = []
+    pipelines = [{'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'grill', 'stages': []}]
+
+    def route_engineering(route):
+        if route.request.url.endswith('/advance'):
+            running.append(route)
+        elif route.request.method == 'GET':
+            route.fulfill(json=pipelines)
+        else:
+            route.fulfill(json={'id': 'eng-one'})
+
+    page.route('**/api/engineering**', route_engineering)
+    try:
+        page.evaluate('''async () => {
+          window.$ = selector => document.querySelector(selector);
+          window.tabs = await import('/js/features/tabs/tabs.js');
+          tabs.initTabs();
+          tabs.openToolTab('work.engineering');
+        }''')
+        body = page.locator('#tabbody-feat-work\\.engineering')
+        first = body.locator('[data-pipe="eng-one"]')
+        with page.expect_request('**/engineering/eng-one/advance'):
+            first.get_by_role('button', name='Advance pipeline stage').click()
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to grill…')
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
+        print('PASS: an in-progress action shows a status line and disables its controls')
+        running[0].fulfill(status=500, json={'detail': 'Fixture advance failure'})
+        expect(page.locator('#toastContainer .toast.error')).to_contain_text('Advance failed')
+        expect(first.locator('[data-eng-advance-status]')).to_have_text('')
+        expect(first.get_by_role('textbox', name='Stage artifact')).to_be_enabled()
+        print('PASS: a failed action shows an error toast, clears the status, and recovers its controls')
+    finally:
+        page.unroute('**/api/engineering**', route_engineering)
+
+
+def verify_agents_knowledge_sources(page, url):
+    # D-WF2-2/3/4 (SG-0720): the Agent Hub shows a Knowledge sources
+    # section on an existing agent, lists attached sources, attaches a
+    # caller-owned file (POST captured, card appears), and detaches it
+    # (DELETE captured, empty state returns). Retrieval scoping and the
+    # run wiring are proven by tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="hubTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    agent = {'id': 'agent-1', 'name': 'Reviewer', 'description': 'Reviews code',
+             'tool_names': [], 'approval_policy': 'default'}
+    sources = []
+    calls = []
+
+    def route_agents(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/agents' and method == 'GET':
+            route.fulfill(json=[agent])
+        elif path == '/agents/agent-1' and method == 'GET':
+            route.fulfill(json=agent)
+        elif path == '/agents/agent-1/knowledge-sources' and method == 'GET':
+            route.fulfill(json={'knowledge_sources': list(sources)})
+        elif path == '/agents/agent-1/knowledge-sources' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'id': 'ks-1', 'kind': body.get('kind'), 'ref': body.get('ref')}
+            sources.append(row)
+            calls.append(('attach', body))
+            route.fulfill(json=row)
+        elif path == '/agents/agent-1/knowledge-sources/ks-1' and method == 'DELETE':
+            sources.clear()
+            calls.append(('detach', {}))
+            route.fulfill(status=204)
+        elif path == '/files':
+            route.fulfill(json={'files': [{'id': 'file-1', 'filename': 'spec.md'}]})
+        elif path == '/projects':
+            route.fulfill(json={'projects': []})
+        elif path == '/notebooks':
+            route.fulfill(json={'notebooks': []})
+        elif path == '/models':
+            route.fulfill(json={'models': []})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_agents)
+    try:
+        page.evaluate('''async () => {
+            const {renderAgentHub} = await import('/js/features/agents/hub.js');
+            await renderAgentHub(document.querySelector('#hubTest'));
+        }''')
+        root = page.locator('#hubTest')
+        card = root.locator('.hub-card', has_text='Reviewer')
+        expect(card).to_have_count(1)
+        card.get_by_role('button', name='Edit', exact=True).click()
+        expect(root.get_by_text('Knowledge sources')).to_be_visible()
+        expect(root).to_contain_text('No knowledge sources attached yet.')
+        expect(root.locator('[data-knowledge-ref] option[value="file-1"]')).to_have_count(1)
+        root.get_by_label('Source', exact=True).select_option('file-1')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/knowledge-sources')):
+            root.get_by_role('button', name='Attach').click()
+        expect(page.locator('#toastContainer .toast.success')).to_contain_text('Knowledge source attached')
+        expect(root.locator('[data-knowledge-list]')).to_contain_text('file-1')
+        print('PASS: the Agent Hub attaches a caller-owned file as a knowledge source')
+        with page.expect_request(lambda req: req.method == 'DELETE' and 'knowledge-sources/ks-1' in req.url):
+            root.locator('[data-knowledge-list]').get_by_role('button', name='Remove').click()
+        expect(root).to_contain_text('No knowledge sources attached yet.')
+        assert calls == [('attach', {'kind': 'file', 'ref': 'file-1'}), ('detach', {})], calls
+        print('PASS: the Agent Hub detaches a knowledge source and restores the empty state')
+    finally:
+        page.unroute('**/api/**', route_agents)
+
+
+def verify_prompt_library(page, url):
+    # D-WF2-5/6 (SG-0722): the Library "My prompts" section renders
+    # saved prompts, search + category filter narrow the list, the
+    # New-prompt form creates one, "Use in chat" records a use, Delete
+    # removes one (confirm accepted), and "Save as prompt" on a user
+    # message saves it with the first line as the title.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="libTest"></div>
+        <div class="messages" id="messages"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    prompts = [{'id': 'p-1', 'title': 'Review checklist', 'body': 'Review the diff for risks.',
+                'category': 'review', 'tags': ['code'], 'use_count': 2,
+                'created_at': '2026-12-05T10:00:00Z', 'updated_at': '2026-12-05T10:00:00Z'}]
+    calls = []
+
+    def route_prompts(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        method = route.request.method
+        if path == '/prompts' and method == 'GET':
+            q = re.search(r'(?:^|&)q=([^&]*)', query)
+            cat = re.search(r'(?:^|&)category=([^&]*)', query)
+            rows = list(prompts)
+            if q:
+                needle = q.group(1).lower()
+                rows = [p for p in rows if needle in p['title'].lower()
+                        or needle in p['body'].lower()
+                        or any(needle in t.lower() for t in p.get('tags', []))]
+            if cat and cat.group(1):
+                rows = [p for p in rows if p['category'] == cat.group(1)]
+            route.fulfill(json={'prompts': rows})
+        elif path == '/prompts' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'id': 'p-2', **body, 'use_count': 0,
+                   'created_at': '2026-12-05T10:00:00Z', 'updated_at': '2026-12-05T10:00:00Z'}
+            prompts.append(row)
+            calls.append(('create', body))
+            route.fulfill(status=201, json=row)
+        elif path == '/prompts/p-1/use' and method == 'POST':
+            prompts[0]['use_count'] += 1
+            calls.append(('use', {'id': 'p-1'}))
+            route.fulfill(json={'body': prompts[0]['body'], 'use_count': prompts[0]['use_count']})
+        elif path == '/prompts/p-2' and method == 'DELETE':
+            prompts[:] = [p for p in prompts if p['id'] != 'p-2']
+            calls.append(('delete', {'id': 'p-2'}))
+            route.fulfill(status=204)
+        else:
+            route.fulfill(json={'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})
+
+    page.route('**/api/**', route_prompts)
+    try:
+        page.evaluate('''async () => {
+            const {renderLibrarySection} = await import('/js/features/library/library.js');
+            await renderLibrarySection(document.querySelector('#libTest'), 'templates');
+        }''')
+        root = page.locator('#libTest')
+        expect(root.locator('#libMyPrompts')).to_be_visible()
+        expect(root.get_by_label('Search my prompts')).to_be_visible()
+        review_card = root.locator('.lib-card', has_text='Review checklist')
+        expect(review_card).to_have_count(1)
+        expect(review_card).to_contain_text('Used 2×')
+        search = root.get_by_label('Search my prompts')
+        search.fill('zzz')
+        expect(root.locator('[data-prompt-list]')).to_contain_text('No saved prompts yet')
+        search.fill('review')
+        expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
+        print('PASS: the prompt library searches saved prompts')
+        search.fill('')
+        expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
+        root.get_by_role('button', name='New prompt').click()
+        form = root.locator('[data-prompt-form]')
+        form.locator('[name="title"]').fill('Triage note')
+        form.locator('[name="body"]').fill('Triage the inbox daily.')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts')):
+            form.get_by_role('button', name='Save prompt').click()
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
+        print('PASS: the prompt library creates a saved prompt from its form')
+        root.get_by_label('Filter by category').select_option('review')
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(0)
+        expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
+        root.get_by_label('Filter by category').select_option('')
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
+        print('PASS: the prompt library filters by category')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts/p-1/use')):
+            review_card.get_by_role('button', name='Use in chat').click()
+        print('PASS: "Use in chat" records a prompt use')
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_request(lambda req: req.method == 'DELETE' and req.url.endswith('/prompts/p-2')):
+            root.locator('.lib-card', has_text='Triage note').get_by_role('button', name='Delete prompt').click()
+        expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(0)
+        print('PASS: the prompt library deletes a saved prompt')
+        page.evaluate('''async () => {
+            const {createChatWorkspaceState} = await import('/js/core/state.js');
+            const {createMessageRenderer} = await import('/js/features/chat/message_view.js');
+            const state = createChatWorkspaceState();
+            const noop = () => {};
+            const renderMessage = createMessageRenderer({
+                ...state,
+                getSelectedModel: () => null,
+                editMessage: () => true,
+                regenerate: noop, continueResponse: noop,
+                branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+                openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+                resolveMessageModel: () => null, getProjectId: () => null,
+                saveProjectReply: noop,
+            });
+            state.setMessages([
+                {role: 'user', id: 'u1', content: 'Ship it Friday\\nSecond line here.', created_at: '2026-12-05T10:00:00Z'},
+            ]);
+            document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+        }''')
+        msg = page.locator('#messages > .msg')
+        expect(msg).to_have_count(1)
+        msg.locator('.msg-more-btn').click()
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts')):
+            msg.locator('.save-prompt-msg-btn').click()
+        expect(page.locator('#toastContainer .toast.success').last).to_contain_text('Saved to Prompt library')
+        assert calls[-1] == ('create', {'title': 'Ship it Friday',
+                                        'body': 'Ship it Friday\nSecond line here.',
+                                        'category': 'general'}), calls
+        print('PASS: "Save as prompt" saves a user message to the prompt library')
+    finally:
+        page.unroute('**/api/**', route_prompts)
+
+
+def verify_about_section(page, url):
+    # D-DOC2-2 (SG-0173): the Settings About section renders the version,
+    # changelog, documents, credits and support links from GET /api/about,
+    # and opening a document loads its text in-app.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="aboutTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    about = {'version': '1.0.0', 'latest_version': None, 'update_available': False,
+             'changelog': [{'title': '2026-12-05 — Docs batch', 'body': '- About surface added.'}],
+             'documents': [{'id': 'credits', 'title': 'Third-party notices', 'path': 'THIRD_PARTY_NOTICES.md'},
+                           {'id': 'changelog', 'title': 'Changelog', 'path': 'CHANGELOG.md'}],
+             'support': {'note': 'Sangam is self-hosted. Support is the in-app documentation below and the project repository.',
+                         'repository_url': 'https://github.com/keshria-hacker/sangam'}}
+    doc_texts = {'credits': '# Third-party notices\n\nMIT licensed.'}
+
+    def route_about(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/about':
+            route.fulfill(json=about)
+        elif path.startswith('/about/doc/'):
+            name = path.rsplit('/', 1)[1]
+            if name in doc_texts:
+                route.fulfill(content_type='text/plain', body=doc_texts[name])
+            else:
+                route.fulfill(status=404, json={'detail': 'Unknown document'})
+        else:
+            route.fulfill(json={'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})
+
+    page.route('**/api/**', route_about)
+    try:
+        page.evaluate('''async () => {
+            const {renderAboutSection} = await import('/js/features/settings/sections.js');
+            await renderAboutSection(document.querySelector('#aboutTest'));
+        }''')
+        root = page.locator('#aboutTest')
+        expect(root.locator('[data-about-version]')).to_contain_text('Sangam 1.0.0')
+        expect(root.locator('[data-about-changelog]')).to_contain_text('2026-12-05 — Docs batch')
+        expect(root.locator('[data-about-docs]')).to_contain_text('Third-party notices')
+        expect(root.locator('[data-about-credits]')).to_contain_text('Third-party notices')
+        expect(root.locator('[data-about-support]')).to_contain_text('self-hosted')
+        expect(root.locator('a[href="https://github.com/keshria-hacker/sangam"]')).to_be_visible()
+        print('PASS: About section renders version, changelog, documents, credits and support')
+        root.locator('[data-about-doc="credits"]').click()
+        expect(root.locator('[data-about-doc-text]')).to_contain_text('MIT licensed.')
+        print('PASS: About document opens in-app')
+    finally:
+        page.unroute('**/api/**', route_about)
+
+
+def verify_custom_shortcuts(page, url):
+    # D-EXT-5 (SG-0175a): the Shortcuts settings section lists the 11
+    # rebindable actions with their defaults; capturing a new binding
+    # saves it (PUT /user/settings) and the effective map resolves the
+    # new binding (and no longer the old one); a reserved binding is
+    # refused with a message and nothing is saved.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="shortcutsTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    puts = []
+
+    def route_settings(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/user/settings' and method == 'GET':
+            route.fulfill(json={'settings': {}, 'migrated': False, 'migration': None})
+        elif path == '/user/settings' and method == 'PUT':
+            puts.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'migrated': False, 'migration': None})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_settings)
+    try:
+        page.evaluate('''async () => {
+            localStorage.clear();
+            const store = await import('/js/shared/settings_store.js');
+            store.initSettingsAccount('ext-test-user');
+            await store.loadSettings();
+            const {renderShortcutsSection} = await import('/js/features/settings/shortcuts.js');
+            renderShortcutsSection(document.querySelector('#shortcutsTest'));
+        }''')
+        root = page.locator('#shortcutsTest')
+        expect(root.locator('[data-shortcut-capture]')).to_have_count(11)
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Ctrl')
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('T')
+        print('PASS: Shortcuts section lists all 11 rebindable actions with defaults')
+
+        # Rebind toggle-theme to Ctrl+Shift+Y via capture.
+        root.locator('[data-shortcut-capture="toggle-theme"]').click()
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Press keys')
+        page.keyboard.press('Control+Shift+y')
+        expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Y')
+        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        assert puts, 'no settings PUT captured after rebind'
+        saved = puts[-1]['settings']['customShortcuts']
+        assert json.loads(saved) == {'toggle-theme': 'ctrl+shift+y'}, saved
+        print('PASS: capture rebind saves the override to the server')
+
+        # The effective map resolves the new binding, not the old one.
+        resolved = page.evaluate('''async () => {
+            const {matchShortcutEvent} = await import('/js/shared/shortcuts.js');
+            const {getSetting} = await import('/js/shared/settings_store.js');
+            const stored = getSetting('customShortcuts');
+            const mk = (key, opts) => new KeyboardEvent('keydown', {key, ...opts});
+            return {
+                fresh: matchShortcutEvent(mk('y', {ctrlKey: true, shiftKey: true}), stored),
+                stale: matchShortcutEvent(mk('t', {ctrlKey: true, shiftKey: true}), stored),
+            };
+        }''')
+        assert resolved == {'fresh': 'toggle-theme', 'stale': None}, resolved
+        print('PASS: effective map resolves the new binding and drops the old one')
+
+        # A reserved binding is refused with a message; nothing is saved.
+        before = len(puts)
+        root.locator('[data-shortcut-capture="new-chat"]').click()
+        page.keyboard.press('Control+w')
+        expect(root.locator('[data-shortcuts-error]')).to_contain_text('reserved')
+        page.wait_for_timeout(1500)
+        assert len(puts) == before, 'a refused binding must not be saved'
+        print('PASS: reserved binding is refused and not saved')
+    finally:
+        page.unroute('**/api/**', route_settings)
+
+
+def verify_palette_contributions(page, url):
+    # D-EXT-6 (SG-0175b): commands contributed through
+    # registerPaletteCommand appear in the palette and run; a duplicate
+    # id or a missing run is refused; the built-in "Open Extensions"
+    # command (contributed from outside palette.js) is listed.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+
+    def route_palette(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/features':
+            route.fulfill(json={'features': {}})
+        else:
+            route.fulfill(json={'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})
+
+    page.route('**/api/**', route_palette)
+    try:
+        page.evaluate('''async () => {
+            const contrib = await import('/js/features/palette/contributions.js');
+            contrib.clearPaletteCommands();
+            window.__extRan = false;
+            window.__extOk = contrib.registerPaletteCommand({
+                id: 'ext-test-command', label: 'Extension test command',
+                run: () => { window.__extRan = true; },
+            });
+            window.__extDup = contrib.registerPaletteCommand({
+                id: 'ext-test-command', label: 'Duplicate', run: () => {},
+            });
+            window.__extBad = contrib.registerPaletteCommand({
+                id: 'ext-no-run', label: 'No run',
+            });
+            await import('/js/features/palette/builtin_contributions.js');
+            const {openPalette} = await import('/js/features/palette/palette.js');
+            await openPalette();
+        }''')
+        assert page.evaluate('window.__extOk') is True
+        assert page.evaluate('window.__extDup') is False
+        assert page.evaluate('window.__extBad') is False
+        print('PASS: palette contribution registry accepts one command, refuses duplicate and run-less')
+        palette_list = page.locator('#paletteList')
+        expect(palette_list.get_by_role('option', name='Extension test command')).to_be_visible()
+        expect(palette_list.get_by_role('option', name='Open Extensions')).to_be_visible()
+        print('PASS: contributed test command and built-in Open Extensions are listed in the palette')
+        palette_list.get_by_role('option', name='Extension test command').click()
+        assert page.evaluate('window.__extRan') is True
+        print('PASS: clicking the contributed command runs it')
+    finally:
+        page.unroute('**/api/**', route_palette)
+
+
+def verify_theme_tokens(page, url):
+    # D-EXT-7 (SG-0175c): the Theme tokens section lists the overridable
+    # tokens; setting --accent applies it live as an inline custom
+    # property (and derives --accent-rgb); an invalid value is refused
+    # with a message and the live value is unchanged.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="tokensTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    puts = []
+
+    def route_settings(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/user/settings' and method == 'GET':
+            route.fulfill(json={'settings': {}, 'migrated': False, 'migration': None})
+        elif path == '/user/settings' and method == 'PUT':
+            puts.append(route.request.post_data_json)
+            route.fulfill(json={'ok': True, 'migrated': False, 'migration': None})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_settings)
+    try:
+        page.evaluate('''async () => {
+            localStorage.clear();
+            const store = await import('/js/shared/settings_store.js');
+            store.initSettingsAccount('ext-test-user');
+            await store.loadSettings();
+            const {initAppearance} = await import('/js/features/settings/appearance.js');
+            initAppearance();
+            const {renderThemeTokensSection} = await import('/js/features/settings/theme_tokens.js');
+            renderThemeTokensSection(document.querySelector('#tokensTest'));
+        }''')
+        root = page.locator('#tokensTest')
+        expect(root.locator('[data-token-input]')).to_have_count(13)
+        print('PASS: Theme tokens section lists all 13 overridable tokens')
+
+        accent = root.locator('[data-token-input="--accent"]')
+        accent.fill('#2F6FB3')
+        accent.dispatch_event('change')
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#2F6FB3'")
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent-rgb')") == '47, 111, 179'
+        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        assert puts, 'no settings PUT captured after token override'
+        saved = puts[-1]['settings']['customThemeTokens']
+        assert json.loads(saved) == {'--accent': '#2F6FB3'}, saved
+        print('PASS: accent override applies live, derives --accent-rgb, and is saved')
+
+        accent.fill('red')
+        accent.dispatch_event('change')
+        expect(root.locator('[data-tokens-error]')).to_contain_text('Invalid value for --accent')
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent')") == '#2F6FB3'
+        print('PASS: invalid token value is refused and the live value is unchanged')
+    finally:
+        page.unroute('**/api/**', route_settings)
+
+
+def verify_scheduled_briefings(page, url):
+    # D-WF2-7/8/9 (SG-0724): a briefing automation's card offers a
+    # Deliveries list (latest delivery + "Open briefing chat"), Run now
+    # delivers one, and the automation form offers the Briefing action
+    # with include checkboxes that submit as config.include. Digest
+    # contents are proven by tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="autoTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    autos = [{'id': 'auto-1', 'name': 'Morning brief', 'trigger': 'daily', 'action': 'briefing',
+              'enabled': True, 'config': {'include': ['tasks', 'workflows']},
+              'last_run': None, 'next_run': None}]
+    briefings = [{'id': 'b-1', 'title': 'Briefing: Morning brief',
+                  'content': 'Open tasks (1): Write release notes.',
+                  'chat_id': 'chat-1', 'created_at': '2026-12-05T09:00:00Z'}]
+    calls = []
+
+    def route_automations(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path == '/automations' and method == 'GET':
+            route.fulfill(json={'automations': list(autos)})
+        elif path == '/automations' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'id': 'auto-2', **body, 'last_run': None, 'next_run': None}
+            autos.append(row)
+            calls.append(('create', body))
+            route.fulfill(status=201, json=row)
+        elif path == '/automations/auto-1/run' and method == 'POST':
+            calls.append(('run', {'id': 'auto-1'}))
+            route.fulfill(json={'ok': True, 'briefing_id': 'b-2', 'chat_id': 'chat-2',
+                                'counts': {'tasks': 1, 'workflows': 0, 'files': 0, 'chats': 0}})
+        elif path == '/automations/auto-1/briefings' and method == 'GET':
+            route.fulfill(json={'briefings': list(briefings)})
+        elif path == '/models':
+            route.fulfill(json={'models': []})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_automations)
+    try:
+        page.evaluate('''async () => {
+            const {renderAutomations} = await import('/js/features/automations/ui.js');
+            await renderAutomations(document.querySelector('#autoTest'));
+        }''')
+        root = page.locator('#autoTest')
+        card = root.locator('.hub-card', has_text='Morning brief')
+        expect(card).to_have_count(1)
+        card.get_by_role('button', name='Deliveries').click()
+        deliveries = root.locator('#autoDeliveries')
+        expect(deliveries).to_contain_text('Briefing deliveries — Morning brief')
+        expect(deliveries).to_contain_text('Briefing: Morning brief')
+        expect(deliveries.get_by_role('button', name='Open briefing chat')).to_have_count(1)
+        deliveries.get_by_role('button', name='Open briefing chat').click()
+        expect(deliveries).to_contain_text('Briefing: Morning brief')
+        print('PASS: a briefing automation lists its deliveries with an open-chat action')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations/auto-1/run')):
+            card.get_by_role('button', name='Run now').click()
+        print('PASS: Run now delivers a scheduled briefing')
+        root.get_by_role('button', name='New automation').click()
+        form = root.locator('#autoForm')
+        form.locator('[name="name"]').fill('Evening brief')
+        form.locator('[name="action"]').select_option('briefing')
+        expect(form.get_by_label('Open tasks')).to_be_visible()
+        expect(form.get_by_label('Workflow runs needing attention')).to_be_visible()
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations')):
+            form.get_by_role('button', name='Create').click()
+        expect(root.locator('.hub-card', has_text='Evening brief')).to_have_count(1)
+        assert calls[-1][0] == 'create'
+        assert calls[-1][1]['action'] == 'briefing'
+        assert calls[-1][1]['config']['include'] == ['tasks', 'workflows', 'files', 'chats'], calls
+        print('PASS: the automation form creates a briefing with all digest sections included')
+    finally:
+        page.unroute('**/api/**', route_automations)
+
+
+def verify_project_members(page, url):
+    # D-WF2-10/11/12 (SG-0732): a project's Sharing section lists its
+    # members, the owner can share with an account by username (POST
+    # captured, member appears), and Remove revokes the grant (DELETE
+    # captured, empty state returns). The shared filter requests
+    # ?shared=true. Roles and revocation are proven by
+    # tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    members = []
+    calls = []
+
+    def project_route(route):
+        path = route.request.url.split('/api', 1)[1]
+        method = route.request.method
+        if path in ('/projects?archived=false', '/projects?shared=true'):
+            route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Shared project'}]})
+        elif path == '/projects/proj-1' and method == 'GET':
+            route.fulfill(json={'id': 'proj-1', 'name': 'Shared project', 'instructions': None,
+                                'default_model': None, 'allow_model_tools': True,
+                                'use_conversation_memory': True, 'archive_retention_days': 30,
+                                'archived_at': None, 'settings_revision': 'abc',
+                                'role': 'owner', 'chats': [], 'files': [], 'documents': [],
+                                'notes': [], 'webpages': [], 'source_settings': {}})
+        elif path == '/projects/proj-1/members' and method == 'GET':
+            route.fulfill(json={'members': list(members)})
+        elif path == '/projects/proj-1/members' and method == 'POST':
+            body = route.request.post_data_json
+            row = {'user_id': 'user-2', 'username': body.get('username'), 'role': body.get('role'),
+                   'granted_by': 'owner', 'created_at': '2026-12-05T10:00:00Z'}
+            members.append(row)
+            calls.append(('add', body))
+            route.fulfill(status=201, json=row)
+        elif path == '/projects/proj-1/members/user-2' and method == 'DELETE':
+            members.clear()
+            calls.append(('remove', {'user_id': 'user-2'}))
+            route.fulfill(status=204)
+        else:
+            route.fulfill(json={'items': [], 'files': [], 'notes': [], 'webpages': [], 'artifacts': []})
+
+    page.route('**/api/**', project_route)
+    try:
+        page.evaluate('''async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            await renderProjectsWorkspace(document.querySelector('#projectsTest'));
+        }''')
+        root = page.locator('#projectsTest')
+        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker.select_option('proj-1')
+        expect(root.get_by_role('heading', name='Sharing')).to_be_visible()
+        expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
+        root.get_by_label('Share with (username)').fill('teammate')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/members')):
+            root.get_by_role('button', name='Share project').click()
+        expect(root.locator('[data-sharing-list]')).to_contain_text('teammate')
+        print('PASS: the project Sharing section grants access by username')
+        page.once('dialog', lambda dialog: dialog.accept())
+        with page.expect_request(lambda req: req.method == 'DELETE' and 'members/user-2' in req.url):
+            root.get_by_role('button', name='Remove teammate from this project').click()
+        expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
+        assert calls == [('add', {'username': 'teammate', 'role': 'viewer'}),
+                          ('remove', {'user_id': 'user-2'})], calls
+        print('PASS: the project Sharing section revokes a member')
+        with page.expect_request(lambda req: req.url.endswith('/projects?shared=true')):
+            root.get_by_label('Show projects shared with me').check()
+        print('PASS: the shared filter lists projects shared with the caller')
+    finally:
+        page.unroute('**/api/**', project_route)
+
+
+def verify_proactive_suggestions(page, url):
+    # D-WF2-14/15 (SG-0733): Home renders "Suggested next steps" from
+    # GET /suggestions in workflow > eval > task order, Dismiss removes
+    # a row and records it in localStorage, and Open does not crash the
+    # page. Suggestion computation is proven by
+    # tests/test_workspace_features_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="homeTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    page.evaluate("localStorage.removeItem('sangam-dismissed-suggestions')")
+    suggestions = [
+        {'id': 'workflow_attention:wf-1:failed', 'kind': 'workflow_attention',
+         'title': 'Deploy pipeline failed', 'detail': 'Workflow "Deploy pipeline" needs attention',
+         'action': {'type': 'open_workflow_run', 'workflow_id': 'wf-1', 'run_id': 'run-1'},
+         'updated_at': '2026-12-05T10:00:00Z'},
+        {'id': 'eval_awaiting_approval:eval-1:unapproved', 'kind': 'eval_awaiting_approval',
+         'title': 'Eval "Routing cost" awaiting approval', 'detail': 'Approve the eval task to run it',
+         'action': {'type': 'open_eval_task', 'task_id': 'eval-1'},
+         'updated_at': '2026-12-05T09:30:00Z'},
+        {'id': 'task_open:task-1:todo', 'kind': 'task_open',
+         'title': 'Write release notes', 'detail': 'Task is open',
+         'action': {'type': 'open_task', 'task_id': 'task-1'},
+         'updated_at': '2026-12-05T09:00:00Z'},
+    ]
+
+    def route_home(route):
+        path = route.request.url.split('/api', 1)[1]
+        if path == '/features':
+            route.fulfill(json={'features': {}})
+        elif path.startswith('/chats'):
+            route.fulfill(json=[])
+        elif path == '/suggestions':
+            route.fulfill(json={'suggestions': suggestions})
+        elif path == '/providers':
+            route.fulfill(json=[])
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_home)
+    try:
+        page.evaluate('''async () => {
+            const {renderHome} = await import('/js/features/home/home.js');
+            await renderHome(document.querySelector('#homeTest'));
+        }''')
+        root = page.locator('#homeTest')
+        expect(root.get_by_role('heading', name='Suggested next steps')).to_be_visible()
+        rows = root.locator('#homeSuggestions [data-suggestion]')
+        expect(rows).to_have_count(3)
+        assert [r.get_attribute('data-suggestion') for r in rows.all()] == [
+            'workflow_attention:wf-1:failed',
+            'eval_awaiting_approval:eval-1:unapproved',
+            'task_open:task-1:todo',
+        ]
+        print('PASS: Home suggests next steps in workflow > eval > task order')
+        task_row = rows.nth(2)
+        task_row.get_by_role('button', name='Dismiss suggestion').click()
+        expect(root.locator('#homeSuggestions [data-suggestion]')).to_have_count(2)
+        dismissed = page.evaluate("JSON.parse(localStorage.getItem('sangam-dismissed-suggestions') || '[]')")
+        assert dismissed == ['task_open:task-1:todo'], dismissed
+        print('PASS: dismissing a suggestion removes it and records the dismissal')
+        rows.nth(0).get_by_role('button', name='Open').click()
+        expect(root.locator('#homeSuggestions [data-suggestion]')).to_have_count(2)
+        print('PASS: opening a suggestion does not crash the page')
+    finally:
+        page.unroute('**/api/**', route_home)
+
+
+def verify_code_file_tree(page, url):
+    # D-WS2-2 (SG-0088): the Code workspace shows a unified file tree —
+    # the caller's uploads and code artifacts in one place, searchable,
+    # with an upload preview on click. Owner-scoping of the sources is
+    # proven by tests/test_workspace_completeness_cluster.py.
+    files = [{'id': 'file-1', 'filename': 'helper.py'},
+             {'id': 'file-2', 'filename': 'notes.md'}]
+    artifacts = [{'id': 'art-1', 'title': 'util.py', 'type': 'code'}]
+    calls = []
+
+    def route_code_files(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        calls.append(raw)
+        if path == '/files':
+            q = re.search(r'(?:^|&)q=([^&]*)', query)
+            rows = list(files)
+            if q:
+                needle = q.group(1).lower()
+                rows = [f for f in rows if needle in f['filename'].lower()]
+            route.fulfill(json={'files': rows, 'has_more': False})
+        elif path == '/files/file-1/preview':
+            route.fulfill(json={'file_id': 'file-1', 'filename': 'helper.py',
+                                'preview': 'def helper():\n    pass\n'})
+        elif path == '/artifacts':
+            route.fulfill(json={'artifacts': list(artifacts), 'pagination': {'total': 1}})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_code_files)
+    try:
+        _open_code_tab(page, url)
+        tree = page.locator('.ca-files')
+        expect(tree.get_by_role('heading', name='Uploads (2)')).to_be_visible()
+        expect(tree.get_by_role('heading', name='Code artifacts (1)')).to_be_visible()
+        expect(tree.get_by_role('button', name='helper.py')).to_be_visible()
+        expect(tree.get_by_role('button', name='notes.md')).to_be_visible()
+        expect(tree.get_by_role('button', name='util.py')).to_be_visible()
+        print('PASS: the Code workspace file tree lists uploads and code artifacts together')
+        # Search narrows the tree (uploads re-queried with ?q=).
+        tree.locator('#caFileSearch').fill('helper')
+        expect(tree.get_by_role('heading', name='Uploads (1)')).to_be_visible()
+        expect(tree.get_by_role('button', name='notes.md')).to_have_count(0)
+        assert any('q=helper' in call for call in calls), calls
+        tree.locator('#caFileSearch').fill('')
+        expect(tree.get_by_role('heading', name='Uploads (2)')).to_be_visible()
+        print('PASS: filtering the file tree narrows uploads and restores them')
+        # Clicking an upload shows its preview inline.
+        tree.get_by_role('button', name='helper.py').click()
+        preview = tree.locator('#caFilePreview')
+        expect(preview).to_contain_text('def helper():')
+        print('PASS: clicking an upload in the file tree shows its preview')
+        # Refresh re-loads the tree from the same endpoints.
+        before = len(calls)
+        tree.get_by_role('button', name='Refresh files').click()
+        expect(tree.get_by_role('heading', name='Uploads (2)')).to_be_visible()
+        assert len(calls) > before, calls
+        print('PASS: refreshing the file tree re-loads uploads and artifacts')
+    finally:
+        page.unroute('**/api/**', route_code_files)
+
+
+def verify_code_edit_diff(page, url):
+    # D-WS2-3 (SG-0088): agent file edits surface their unified diff in
+    # the Code Agent log as a Diff block. The diff payload itself is
+    # proven by tests/test_workspace_completeness_cluster.py.
+    _open_code_tab(page, url)
+    page.locator('#caTask').fill('Rename the helper')
+    page.get_by_role('button', name='Run agent').click()
+    page.wait_for_function('() => window.codeFixture.length > 0')
+    page.wait_for_function('() => window.codeStream')
+    _sse_enqueue(page, {'kind': 'tool_call', 'tool': 'edit_file', 'content': 'edit_file(notes.txt)'})
+    diff = '--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n'
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'edit_file',
+                        'content': json.dumps({'ok': True, 'path': 'notes.txt', 'diff': diff})})
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'run_command', 'content': '3 passed'})
+    _sse_enqueue(page, {'kind': 'tool_result', 'tool': 'write_file',
+                        'content': json.dumps({'ok': True, 'path': 'new.py'})})
+    _sse_enqueue(page, {'kind': 'done', 'content': 'All green.'})
+    _sse_enqueue(page, {'kind': 'end'})
+    log = page.locator('#caLog')
+    diffs = log.locator('.ca-diff')
+    expect(diffs).to_have_count(1)
+    expect(diffs.first.locator('summary')).to_have_text('Diff: notes.txt')
+    expect(diffs.first.locator('pre')).to_contain_text('-beta')
+    expect(diffs.first.locator('pre')).to_contain_text('+BETA')
+    print('PASS: an agent file edit renders its unified diff in the Code Agent log')
+    page.evaluate('() => window.codeStream.close()')
+
+
+def verify_runs_history_kind_filter(page, url):
+    # D-WS2-4/5 (SG-0092): the Activity centre filters run history by
+    # task type (agent / code-agent / team) via GET /runs?kind=, composing
+    # with the title search and pagination.
+    page.goto(url)
+    page.set_content('<main id="activityTest"></main>')
+    history_requests = []
+    runs = {
+        '': [{'id': 'run-agent', 'title': 'Agent review', 'kind': 'agent', 'status': 'done',
+              'created_at': '2026-11-16T18:00:00'}],
+        'agent': [{'id': 'run-agent', 'title': 'Agent review', 'kind': 'agent', 'status': 'done',
+                   'created_at': '2026-11-16T18:00:00'}],
+        'team': [{'id': 'run-team', 'title': 'Team review', 'kind': 'team', 'status': 'done',
+                  'created_at': '2026-11-15T18:00:00'}],
+        'code-agent': [{'id': 'run-code', 'title': 'Code fix', 'kind': 'code-agent', 'status': 'done',
+                        'created_at': '2026-11-14T18:00:00'}],
+    }
+
+    def route_history(route):
+        history_requests.append(route.request.url)
+        query = route.request.url.split('?', 1)[1] if '?' in route.request.url else ''
+        kind = (re.search(r'(?:^|&)kind=([^&]*)', query) or [None, ''])[1]
+        q = (re.search(r'(?:^|&)q=([^&]*)', query) or [None, ''])[1]
+        rows = list(runs.get(kind, []))
+        if q:
+            rows = [r for r in rows if q.lower() in r['title'].lower()]
+        route.fulfill(json={'runs': rows, 'pagination': {'total': len(rows)}})
+
+    page.route('**/api/runs/live**', lambda route: route.fulfill(json={'runs': []}))
+    page.route('**/api/runs?*', route_history)
+    page.route('**/api/workflow-runs?*', lambda route: route.fulfill(json={'runs': []}))
+    page.route('**/api/artifacts?*', lambda route: route.fulfill(json={'artifacts': [], 'pagination': {'total': 0}}))
+    page.route('**/api/media-jobs**', lambda route: route.fulfill(json={'jobs': []}))
+    try:
+        page.evaluate('''async () => {
+            const {renderRunsTab} = await import('/js/features/runs/runs.js');
+            const original = window.setInterval;
+            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
+            finally { window.setInterval = original; }
+        }''')
+        history = page.locator('#runHistory')
+        expect(history).to_contain_text('Agent review')
+        form = page.locator('[data-history-filter]')
+        form.locator('select[name="kind"]').select_option('team')
+        form.get_by_role('button', name='Search runs').click()
+        expect(history).to_contain_text('Team review')
+        expect(history).not_to_contain_text('Agent review')
+        assert any('kind=team' in req for req in history_requests), history_requests
+        print('PASS: the run history filters by task type (team)')
+        # Kind + title search compose in one request.
+        form.locator('select[name="kind"]').select_option('agent')
+        form.locator('input[name="query"]').fill('Agent')
+        form.get_by_role('button', name='Search runs').click()
+        expect(history).to_contain_text('Agent review')
+        assert any('kind=agent' in req and 'q=Agent' in req for req in history_requests), history_requests
+        print('PASS: the kind filter composes with the title search')
+        # Clearing the filter restores the unfiltered list.
+        form.get_by_role('button', name='Clear search').click()
+        expect(history).to_contain_text('Agent review')
+        assert history_requests[-1].endswith('/runs?limit=50'), history_requests
+        print('PASS: clearing the history filter restores the unfiltered list')
+        page.evaluate('() => window.disposeActivity?.()')
+    finally:
+        page.unroute('**/api/runs/live**')
+        page.unroute('**/api/runs?*')
+        page.unroute('**/api/workflow-runs?*')
+        page.unroute('**/api/artifacts?*')
+        page.unroute('**/api/media-jobs**')
+
+
+def verify_agents_tasks_view(page, url):
+    # D-WS2-4 (SG-0092): the Agents page has a Tasks sub-view — the
+    # caller's tasks with a status filter, per-row status advance via
+    # PATCH /tasks/{id}, and a new-task form creating into a project.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="agentsTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    tasks = [
+        {'id': 'task-1', 'title': 'Write the test', 'status': 'todo', 'priority': 'high',
+         'goal_id': None, 'project_id': 'proj-1'},
+        {'id': 'task-2', 'title': 'Ship it', 'status': 'done', 'priority': 'medium',
+         'goal_id': None, 'project_id': None},
+    ]
+    calls = []
+
+    def route_tasks(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        method = route.request.method
+        if path == '/agents' and method == 'GET':
+            route.fulfill(json=[])
+        elif path == '/models':
+            route.fulfill(json={'models': []})
+        elif path == '/projects':
+            route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
+        elif path == '/tasks' and method == 'GET':
+            route.fulfill(json={'tasks': list(tasks)})
+        elif path == '/tasks/task-1' and method == 'PATCH':
+            body = route.request.post_data_json
+            calls.append(('patch', body))
+            tasks[0]['status'] = body.get('status', tasks[0]['status'])
+            route.fulfill(json=dict(tasks[0]))
+        elif path == '/projects/proj-1/tasks' and method == 'POST':
+            body = route.request.post_data_json
+            calls.append(('create', body))
+            row = {'id': 'task-3', 'title': body.get('title'), 'status': 'todo',
+                   'priority': 'medium', 'goal_id': None, 'project_id': 'proj-1'}
+            tasks.append(row)
+            route.fulfill(status=201, json=row)
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_tasks)
+    try:
+        page.evaluate('''async () => {
+            const {renderAgentsPage} = await import('/js/features/agents/hub.js');
+            await renderAgentsPage(document.querySelector('#agentsTest'));
+        }''')
+        root = page.locator('#agentsTest')
+        root.get_by_role('tab', name='Tasks').click()
+        expect(root.get_by_role('heading', name='Tasks')).to_be_visible()
+        task_list = root.locator('[data-task-list]')
+        expect(task_list).to_contain_text('Write the test')
+        expect(task_list).not_to_contain_text('Ship it')
+        print('PASS: the Agents Tasks view lists the caller’s open tasks')
+        root.locator('[data-task-show]').select_option('done')
+        expect(task_list).to_contain_text('Ship it')
+        expect(task_list).not_to_contain_text('Write the test')
+        root.locator('[data-task-show]').select_option('open')
+        expect(task_list).to_contain_text('Write the test')
+        print('PASS: the Tasks status filter narrows the list')
+        task_list.locator('select[aria-label="Status for Write the test"]').select_option('in_progress')
+        expect(page.locator('#toastContainer')).to_contain_text('Task in progress')
+        assert ('patch', {'status': 'in_progress'}) in calls, calls
+        expect(task_list).to_contain_text('in_progress')
+        print('PASS: advancing a task status PATCHes the task and re-renders it')
+        root.locator('[data-task-title]').fill('New project task')
+        root.locator('[data-task-project]').select_option('proj-1')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/tasks')):
+            root.locator('[data-task-create]').get_by_role('button', name='Add task').click()
+        expect(task_list).to_contain_text('New project task')
+        assert ('create', {'title': 'New project task'}) in calls, calls
+        print('PASS: the Tasks view creates a task into the selected project')
+    finally:
+        page.unroute('**/api/**', route_tasks)
+
+
+def verify_project_tasks_knowledge(page, url):
+    # D-WS2-7/8 (SG-0093): the Projects workspace shows a unified
+    # Knowledge list (chats, files, documents, notes, webpages in one
+    # place) and a project Tasks section (list + create + status advance
+    # for the owner; read-only for members). Task scoping is proven by
+    # tests/test_workspace_completeness_cluster.py.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer"></div>
+        <div id="projTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    project_tasks = [{'id': 'task-1', 'title': 'Draft the spec', 'status': 'todo', 'priority': 'high'}]
+    calls = []
+    role = 'owner'
+
+    def project_payload():
+        return {
+            'id': 'proj-1', 'name': 'Alpha', 'instructions': '', 'default_model': '',
+            'allow_model_tools': True, 'memory': '', 'use_conversation_memory': False,
+            'archive_retention_days': None, 'settings_revision': 'rev-1', 'role': role,
+            'chats': [{'id': 'chat-1', 'title': 'Kickoff chat'}],
+            'files': [{'id': 'file-1', 'filename': 'brief.md'}],
+            'documents': [{'id': 'doc-1', 'title': 'Spec doc'}],
+            'notes': [{'id': 'note-1', 'title': 'Meeting note', 'notebook_id': 'nb-1', 'notebook': 'Notes'}],
+            'webpages': [{'id': 'page-1', 'url': 'https://example.com/spec', 'file_id': 'file-1'}],
+            'source_settings': {},
+        }
+
+    def route_projects(route):
+        raw = route.request.url.split('/api', 1)[1]
+        path, _, query = raw.partition('?')
+        method = route.request.method
+        if path == '/projects' and method == 'GET':
+            route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
+        elif path == '/projects/proj-1' and method == 'GET':
+            route.fulfill(json=project_payload())
+        elif path == '/projects/proj-1/tasks' and method == 'GET':
+            route.fulfill(json={'project_id': 'proj-1', 'role': role, 'tasks': list(project_tasks)})
+        elif path == '/projects/proj-1/tasks' and method == 'POST':
+            body = route.request.post_data_json
+            calls.append(('create', body))
+            row = {'id': f"task-{len(project_tasks) + 1}", 'title': body.get('title'),
+                   'status': 'todo', 'priority': 'medium'}
+            project_tasks.append(row)
+            route.fulfill(status=201, json=row)
+        elif path == '/projects/proj-1/plan' and method == 'GET':
+            route.fulfill(json={'items': [], 'done': 0, 'total': 0})
+        elif path == '/tasks/task-1' and method == 'PATCH':
+            body = route.request.post_data_json
+            calls.append(('patch', body))
+            project_tasks[0]['status'] = body.get('status', project_tasks[0]['status'])
+            route.fulfill(json=dict(project_tasks[0]))
+        elif path == '/chats':
+            route.fulfill(json=[])
+        elif path == '/files':
+            route.fulfill(json={'files': [], 'has_more': False})
+        elif path == '/artifacts':
+            route.fulfill(json={'artifacts': [], 'pagination': {'total': 0}})
+        elif path == '/projects/proj-1/note-options':
+            route.fulfill(json={'notes': [], 'has_more': False})
+        elif path == '/projects/proj-1/webpage-options':
+            route.fulfill(json={'webpages': [], 'has_more': False})
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_projects)
+    try:
+        page.evaluate('''async () => {
+            const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+            await renderProjectsWorkspace(document.querySelector('#projTest'));
+        }''')
+        root = page.locator('#projTest')
+        root.locator('select').first.select_option('proj-1')
+        knowledge = root.locator('[data-project-knowledge]')
+        for title in ('Kickoff chat', 'brief.md', 'Spec doc', 'Meeting note', 'https://example.com/spec'):
+            expect(knowledge.get_by_role('button', name=title, exact=True)).to_be_visible()
+        for kind in ('chat', 'file', 'document', 'note', 'webpage'):
+            expect(knowledge.locator('.lib-kind', has_text=kind)).to_have_count(1)
+        print('PASS: the Projects Knowledge section lists all five kinds in one place')
+        tasks_section = root.locator('[data-project-tasks]')
+        expect(tasks_section).to_contain_text('Draft the spec')
+        expect(tasks_section.locator('[data-task-create]')).to_be_visible()
+        tasks_section.locator('[data-task-create] input').fill('Review the draft')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/tasks')):
+            tasks_section.locator('[data-task-create]').get_by_role('button', name='Add task').click()
+        expect(tasks_section).to_contain_text('Review the draft')
+        assert ('create', {'title': 'Review the draft'}) in calls, calls
+        print('PASS: the owner creates a project task from the Projects workspace')
+        tasks_section.locator('select[aria-label="Status for Draft the spec"]').select_option('in_progress')
+        expect(tasks_section).to_contain_text('in_progress')
+        assert ('patch', {'status': 'in_progress'}) in calls, calls
+        print('PASS: the owner advances a project task status from the Projects workspace')
+    finally:
+        page.unroute('**/api/**', route_projects)
+
+
+def _load_markdown_libs(page):
+    # Same pinned vendor libs verify_rich_chat_replies uses: without
+    # marked/DOMPurify, renderMarkdown falls back to escaped plain
+    # text and no <pre> code block exists to assert on.
+    libraries = ['marked-15.0.7.min.js', 'purify-3.2.4.min.js',
+                 'highlight-11.11.0.min.js', 'katex-0.16.9.min.js', 'mermaid-10.6.1.min.js']
+    fixture_root = ROOT / 'test-results'
+    if any(not (fixture_root / name).is_file() for name in libraries):
+        print('SKIP: rich Markdown fixture needs the pinned CDN files in test-results')
+        return False
+    for name in libraries:
+        page.add_script_tag(path=str(fixture_root / name))
+    return True
+
+
 def verify_perf_stream_frames(page, url):
     # D-PERF-2 (SG-0212): smooth text appearance, measured on the real
     # response_controller + the real streaming markdown renderer — 500
@@ -11384,6 +13786,537 @@ def verify_perf_long_run_heap(page, url):
           f"({result['before']} -> {result['after']} bytes), all controllers retired clean")
 
 
+def verify_type_scale_computed_values(page, url):
+    # SG-0031 (D-P0X-1/D-P0X-2): the type/spacing scales are tokenized —
+    # the computed values at the rounded sites must be the NEW values.
+    # Fails on the stashed baseline (9px nav padding, 25px auth h1,
+    # 28px welcome h1, 13.5px suggestion card, 22px home hero).
+    page.goto(url)
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <button class="tool-nav-item"><span>Nav</span></button>
+        <div class="auth-card"><h1>Auth</h1></div>
+        <div class="welcome-screen"><h1>Welcome</h1></div>
+        <div class="suggestion-card">Suggest</div>
+        <div class="home-hero"><h2>Hero</h2></div>''')
+    values = page.evaluate('''() => {
+      const cs = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+      return {
+        navPaddingTop: cs('.tool-nav-item', 'paddingTop'),
+        authH1: cs('.auth-card h1', 'fontSize'),
+        welcomeH1: cs('.welcome-screen h1', 'fontSize'),
+        suggestion: cs('.suggestion-card', 'fontSize'),
+        heroH2: cs('.home-hero h2', 'fontSize'),
+      };
+    }''')
+    assert values == {
+        'navPaddingTop': '10px', 'authH1': '24px', 'welcomeH1': '32px',
+        'suggestion': '13px', 'heroH2': '20px',
+    }, values
+    print('PASS: type/spacing scales compute to the token values '
+          '(nav 10px, auth h1 24px, welcome h1 32px, suggestion 13px, hero 20px)')
+
+
+def verify_hub_run_panel_model_picker(page, url):
+    # SG-0045 (D-P0X-5/D-P0X-6): the Agents Hub run panel lists the
+    # caller's models with tool-support truthfulness, blocks runs with no
+    # usable model, and sends the picked model on both run paths.
+    tooler = {'id': 'tooler', 'name': 'Tool model', 'provider': 'fixture',
+              'capabilities': {'tools': True}}
+    plain = {'id': 'plain', 'name': 'Plain model', 'provider': 'fixture',
+             'capabilities': {}}
+    sse_done = ('data: {"kind": "answer", "content": "done"}\n\n'
+                'data: {"kind": "end"}\n\n')
+    state = {'models': [plain, tooler], 'agents': [], 'runs': []}
+
+    def route_models(route):
+        # Access-Control-Expose-Headers: the harness serves the page from
+        # the static test server while the API base is 127.0.0.1:8001, so
+        # the fetch is cross-origin and the custom header stays hidden
+        # without an expose list (same-origin in the real app).
+        route.fulfill(json={'models': state['models']},
+                      headers={'X-Sangam-Incomplete-Providers': 'broken-provider',
+                               'Access-Control-Expose-Headers': 'X-Sangam-Incomplete-Providers'})
+    def route_agents(route):
+        route.fulfill(json=state['agents'])
+    def route_run(route):
+        state['runs'].append(route.request.post_data_json)
+        route.fulfill(status=200, headers={'Content-Type': 'text/event-stream'},
+                      body=sse_done)
+    page.route('**/api/models**', route_models)
+    page.route('**/api/agents', route_agents)
+    page.route('**/api/agent/run', route_run)
+    page.route('**/api/agents/*/run', route_run)
+    try:
+        def render():
+            page.goto(url)
+            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+                <div id="toastContainer"></div>
+                <div id="hubTest" class="tool-tab-body"></div>''')
+            page.evaluate('''async () => {
+                const {renderAgentHub} = await import('/js/features/agents/hub.js');
+                await renderAgentHub(document.getElementById('hubTest'));
+            }''')
+
+        def open_builtin(builtin_id):
+            page.locator(f'[data-builtin="{builtin_id}"]').click()
+            expect(page.locator('#hubRunModel')).to_be_visible()
+
+        # A: built-in with tools — tool-less model disabled with its
+        # reason, the tool-capable model is the default, the partial
+        # catalog is named, and the picked model reaches /agent/run.
+        render()
+        open_builtin('researcher')
+        expect(page.locator('#hubRunModel option')).to_have_count(2)
+        # Playwright's to_be_disabled() does not reflect an <option>'s
+        # disabled attribute — assert the DOM property directly.
+        assert page.evaluate(
+            "document.querySelector('#hubRunModel option[value=\"plain\"]').disabled") is True
+        expect(page.locator('#hubRunModel option[value="plain"]')).to_contain_text(
+            'no tool calling')
+        assert page.evaluate(
+            "document.getElementById('hubRunModel').value") == 'tooler'
+        expect(page.locator('#hubRunModelNote')).to_contain_text(
+            'Tool model (fixture) — supports tool calling')
+        expect(page.locator('#hubRunModelNote')).to_contain_text('broken-provider')
+        page.locator('#hubTask').fill('Research X')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('done')
+        # The Run button reappears only in the handler's finally — wait
+        # for it, otherwise the next panel open hits the "stop the current
+        # run?" confirm (auto-dismissed in Playwright) and never opens.
+        expect(page.locator('#hubRunBtn')).to_be_visible()
+        assert len(state['runs']) == 1, state['runs']
+        assert state['runs'][0]['model'] == 'tooler', state['runs'][0]
+        assert state['runs'][0]['message'] == 'Research X'
+        assert 'web_search' in state['runs'][0]['tools']
+        print('PASS: Hub run panel lists models, disables the tool-less one, '
+              'and sends the picked model to /agent/run')
+
+        # B: tool-free built-in (Writer) — the tool-less model is
+        # selectable and runs.
+        open_builtin('writer')
+        assert page.evaluate(
+            "document.querySelector('#hubRunModel option[value=\"plain\"]').disabled") is False
+        page.select_option('#hubRunModel', 'plain')
+        page.locator('#hubTask').fill('Draft a note')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('done')
+        expect(page.locator('#hubRunBtn')).to_be_visible()
+        assert len(state['runs']) == 2, state['runs']
+        assert state['runs'][1]['model'] == 'plain', state['runs'][1]
+        assert state['runs'][1]['tools'] == []
+        print('PASS: Hub run panel lets a tool-free run use a tool-less model')
+
+        # C: every model tool-less, run needs tools — blocked, no request.
+        state['models'] = [plain]
+        render()
+        open_builtin('researcher')
+        expect(page.locator('#hubRunModel option')).to_have_count(1)
+        page.locator('#hubTask').fill('Research Y')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text(
+            'does not support tool calling')
+        assert len(state['runs']) == 2, state['runs']
+        print('PASS: Hub run panel blocks a tool-needing run when no model '
+              'supports tool calling (no request sent)')
+
+        # D: empty catalog — blocked with the no-model message, no request.
+        state['models'] = []
+        render()
+        open_builtin('researcher')
+        expect(page.locator('#hubRunModel')).to_contain_text('No model available')
+        page.locator('#hubTask').fill('Research Z')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text(
+            'Choose a model before starting the run.')
+        assert len(state['runs']) == 2, state['runs']
+        print('PASS: Hub run panel blocks a run with no model available '
+              '(no request sent)')
+
+        # E: custom agent whose saved model is gone — shown as unavailable
+        # and selected, the run blocks until another model is picked, and
+        # the picked model rides in the override field.
+        state['models'] = [tooler]
+        state['agents'] = [{'id': 'a1', 'name': 'Helper', 'model_id': 'gone::model',
+                            'tool_names': ['read_file'], 'description': '',
+                            'approval_policy': 'default'}]
+        render()
+        page.locator('.hub-card[data-id="a1"] [data-act="run"]').click()
+        expect(page.locator('#hubRunModel')).to_be_visible()
+        assert page.evaluate('''() => {
+            const sel = document.getElementById('hubRunModel');
+            return {value: sel.value,
+                    text: sel.selectedOptions[0].textContent,
+                    disabled: sel.selectedOptions[0].disabled};
+        }''') == {'value': 'gone::model', 'text': 'Unavailable: gone::model',
+                  'disabled': True}
+        page.locator('#hubTask').fill('Help me')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('no longer available')
+        assert len(state['runs']) == 2, state['runs']
+        page.select_option('#hubRunModel', 'tooler')
+        page.locator('#hubRunBtn').click()
+        expect(page.locator('#hubLog')).to_contain_text('done')
+        assert len(state['runs']) == 3, state['runs']
+        assert state['runs'][2] == {'task': 'Help me', 'model': 'tooler'}, \
+            state['runs'][2]
+        print('PASS: Hub run panel shows a stale agent model as unavailable, '
+              'blocks the run, and sends the picked model override')
+    finally:
+        page.unroute('**/api/models**')
+        page.unroute('**/api/agents')
+        page.unroute('**/api/agent/run')
+        page.unroute('**/api/agents/*/run')
+
+
+def verify_accessibility_audit(page, url):
+    # D-A11Y-1 (SG-0579): the complete accessibility audit as a regression
+    # check. Walks the REAL app shell (not a fixture) against the defined
+    # checklist — names for every control, dialog roles, headings, touch
+    # targets, a real keyboard walk with visible focus and no trap,
+    # zoom/reflow at 200% and 320px, and reduced-motion CSS. Contrast is
+    # proven separately by verify_ui_polish_contrast_keyboard; the physical
+    # screen-reader pass stays BLOCKED (out of reach here) and is not
+    # claimed by this check.
+    shell = url.rsplit('/', 1)[0] + '/index.html'
+    page.goto(shell)
+    page.wait_for_timeout(2500)
+    audit = page.evaluate('''() => {
+      const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
+        h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,
+        searchH: 0, tokenH: 0, toastAtomic: null};
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden';
+      };
+      const nameOf = (el) => {
+        if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
+        const lb = el.getAttribute('aria-labelledby');
+        if (lb) {
+          const t = lb.split(/\\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim();
+          if (t) return t;
+        }
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+          if (el.id) { const l = document.querySelector(`label[for="${el.id}"]`); if (l) return l.textContent.trim(); }
+          const wrap = el.closest('label'); if (wrap) return wrap.textContent.trim();
+        }
+        const t = (el.textContent || '').trim();
+        if (t) return t;
+        return '';
+      };
+      document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="link"], [tabindex]').forEach(el => {
+        if (!visible(el) || el.closest('[hidden]') || el.closest('.hidden')) return;
+        if (el.tabIndex > 0) out.positiveTabindex++;
+        const name = nameOf(el);
+        if (!name) out.unnamed.push(`${el.tagName}#${el.id || ''} role=${el.getAttribute('role') || ''} class=${String(el.className.baseVal !== undefined ? el.className.baseVal : el.className).split(' ')[0]}`);
+        const r = el.getBoundingClientRect();
+        // D-A11Y-7 exception: the sidebar resize separator is a 10px
+        // drag handle — its thinness is essential to the divider
+        // presentation, and widening its hit strip would steal pointer
+        // hits from the chat list / main content at the boundary. It is
+        // fully keyboard-operable instead (arrows/Home/End, see below).
+        if (el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+          out.smallTargets.push(`${el.tagName}#${el.id || ''} ${Math.round(r.width)}x${Math.round(r.height)}`);
+        }
+      });
+      document.querySelectorAll('[role="dialog"], [role="alertdialog"]').forEach(el => {
+        const lb = el.getAttribute('aria-labelledby');
+        out.dialogs.push({id: el.id || el.className.toString().slice(0, 30), role: el.getAttribute('role'),
+          modal: el.getAttribute('aria-modal'),
+          labelled: Boolean(el.getAttribute('aria-label') || (lb && document.getElementById(lb)))});
+      });
+      let last = 0;
+      document.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(el => {
+        if (!visible(el)) return;
+        const lvl = parseInt(el.tagName[1]);
+        if (el.tagName === 'H1') out.h1++;
+        if (lvl > last + 1) out.headingSkips.push(`${el.tagName} after h${last}`);
+        last = lvl;
+      });
+      document.querySelectorAll('[aria-labelledby], [aria-describedby], [aria-controls]').forEach(el => {
+        (el.getAttribute('aria-labelledby') || el.getAttribute('aria-describedby') || el.getAttribute('aria-controls') || '').split(/\\s+/).forEach(id => {
+          if (id && !document.getElementById(id)) out.ariaRefsBroken.push(`${el.tagName}#${el.id} -> #${id}`);
+        });
+      });
+      document.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"]').forEach(el => {
+        if (visible(el) || el.id === 'toastContainer') out.liveRegions.push(el.id || el.className.toString().slice(0, 30));
+      });
+      const search = document.getElementById('searchChats');
+      if (search) out.searchH = Math.round(search.getBoundingClientRect().height);
+      const token = document.getElementById('tokenCounter');
+      if (token) out.tokenH = Math.round(token.getBoundingClientRect().height);
+      const toast = document.getElementById('toastContainer');
+      if (toast) out.toastAtomic = toast.getAttribute('aria-atomic');
+      return out;
+    }''')
+    assert audit['unnamed'] == [], audit['unnamed']
+    assert audit['positiveTabindex'] == 0, audit['positiveTabindex']
+    assert audit['ariaRefsBroken'] == [], audit['ariaRefsBroken']
+    assert audit['smallTargets'] == [], audit['smallTargets']
+    assert audit['h1'] == 1, audit['h1']
+    assert audit['headingSkips'] == [], audit['headingSkips']
+    for dialog in audit['dialogs']:
+        assert dialog['role'] in ('dialog', 'alertdialog') and dialog['modal'] == 'true' and dialog['labelled'], dialog
+    assert len(audit['dialogs']) >= 2, audit['dialogs']
+    assert audit['searchH'] >= 24, audit['searchH']
+    assert audit['tokenH'] >= 24, audit['tokenH']
+    assert audit['toastAtomic'] == 'false', audit['toastAtomic']
+    assert 'toastContainer' in audit['liveRegions'], audit['liveRegions']
+    # The 10px resize separator is the documented D-A11Y-7 exception:
+    # thin by design, but keyboard-operable with a value and visible focus.
+    resize = page.locator('#sidebarResize')
+    expect(resize).to_have_attribute('role', 'separator')
+    expect(resize).to_have_attribute('tabindex', '0')
+    assert resize.get_attribute('aria-valuenow') is not None
+    resize.focus()
+    page.keyboard.press('ArrowRight')
+    assert resize.get_attribute('aria-valuenow') == '292', resize.get_attribute('aria-valuenow')
+    print(f"PASS: app shell audit clean — {len(audit['liveRegions'])} live regions, dialogs labelled, search {audit['searchH']}px / token {audit['tokenH']}px targets")
+    # Skip link + real keyboard walk: every stop shows a visible focus
+    # indicator (own outline/shadow, or a :focus-within ring on an
+    # ancestor, as the sidebar search uses), order follows the DOM, the
+    # composer Send button is reachable, and focus never traps.
+    expect(page.get_by_role('link', name='Skip to conversation')).to_be_visible()
+    # Fresh load so the Tab walk starts from the top of the document (a
+    # blur() after the resize-handle check would leave Chrome's focus
+    # navigation starting point at the handle instead).
+    page.goto(shell)
+    page.wait_for_timeout(1500)
+    page.keyboard.press('Tab')
+    seen, reached_send, first_label = [], False, None
+    for _ in range(80):
+        stop = page.evaluate('''() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return null;
+          const focusables = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]
+            .filter(e => e.offsetParent !== null && !e.closest('[hidden]'));
+          const idx = focusables.indexOf(el);
+          const cs = getComputedStyle(el);
+          let ring = (parseFloat(cs.outlineWidth) || 0) >= 2 || cs.boxShadow !== 'none';
+          if (!ring) {
+            let anc = el.parentElement;
+            while (anc && !ring) {
+              if (anc.matches(':focus-within') && getComputedStyle(anc).boxShadow !== 'none') ring = true;
+              anc = anc.parentElement;
+            }
+          }
+          return {key: el.tagName + '#' + (el.id || '') + '@' + idx, label: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40), ring};
+        }''')
+        if stop is None:
+            break
+        assert stop['ring'], stop
+        assert stop['key'] not in seen, f"focus trap / repeat at {stop}"
+        if first_label is None:
+            first_label = stop['label']
+        seen.append(stop['key'])
+        if stop['key'].startswith('BUTTON#sendBtn@'):
+            reached_send = True
+            break
+        page.keyboard.press('Tab')
+    assert first_label == 'Skip to conversation', first_label
+    assert reached_send, seen
+    print(f'PASS: keyboard walk reaches Send in {len(seen)} stops with visible focus and no trap')
+    # 200% zoom width and 320px mobile: no horizontal overflow.
+    for width in (640, 360):
+        page.set_viewport_size({'width': width, 'height': 900})
+        page.goto(shell)
+        page.wait_for_timeout(1500)
+        overflow = page.evaluate('() => document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        assert overflow == 0, (width, overflow)
+        print(f'PASS: no horizontal overflow at {width}px viewport')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    # Reduced motion: the CSS guard freezes animations when emulated.
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.emulate_media(reduced_motion='reduce')
+    duration_ms = page.evaluate('''() => {
+      const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
+      return raw.endsWith('ms') ? parseFloat(raw) : parseFloat(raw) * 1000;
+    }''')
+    assert duration_ms <= 0.1, duration_ms
+    page.emulate_media(reduced_motion='no-preference')
+    print('PASS: reduced-motion emulation freezes the stream cursor animation')
+
+
+def verify_accessibility_tree_main_flows(page, url):
+    # D-A11Y-2/3/5/6 (SG-0728): the accessible tree on the main flows,
+    # asserted through the real module renders with get_by_role —
+    # message nodes expose articles/actions but no live content regions,
+    # the phase status announces completion, agent mode announces
+    # completion/failure/approval, RunLog approval buttons are named,
+    # error toasts are assertive, and both fixed delete buttons carry
+    # item-named labels. The physical screen-reader pass stays BLOCKED
+    # (out of reach here) and is not claimed by this check.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
+        <div class="messages" id="messages"></div><div id="agentRun"></div>
+        <div id="approvalLog"></div><div id="hubTest"></div><div id="createTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    # --- Message nodes (real renderer): no live content, phase announces.
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer, setThinkingPhase} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'user', content: 'Audit prompt', created_at: '2026-12-06T10:00:00Z'},
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Audit answer.', created_at: '2026-12-06T10:01:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+        const node = document.createElement('div');
+        node.className = 'msg assistant';
+        node.innerHTML = '<div class="msg-body"><article class="assistant-response">Audit answer.</article></div>';
+        document.getElementById('messages').appendChild(node);
+        setThinkingPhase(node, 'done', 12);
+        window.auditPhaseNode = node;
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(3)
+    expect(page.get_by_role('article', name='Your message, 10:00')).to_be_visible()
+    user_content = page.locator('#messages .msg.user .msg-content')
+    assert user_content.get_attribute('aria-live') is None, 'user content must not be a live region'
+    assistant_article = page.locator('#messages .msg.assistant .assistant-response').first
+    assert assistant_article.get_attribute('aria-live') is None, 'assistant article must not be a live region'
+    expect(page.locator('#messages').get_by_role('button', name='Copy message').first).to_be_visible()
+    expect(page.locator('#messages').get_by_role('button', name='Edit message')).to_be_visible()
+    phase_status = page.locator('#messages .msg-phase-status')
+    expect(phase_status).to_have_attribute('aria-live', 'polite')
+    expect(phase_status).to_have_text('Done — 12s')
+    print('PASS: message nodes expose articles/actions without live content; phase status announces completion')
+    # --- Agent mode (real run): status announces, article never live.
+    page.evaluate('''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const frames = (events) => new Response(new ReadableStream({
+            start(controller) {
+                for (const ev of events) controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(ev) + '\\r\\n\\r\\n'));
+                controller.close();
+            },
+        }));
+        const origFetch = window.fetch;
+        window.fetch = async (url, options) => {
+            if (!String(url).includes('/agent/run')) return origFetch(url, options);
+            return frames([
+                {kind: 'answer', content: 'Agent audit answer'},
+                {kind: 'end'},
+            ]);
+        };
+        await runAgentGeneration({content: 'audit', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+    }''')
+    agent = page.locator('#agentRun .agent-mode-msg')
+    assert agent.locator('.assistant-response').get_attribute('aria-live') is None
+    agent_status = agent.locator('[data-agent-status]')
+    expect(agent_status).to_have_attribute('role', 'status')
+    expect(agent_status).to_have_text('Agent response complete')
+    expect(agent.get_by_role('article')).to_contain_text('Agent audit answer')
+    print('PASS: agent mode announces completion in its status region; the answer article is not live')
+    page.evaluate('''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const frames = (events) => new Response(new ReadableStream({
+            start(controller) {
+                for (const ev of events) controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(ev) + '\\r\\n\\r\\n'));
+                controller.close();
+            },
+        }));
+        document.getElementById('agentRun').innerHTML = '';
+        const origFetch = window.fetch;
+        window.fetch = async (url, options) => {
+            if (!String(url).includes('/agent/run')) return origFetch(url, options);
+            return frames([
+                {kind: 'approval_needed', tool: 'read_file', content: 'read /etc/passwd', approval_id: 'appr-audit'},
+                {kind: 'end'},
+            ]);
+        };
+        await runAgentGeneration({content: 'audit', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+    }''')
+    agent2 = page.locator('#agentRun .agent-mode-msg')
+    expect(agent2.locator('[data-agent-status]')).to_have_text('Agent run paused — approval needed for tool read_file')
+    expect(agent2.get_by_role('button', name='Approve')).to_be_visible()
+    expect(agent2.get_by_role('button', name='Deny')).to_be_visible()
+    print('PASS: agent mode announces an approval request and names its Approve/Deny buttons')
+    # --- RunLog approval step directly: named buttons + status region.
+    page.evaluate('''async () => {
+        const {appendStep} = await import('/js/shared/runlog.js');
+        appendStep(document.getElementById('approvalLog'),
+            {kind: 'approval_needed', tool: 'write_file', content: 'write draft', approval_id: 'appr-direct'});
+    }''')
+    expect(page.locator('#approvalLog').get_by_role('button', name='Approve')).to_be_visible()
+    expect(page.locator('#approvalLog').get_by_role('button', name='Deny')).to_be_visible()
+    expect(page.locator('#approvalLog [role="status"]')).to_have_count(1)
+    print('PASS: RunLog approval steps expose named Approve/Deny buttons and a status region')
+    # --- Toasts: error toasts assertive, info polite via the container.
+    page.evaluate('''async () => {
+        const {showToast} = await import('/js/shared/toast.js');
+        showToast({type: 'error', title: 'Audit failed', message: 'Fixture error', duration: 60000});
+        showToast({type: 'info', title: 'Audit note', message: 'Fixture note', duration: 60000});
+    }''')
+    toasts = page.locator('#toastContainer .toast')
+    expect(toasts).to_have_count(2)
+    expect(toasts.nth(0)).to_have_attribute('role', 'alert')
+    assert toasts.nth(1).get_attribute('role') is None, 'info toasts stay polite via the container'
+    expect(page.locator('#toastContainer')).to_have_attribute('role', 'status')
+    print('PASS: error toasts are assertive alerts; info toasts stay polite')
+    # --- Agents hub delete button (real render, mocked API).
+    agent = {'id': 'agent-1', 'name': 'Reviewer', 'description': 'Reviews code',
+             'tool_names': [], 'approval_policy': 'default'}
+
+    def route_agents(route):
+        if route.request.url.endswith('/api/agents') and route.request.method == 'GET':
+            route.fulfill(json=[agent])
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_agents)
+    try:
+        page.evaluate('''async () => {
+            const {renderAgentHub} = await import('/js/features/agents/hub.js');
+            await renderAgentHub(document.querySelector('#hubTest'));
+        }''')
+        expect(page.locator('#hubTest').get_by_role('button', name='Delete Reviewer')).to_be_visible()
+        print('PASS: Agent Hub delete button is named after its agent')
+    finally:
+        page.unroute('**/api/**', route_agents)
+    # --- Create editor delete button (real render, mocked API).
+    artifact = {'id': 'art-1', 'title': 'Fixture doc', 'type': 'doc', 'version': 1,
+                'content': 'Hello.', 'language': 'plaintext', 'updated_at': '2026-12-06T10:00:00Z'}
+
+    def route_artifacts(route):
+        if route.request.url.endswith('/api/artifacts'):
+            route.fulfill(json={'artifacts': [artifact]})
+        elif route.request.url.endswith('/api/artifacts/art-1'):
+            route.fulfill(json=artifact)
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_artifacts)
+    try:
+        page.evaluate('''async () => {
+            const {renderDocumentsView} = await import('/js/features/create/hub.js');
+            await renderDocumentsView(document.getElementById('createTest'));
+        }''')
+        page.locator('#createTest').get_by_role('button', name='Fixture doc').click()
+        expect(page.locator('#createTest').get_by_role('button', name='Delete Fixture doc')).to_be_visible()
+        print('PASS: Create editor delete button is named after its artifact')
+    finally:
+        page.unroute('**/api/**', route_artifacts)
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -11476,20 +14409,39 @@ def main():
             expect(page.get_by_role('tab', name='Chat', exact=True)).to_be_focused()
             print('PASS: singleton tabs, preserved Chat draft, consecutive arrow keys, Delete and pinned Chat')
             # Resolve simultaneous section requests in reverse order to expose shared selection races.
+            # The stub resolves by URL, not by index: renderLibrarySection(b, 'templates')
+            # issues a third fetch — apiGet('/prompts') from loadMyPrompts' refresh() —
+            # synchronously between the two /extensions fetches (library.js renderTab
+            # runs before apiFetch('/extensions')), so index-based pending[1] resolved
+            # the /prompts fetch and templates' /extensions (pending[2]) was never
+            # resolved: page.evaluate hung forever. The two /extensions requests are
+            # indistinguishable by URL, so they are told apart by arrival order and
+            # resolved latest-first, which IS the reverse-order test.
             page.evaluate('''async () => {
                 const {renderLibrarySection} = await import('/js/features/library/library.js');
                 const original = window.fetch;
                 const pending = [];
-                window.fetch = () => new Promise(resolve => pending.push(resolve));
+                window.fetch = (url, options) => new Promise(resolve => pending.push({url: String(url), resolve}));
+                const resolveOne = (match, body, fromEnd = false) => {
+                    const indexes = pending.map((p, i) => i).filter(i => pending[i].url.includes(match));
+                    if (!indexes.length) throw new Error(`no pending fetch for ${match}`);
+                    const [entry] = pending.splice(fromEnd ? indexes.at(-1) : indexes[0], 1);
+                    entry.resolve(new Response(JSON.stringify(body)));
+                };
                 const a = document.createElement('div'), b = document.createElement('div');
                 a.id = 'race-a'; b.id = 'race-b'; document.body.append(a,b);
+                // Playwright 1.64.0's Python page.evaluate takes no timeout option,
+                // so each await is raced against a 30 s in-page timeout instead: a
+                // future regression fails loudly rather than hanging forever.
+                const timeout = (ms, label) => new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms));
                 try {
                     const first = renderLibrarySection(a, 'mcp');
                     const second = renderLibrarySection(b, 'templates');
-                    pending[1](new Response(JSON.stringify({extensions: []})));
-                    await second;
-                    pending[0](new Response(JSON.stringify({extensions: []})));
-                    await first;
+                    resolveOne('/prompts', {prompts: []});
+                    resolveOne('/extensions', {extensions: []}, true);
+                    await Promise.race([second, timeout(30000, 'templates section load')]);
+                    resolveOne('/extensions', {extensions: []});
+                    await Promise.race([first, timeout(30000, 'mcp section load')]);
                 } finally { window.fetch = original; }
             }''')
             expect(page.locator('#race-a')).to_contain_text('No MCP servers configured.')
@@ -11510,7 +14462,7 @@ def main():
             expect(page.locator('[data-tab-id="tool-work"]')).to_have_attribute('aria-selected', 'true')
             page.evaluate("tabs.closeTab('tool-work')")
             print('PASS: destination singleton state and invalid tab selection protection')
-            page.evaluate('''async () => {
+            page.evaluate(r'''async () => {
                 const {renderDocumentsView} = await import('/js/features/create/hub.js');
                 window.originalFetch = window.fetch;
                 window.documentSaves = [];
@@ -11868,14 +14820,17 @@ def main():
             verify_heuristic_reasoning_model_hides_tune_effort(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_diagnostics_preview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_live_activity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_browser_br2_controls(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_runs_live_announcements(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_destructive_confirmations_sn(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_model_fit_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_writing_preview_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_privacy_overview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_settings_memory_browser(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_skill_catalog_details(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_skill_discovery_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_agent_stream(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_composer_menu_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -11883,7 +14838,10 @@ def main():
             verify_chat_comparison_citation_excerpts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_markdown_images(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_markdown_images_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_external_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_markdown_external_links_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_compare_analysis(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_reply_cap_disclosed(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -11920,9 +14878,36 @@ def main():
             verify_ui_polish_long_response(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_rendering_parity(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_contrast_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_accessibility_audit(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_accessibility_tree_main_flows(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_streaming_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_smooth_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_lazy_mounts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_engineering_advance_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_knowledge_crawl_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_teams_debate_close(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_agent_phase_line(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_terminal_viewer(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_command_code_separation(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_response_action_parity(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_feedback_thumbs_down(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_feedback_states_matrix(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agents_knowledge_sources(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_prompt_library(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_scheduled_briefings(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_members(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_proactive_suggestions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_file_tree(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_code_edit_diff(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_runs_history_kind_filter(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_agents_tasks_view(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_type_scale_computed_values(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_hub_run_panel_model_picker(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_tasks_knowledge(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_about_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_custom_shortcuts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_palette_contributions(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_theme_tokens(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_stream_render(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_perf_long_run_heap(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -11936,6 +14921,7 @@ def main():
             verify_knowledge_graph_canvas_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_narration(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_learn_recipient(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_study_scenes(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_skill_import_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_library_version_edits(page, f'http://127.0.0.1:{server.server_port}/package.json')
@@ -11948,6 +14934,7 @@ def main():
             verify_settings_account_cache(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_http_auth_response_scope(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_settings_portability(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_export_download_surfaces(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_workspace_preset_account(page)
             assert not errors, errors
             browser.close()
