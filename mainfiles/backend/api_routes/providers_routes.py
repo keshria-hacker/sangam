@@ -71,16 +71,22 @@ async def set_provider_key(
     re-assign the legacy one. Writes a ``provider_key.set`` audit row.
     """
     from ..provider_keys import audit_provider_key, get_owned_provider_key_row, mask_key
+    from ..providers.config_validation import validate_provider_configuration
 
-    static = llm.list_providers_static()
-    if provider_id not in static:
+    # SG-0541: the shared per-provider validation is the live check for
+    # a registered id and for local runtimes (same 404/400 as before,
+    # in the same order — the blank-key 422 still comes after them).
+    report = validate_provider_configuration(provider_id, api_key=payload.api_key.strip())
+    if not report.checks.get("registered"):
         raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
-    if static[provider_id]["local"]:
+    if report.checks.get("local"):
         raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
 
     api_key = payload.api_key.strip()
     if not api_key:
         raise HTTPException(status_code=422, detail="API key cannot be blank")
+
+    static = llm.list_providers_static()
 
     existing = await get_owned_provider_key_row(db, provider_id, user.id)
     if existing:
@@ -168,6 +174,18 @@ async def refresh_provider_models(
             extra_headers=config.extra_headers,
             timeout_seconds=20.0,
         )
+        if not models:
+            # SG-0397: the catalog fetch swallows 401/403 and returns [],
+            # so an empty refresh cannot tell a rejected key from an empty
+            # catalog. Probe the same endpoint once to distinguish them.
+            from ..providers.model_discovery import probe_provider_key
+
+            probe = await probe_provider_key(api_key, config)
+            if probe.outcome == "invalid_key":
+                return RefreshModelsOut(
+                    provider_id=provider_id, success=False, count=0, models=[],
+                    key_invalid=True,
+                )
         return RefreshModelsOut(
             provider_id=provider_id,
             success=True,

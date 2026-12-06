@@ -318,6 +318,10 @@ class RefreshModelsOut(BaseModel):
     success: bool = True
     count: int = 0
     models: list[ProviderModelEntry] = Field(default_factory=list)
+    # SG-0397: True when the refresh found the stored key rejected by
+    # the provider (a probe of the model-list endpoint returned 401/403).
+    # A new optional field — older clients ignore it (SG-0602).
+    key_invalid: bool = False
 
 
 class AuthCredentialsIn(BaseModel):

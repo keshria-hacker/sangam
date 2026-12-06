@@ -266,7 +266,9 @@ class ProviderEventFacadeTests(unittest.IsolatedAsyncioTestCase):
             yield ProviderStreamChunk(text="Reply", finish_reason=FinishReason.STOP, terminal=True)
             yield ProviderStreamChunk(usage=normalize_usage({"prompt_tokens": 9, "completion_tokens": 3}))
 
-        for provider in ("openai", "openrouter"):
+        # SG-0441 (D-PROV2-5): DeepSeek requests include_usage too, so its
+        # usage-only chunk also arrives after the finish chunk.
+        for provider in ("openai", "openrouter", "deepseek"):
             with self.subTest(provider=provider):
                 events = await self._collect_for_provider(provider, fake_stream)
                 usage = next(event for event in events if event.type == ResponseEventType.USAGE)

@@ -501,7 +501,7 @@ async def stream_response_events(
     claude_native = provider_id == "anthropic" and bool(anthropic.anthropic_chat_efforts(litellm_id))
     deepseek_native = provider_id == "deepseek" and deepseek_chat_slug(litellm_id) is not None
     groq_native = provider_id == "groq" and groq_gpt_oss_slug(litellm_id) is not None
-    usage_may_follow_finish = groq_native or provider_id in {"openai", "openrouter", "mistral"}
+    usage_may_follow_finish = groq_native or provider_id in {"openai", "openrouter", "mistral", "deepseek"}
     if tool_names == [] or reply_media or provider_id == "mistral" or (
         deepseek_native and deepseek_wire_effort(reasoning_effort) != "none"
     ):
