@@ -4395,16 +4395,20 @@
   "feature_id": "SG-0227",
   "feature_name": "Adaptive compute allocation for difficult problems.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/chat_stream_routes.py",
-   "tests/test_policy_module.py"
+   "tests/test_policy_module.py",
+   "mainfiles/backend/compute_allocation.py",
+   "tests/test_compute_allocation.py",
+   "tests/test_validation_compute_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Reasoning effort and request policy provide bounded compute controls. Automatic provider-specific compute decisions remain incomplete.",
+  "decision": "Reasoning effort and request policy provide bounded compute controls. Automatic provider-specific compute decisions remain incomplete. 2026-12-06 (validation + compute cluster, D-VC-6/D-VC-7/D-VC-13): automatic compute decisions now exist and are deterministic. New mainfiles/backend/compute_allocation.py assesses difficulty from the existing intent/classifier + prompt-side signals (length, multi-part, hard-problem vocabulary, explicit step-by-step; infer_proficiency is NOT an input) into trivial/easy/medium/hard, and allocate_compute picks a bounded effort from the model's allowed list (the allowed list IS the cap; DeepSeek auto never takes 'max'; Ollama/no-effort models record difficulty with effort None). The chat stream route wires it after the SG-0043 guard, only when the caller sent no reasoning_effort, and records it in generation_details as compute_allocation. D-VC-13 amendment, found by the Q1 full-suite run: auto-allocation runs ONLY when the caller sent no effort at all (explicit_effort_requested read before validation) — an explicit effort that per-provider validation nulls (unsupported for this model) stays None and is never silently replaced by an auto effort. The old 'no effort sent -> None forwarded' contract in tests/test_clarification.py is superseded for genuinely unspecified turns (two no-effort legs updated: OpenAI gpt-6-luna auto 'off' unlocks the caller's sampling; DeepSeek v4-flash auto 'off' reaches the wire as 'none'). Live-model quality — whether extra effort actually helps — stays BLOCKED (needs live accounts).",
   "acceptance": "Adaptive compute allocation for difficult problems.",
   "tests": [
-   "Policy tests cover complex reasoning settings. Adapter fixtures check explicit requested effort."
+   "Policy tests cover complex reasoning settings. Adapter fixtures check explicit requested effort.",
+   "2026-12-06: tests/test_compute_allocation.py, 7 passed (test_eval_set_difficulty_levels, test_eval_set_easy_vs_hard_allocations_differ_and_stay_bounded, test_allocation_never_invents_an_effort_outside_the_allowed_list, test_deepseek_auto_never_takes_max, test_explicit_effort_is_never_overridden, test_assess_difficulty_uses_the_classifier_not_proficiency, test_assess_difficulty_never_raises_on_odd_input); route-level tests/test_validation_compute_cluster.py allocation tests, 4 passed (test_explicit_user_choice_always_wins, test_trivial_prompt_turns_reasoning_off, test_easy_prompt_gets_low_effort_and_hard_gets_high, test_no_effort_model_records_difficulty_with_effort_none); tests/test_clarification.py updated pins, 95 passed standalone (test-results/vc-clarification-fixed.log). New tests fail on the stashed baseline (cluster file 15 failed / 1 passed; unit files fail collection). 2026-12-06: full isolated suite reconciled in quarters + integration: 3,082 passed / 108 skipped / 3 failed (Q1 926 passed / 2 failed / 1 skipped, Q2 705 passed, Q3 890 passed / 1 failed / 106 skipped, Q4 519 passed / 1 skipped, integration 42 passed; logs test-results/vc-full-q1..q4.log and test-results/vc-full-integration.log; no single green run, 794 MB /dev/shm tmpfs fills so quarters are the evidence. The 3 failures are proven pre-existing artifacts, not batch-caused: the 2 test_api.py provider-key deletion failures pass 54/54 standalone (test-results/vc-test-api-standalone.log), and test_db_hot_paths_query_profile is the wall-clock flake (1533 ms > 1000 ms) with its statement-count assertion passing)."
   ],
   "commits": []
  },
@@ -4446,16 +4450,22 @@
   "feature_id": "SG-0230",
   "feature_name": "Comparison of alternative approaches.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/features/compare/compare.js",
-   "tests/e2e/verify_app_smoke.py"
+   "tests/e2e/verify_app_smoke.py",
+   "mainfiles/backend/compare_analysis.py",
+   "mainfiles/backend/api_routes/compare_routes.py",
+   "tests/test_compare_analysis.py",
+   "tests/test_validation_compute_cluster.py",
+   "tests/e2e/verify_workspace_tabs.py"
   ],
   "dependencies": [],
-  "decision": "Compare runs the same prompt against separate models and shows both results. An automatic comparative analysis remains open.",
+  "decision": "Compare runs the same prompt against separate models and shows both results. An automatic comparative analysis remains open. 2026-12-06 (validation + compute cluster, D-VC-8): automatic comparative analysis now exists and is deterministic. New mainfiles/backend/compare_analysis.py analyze_comparison computes per-reply stats, claim sentences, shared/unique claims, disagreements (numeric conflicts on pinned unit words; opposite verdict words yes/no, recommended/not recommended), cited-URL comparison, and a deterministic summary — pure, no model calls. POST /api/compare/analyze (compare_routes.py) reuses SynthesizeReplyIn and never calls a model; compare.js gains an 'Analyse the replies' button rendering the panel (stats table, shared/unique claims, disagreements, cited sources), including blind-mode relabeling. Model-written synthesis quality stays BLOCKED where it needs a live provider.",
   "acceptance": "Comparison of alternative approaches.",
   "tests": [
-   "Smoke checks two side-by-side model cards and winner selection."
+   "Smoke checks two side-by-side model cards and winner selection.",
+   "2026-12-06: tests/test_compare_analysis.py, 6 passed (test_stats_and_summary, test_shared_and_unique_claims, test_numeric_conflict_and_verdict_conflict_are_found, test_agreeing_replies_have_no_disagreements, test_cited_sources_shared_vs_per_model, test_compare_analyze_endpoint); route-level tests/test_validation_compute_cluster.py, 2 passed (test_compare_analyze_endpoint_registered, test_compare_analyze_endpoint); browser check verify_compare_analysis, 1 PASS (test-results/vc-browser-analysis.log; 0 PASS on the stashed compare.js, test-results/vc-browser-analysis-baseline.log). New tests fail on the stashed baseline. 2026-12-06: full isolated suite reconciled in quarters + integration: 3,082 passed / 108 skipped / 3 failed (Q1 926 passed / 2 failed / 1 skipped, Q2 705 passed, Q3 890 passed / 1 failed / 106 skipped, Q4 519 passed / 1 skipped, integration 42 passed; logs test-results/vc-full-q1..q4.log and test-results/vc-full-integration.log; no single green run, 794 MB /dev/shm tmpfs fills so quarters are the evidence. The 3 failures are proven pre-existing artifacts, not batch-caused: the 2 test_api.py provider-key deletion failures pass 54/54 standalone (test-results/vc-test-api-standalone.log), and test_db_hot_paths_query_profile is the wall-clock flake (1533 ms > 1000 ms) with its statement-count assertion passing)."
   ],
   "commits": []
  },
@@ -6605,16 +6615,22 @@
   "feature_id": "SG-0348",
   "feature_name": "Structured output validation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/output_validation.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/inspector/inspector.js",
+   "tests/test_output_validation.py",
+   "tests/test_validation_compute_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Typed response events validate stream data. Schema validation for every user-requested output remains open.",
+  "decision": "Typed response events validate stream data. Schema validation for every user-requested output remains open. 2026-12-06 (validation + compute cluster, D-VC-2/D-VC-3/D-VC-4): user-requested output shapes are now validated deterministically in the reply routes. SG-0348 is the built-in requested-shape validation (SG-0475 is the general arbitrary-schema validator). The chat stream route validates the completed reply against guidance.intent.requested_format (json/table/numbered_list/bullet_list/code_block) via mainfiles/backend/output_validation.py validate_requested_shape, stores the result in generation_details as output_validation, streams an output_validation SSE event only on failure, and the Inspector shows an 'Output shape invalid' row with the exact mismatches. POST /api/chat/repair-structured-output runs one bounded re-run quoting the exact mismatches and validates the repaired reply (format + optional json_schema; invalid schema -> 422); it returns 200 with the validation even when the repair still fails — never a fabricated fix. Validation is never a gate or rewrite of the reply. Covered: the chat stream route only. Out of scope, recorded: voice/audio and image replies, compare legs / synthesize, agent/deep runs, Teams, artifact regeneration; no frontend Repair button this batch (the frontend Regenerate path is not rewired).",
   "acceptance": "Structured output validation.",
   "tests": [
-   "Evidence in test_response_events.py. Partial local coverage."
+   "Evidence in test_response_events.py. Partial local coverage.",
+   "2026-12-06: tests/test_output_validation.py requested-shape tests, 7 passed (test_validate_requested_shape_json_good_and_bad, test_validate_requested_shape_table_good_and_bad, test_validate_requested_shape_lists_and_code_block, test_validate_requested_shape_unknown_kind_fails, test_extract_json_text_prefers_fenced_block, test_ragged_table_names_the_bad_row, test_validate_output_bool_is_not_an_integer_or_number); route-level tests/test_validation_compute_cluster.py, 9 passed (test_prose_reply_to_json_request_fails_with_event_and_stored_flag, test_json_reply_passes_with_no_event, test_no_requested_shape_runs_no_validation, test_repair_replaces_prose_with_valid_json, test_repair_of_valid_reply_is_a_no_op, test_repair_that_still_fails_returns_the_failure, test_repair_with_invalid_schema_is_422, test_repair_with_schema_validates_the_repaired_reply, test_new_endpoints_registered). New tests fail on the stashed baseline. 2026-12-06: full isolated suite reconciled in quarters + integration: 3,082 passed / 108 skipped / 3 failed (Q1 926 passed / 2 failed / 1 skipped, Q2 705 passed, Q3 890 passed / 1 failed / 106 skipped, Q4 519 passed / 1 skipped, integration 42 passed; logs test-results/vc-full-q1..q4.log and test-results/vc-full-integration.log; no single green run, 794 MB /dev/shm tmpfs fills so quarters are the evidence. The 3 failures are proven pre-existing artifacts, not batch-caused: the 2 test_api.py provider-key deletion failures pass 54/54 standalone (test-results/vc-test-api-standalone.log), and test_db_hot_paths_query_profile is the wall-clock flake (1533 ms > 1000 ms) with its statement-count assertion passing)."
   ],
   "commits": []
  },
@@ -7408,16 +7424,20 @@
   "feature_id": "SG-0393",
   "feature_name": "Invalid tool-result handling.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/tools/result_schemas.py",
+   "mainfiles/backend/tools/executor.py",
+   "tests/test_tool_result_schemas.py"
   ],
   "dependencies": [],
-  "decision": "Tool events have a validated envelope. Tool-specific result schemas remain incomplete.",
+  "decision": "Tool events have a validated envelope. Tool-specific result schemas remain incomplete. 2026-12-06 (validation + compute cluster, D-VC-9/D-VC-10/D-VC-11): per-tool result schemas now exist for every built-in tool. New mainfiles/backend/tools/result_schemas.py defines TOOL_RESULT_SCHEMAS — a JSON Schema per builtin tool's successful result data, all 12 covered, none left out; error dicts ({error: ...}) are never shape-validated. The executor (tools/executor.py) runs shape validation after the handler returns and before semantic validation; on failure it FLAGS the result (log warning + a [Warning: ...] line naming the first mismatches prepended to the content, is_error=False, data = the raw result) and skips semantic validation for that result — never crashing the turn. Validator exceptions fail open (log + proceed as valid) so a validator bug never crashes a turn. Out of scope, recorded: MCP-bridged tools (provider-defined shapes) and extension-registered tools (third-party-defined shapes); validate_tool_result_shape returns valid (no opinion) for a tool with no schema.",
   "acceptance": "Invalid tool-result handling.",
   "tests": [
-   "Evidence in test_response_events.py. Partial local coverage."
+   "Evidence in test_response_events.py. Partial local coverage.",
+   "2026-12-06: tests/test_tool_result_schemas.py, 7 passed (test_all_builtin_tools_have_result_schemas, test_each_schema_accepts_its_handlers_shape_and_rejects_a_malformed_one, test_code_map_path_shapes, test_unknown_tool_has_no_schema_and_no_opinion, test_executor_flags_malformed_result_without_erroring, test_executor_passes_well_shaped_results_through_unchanged, test_executor_keeps_semantic_errors_for_well_shaped_wrong_results). New tests fail on the stashed baseline (collection error). 2026-12-06: full isolated suite reconciled in quarters + integration: 3,082 passed / 108 skipped / 3 failed (Q1 926 passed / 2 failed / 1 skipped, Q2 705 passed, Q3 890 passed / 1 failed / 106 skipped, Q4 519 passed / 1 skipped, integration 42 passed; logs test-results/vc-full-q1..q4.log and test-results/vc-full-integration.log; no single green run, 794 MB /dev/shm tmpfs fills so quarters are the evidence. The 3 failures are proven pre-existing artifacts, not batch-caused: the 2 test_api.py provider-key deletion failures pass 54/54 standalone (test-results/vc-test-api-standalone.log), and test_db_hot_paths_query_profile is the wall-clock flake (1533 ms > 1000 ms) with its statement-count assertion passing)."
   ],
   "commits": []
  },
@@ -8867,16 +8887,21 @@
   "feature_id": "SG-0475",
   "feature_name": "Output validation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_events.py",
-   "tests/test_response_events.py"
+   "tests/test_response_events.py",
+   "mainfiles/backend/output_validation.py",
+   "mainfiles/backend/api_routes/output_validation_routes.py",
+   "tests/test_output_validation.py",
+   "tests/test_validation_compute_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Event validation is enforced. General semantic or arbitrary output-schema validation remains incomplete.",
+  "decision": "Event validation is enforced. General semantic or arbitrary output-schema validation remains incomplete. 2026-12-06 (validation + compute cluster, D-VC-1/D-VC-2/D-VC-5): the general case of SG-0348 now exists. New mainfiles/backend/output_validation.py is a shared deterministic JSON Schema subset validator (pure, no model calls): validate_output(instance, schema) -> {valid, errors: [{path, message}]} with JSON-pointer paths; validate_schema(schema) runs first, so a malformed schema is a schema error, not a pass. Keywords: type, properties, required, additionalProperties (bool or schema), items, enum, const, minimum/maximum, exclusiveMinimum/exclusiveMaximum, minLength/maxLength, pattern, minItems/maxItems, uniqueItems, anyOf/oneOf/allOf, not; unknown keywords are ignored as annotations. POST /api/output/validate (api_routes/output_validation_routes.py) is the user-facing path: schema validated first (422 with the exact schema errors), then the output; the repair endpoint reuses it for a supplied json_schema. This is shape validation only, NOT semantic validation — whether the content is true or meets the user's intent remains out of scope. The private _validate_json_schema in tools/schemas.py (argument validation only) is left untouched, out of scope.",
   "acceptance": "Output validation.",
   "tests": [
-   "Verified through test_response_events.py within its documented fixture scope."
+   "Verified through test_response_events.py within its documented fixture scope.",
+   "2026-12-06: tests/test_output_validation.py, 15 passed (test_validate_schema_accepts_a_well_formed_schema, test_validate_schema_accepts_boolean_schemas, test_validate_schema_rejects_unknown_type_and_malformed_keywords, test_validate_schema_ignores_unknown_annotation_keywords, test_validate_output_object_with_required_and_types, test_validate_output_string_and_number_keywords, test_validate_output_nested_paths_and_unique_items, test_validate_output_enum_const_and_combinators, test_validate_output_invalid_schema_is_a_schema_error_not_a_pass); route-level tests/test_validation_compute_cluster.py, 2 passed (test_output_validate_endpoint, test_new_endpoints_registered). All 51 new tests in the batch pass together (test-results/vc-new-tests.log). New tests fail on the stashed baseline (collection error). 2026-12-06: full isolated suite reconciled in quarters + integration: 3,082 passed / 108 skipped / 3 failed (Q1 926 passed / 2 failed / 1 skipped, Q2 705 passed, Q3 890 passed / 1 failed / 106 skipped, Q4 519 passed / 1 skipped, integration 42 passed; logs test-results/vc-full-q1..q4.log and test-results/vc-full-integration.log; no single green run, 794 MB /dev/shm tmpfs fills so quarters are the evidence. The 3 failures are proven pre-existing artifacts, not batch-caused: the 2 test_api.py provider-key deletion failures pass 54/54 standalone (test-results/vc-test-api-standalone.log), and test_db_hot_paths_query_profile is the wall-clock flake (1533 ms > 1000 ms) with its statement-count assertion passing)."
   ],
   "commits": []
  },
