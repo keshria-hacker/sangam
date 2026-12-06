@@ -897,7 +897,7 @@ function buildMessageNode(msg, {
       <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
-        <div class="msg-content" aria-live="polite">${escapeHtml(msg.content)}</div>
+        <div class="msg-content">${escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
@@ -1072,7 +1072,7 @@ function buildMessageNode(msg, {
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
-      <article class="assistant-response" aria-live="polite">${msg.content ? renderMarkdown(msg.content) : ""}</article>
+      <article class="assistant-response">${msg.content ? renderMarkdown(msg.content) : ""}</article>
       ${toolCallsHtml}
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}

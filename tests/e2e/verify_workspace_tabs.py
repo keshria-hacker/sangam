@@ -13970,6 +13970,353 @@ def verify_hub_run_panel_model_picker(page, url):
         page.unroute('**/api/agents/*/run')
 
 
+def verify_accessibility_audit(page, url):
+    # D-A11Y-1 (SG-0579): the complete accessibility audit as a regression
+    # check. Walks the REAL app shell (not a fixture) against the defined
+    # checklist — names for every control, dialog roles, headings, touch
+    # targets, a real keyboard walk with visible focus and no trap,
+    # zoom/reflow at 200% and 320px, and reduced-motion CSS. Contrast is
+    # proven separately by verify_ui_polish_contrast_keyboard; the physical
+    # screen-reader pass stays BLOCKED (out of reach here) and is not
+    # claimed by this check.
+    shell = url.rsplit('/', 1)[0] + '/index.html'
+    page.goto(shell)
+    page.wait_for_timeout(2500)
+    audit = page.evaluate('''() => {
+      const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
+        h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,
+        searchH: 0, tokenH: 0, toastAtomic: null};
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden';
+      };
+      const nameOf = (el) => {
+        if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
+        const lb = el.getAttribute('aria-labelledby');
+        if (lb) {
+          const t = lb.split(/\\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ').trim();
+          if (t) return t;
+        }
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+          if (el.id) { const l = document.querySelector(`label[for="${el.id}"]`); if (l) return l.textContent.trim(); }
+          const wrap = el.closest('label'); if (wrap) return wrap.textContent.trim();
+        }
+        const t = (el.textContent || '').trim();
+        if (t) return t;
+        return '';
+      };
+      document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="link"], [tabindex]').forEach(el => {
+        if (!visible(el) || el.closest('[hidden]') || el.closest('.hidden')) return;
+        if (el.tabIndex > 0) out.positiveTabindex++;
+        const name = nameOf(el);
+        if (!name) out.unnamed.push(`${el.tagName}#${el.id || ''} role=${el.getAttribute('role') || ''} class=${String(el.className.baseVal !== undefined ? el.className.baseVal : el.className).split(' ')[0]}`);
+        const r = el.getBoundingClientRect();
+        // D-A11Y-7 exception: the sidebar resize separator is a 10px
+        // drag handle — its thinness is essential to the divider
+        // presentation, and widening its hit strip would steal pointer
+        // hits from the chat list / main content at the boundary. It is
+        // fully keyboard-operable instead (arrows/Home/End, see below).
+        if (el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+          out.smallTargets.push(`${el.tagName}#${el.id || ''} ${Math.round(r.width)}x${Math.round(r.height)}`);
+        }
+      });
+      document.querySelectorAll('[role="dialog"], [role="alertdialog"]').forEach(el => {
+        const lb = el.getAttribute('aria-labelledby');
+        out.dialogs.push({id: el.id || el.className.toString().slice(0, 30), role: el.getAttribute('role'),
+          modal: el.getAttribute('aria-modal'),
+          labelled: Boolean(el.getAttribute('aria-label') || (lb && document.getElementById(lb)))});
+      });
+      let last = 0;
+      document.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(el => {
+        if (!visible(el)) return;
+        const lvl = parseInt(el.tagName[1]);
+        if (el.tagName === 'H1') out.h1++;
+        if (lvl > last + 1) out.headingSkips.push(`${el.tagName} after h${last}`);
+        last = lvl;
+      });
+      document.querySelectorAll('[aria-labelledby], [aria-describedby], [aria-controls]').forEach(el => {
+        (el.getAttribute('aria-labelledby') || el.getAttribute('aria-describedby') || el.getAttribute('aria-controls') || '').split(/\\s+/).forEach(id => {
+          if (id && !document.getElementById(id)) out.ariaRefsBroken.push(`${el.tagName}#${el.id} -> #${id}`);
+        });
+      });
+      document.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"]').forEach(el => {
+        if (visible(el) || el.id === 'toastContainer') out.liveRegions.push(el.id || el.className.toString().slice(0, 30));
+      });
+      const search = document.getElementById('searchChats');
+      if (search) out.searchH = Math.round(search.getBoundingClientRect().height);
+      const token = document.getElementById('tokenCounter');
+      if (token) out.tokenH = Math.round(token.getBoundingClientRect().height);
+      const toast = document.getElementById('toastContainer');
+      if (toast) out.toastAtomic = toast.getAttribute('aria-atomic');
+      return out;
+    }''')
+    assert audit['unnamed'] == [], audit['unnamed']
+    assert audit['positiveTabindex'] == 0, audit['positiveTabindex']
+    assert audit['ariaRefsBroken'] == [], audit['ariaRefsBroken']
+    assert audit['smallTargets'] == [], audit['smallTargets']
+    assert audit['h1'] == 1, audit['h1']
+    assert audit['headingSkips'] == [], audit['headingSkips']
+    for dialog in audit['dialogs']:
+        assert dialog['role'] in ('dialog', 'alertdialog') and dialog['modal'] == 'true' and dialog['labelled'], dialog
+    assert len(audit['dialogs']) >= 2, audit['dialogs']
+    assert audit['searchH'] >= 24, audit['searchH']
+    assert audit['tokenH'] >= 24, audit['tokenH']
+    assert audit['toastAtomic'] == 'false', audit['toastAtomic']
+    assert 'toastContainer' in audit['liveRegions'], audit['liveRegions']
+    # The 10px resize separator is the documented D-A11Y-7 exception:
+    # thin by design, but keyboard-operable with a value and visible focus.
+    resize = page.locator('#sidebarResize')
+    expect(resize).to_have_attribute('role', 'separator')
+    expect(resize).to_have_attribute('tabindex', '0')
+    assert resize.get_attribute('aria-valuenow') is not None
+    resize.focus()
+    page.keyboard.press('ArrowRight')
+    assert resize.get_attribute('aria-valuenow') == '292', resize.get_attribute('aria-valuenow')
+    print(f"PASS: app shell audit clean — {len(audit['liveRegions'])} live regions, dialogs labelled, search {audit['searchH']}px / token {audit['tokenH']}px targets")
+    # Skip link + real keyboard walk: every stop shows a visible focus
+    # indicator (own outline/shadow, or a :focus-within ring on an
+    # ancestor, as the sidebar search uses), order follows the DOM, the
+    # composer Send button is reachable, and focus never traps.
+    expect(page.get_by_role('link', name='Skip to conversation')).to_be_visible()
+    # Fresh load so the Tab walk starts from the top of the document (a
+    # blur() after the resize-handle check would leave Chrome's focus
+    # navigation starting point at the handle instead).
+    page.goto(shell)
+    page.wait_for_timeout(1500)
+    page.keyboard.press('Tab')
+    seen, reached_send, first_label = [], False, None
+    for _ in range(80):
+        stop = page.evaluate('''() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return null;
+          const focusables = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]
+            .filter(e => e.offsetParent !== null && !e.closest('[hidden]'));
+          const idx = focusables.indexOf(el);
+          const cs = getComputedStyle(el);
+          let ring = (parseFloat(cs.outlineWidth) || 0) >= 2 || cs.boxShadow !== 'none';
+          if (!ring) {
+            let anc = el.parentElement;
+            while (anc && !ring) {
+              if (anc.matches(':focus-within') && getComputedStyle(anc).boxShadow !== 'none') ring = true;
+              anc = anc.parentElement;
+            }
+          }
+          return {key: el.tagName + '#' + (el.id || '') + '@' + idx, label: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40), ring};
+        }''')
+        if stop is None:
+            break
+        assert stop['ring'], stop
+        assert stop['key'] not in seen, f"focus trap / repeat at {stop}"
+        if first_label is None:
+            first_label = stop['label']
+        seen.append(stop['key'])
+        if stop['key'].startswith('BUTTON#sendBtn@'):
+            reached_send = True
+            break
+        page.keyboard.press('Tab')
+    assert first_label == 'Skip to conversation', first_label
+    assert reached_send, seen
+    print(f'PASS: keyboard walk reaches Send in {len(seen)} stops with visible focus and no trap')
+    # 200% zoom width and 320px mobile: no horizontal overflow.
+    for width in (640, 360):
+        page.set_viewport_size({'width': width, 'height': 900})
+        page.goto(shell)
+        page.wait_for_timeout(1500)
+        overflow = page.evaluate('() => document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        assert overflow == 0, (width, overflow)
+        print(f'PASS: no horizontal overflow at {width}px viewport')
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    # Reduced motion: the CSS guard freezes animations when emulated.
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.emulate_media(reduced_motion='reduce')
+    duration_ms = page.evaluate('''() => {
+      const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
+      return raw.endsWith('ms') ? parseFloat(raw) : parseFloat(raw) * 1000;
+    }''')
+    assert duration_ms <= 0.1, duration_ms
+    page.emulate_media(reduced_motion='no-preference')
+    print('PASS: reduced-motion emulation freezes the stream cursor animation')
+
+
+def verify_accessibility_tree_main_flows(page, url):
+    # D-A11Y-2/3/5/6 (SG-0728): the accessible tree on the main flows,
+    # asserted through the real module renders with get_by_role —
+    # message nodes expose articles/actions but no live content regions,
+    # the phase status announces completion, agent mode announces
+    # completion/failure/approval, RunLog approval buttons are named,
+    # error toasts are assertive, and both fixed delete buttons carry
+    # item-named labels. The physical screen-reader pass stays BLOCKED
+    # (out of reach here) and is not claimed by this check.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
+        <div class="messages" id="messages"></div><div id="agentRun"></div>
+        <div id="approvalLog"></div><div id="hubTest"></div><div id="createTest"></div>''')
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    # --- Message nodes (real renderer): no live content, phase announces.
+    page.evaluate('''async () => {
+        const {createChatWorkspaceState} = await import('/js/core/state.js');
+        const {createMessageRenderer, setThinkingPhase} = await import('/js/features/chat/message_view.js');
+        const state = createChatWorkspaceState();
+        const noop = () => {};
+        const renderMessage = createMessageRenderer({
+            ...state,
+            getSelectedModel: () => null,
+            editMessage: () => true,
+            regenerate: noop, continueResponse: noop,
+            branchMessage: noop, branchWithModel: noop, quoteMessage: noop,
+            openMessageLabels: noop, copyMessageLink: noop, exportMessage: noop,
+            resolveMessageModel: () => null, getProjectId: () => null,
+            saveProjectReply: noop,
+        });
+        state.setMessages([
+            {role: 'user', content: 'Audit prompt', created_at: '2026-12-06T10:00:00Z'},
+            {role: 'assistant', id: 'a1b2c3d4e5f6', content: 'Audit answer.', created_at: '2026-12-06T10:01:00Z'},
+        ]);
+        document.getElementById('messages').replaceChildren(...state.getMessages().map(renderMessage));
+        const node = document.createElement('div');
+        node.className = 'msg assistant';
+        node.innerHTML = '<div class="msg-body"><article class="assistant-response">Audit answer.</article></div>';
+        document.getElementById('messages').appendChild(node);
+        setThinkingPhase(node, 'done', 12);
+        window.auditPhaseNode = node;
+    }''')
+    msgs = page.locator('#messages > .msg')
+    expect(msgs).to_have_count(3)
+    expect(page.get_by_role('article', name='Your message, 10:00')).to_be_visible()
+    user_content = page.locator('#messages .msg.user .msg-content')
+    assert user_content.get_attribute('aria-live') is None, 'user content must not be a live region'
+    assistant_article = page.locator('#messages .msg.assistant .assistant-response').first
+    assert assistant_article.get_attribute('aria-live') is None, 'assistant article must not be a live region'
+    expect(page.locator('#messages').get_by_role('button', name='Copy message').first).to_be_visible()
+    expect(page.locator('#messages').get_by_role('button', name='Edit message')).to_be_visible()
+    phase_status = page.locator('#messages .msg-phase-status')
+    expect(phase_status).to_have_attribute('aria-live', 'polite')
+    expect(phase_status).to_have_text('Done — 12s')
+    print('PASS: message nodes expose articles/actions without live content; phase status announces completion')
+    # --- Agent mode (real run): status announces, article never live.
+    page.evaluate('''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const frames = (events) => new Response(new ReadableStream({
+            start(controller) {
+                for (const ev of events) controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(ev) + '\\r\\n\\r\\n'));
+                controller.close();
+            },
+        }));
+        const origFetch = window.fetch;
+        window.fetch = async (url, options) => {
+            if (!String(url).includes('/agent/run')) return origFetch(url, options);
+            return frames([
+                {kind: 'answer', content: 'Agent audit answer'},
+                {kind: 'end'},
+            ]);
+        };
+        await runAgentGeneration({content: 'audit', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+    }''')
+    agent = page.locator('#agentRun .agent-mode-msg')
+    assert agent.locator('.assistant-response').get_attribute('aria-live') is None
+    agent_status = agent.locator('[data-agent-status]')
+    expect(agent_status).to_have_attribute('role', 'status')
+    expect(agent_status).to_have_text('Agent response complete')
+    expect(agent.get_by_role('article')).to_contain_text('Agent audit answer')
+    print('PASS: agent mode announces completion in its status region; the answer article is not live')
+    page.evaluate('''async () => {
+        const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
+        const frames = (events) => new Response(new ReadableStream({
+            start(controller) {
+                for (const ev of events) controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(ev) + '\\r\\n\\r\\n'));
+                controller.close();
+            },
+        }));
+        document.getElementById('agentRun').innerHTML = '';
+        const origFetch = window.fetch;
+        window.fetch = async (url, options) => {
+            if (!String(url).includes('/agent/run')) return origFetch(url, options);
+            return frames([
+                {kind: 'approval_needed', tool: 'read_file', content: 'read /etc/passwd', approval_id: 'appr-audit'},
+                {kind: 'end'},
+            ]);
+        };
+        await runAgentGeneration({content: 'audit', model: {id: 'tooler', name: 'Tool model'},
+            messagesEl: document.getElementById('agentRun'), scrollToBottom() {},
+            signal: new AbortController().signal});
+    }''')
+    agent2 = page.locator('#agentRun .agent-mode-msg')
+    expect(agent2.locator('[data-agent-status]')).to_have_text('Agent run paused — approval needed for tool read_file')
+    expect(agent2.get_by_role('button', name='Approve')).to_be_visible()
+    expect(agent2.get_by_role('button', name='Deny')).to_be_visible()
+    print('PASS: agent mode announces an approval request and names its Approve/Deny buttons')
+    # --- RunLog approval step directly: named buttons + status region.
+    page.evaluate('''async () => {
+        const {appendStep} = await import('/js/shared/runlog.js');
+        appendStep(document.getElementById('approvalLog'),
+            {kind: 'approval_needed', tool: 'write_file', content: 'write draft', approval_id: 'appr-direct'});
+    }''')
+    expect(page.locator('#approvalLog').get_by_role('button', name='Approve')).to_be_visible()
+    expect(page.locator('#approvalLog').get_by_role('button', name='Deny')).to_be_visible()
+    expect(page.locator('#approvalLog [role="status"]')).to_have_count(1)
+    print('PASS: RunLog approval steps expose named Approve/Deny buttons and a status region')
+    # --- Toasts: error toasts assertive, info polite via the container.
+    page.evaluate('''async () => {
+        const {showToast} = await import('/js/shared/toast.js');
+        showToast({type: 'error', title: 'Audit failed', message: 'Fixture error', duration: 60000});
+        showToast({type: 'info', title: 'Audit note', message: 'Fixture note', duration: 60000});
+    }''')
+    toasts = page.locator('#toastContainer .toast')
+    expect(toasts).to_have_count(2)
+    expect(toasts.nth(0)).to_have_attribute('role', 'alert')
+    assert toasts.nth(1).get_attribute('role') is None, 'info toasts stay polite via the container'
+    expect(page.locator('#toastContainer')).to_have_attribute('role', 'status')
+    print('PASS: error toasts are assertive alerts; info toasts stay polite')
+    # --- Agents hub delete button (real render, mocked API).
+    agent = {'id': 'agent-1', 'name': 'Reviewer', 'description': 'Reviews code',
+             'tool_names': [], 'approval_policy': 'default'}
+
+    def route_agents(route):
+        if route.request.url.endswith('/api/agents') and route.request.method == 'GET':
+            route.fulfill(json=[agent])
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_agents)
+    try:
+        page.evaluate('''async () => {
+            const {renderAgentHub} = await import('/js/features/agents/hub.js');
+            await renderAgentHub(document.querySelector('#hubTest'));
+        }''')
+        expect(page.locator('#hubTest').get_by_role('button', name='Delete Reviewer')).to_be_visible()
+        print('PASS: Agent Hub delete button is named after its agent')
+    finally:
+        page.unroute('**/api/**', route_agents)
+    # --- Create editor delete button (real render, mocked API).
+    artifact = {'id': 'art-1', 'title': 'Fixture doc', 'type': 'doc', 'version': 1,
+                'content': 'Hello.', 'language': 'plaintext', 'updated_at': '2026-12-06T10:00:00Z'}
+
+    def route_artifacts(route):
+        if route.request.url.endswith('/api/artifacts'):
+            route.fulfill(json={'artifacts': [artifact]})
+        elif route.request.url.endswith('/api/artifacts/art-1'):
+            route.fulfill(json=artifact)
+        else:
+            route.fulfill(json={})
+
+    page.route('**/api/**', route_artifacts)
+    try:
+        page.evaluate('''async () => {
+            const {renderDocumentsView} = await import('/js/features/create/hub.js');
+            await renderDocumentsView(document.getElementById('createTest'));
+        }''')
+        page.locator('#createTest').get_by_role('button', name='Fixture doc').click()
+        expect(page.locator('#createTest').get_by_role('button', name='Delete Fixture doc')).to_be_visible()
+        print('PASS: Create editor delete button is named after its artifact')
+    finally:
+        page.unroute('**/api/**', route_artifacts)
+
+
 def main():
     selected = []
     if '--only' in sys.argv:
@@ -14512,6 +14859,8 @@ def main():
             verify_ui_polish_long_response(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_rendering_parity(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_contrast_keyboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_accessibility_audit(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_accessibility_tree_main_flows(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_streaming_frames(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_smooth_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ui_polish_lazy_mounts(page, f'http://127.0.0.1:{server.server_port}/package.json')

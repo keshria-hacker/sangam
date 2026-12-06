@@ -36,6 +36,9 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
   const toast = createEl('div', {
     class: `toast ${type}`,
     dataset: { dedup: dedupKey },
+    // D-A11Y-6: error toasts announce assertively; info/success stay
+    // polite via the container's role="status".
+    ...(type === 'error' ? { role: 'alert' } : {}),
   }, `
     <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}"></i></span>
     <div class="toast-text">

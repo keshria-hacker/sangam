@@ -2049,7 +2049,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       <div class="msg-avatar" style="color:${info.color}" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:${info.color}">${escapeHtml(info.label)}</span></div>
-        <article class="assistant-response" aria-live="polite" aria-busy="true"><div class="typing-indicator" aria-label="Generating response">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+        <article class="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
     scrollToBottom(true);

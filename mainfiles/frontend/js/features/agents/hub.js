@@ -198,7 +198,7 @@ async function loadMine(bodyEl) {
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
     wrap.querySelectorAll('.hub-card').forEach((card) => {

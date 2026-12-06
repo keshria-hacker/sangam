@@ -27,14 +27,20 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
       <div class="msg-meta"><span class="msg-author">${escapeHtml(model?.name || 'Agent')}</span>
       <span class="msg-agent-badge"><i class="fa-solid fa-robot"></i> agent mode</span></div>
       <div class="agent-steps"></div>
-      <article class="assistant-response" aria-live="polite"></article>
+      <article class="assistant-response"></article>
+      <p class="sr-only" role="status" data-agent-status></p>
     </div>`;
   messagesEl.appendChild(node);
   scrollToBottom(true);
   const stepsEl = node.querySelector('.agent-steps');
   const bodyEl = node.querySelector('.assistant-response');
+  // D-A11Y-3: the only live region in agent mode — terminal outcomes and
+  // approval requests only (per-step chatter stays silent, as in Design
+  // Studio). The reply article itself is never a live region (D-A11Y-2).
+  const statusEl = node.querySelector('[data-agent-status]');
 
   let answer = '';
+  let pendingApproval = null;
 
   try {
     const res = await apiFetch('/agent/run', {
@@ -54,20 +60,35 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
       if (event === 'error') throw new Error(data);
       if (!data) continue;
       const step = JSON.parse(data);
-      if (step.kind === 'end') return answer;
+      if (step.kind === 'end') {
+        // The run is not finished while an approval is still pending —
+        // claiming so would mislead a screen-reader user into thinking
+        // no action is needed. The step's own status announces the
+        // Approve/Deny outcome when it is decided (runlog.js).
+        statusEl.textContent = pendingApproval
+          ? `Agent run paused — approval needed for tool ${pendingApproval}`
+          : (answer ? 'Agent response complete' : 'Agent run finished');
+        return answer;
+      }
       if (step.kind === 'answer') {
         answer = step.content;
         bodyEl.innerHTML = `<p>${escapeHtml(answer).replace(/\n/g, '<br>')}</p>`;
       } else {
         const card = appendStep(stepsEl, step, { signal });
+        if (step.kind === 'approval_needed') {
+          pendingApproval = step.tool || 'unknown';
+          statusEl.textContent = `Approval needed for tool ${pendingApproval}`;
+        }
         if (card.isConnected) scrollToBottom(true);
       }
     }
     throw new Error('The Agent stream ended before completion.');
   } catch (err) {
     if (signal.aborted || err?.name === 'AbortError') {
+      statusEl.textContent = 'Agent run stopped.';
       if (!answer) bodyEl.innerHTML = '<p class="msg-stopped"><i>Stopped.</i></p>';
     } else {
+      statusEl.textContent = `Agent run failed: ${err?.message || err}`;
       appendStep(stepsEl, { kind: 'error', content: String(err?.message || err) });
       showToast({ type: 'warning', title: 'Agent mode', message: 'Agent run failed.' });
     }
