@@ -1073,3 +1073,27 @@ here; each entry is marked DECIDED with its reasoning.
   owner-scoped export could reintroduce an HTTP backup, but it
   needs per-row filtering across every table, not a zip of the
   whole database.
+- **Ownership-residual re-decision (2026-12-06, SG-0094/SG-0147,
+  D-OWN2-1/D-OWN2-5 — by delegation).** The remaining residuals
+  are re-audited and AFFIRMED deliberate, not closed by new code:
+  (1) other accounts' `kind="chat"` sources surviving an HTTP
+  chat delete — the deleter's authority covers their chat, not
+  another account's notebook rows (`summary_text` /
+  `context_mode` / organisation); the row stays dangling and
+  degrades gracefully, and its owner deletes it; distinguished
+  from `Message.file_ids` stripping (pointer removed from the
+  other account's surviving row) and from the quarantine CLI
+  (operator-reviewed, audited, explicit per-row action). Pinned
+  by `tests/test_legacy_chat_delete_notebook_chat_sources.py`.
+  (2) `chat_generated_media` blobs stay prune-only — no
+  timestamp, so no retention clock and no quarantine removal;
+  deletion is offered for every reachable blob via its
+  referencing chat (`prune_generated_media`); unreferenced blobs
+  are inert and unreachable, and no supported path creates them,
+  so no sweep script is built. (3) Legacy-upload cleanup is
+  closed: row-backed ownerless uploads, row-less `uploads_disk`
+  files and orphan design dirs each have an inventory → review
+  → remove path (operator-set review date where no clock
+  exists). With these affirmed, SG-0094 and SG-0147 flip to
+  Implemented (live hosted acceptance stays BLOCKED for
+  SG-0094); SG-0095 stays Partially implemented (D-OWN2-4).
