@@ -306,6 +306,7 @@ function renderSkills(wrap, state) {
         <summary>Advanced skill tools</summary>
         <div id="libPacksV2" class="lib-section"><p class="settings-hint">Loading packs…</p></div>
         <div id="libIndividualSkills" class="lib-section"><p class="settings-hint">Loading skills…</p></div>
+        <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
         <div class="lib-section">
           <h5>Install dry-run preview</h5>
           <p class="settings-hint">Preview a local skill directory (server path) without writing anything.</p>
@@ -433,11 +434,64 @@ function loadSkillsV2(wrap) {
   const recEl = wrap.querySelector('#libRecommend');
   const packsEl = wrap.querySelector('#libPacksV2');
   const skillsEl = wrap.querySelector('#libIndividualSkills');
+  const discEl = wrap.querySelector('#libDiscovery');
   if (!recEl || !packsEl || !skillsEl) return;
   loadSkillRecommendations(recEl);
   loadPackPins(packsEl);
   loadIndividualSkills(skillsEl);
+  if (discEl) loadSkillDiscovery(discEl);
   wireDryRunPreview(wrap);
+}
+
+/** SG-0099/SG-0109 (D-SK2-3, D-SK2-5): repository skill discovery.
+ * Lists every SKILL.md found in the repo (loaded, available in a disabled
+ * pack, or unparseable) with its provenance license, plus the external
+ * cooking reference workspace record. Enabling a pack reloads this
+ * section so the skill's status flips to Loaded. */
+async function loadSkillDiscovery(discEl) {
+  try {
+    const data = await (await apiGet('/skills/discover')).json();
+    if (!discEl.isConnected) return;
+    const skills = data.skills || [];
+    const totals = data.totals || {};
+    const cooking = data.cooking || {};
+    const statusLabel = (s) => {
+      if (s.status === 'loaded') return 'Loaded';
+      if (s.status === 'unparseable') return `Unparseable: ${s.reason || 'registry parser rejected the file'}`;
+      return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
+    };
+    discEl.innerHTML = `
+      <h5>Discovered in this repository</h5>
+      <p class="settings-hint">${escapeHtml(String(totals.total ?? skills.length))} skills found in this repository — ${escapeHtml(String(totals.loaded ?? 0))} loaded, ${escapeHtml(String(totals.discovered ?? 0))} available, ${escapeHtml(String(totals.unparseable ?? 0))} unparseable.</p>
+      <div class="lib-grid">
+        ${skills.map((s) => `
+          <div class="lib-card" data-discovered-skill="${escapeHtml(s.id)}">
+            <div class="lib-card-head"><strong>${escapeHtml(s.name || s.id)}</strong><span class="lib-kind">${escapeHtml(s.status || '')}</span></div>
+            <p class="lib-desc">${escapeHtml(s.description || '')}</p>
+            <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
+            <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
+            <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
+            <div class="lib-card-foot">
+              ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
+            </div>
+          </div>`).join('') || '<p class="settings-hint">No skills discovered.</p>'}
+      </div>
+      <p class="settings-hint">External cooking reference workspace ${escapeHtml(cooking.identified_as || 'D:/projects/cooking')}: ${cooking.present ? `${escapeHtml(String(cooking.scanned ?? 0))} skills scanned.` : 'not present in this checkout — 0 skills scanned.'}</p>`;
+    for (const btn of discEl.querySelectorAll('[data-discover-enable]')) {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await apiPost(`/skills/packs/${encodeURIComponent(btn.dataset.discoverEnable)}/enable`, {});
+          await loadSkillDiscovery(discEl);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = `Enable failed: ${err?.message || String(err)}`;
+        }
+      });
+    }
+  } catch (err) {
+    if (discEl.isConnected) discEl.textContent = `Discovered skills unavailable. ${err?.message || String(err)}`;
+  }
 }
 
 async function loadSkillRecommendations(recEl) {

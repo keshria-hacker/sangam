@@ -338,58 +338,7 @@ class SkillRegistry:
         self._load_all()
 
     def _parse(self, skill_file: Path) -> SkillDefinition | None:
-        try:
-            content = skill_file.read_text(encoding="utf-8")
-            if not content.startswith("---"):
-                return None
-            _, front_matter, body = content.split("---", 2)
-            metadata = yaml.safe_load(front_matter) or {}
-            # Claude-style frontmatter tolerance: `id` may be absent while
-            # `name` is present (e.g. "name: my-skill"); fall back to a
-            # slugified name so such files still load. Unknown keys are
-            # ignored gracefully via .get() defaults below.
-            raw_id = metadata.get("id") or _slugify(
-                str(metadata.get("name") or skill_file.parent.name)
-            )
-            model_invocation = _coerce_bool(
-                metadata.get("model_invocation"), default=True)
-            if _coerce_bool(metadata.get("disable_model_invocation"),
-                            default=False):
-                model_invocation = False
-            compat = metadata.get("compatibility", "")
-            if isinstance(compat, list):
-                compat = ", ".join(str(c) for c in compat)
-            references_dir = skill_file.parent / "references"
-            reference_files = (
-                sorted(f"references/{p.name}" for p in references_dir.iterdir()
-                       if p.is_file())
-                if references_dir.is_dir() else []
-            )
-            return SkillDefinition(
-                id=raw_id,
-                name=metadata.get("name", skill_file.parent.name),
-                category=SkillCategory(metadata.get("category", "misc")),
-                invocation=InvocationType(metadata.get("invocation", "both")),
-                description=metadata.get("description", body.strip()[:200]),
-                parameters=[SkillParameter(**parameter) for parameter in metadata.get("parameters", [])],
-                prompt_template=body.strip(),
-                dependencies=metadata.get("dependencies", []),
-                tags=metadata.get("tags", []),
-                triggers=[str(t) for t in (metadata.get("triggers") or [])],
-                source_repo=skill_file.parent.name,
-                version=str(metadata.get("version") or "1.0.0"),
-                model_invocation=model_invocation,
-                reference_files=reference_files,
-                source_dir=skill_file.parent,
-                allowed_tools=[str(t) for t in
-                               (metadata.get("allowed_tools") or [])
-                               if isinstance(t, (str, int))],
-                compatibility=str(compat),
-                bootstrap_command=str(metadata.get("bootstrap_command") or ""),
-                last_reviewed=str(metadata.get("last_reviewed") or ""),
-            )
-        except (OSError, TypeError, ValueError, yaml.YAMLError):
-            return None
+        return _parse_skill_file(skill_file)
 
     def get(self, skill_id: str) -> SkillDefinition | None:
         return self.skills.get(skill_id)
@@ -444,6 +393,67 @@ class SkillRegistry:
 
         visit(skill_id)
         return resolved
+
+
+def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
+    """Parse one SKILL.md file (module-level so discovery can reuse it).
+
+    Returns None when the file is missing, unreadable, has no YAML
+    frontmatter, or declares an unknown category/invocation — the
+    registry silently skips such files; discovery reports them instead.
+    """
+    try:
+        content = skill_file.read_text(encoding="utf-8")
+        if not content.startswith("---"):
+            return None
+        _, front_matter, body = content.split("---", 2)
+        metadata = yaml.safe_load(front_matter) or {}
+        # Claude-style frontmatter tolerance: `id` may be absent while
+        # `name` is present (e.g. "name: my-skill"); fall back to a
+        # slugified name so such files still load. Unknown keys are
+        # ignored gracefully via .get() defaults below.
+        raw_id = metadata.get("id") or _slugify(
+            str(metadata.get("name") or skill_file.parent.name)
+        )
+        model_invocation = _coerce_bool(
+            metadata.get("model_invocation"), default=True)
+        if _coerce_bool(metadata.get("disable_model_invocation"),
+                        default=False):
+            model_invocation = False
+        compat = metadata.get("compatibility", "")
+        if isinstance(compat, list):
+            compat = ", ".join(str(c) for c in compat)
+        references_dir = skill_file.parent / "references"
+        reference_files = (
+            sorted(f"references/{p.name}" for p in references_dir.iterdir()
+                   if p.is_file())
+            if references_dir.is_dir() else []
+        )
+        return SkillDefinition(
+            id=raw_id,
+            name=metadata.get("name", skill_file.parent.name),
+            category=SkillCategory(metadata.get("category", "misc")),
+            invocation=InvocationType(metadata.get("invocation", "both")),
+            description=metadata.get("description", body.strip()[:200]),
+            parameters=[SkillParameter(**parameter) for parameter in metadata.get("parameters", [])],
+            prompt_template=body.strip(),
+            dependencies=metadata.get("dependencies", []),
+            tags=metadata.get("tags", []),
+            triggers=[str(t) for t in (metadata.get("triggers") or [])],
+            source_repo=skill_file.parent.name,
+            version=str(metadata.get("version") or "1.0.0"),
+            model_invocation=model_invocation,
+            reference_files=reference_files,
+            source_dir=skill_file.parent,
+            allowed_tools=[str(t) for t in
+                           (metadata.get("allowed_tools") or [])
+                           if isinstance(t, (str, int))],
+            compatibility=str(compat),
+            bootstrap_command=str(metadata.get("bootstrap_command") or ""),
+            last_reviewed=str(metadata.get("last_reviewed") or ""),
+        )
+    except (OSError, TypeError, ValueError, yaml.YAMLError):
+        return None
 
 
 _registry: SkillRegistry | None = None

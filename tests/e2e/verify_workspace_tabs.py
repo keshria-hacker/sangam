@@ -3401,6 +3401,75 @@ def verify_skill_catalog_details(page, url):
         page.unroute('**/api/**', route_skills)
 
 
+def verify_skill_discovery_section(page, url):
+    # SG-0099/SG-0109 (D-SK2-3, D-SK2-5): the Library Skills tab surfaces
+    # the repository discovery inventory — a loaded skill, a discovered
+    # pack skill with its Enable control and license, and the external
+    # cooking workspace record (absent in this checkout).
+    page.goto(url)
+    page.set_content('<main id="skillsTest"></main>')
+    state = {'enabled': False}
+
+    def discover_payload():
+        pack_skill = {'id': 'fixture-pack-skill', 'name': 'Fixture Pack Skill',
+                      'description': 'Pack helper', 'category': 'engineering',
+                      'origin': 'pack', 'pack': 'fixture-pack', 'pack_enabled': state['enabled'],
+                      'path': 'mainfiles/backend/skills/packs/fixture-pack/skills/fixture-pack-skill/SKILL.md',
+                      'license': 'MIT (Sangam project LICENSE)',
+                      'status': 'loaded' if state['enabled'] else 'discovered', 'reason': ''}
+        return {'skills': [
+            {'id': 'fixture-loaded', 'name': 'Fixture Loaded', 'description': 'Built-in helper',
+             'category': 'engineering', 'origin': 'config', 'pack': None, 'pack_enabled': True,
+             'path': 'mainfiles/config/skills/fixture-loaded/SKILL.md',
+             'license': 'MIT (Sangam project LICENSE)', 'status': 'loaded', 'reason': ''},
+            pack_skill],
+            'totals': {'total': 2, 'loaded': 2 if state['enabled'] else 1,
+                       'discovered': 0 if state['enabled'] else 1, 'unparseable': 0},
+            'cooking': {'identified_as': 'D:/projects/cooking (66 cloned repositories)',
+                        'present': False, 'status': 'absent',
+                        'reason': 'Not present in this checkout.', 'scanned': 0}}
+
+    def route_skills(route):
+        endpoint = route.request.url.split('/api', 1)[1]
+        if endpoint == '/extensions':
+            route.fulfill(json={'extensions': []})
+        elif endpoint == '/skills/discover':
+            route.fulfill(json=discover_payload())
+        elif endpoint == '/skills/recommend':
+            route.fulfill(json={'detected_stack': [], 'recommended': []})
+        elif endpoint == '/skills/packs':
+            route.fulfill(json=[])
+        elif endpoint == '/skills/lock':
+            route.fulfill(json={'skills': []})
+        elif endpoint == '/skills':
+            route.fulfill(json=[])
+        elif endpoint == '/skills/packs/fixture-pack/enable' and route.request.method == 'POST':
+            state['enabled'] = True
+            route.fulfill(json={'name': 'fixture-pack', 'enabled': True, 'skills': ['fixture-pack-skill']})
+        else:
+            route.fulfill(json={'skills': [], 'recommendations': [], 'recommended': [], 'packs': []})
+    page.route('**/api/**', route_skills)
+    try:
+        page.evaluate('''async () => {
+          const {renderLibrarySection} = await import('/js/features/library/library.js');
+          await renderLibrarySection(document.getElementById('skillsTest'), 'skills');
+        }''')
+        page.get_by_text('Advanced skill tools', exact=True).click()
+        body = page.locator('#skillsTest')
+        expect(body.get_by_text('Discovered in this repository', exact=True)).to_be_visible(timeout=15000)
+        expect(body.get_by_text('Fixture Loaded', exact=True)).to_be_visible()
+        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_visible()
+        expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True).first).to_be_visible()
+        expect(body.locator('#libDiscovery')).to_contain_text('not present in this checkout — 0 skills scanned.')
+        with page.expect_request('**/api/skills/packs/fixture-pack/enable'):
+            body.get_by_role('button', name='Enable pack fixture-pack').click()
+        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_hidden(timeout=15000)
+        expect(body.locator('[data-discovered-skill="fixture-pack-skill"]')).to_contain_text('Loaded')
+        print('PASS: Skills tab shows discovered repository skills with status, license, pack enable, and the cooking-workspace record')
+    finally:
+        page.unroute('**/api/**', route_skills)
+
+
 def verify_engineering_drafts(page, url):
     page.goto(url)
     page.set_content('<style>.hidden{display:none}</style><main id="engTest" class="tool-tab-body"></main>')
@@ -14395,6 +14464,7 @@ def main():
             verify_privacy_overview(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_settings_memory_browser(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_skill_catalog_details(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_skill_discovery_section(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_agent_stream(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_composer_menu_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_clarification_retention(page, f'http://127.0.0.1:{server.server_port}/package.json')
