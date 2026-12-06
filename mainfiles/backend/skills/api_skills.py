@@ -224,6 +224,37 @@ async def skills_config_audit():
     return {"findings": findings}
 
 
+@router.get("/discover")
+async def discover_repo_skills():
+    """SG-0099 (D-SK2-1): discover supported skills already present in
+    the repository — every SKILL.md under the config + pack sources with
+    its load status (loaded / discovered / unparseable), plus the external
+    cooking reference workspace record. Discovery never enables packs.
+    Each skill also carries its SG-0109 provenance fields (license,
+    author, attribution) so the Skills surface shows them in one call."""
+    from .discovery import discover_skills
+    from .provenance import skill_provenance
+
+    result = discover_skills()
+    prov = {r["id"]: r for r in skill_provenance()["skills"]}
+    for skill in result["skills"]:
+        record = prov.get(skill["id"])
+        if record is not None:
+            skill["license"] = record["license"]
+            skill["author"] = record["author"]
+            skill["attribution_required"] = record["attribution_required"]
+    return result
+
+
+@router.get("/provenance")
+async def skill_provenance_review():
+    """SG-0109 (D-SK2-5): complete per-skill provenance review — one
+    record per discovered skill (source, author, license, attribution)."""
+    from .provenance import skill_provenance
+
+    return skill_provenance()
+
+
 @router.get("/{sid}")
 async def get_skill(sid: str):
     """Return full detail for a single skill, excluding the full prompt template."""

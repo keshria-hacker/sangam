@@ -516,6 +516,131 @@ class CustomAgent(Base):
 
     user: Mapped["User"] = relationship(back_populates="custom_agents")
 
+
+class CustomAgentKnowledgeSource(Base):
+    """One knowledge source attached to a custom agent (SG-0720, D-WF2-2).
+
+    ``kind`` is file | project | notebook; ``ref`` is the source id.
+    ``user_id`` is the denormalised owner (the attaching account) so
+    scoping never needs a join back to the agent. Attach requires the
+    source to be owned by the caller — legacy-visible files are NOT
+    attachable (the RAG owner-or-linked rule is a retrieval rule, not
+    an attachment rule). Deleting the agent cascades its sources.
+    """
+
+    __tablename__ = "custom_agent_knowledge_sources"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(
+        ForeignKey("custom_agents.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # file | project | notebook
+    ref: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index("ix_agent_knowledge_unique", "agent_id", "kind", "ref", unique=True),
+    )
+
+
+class SavedPrompt(Base):
+    """One saved prompt in the caller's personal prompt library (SG-0722, D-WF2-5).
+
+    ``category`` is a free-form short label (default "general");
+    ``tags`` is a JSON list of short labels. ``use_count`` counts
+    "Use in chat" insertions via POST /prompts/{id}/use.
+    """
+
+    __tablename__ = "saved_prompts"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(64), default="general")
+    tags: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list
+    use_count: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
+
+
+class BriefingDelivery(Base):
+    """One delivered scheduled briefing (SG-0724, D-WF2-8).
+
+    A briefing is a deterministic monitored-updates digest (no model
+    call): the digest text is delivered as an assistant message in
+    ``chat_id`` and recorded here so the Automations UI can list past
+    deliveries per automation. A model-written narrative summary would
+    need a live provider and is out of scope (BLOCKED).
+    """
+
+    __tablename__ = "briefing_deliveries"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    automation_id: Mapped[str] = mapped_column(
+        ForeignKey("automations.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text, default="")
+    chat_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class Notification(Base):
+    """One durable scheduled-task notification (SG-0647, D-SN-7).
+
+    The inbox record for the delivery guarantee: exactly one row per
+    scheduled-task execution (automation run, workflow run), recorded
+    in the same transaction as the run's terminal state, even when the
+    run fails. ``dedup_key`` is unique — a second recording attempt
+    for the same execution is a no-op (see
+    ``notifications.record_notification``) — so retries can never
+    duplicate a notification, and reconciliation can backfill a
+    missing one under the same key. ``read`` is the inbox state; the
+    row itself is never deleted by recording. Live external delivery
+    (email/push) is out of scope: this row + its ``security_audit``
+    row IS the guarantee.
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    dedup_key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(32), index=True)  # automation_* | workflow_*
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    source_type: Mapped[str] = mapped_column(String(32), index=True)  # automation | workflow
+    source_id: Mapped[str] = mapped_column(String(32), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    read: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+class ProjectMember(Base):
+    """One account granted access to a project (SG-0732, D-WF2-10).
+
+    Membership grants access, never ownership: ``projects.user_id``
+    never changes, there is no admin role, and revocation is checked
+    per request (no cached grants). Roles: viewer = GET project /
+    search / export; editor = viewer + PUT /projects/{id} restricted
+    to name/instructions/default_model. All other writes stay
+    owner-only. RAG visibility is NOT widened for members.
+    """
+
+    __tablename__ = "project_members"
+
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), default="viewer")  # viewer | editor
+    granted_by: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
 class Automation(Base):
     """Scheduled automation (Phase 5)."""
 

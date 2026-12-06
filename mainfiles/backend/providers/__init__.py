@@ -132,162 +132,29 @@ def _ensure_initialized() -> None:
             TogetherProvider,
         )
 
-        registry.register(
-            ProviderConfig(
-                provider_id="openai",
-                label="OpenAI",
-                local=False,
-                env_key_name="OPENAI_API_KEY",
-                api_base="https://api.openai.com/v1",
-                model_endpoint="https://api.openai.com/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="openai/",
-            ),
-            OpenAIProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="anthropic",
-                label="Anthropic",
-                local=False,
-                env_key_name="ANTHROPIC_API_KEY",
-                api_base="https://api.anthropic.com/v1",
-                model_endpoint="https://api.anthropic.com/v1/models",
-                auth_type="header",
-                auth_header_name="x-api-key",
-                extra_headers={"anthropic-version": "2023-06-01"},
-                json_path="data",
-                id_field="id",
-                litellm_prefix="anthropic/",
-            ),
-            AnthropicProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="nvidia",
-                label="NVIDIA NIM",
-                local=False,
-                env_key_name="NVIDIA_NIM_API_KEY",
-                api_base="https://integrate.api.nvidia.com/v1",
-                model_endpoint="https://integrate.api.nvidia.com/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="nvidia_nim/",
-            ),
-            NVIDIAProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="together",
-                label="Together AI",
-                local=False,
-                env_key_name="TOGETHER_API_KEY",
-                api_base="https://api.together.xyz/v1",
-                model_endpoint="https://api.together.xyz/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="together_ai/",
-            ),
-            TogetherProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="groq",
-                label="Groq",
-                local=False,
-                env_key_name="GROQ_API_KEY",
-                api_base="https://api.groq.com/openai/v1",
-                model_endpoint="https://api.groq.com/openai/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="groq/",
-            ),
-            GroqProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="openrouter",
-                label="OpenRouter",
-                local=False,
-                env_key_name="OPENROUTER_API_KEY",
-                api_base="https://openrouter.ai/api/v1",
-                model_endpoint="https://openrouter.ai/api/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="openrouter/",
-            ),
-            OpenRouterProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="deepseek",
-                label="DeepSeek",
-                local=False,
-                env_key_name="DEEPSEEK_API_KEY",
-                api_base="https://api.deepseek.com/v1",
-                model_endpoint="https://api.deepseek.com/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="deepseek/",
-            ),
-            DeepSeekProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="mistral",
-                label="Mistral",
-                local=False,
-                env_key_name="MISTRAL_API_KEY",
-                api_base="https://api.mistral.ai/v1",
-                model_endpoint="https://api.mistral.ai/v1/models",
-                auth_type="bearer",
-                json_path="data",
-                id_field="id",
-                litellm_prefix="mistral/",
-            ),
-            MistralProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="gemini",
-                label="Gemini",
-                local=False,
-                env_key_name="GEMINI_API_KEY",
-                api_base="https://generativelanguage.googleapis.com/v1beta",
-                model_endpoint="https://generativelanguage.googleapis.com/v1beta/models",
-                auth_type="header",
-                auth_header_name="x-goog-api-key",
-                json_path="models",
-                id_field="name",
-                name_field="displayName",
-                description_field="description",
-                strip_prefix="models/",
-                litellm_prefix="gemini/",
-            ),
-            GeminiProvider
-        )
-        registry.register(
-            ProviderConfig(
-                provider_id="ollama",
-                label="Ollama",
-                local=True,
-                env_key_name=None,
-                api_base="http://localhost:11434",
-                model_endpoint="http://localhost:11434/api/tags",
-                auth_type="none",
-                json_path="models",
-                id_field="name",
-                litellm_prefix="ollama/",
-            ),
-            OllamaProvider
-        )
+        # SG-0592 (D-CQ-8): the 10 static ProviderConfig literals used to
+        # be re-stated here, duplicating registry._STATIC_PROVIDER_CONFIGS
+        # field for field (verified by AST comparison). The configs already
+        # live in the registry after init_provider_registry() above, so
+        # attach each provider class to its existing config instead of
+        # re-stating it. register() with the same config object is a
+        # no-op for the config and only adds the class.
+        for _provider_id, _provider_class in (
+            ("openai", OpenAIProvider),
+            ("anthropic", AnthropicProvider),
+            ("nvidia", NVIDIAProvider),
+            ("together", TogetherProvider),
+            ("groq", GroqProvider),
+            ("openrouter", OpenRouterProvider),
+            ("deepseek", DeepSeekProvider),
+            ("mistral", MistralProvider),
+            ("gemini", GeminiProvider),
+            ("ollama", OllamaProvider),
+        ):
+            _config = registry.get_config(_provider_id)
+            if _config is None:  # pragma: no cover - static table always has it
+                raise RuntimeError(f"Static provider config missing: {_provider_id}")
+            registry.register(_config, _provider_class)
         registry.register(
             ProviderConfig(
                 provider_id="gateway",
@@ -634,7 +501,7 @@ async def stream_response_events(
     claude_native = provider_id == "anthropic" and bool(anthropic.anthropic_chat_efforts(litellm_id))
     deepseek_native = provider_id == "deepseek" and deepseek_chat_slug(litellm_id) is not None
     groq_native = provider_id == "groq" and groq_gpt_oss_slug(litellm_id) is not None
-    usage_may_follow_finish = groq_native or provider_id in {"openai", "openrouter", "mistral"}
+    usage_may_follow_finish = groq_native or provider_id in {"openai", "openrouter", "mistral", "deepseek"}
     if tool_names == [] or reply_media or provider_id == "mistral" or (
         deepseek_native and deepseek_wire_effort(reasoning_effort) != "none"
     ):

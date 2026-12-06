@@ -557,11 +557,12 @@ async def _run_node(
     if ntype == "http_fetch":
         import httpx
 
+        from .config import http_fetch_timeout
         from .ingest_url import html_to_text, validate_url
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
         validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
             resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
         if resp.status_code != 200:
             raise WorkflowError(f"http_fetch returned HTTP {resp.status_code}")
@@ -654,6 +655,7 @@ async def _run_node(
         import httpx
         from urllib.parse import urljoin, urlparse
 
+        from .config import http_fetch_timeout
         from .ingest_url import html_to_text, validate_url
         from html.parser import HTMLParser
 
@@ -676,7 +678,7 @@ async def _run_node(
         seen: set[str] = set()
         queue: list[tuple[str, int]] = [(start, 0)]
         pages: list[dict] = []
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout(), follow_redirects=False) as client:
             while queue and len(pages) < max_pages:
                 url, depth = queue.pop(0)
                 if url in seen:
@@ -984,6 +986,12 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
          "cancelled": "run.cancelled", "failed": "run.failed",
          "succeeded": "run.succeeded"}[run.status],
         run.error or "")
+    # SG-0647 (D-SN-9b): the completion/attention notification records
+    # in the same commit as the run's terminal state, so the two can
+    # never split — even when the run failed.
+    from .notifications import record_workflow_run_notification
+
+    await record_workflow_run_notification(db, run, wf.name)
     await db.commit()
     await db.refresh(run)
     return run
@@ -1115,6 +1123,11 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                  "cancelled": "run.cancelled", "failed": "run.failed",
                  "succeeded": "run.succeeded"}[run.status],
                 run.error or "")
+            # SG-0647 (D-SN-9c): same notification as run_workflow_row,
+            # for manual/replay/resume runs (the background path).
+            from .notifications import record_workflow_run_notification
+
+            await record_workflow_run_notification(db, run, wf.name)
             await db.commit()
     except Exception:
         # The executor must never crash the process or the response
@@ -1135,7 +1148,7 @@ async def reconcile_interrupted_workflow_runs() -> int:
         from sqlalchemy import select
 
         from .database import AsyncSessionLocal
-        from .models import WorkflowRun
+        from .models import Workflow, WorkflowRun
 
         async with AsyncSessionLocal() as db:
             rows = (await db.execute(
@@ -1149,6 +1162,25 @@ async def reconcile_interrupted_workflow_runs() -> int:
                 await _record_workflow_event(
                     db, run, "run.interrupted",
                     "Marked interrupted on startup; checkpoint preserved for resume.")
+                # SG-0647 (D-SN-9e): a worker restart is an attention
+                # event — the interrupted run gets its notification in
+                # the same commit that marks it interrupted, so a
+                # restart can never lose the notification. The marking
+                # itself never depends on the recording: a recording
+                # failure is logged and the run is still marked, and
+                # the reconciliation endpoint backfills it later
+                # (D-SN-10).
+                try:
+                    from .notifications import record_workflow_run_notification
+
+                    wf = await db.get(Workflow, run.workflow_id)
+                    await record_workflow_run_notification(
+                        db, run, wf.name if wf is not None else run.workflow_id)
+                except Exception as exc:  # noqa: BLE001 — marking must proceed
+                    import logging as _logging
+
+                    _logging.getLogger(__name__).warning(
+                        "interrupted-run notification failed for %s: %s", run.id, exc)
             await db.commit()
             return len(rows)
     except Exception:
@@ -1185,10 +1217,62 @@ async def start_workflow_scheduler(app=None) -> None:
                     )
                 )).scalars().all()
                 for wf in rows:
+                    due_at = wf.next_run
                     try:
                         await run_workflow_row(wf, db, {})
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # SG-0647 (D-SN-9d): a scheduler execution that
+                        # raises is still recorded. ``run_workflow_row``
+                        # creates the run row FIRST, so a raise after
+                        # that leaves a stuck "running" run row in this
+                        # session — the query below flushes it into
+                        # view, and the run-keyed attention notification
+                        # records it (the iteration-end commit persists
+                        # both). Only when no run row exists at all
+                        # (the raise happened before creation) is the
+                        # slot-keyed failure notification used, so a
+                        # re-tick of the same due slot dedups. Best
+                        # effort: a broken session fails the recording
+                        # and the iteration-end commit, and the next
+                        # tick retries the still-due workflow.
+                        try:
+                            from .models import WorkflowRun as _WFR
+
+                            from .notifications import (
+                                dedup_key_for_workflow_slot,
+                                record_notification,
+                                record_workflow_run_notification,
+                            )
+
+                            stuck = (await db.execute(
+                                select(_WFR).where(
+                                    _WFR.workflow_id == wf.id,
+                                    _WFR.status == "running",
+                                ).order_by(_WFR.started_at.desc())
+                            )).scalars().first()
+                            if stuck is not None:
+                                # The raise left a "running" run row: it
+                                # genuinely failed, so finalize it as
+                                # failed (with its event) instead of
+                                # leaving a stale "running" row — the
+                                # notification then records the failure.
+                                stuck.status = "failed"
+                                stuck.error = str(exc)[:500]
+                                stuck.finished_at = datetime.now(UTC)
+                                await _record_workflow_event(
+                                    db, stuck, "run.failed", stuck.error)
+                                await record_workflow_run_notification(db, stuck, wf.name)
+                            else:
+                                await record_notification(
+                                    db, user_id=wf.user_id,
+                                    dedup_key=dedup_key_for_workflow_slot(wf.id, due_at),
+                                    kind="workflow_failed",
+                                    title=f"Workflow {wf.name} failed",
+                                    body=(f"The scheduled workflow run failed before "
+                                          f"starting: {str(exc)[:500]}"),
+                                    source_type="workflow", source_id=wf.id)
+                        except Exception:  # noqa: BLE001 — the loop never dies
+                            pass
                     wf.next_run = parse_schedule(wf.trigger)
                     await db.commit()
         except Exception:

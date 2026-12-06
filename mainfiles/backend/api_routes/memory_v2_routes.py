@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..memory import extract_llm
+from ..reflection import parse_reflection
 from ..memory.retrieval import recall
 from ..memory.store import update_memory
 from ..memory.graph import (
@@ -106,6 +107,7 @@ async def extract_memory_llm(
         "facts": result["facts"], "entities": result["entities"],
         "relations": result["relations"], "saved": result["saved"],
         "model_used": result["model_used"],
+        "recipient": result.get("recipient"),
     }
 
 
@@ -165,6 +167,7 @@ async def extract_entities(
                      "heuristically (Capitalized phrases only) — this is "
                      "not LLM output."),
             "model_used": False,
+            "recipient": None,
         }
     entities: dict[str, dict] = {}
     for ent in result["entities"]:
@@ -182,7 +185,8 @@ async def extract_entities(
         relations.append(relation_out(row))
     await db.commit()
     return {"entities": list(entities.values()), "relations": relations,
-            "saved_facts": result["saved"], "model_used": True}
+            "saved_facts": result["saved"], "model_used": True,
+            "recipient": result.get("recipient")}
 
 
 class TranscriptIn(BaseModel):
@@ -252,37 +256,9 @@ REFLECT_SYSTEM = (
 )
 
 
-def _parse_reflection(raw: str | None, valid_ids: set[str]) -> dict | None:
-    """Parse reflect JSON; evidence ids are filtered to recalled ids.
-    Returns None when the output is unparseable (caller answers 503)."""
-    if not raw or not raw.strip():
-        return None
-    try:
-        data = json.loads(raw)
-    except (ValueError, TypeError):
-        start, end = raw.find("{"), raw.rfind("}")
-        if start < 0 or end <= start:
-            return None
-        try:
-            data = json.loads(raw[start:end + 1])
-        except (ValueError, TypeError):
-            return None
-    if not isinstance(data, dict):
-        return None
-    observations = []
-    if isinstance(data.get("observations"), list):
-        for item in data["observations"][:20]:
-            if isinstance(item, dict) and isinstance(item.get("text"), str):
-                evidence = [e for e in item.get("evidence", [])
-                            if isinstance(e, str) and e in valid_ids]
-                observations.append({"text": item["text"].strip(), "evidence": evidence})
-    mental_model = data.get("mental_model") if isinstance(data.get("mental_model"), str) else ""
-    questions = [q.strip() for q in data.get("open_questions", [])
-                 if isinstance(q, str) and q.strip()][:20]
-    if not observations and not mental_model.strip() and not questions:
-        return None
-    return {"observations": observations, "mental_model": mental_model.strip(),
-            "open_questions": questions}
+# SG-0592 (D-CQ-8): the parser used to be duplicated here, byte-identical
+# to reflection.parse_reflection; the shared function is the single home.
+_parse_reflection = parse_reflection
 
 
 class ReflectIn(BaseModel):

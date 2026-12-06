@@ -41,6 +41,7 @@ import math
 import re
 import statistics
 from dataclasses import dataclass, field
+from .tools.charts import MAX_CHART_ROWS  # single home: tools/charts.py (SG-0591, D-CQ-5)
 
 MAX_CSV_BYTES = 1_000_000
 MAX_ROWS = 10_000
@@ -49,7 +50,6 @@ PREVIEW_ROWS = 5
 CONFIRM_ROW_THRESHOLD = 5_000
 CONFIRM_CELL_THRESHOLD = 25_000
 MAX_EXPR_NODES = 200
-MAX_CHART_ROWS = 20
 MAX_CHART_VALUE = 1e12
 
 CLEAN_OPS = ("trim", "dedup", "drop_empty", "fill_missing", "normalize_numbers")

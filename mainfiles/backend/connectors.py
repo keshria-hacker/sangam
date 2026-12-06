@@ -22,10 +22,22 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
+
+# Connector programme (SG-0660–SG-0673, D-CONN-5/D-CONN-10): the
+# permission vocabulary every connector speaks. ``read`` covers search
+# and read; ``write`` covers actions. A definition declares which of
+# these it can be granted (``permissions``) and which capabilities it
+# can serve (``capabilities``); the granted set is stored per user in
+# the token JSON (see connector_service) and enforced server-side.
+PERMISSIONS: tuple[str, ...] = ("read", "write")
+CAPABILITIES: tuple[str, ...] = ("search", "read", "action")
+CAPABILITY_PERMISSION: dict[str, str] = {"search": "read", "read": "read", "action": "write"}
+
 
 @dataclass
 class ConnectorDefinition:
@@ -36,6 +48,14 @@ class ConnectorDefinition:
     scopes: list[str] = field(default_factory=list)
     client_id_env: str = ""
     client_secret_env: str = ""
+    # Declared grantable permissions (D-CONN-5). Builtins: github's
+    # ``repo`` scope is read+write, google's ``drive.readonly`` is read.
+    permissions: list[str] = field(default_factory=list)
+    # Capabilities this connector can serve (D-CONN-2). Empty means the
+    # connector offers no local capability: its search/read/action
+    # routes answer 422 until a backend is wired to it.
+    capabilities: list[str] = field(default_factory=list)
+    source: str = "custom"  # "builtin" for the shipped definitions
 
     @property
     def client_id(self) -> str:
@@ -62,6 +82,7 @@ def _builtins() -> list[ConnectorDefinition]:
             scopes=["repo", "read:user"],
             client_id_env="OAUTH_GITHUB_CLIENT_ID",
             client_secret_env="OAUTH_GITHUB_CLIENT_SECRET",
+            permissions=["read", "write"], capabilities=[], source="builtin",
         ),
         ConnectorDefinition(
             name="google", label="Google",
@@ -70,6 +91,7 @@ def _builtins() -> list[ConnectorDefinition]:
             scopes=["https://www.googleapis.com/auth/drive.readonly"],
             client_id_env="OAUTH_GOOGLE_CLIENT_ID",
             client_secret_env="OAUTH_GOOGLE_CLIENT_SECRET",
+            permissions=["read"], capabilities=[], source="builtin",
         ),
     ]
 
@@ -135,3 +157,104 @@ def authorize_url(definition: ConnectorDefinition, redirect_uri: str, state: str
         "response_type": "code",
     }
     return f"{definition.authorize_url}?{urlencode(params)}"
+
+
+# ---------------------------------------------------------------------------
+# Custom connector manifests (SG-0672, D-CONN-10).
+#
+# A manifest is the installable description of a connector: identity,
+# OAuth endpoints, scopes, the permissions it may be granted, and the
+# capabilities it serves. It is validated before anything is
+# registered — an invalid manifest is refused with every reason named,
+# never partially installed. Manifests are supplied by the operator
+# (``POST /connectors``); nothing is fetched from anywhere, no code is
+# loaded from a manifest, and there is no marketplace.
+# ---------------------------------------------------------------------------
+
+_MANIFEST_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")
+_ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+@dataclass
+class ConnectorManifest:
+    """A validated custom-connector manifest."""
+
+    name: str
+    label: str
+    authorize_url: str
+    token_url: str
+    scopes: list[str] = field(default_factory=list)
+    permissions: list[str] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=list)
+    client_id_env: str = ""
+    client_secret_env: str = ""
+
+
+def _manifest_errors(data: object) -> list[str]:
+    if not isinstance(data, dict):
+        return ["manifest must be a JSON object"]
+    errors: list[str] = []
+    name = data.get("name")
+    if not isinstance(name, str) or not _MANIFEST_NAME_RE.match(name):
+        errors.append("name must match ^[a-z][a-z0-9_-]{0,23}$ (lowercase, max 24 chars)")
+    if not isinstance(data.get("label"), str) or not data["label"].strip():
+        errors.append("label must be a non-empty string")
+    for key in ("authorize_url", "token_url"):
+        value = data.get(key)
+        parsed = urlparse(value) if isinstance(value, str) else None
+        if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc:
+            errors.append(f"{key} must be an http(s) URL")
+    scopes = data.get("scopes", [])
+    if not isinstance(scopes, list) or any(not isinstance(s, str) or not s for s in scopes):
+        errors.append("scopes must be a list of non-empty strings")
+    permissions = data.get("permissions")
+    if (not isinstance(permissions, list) or not permissions
+            or any(p not in PERMISSIONS for p in permissions)):
+        errors.append("permissions must be a non-empty list drawn from ['read', 'write']")
+    capabilities = data.get("capabilities")
+    if (not isinstance(capabilities, list) or not capabilities
+            or any(c not in CAPABILITIES for c in capabilities)):
+        errors.append("capabilities must be a non-empty list drawn from ['search', 'read', 'action']")
+    for key in ("client_id_env", "client_secret_env"):
+        value = data.get(key, "")
+        if not isinstance(value, str) or (value and not _ENV_NAME_RE.match(value)):
+            errors.append(f"{key} must be empty or match ^[A-Z][A-Z0-9_]*$")
+    return errors
+
+
+def validate_manifest(data: object) -> ConnectorManifest:
+    """Validate a manifest dict, returning a ConnectorManifest.
+
+    Raises ValueError naming every problem; nothing is registered.
+    """
+    errors = _manifest_errors(data)
+    if errors:
+        raise ValueError("; ".join(errors))
+    assert isinstance(data, dict)
+    return ConnectorManifest(
+        name=data["name"],
+        label=data["label"],
+        authorize_url=data["authorize_url"],
+        token_url=data["token_url"],
+        scopes=list(data.get("scopes") or []),
+        permissions=list(data["permissions"]),
+        capabilities=list(data["capabilities"]),
+        client_id_env=data.get("client_id_env") or "",
+        client_secret_env=data.get("client_secret_env") or "",
+    )
+
+
+def manifest_to_definition(manifest: ConnectorManifest) -> ConnectorDefinition:
+    """Build the registry definition for a validated manifest."""
+    return ConnectorDefinition(
+        name=manifest.name,
+        label=manifest.label,
+        authorize_url=manifest.authorize_url,
+        token_url=manifest.token_url,
+        scopes=list(manifest.scopes),
+        client_id_env=manifest.client_id_env,
+        client_secret_env=manifest.client_secret_env,
+        permissions=list(manifest.permissions),
+        capabilities=list(manifest.capabilities),
+        source="custom",
+    )

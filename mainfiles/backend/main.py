@@ -10,6 +10,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -344,15 +345,61 @@ def create_app() -> FastAPI:
         expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition"],
     )
 
+    # SG-0590 (D-CQ-2): every HTTP error carries the pinned envelope.
+    # FastAPI's default handler returns only {"detail": ...}; this central
+    # handler covers all 766 HTTPException raise sites at once (plus
+    # request-validation 422s) while preserving the legacy "detail" key,
+    # the status code, and the exception's headers, so existing clients
+    # keep working and new clients can rely on error.code +
+    # correlation_id. The 500 path in RequestLoggingMiddleware already
+    # returns this shape and is unchanged.
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException):
+        from .contracts import correlation_id_for, http_error_body
+
+        correlation_id = correlation_id_for(request)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=http_error_body(exc.status_code, exc.detail,
+                                    correlation_id=correlation_id),
+            headers=dict(exc.headers) if exc.headers else None,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        from .contracts import correlation_id_for, error_envelope
+
+        correlation_id = correlation_id_for(request)
+        # Only loc/msg/type per error: exc.errors() can echo submitted
+        # values (input/ctx), which must never leak into an error body.
+        errors = [
+            {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""),
+             "type": err.get("type", "")}
+            for err in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": errors,
+                "request_id": correlation_id,
+                **error_envelope("validation_error", "Request validation failed",
+                                 correlation_id=correlation_id,
+                                 details={"errors": errors}),
+            },
+        )
+
     # Add CSRF validation middleware (after CORS, before protected routes)
     @app.middleware("http")
     async def csrf_middleware(request: Request, call_next):
         try:
             await verify_csrf(request)
         except HTTPException as exc:
+            from .contracts import correlation_id_for, http_error_body
+
             return JSONResponse(
                 status_code=exc.status_code,
-                content={"detail": exc.detail},
+                content=http_error_body(exc.status_code, exc.detail,
+                                        correlation_id=correlation_id_for(request)),
             )
         return await call_next(request)
 
@@ -416,7 +463,7 @@ def create_app() -> FastAPI:
 
         # Check Ollama (if configured)
         try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
+            async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
                 resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
                 if resp.status_code == 200:
                     checks["ollama"] = "connected"

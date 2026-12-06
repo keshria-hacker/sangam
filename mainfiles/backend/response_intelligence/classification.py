@@ -8,7 +8,11 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from .config import config
+from .config import CODE_KEYWORDS, config
+from .corrective_resolution import is_corrective_followup as _is_corrective_followup
+from .language import detect_user_language
+from .proficiency import infer_proficiency
+from .terminology import extract_user_terms
 from .schema import (
     ConversationProfile,
     IntentSignal,
@@ -19,12 +23,6 @@ from .schema import (
 # Pre-compiled regex patterns for common code indicators
 CODE_FENCE_PATTERN = re.compile(r"```[\s\S]*?```")
 INLINE_CODE_PATTERN = re.compile(r"`[^`]+`")
-CODE_KEYWORDS = {
-    "function", "class", "method", "variable", "import", "export", "const", "let", "var",
-    "async", "await", "return", "if", "else", "for", "while", "try", "catch", "finally",
-    "def", "lambda", "async def", "public", "private", "protected", "interface", "type",
-    "struct", "enum", "impl", "trait", "mod", "use", "pub", "fn", "let mut", "match",
-}
 
 
 # Filename/path token (D-AB-1, SG-0264/0265/0278): a name with a
@@ -389,6 +387,16 @@ def detect_intent_signals(
         signals.wants_concise = True
         signals.wants_detailed = False
 
+    # SG-0185 (D-RQ3-4): an explicit no-preamble request ("no
+    # preamble", "skip the intro", "get to the point") is a concise
+    # request even when the message is long — the short-query rule
+    # above only covers messages under CONCISE_THRESHOLD_CHARS.
+    # Same precedence as a detail negation: concise wins over
+    # detailed (a "no preamble" ask is about brevity of form).
+    if any(t in msg_lower for t in config.NO_PREAMBLE_TRIGGERS):
+        signals.wants_concise = True
+        signals.wants_detailed = False
+
     # 3. Direct answer first (factual query)
     if any(t in msg_lower for t in config.DIRECT_ANSWER_TRIGGERS):
         signals.wants_direct_answer = True
@@ -396,6 +404,13 @@ def detect_intent_signals(
     # 4. Follow-up understanding
     if _has_followup_reference(msg_lower, conversation_history):
         signals.has_followup = True
+
+    # SG-0183 (D-RQ2-3): the user is correcting part of the previous
+    # assistant reply. The resolver (corrective_resolution) names the
+    # exact part on the provider-bound message; this flag adds the
+    # "fix only that part, ask when unclear" prompt line.
+    if conversation_history and _is_corrective_followup(msg_lower):
+        signals.has_corrective_reference = True
 
     # 5. Context preservation - handled via profile
 
@@ -516,6 +531,19 @@ def detect_intent_signals(
     ):
         signals.needs_assumption_check = True
 
+    # SG-0187 (D-RQ3-2): the user is confidently writing in a
+    # non-English language the detector can name. "" for English,
+    # unknown, or too-short text — "" never drives a prompt line.
+    signals.user_language = detect_user_language(user_message)
+
+    # SG-0186/SG-0362 (D-RQ3-3): the user coined or quoted a term in
+    # this message or earlier in this conversation (history user
+    # turns only — the assistant's words never establish the user's
+    # terminology). Only presence is recorded here; the terms
+    # themselves are never put into the prompt.
+    if extract_user_terms(user_message, conversation_history):
+        signals.needs_terminology_preservation = True
+
     # Phase 7: Capability hints
     signals.capability_hint = _detect_capability_hint(msg_lower, signals)
     signals.tool_need = _detect_tool_need(msg_lower, signals)
@@ -602,6 +630,14 @@ def build_conversation_profile(
     - User preferences (concise vs detailed)
     """
     profile = ConversationProfile()
+
+    # SG-0178 (D-RQ2-2): per-conversation proficiency from this chat's
+    # own user turns (current message included). Computed before the
+    # empty-history return so even a first message can state a level
+    # ("I'm a beginner, ...").
+    proficiency = infer_proficiency(conversation_history, current_user_message)
+    profile.proficiency_level = proficiency.level
+    profile.proficiency_evidence = proficiency.evidence
 
     if not conversation_history:
         return profile
@@ -698,6 +734,18 @@ async def analyze_request(
             intent.wants_concise = True
         if profile.user_prefers_detailed and not intent.wants_concise:
             intent.wants_detailed = True
+
+        # SG-0178 (D-RQ2-2): a confident proficiency inference drives
+        # the depth guidance — but only when no explicit TECH_LOW/HIGH
+        # trigger fired (depth still "auto"). Intermediate leaves
+        # "auto": only confident inferences change guidance. The
+        # code-context override below and the Settings expertise
+        # override in chat_stream_routes keep their precedence.
+        if intent.technical_depth == "auto":
+            if profile.proficiency_level == "expert":
+                intent.technical_depth = "high"
+            elif profile.proficiency_level == "beginner":
+                intent.technical_depth = "low"
 
         if profile.has_code_context:
             intent.technical_depth = "high"

@@ -8,7 +8,11 @@ the observable state. GET /media-jobs/{id} polls it.
 Kinds: transcribe (audio media_id -> text), tts (text -> audio
 media), dub (text + voice -> audio media, i.e. VOICING A SCRIPT —
 true dubbing lives at POST /voice/dub), image (prompt -> generated
-image attachments), audiobook (plan + rendered chapters).
+image attachments), audiobook (plan + rendered chapters),
+video_frames (video media_id -> ffprobe probe + timestamped frame
+inventory, frames saved as image media attachments), video_summary
+(video media_id -> frame inventory + audio-track transcript +
+deterministic extractive summary, timestamps on the frames).
 
 Voice cloning is deliberately NOT a kind here: the plan proposed it
 as gated on consent + audit, and the user has not confirmed it.
@@ -28,7 +32,8 @@ from ..database import AsyncSessionLocal, get_db
 from ..models import MediaJob
 from .common import router
 
-JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook"}
+JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
+             "video_frames", "video_summary"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -126,20 +131,36 @@ def _run_pipeline_stage(stage: dict, inp: dict, user_id: str) -> dict:
     sinput = dict(stage.get("input") or {})
     if action == "image":
         from ..image_gen import generate_images
+        from ..image_gen.service import describe_image_recipient
+        # SG-0139 (D-SN-14): resolve the recipient BEFORE the work, so
+        # a failed stage still records the engine its prompt went to.
+        recipient = describe_image_recipient()
         atts = generate_images(sinput.get("prompt", inp.get("prompt", "")),
                                style=sinput.get("style", inp.get("style")),
                                size=sinput.get("size", inp.get("size")),
                                n=int(sinput.get("n", inp.get("n", 1))), owner_id=user_id)
-        return {"images": [a.model_dump(mode="json") for a in atts]}
+        out = {"images": [a.model_dump(mode="json") for a in atts]}
+        if recipient is not None:
+            out["recipient"] = recipient
+        return out
     if action in ("tts", "voice_script"):
         from ..api_routes.media_routes import save_media_file
-        from ..voice import synthesize
+        from ..voice import describe_recipient, synthesize
+        recipient = describe_recipient("tts")
         audio, mime = synthesize(sinput.get("text", inp.get("text", "")),
                                  sinput.get("voice", inp.get("voice")))
         att = save_media_file(audio, f"pipeline-{stage.get('name', 'audio')}.wav", mime, owner_id=user_id)
-        return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type}
+        out = {"media_id": att.id, "url": att.url, "mime_type": att.mime_type}
+        if recipient is not None:
+            out["recipient"] = recipient
+        return out
     if action == "transcribe":
-        return _transcribe_job_audio(sinput.get("media_id", inp.get("media_id", "")), user_id)
+        from ..voice import describe_recipient
+        recipient = describe_recipient("stt")
+        out = _transcribe_job_audio(sinput.get("media_id", inp.get("media_id", "")), user_id)
+        if recipient is not None:
+            out["recipient"] = recipient
+        return out
     if action == "diagram_validate":
         from ..diagram_ir import validate_diagram
         doc = sinput.get("diagram") or inp.get("diagram")
@@ -167,6 +188,95 @@ def _run_pipeline_stage(stage: dict, inp: dict, user_id: str) -> dict:
                               seed=int(sinput.get("seed", 0)),
                               chapters=sinput.get("chapters") or inp.get("chapters"))
     raise RuntimeError(f"Unknown pipeline stage action: {action}")
+
+
+def _recipient_for_kind(kind: str) -> dict | None:
+    """Per-call recipient record for a non-pipeline media job (SG-0139, D-SN-14).
+
+    Resolves through the SAME engine selection the executor uses
+    (``voice.describe_recipient`` / ``image_gen.describe_image_recipient``),
+    so the recorded recipient is the engine the job's data is actually
+    passed to — never invented. None when no engine resolves (the job
+    then fails with the engine's unavailable error, and no recipient
+    is recorded).
+    """
+    if kind == "transcribe":
+        from ..voice import describe_recipient
+
+        return describe_recipient("stt")
+    if kind in ("tts", "dub", "audiobook"):
+        from ..voice import describe_recipient
+
+        return describe_recipient("tts")
+    if kind == "image":
+        from ..image_gen.service import describe_image_recipient
+
+        return describe_image_recipient()
+    if kind == "video_summary":
+        # The transcript half goes to the staged STT engine; the frame
+        # inventory is local ffmpeg work and has no engine recipient.
+        from ..voice import describe_recipient
+
+        return describe_recipient("stt")
+    return None
+
+
+def _load_video_media(media_id: str, user_id: str):
+    """Load a video media attachment's stored file (D-VIS-6).
+
+    Mirrors ``_transcribe_job_audio``: legacy-allowance (Phase 5) —
+    the video belongs to this caller's own media job, so an ownerless
+    sidecar stays usable here; a sidecar owned by another account
+    still loads to nothing for this caller.
+    """
+    from .media_routes import _stored_media_file, load_media_attachment
+
+    attachment = load_media_attachment(media_id, user_id=user_id, require_owner=False)
+    if attachment is None or attachment.kind != "video":
+        raise RuntimeError("Video media not found")
+    path = _stored_media_file(attachment)
+    if path is None:
+        raise RuntimeError("Video file not found on disk")
+    return path
+
+
+def _video_frame_inventory(video_path, user_id: str,
+                           interval_s: float = 5.0) -> tuple[dict, list[dict]]:
+    """Probe a video and build its timestamped frame inventory.
+
+    Returns ``(probe, frames)`` where each frame is ``{timestamp_s,
+    media_id, url, width, height, analysis}`` — the frame PNG is saved
+    as an image media attachment owned by the job owner, so it stays
+    retrievable through the normal media routes. A missing
+    ffmpeg/ffprobe binary raises VideoToolError (a job failure with
+    the plain message), never fabricated frames.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from ..vision.video import extract_frames, probe_video
+    from .media_routes import save_media_file
+
+    probe = probe_video(video_path)
+    frames: list[dict] = []
+    with tempfile.TemporaryDirectory(prefix="sangam-video-frames-") as tmp:
+        extracted = extract_frames(video_path, interval_s=interval_s,
+                                   out_dir=tmp)
+        for frame in extracted:
+            png = Path(frame["file"])
+            att = save_media_file(
+                png.read_bytes(), f"video-frame-{frame['timestamp_s']:.3f}.png",
+                "image/png", owner_id=user_id)
+            analysis = frame["analysis"]
+            frames.append({
+                "timestamp_s": frame["timestamp_s"],
+                "media_id": att.id,
+                "url": att.url,
+                "width": analysis["width"],
+                "height": analysis["height"],
+                "analysis": analysis,
+            })
+    return probe, frames
 
 
 def _job_out(job: MediaJob) -> dict:
@@ -218,12 +328,25 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
         except Exception:
             record = None
         inp = json.loads(job.input_json or "{}")
+        # SG-0139 (D-SN-14): resolve the recipient BEFORE the work, so
+        # a failed or cancelled job still records the engine its data
+        # went to. Pipeline jobs aggregate per-stage recipients instead
+        # (``recipients``); a single-kind job records ``recipient``.
+        # ``result`` starts as the previous result (a resumed job keeps
+        # it) with the recipient merged in, so every terminal path
+        # below — success, cancel, pause, failure — carries it.
+        kind_recipient = None if inp.get("pipeline") else _recipient_for_kind(job.kind)
+        stage_recipients: list[dict] = list(
+            (prev.get("recipients") or [])
+            if isinstance(prev.get("recipients"), list) else [])
+        result: dict = dict(prev)
+        if kind_recipient is not None:
+            result["recipient"] = kind_recipient
         # Cancel arriving before the worker's first unit of work.
         if is_media_job_cancelled(job_id):
-            await _finish_cancelled(db, job, record, dict(prev))
+            await _finish_cancelled(db, job, record, dict(result))
             return
         try:
-            result: dict = dict(prev)
             if inp.get("pipeline"):
                 from ..media_pipeline.stages import CostRecord
                 stages = inp["pipeline"]["stages"]
@@ -235,11 +358,16 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 paused = False
 
                 def _pipeline_partial(next_stage: int) -> dict:
-                    return {**result, "stage_results": stage_results,
-                            "pipeline_state": {
-                                "next_stage": next_stage, "stages": stage_states,
-                                "revisions": state.get("revisions", {}),
-                                "cost": cost.as_dict()}}
+                    # SG-0139 (D-SN-14): a paused/cancelled pipeline
+                    # carries the stage recipients collected so far.
+                    out = {**result, "stage_results": stage_results,
+                           "pipeline_state": {
+                               "next_stage": next_stage, "stages": stage_states,
+                               "revisions": state.get("revisions", {}),
+                               "cost": cost.as_dict()}}
+                    if stage_recipients:
+                        out["recipients"] = list(stage_recipients)
+                    return out
 
                 for idx in range(start_at, len(stages)):
                     if is_media_job_cancelled(job_id):
@@ -247,7 +375,13 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                         return
                     stage = stages[idx]
                     stage_states[idx]["status"] = "running"
-                    stage_results[stage.get("name")] = _run_pipeline_stage(stage, inp, user_id)
+                    stage_out = _run_pipeline_stage(stage, inp, user_id)
+                    stage_results[stage.get("name")] = stage_out
+                    # SG-0139 (D-SN-14): aggregate the stage recipient
+                    # (engine-backed stages only), deduped.
+                    stage_recipient = stage_out.get("recipient") if isinstance(stage_out, dict) else None
+                    if isinstance(stage_recipient, dict) and stage_recipient not in stage_recipients:
+                        stage_recipients.append(stage_recipient)
                     stage_states[idx]["status"] = "done"
                     if stage.get("checkpoint_required"):
                         if is_media_job_cancelled(job_id):
@@ -256,6 +390,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                             return
                         job.result_json = json.dumps({
                             **result, "stage_results": stage_results,
+                            **({"recipients": list(stage_recipients)} if stage_recipients else {}),
                             "pipeline_state": {
                                 "next_stage": idx + 1, "stages": stage_states,
                                 "revisions": state.get("revisions", {}),
@@ -283,7 +418,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                     for span in chapter["spans"]:
                         if is_media_job_cancelled(job_id):
                             await _finish_cancelled(
-                                db, job, record, {"plan": plan, "rendered": rendered})
+                                db, job, record, {**result, "plan": plan, "rendered": rendered})
                             return
                         out = synthesize_chunked(span["text"], inp.get("voice"))
                         att = save_media_file(out["audio"], "audiobook-span.wav",
@@ -314,8 +449,52 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                     size=inp.get("size"), n=int(inp.get("n", 1)), owner_id=user_id,
                 )
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
+            elif job.kind == "video_frames":
+                # D-VIS-6: probe + timestamped frame inventory. No engine
+                # is involved (local ffmpeg work); semantic frame content
+                # stays provider-dependent and is not claimed here.
+                video_path = _load_video_media(inp.get("media_id", ""), user_id)
+                probe, frames = _video_frame_inventory(video_path, user_id)
+                result = {"probe": probe, "frames": frames,
+                          "frame_count": len(frames)}
+            elif job.kind == "video_summary":
+                # D-VIS-7: timestamp-aware summary. The frame inventory is
+                # merged into the result BEFORE transcription, so a
+                # no-engine failure still preserves the frames in the
+                # failed result (the existing failed-result pattern).
+                from ..document_capability import summarize
+                from ..vision.video import extract_audio_wav
+                from ..voice import transcribe
+
+                video_path = _load_video_media(inp.get("media_id", ""), user_id)
+                probe, frames = _video_frame_inventory(video_path, user_id)
+                result = {"probe": probe, "frames": frames,
+                          "frame_count": len(frames),
+                          "transcript": None, "summary": None}
+                if probe.get("has_audio"):
+                    import tempfile
+
+                    with tempfile.TemporaryDirectory(prefix="sangam-video-audio-") as tmp:
+                        wav_path = extract_audio_wav(video_path, f"{tmp}/audio.wav")
+                        transcript = transcribe(wav_path.read_bytes(), "video-audio.wav")
+                    summary = summarize(transcript, style="medium", format="paragraph")
+                    result["transcript"] = transcript
+                    result["summary"] = summary["summary"]
+                    result["summary_sentences"] = summary["sentences"]
+                else:
+                    result["audio_note"] = ("This video has no audio track, "
+                                            "so there is no transcript to summarize.")
             else:
                 raise RuntimeError(f"Unknown media job kind: {job.kind}")
+            # SG-0139 (D-SN-14): the single-kind branches above reassign
+            # ``result`` — merge the recipient back in here, so the
+            # success / cancel-after-work paths below always carry it.
+            # (Pipeline jobs merged their stage recipients into
+            # ``stage_recipients`` during the loop; they land here.)
+            if kind_recipient is not None:
+                result["recipient"] = kind_recipient
+            if stage_recipients:
+                result["recipients"] = list(stage_recipients)
             # Cancel arriving during the (single-shot) unit of work: the
             # work is done but the job is marked cancelled with the
             # result kept (D-R4), never silently flipped to succeeded.
@@ -338,10 +517,20 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 stage_results = locals().get("stage_results")
                 if isinstance(stage_results, dict):
                     partial["stage_results"] = stage_results
+                if stage_recipients:
+                    partial["recipients"] = list(stage_recipients)
                 await _finish_cancelled(db, job, record, partial)
                 return
             job.status = "failed"
             job.error = str(exc)[:500]
+            # SG-0139 (D-SN-14): a failed job still records its
+            # recipient — ``result`` still carries the pre-work merge
+            # (the branches reassign only on success), plus any stage
+            # recipients collected before the failure.
+            failed_result = dict(result)
+            if stage_recipients:
+                failed_result["recipients"] = list(stage_recipients)
+            job.result_json = json.dumps(failed_result)
             if record:
                 try:
                     record.transition(RunState.FAILED, error=job.error)
@@ -359,6 +548,8 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
     if payload.kind == "transcribe" and not payload.media_id:
         raise HTTPException(status_code=422, detail="transcribe needs media_id")
+    if payload.kind in ("video_frames", "video_summary") and not payload.media_id:
+        raise HTTPException(status_code=422, detail=f"{payload.kind} needs media_id")
     if payload.kind in ("tts", "dub") and not (payload.text or "").strip():
         raise HTTPException(status_code=422, detail=f"{payload.kind} needs text")
     if payload.kind == "audiobook" and not (payload.text or "").strip() \

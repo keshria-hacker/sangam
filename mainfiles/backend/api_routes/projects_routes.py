@@ -17,9 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
+from ..goal_models import TASK_STATUSES, Task, _new_id as _new_task_id_base, task_out
 from ..models import (
-    Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectPlanItem,
-    ProjectSavedReply, UploadedFile,
+    Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectMember,
+    ProjectPlanItem, ProjectSavedReply, UploadedFile, User,
 )
 from ..schemas import (
     MAX_PROJECT_PLAN_ITEMS, ProjectPlanId, ProjectPlanIn, ProjectSourceIn, ProjectSourceKind, ProjectSourceSettingsIn,
@@ -45,6 +46,31 @@ class ProjectUpdateIn(ProjectIn):
 
 class ProjectMembershipIn(BaseModel):
     include: bool
+
+
+class ProjectMemberIn(BaseModel):
+    """Add a member to a project (SG-0732, D-WF2-12): by username."""
+
+    username: str = Field(min_length=1, max_length=64)
+    role: str = Field(default="viewer", max_length=16)
+
+
+class ProjectTaskIn(BaseModel):
+    """SG-0093 (D-WS2-6): a task scoped to a project, on the existing
+    Task model (goal_id stays null — the project endpoints never set it)."""
+
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    status: str = "todo"
+    priority: str = Field(default="medium", max_length=16)
+
+
+# SG-0732 (D-WF2-11): the fields an editor member may change via
+# PUT /projects/{id}. Everything else in ProjectUpdateIn stays
+# owner-only (allow_model_tools, memory, use_conversation_memory,
+# archive_retention_days).
+EDITOR_EDITABLE_FIELDS = {"name", "instructions", "default_model", "expected_settings_revision"}
+PROJECT_MEMBER_ROLES = {"viewer", "editor"}
 
 
 class ProjectArchiveIn(BaseModel):
@@ -302,6 +328,31 @@ async def _owned_project(db: AsyncSession, project_id: str, user_id: str) -> Pro
     return project
 
 
+async def _member_role(db: AsyncSession, project_id: str, user_id: str) -> str | None:
+    """The caller's membership role on a project, or None (SG-0732)."""
+    row = await db.scalar(select(ProjectMember.role).where(
+        ProjectMember.project_id == project_id, ProjectMember.user_id == user_id))
+    return row
+
+
+async def _readable_project(db: AsyncSession, project_id: str, user_id: str) -> tuple[Project, str]:
+    """Return (project, role) for the owner ("owner") or a member.
+
+    Membership grants access, never ownership (D-WF2-10): the owner
+    stays the single owner and revocation is checked per request.
+    Anyone else gets the same 404 as a missing project.
+    """
+    project = await db.scalar(select(Project).where(Project.id == project_id))
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.user_id == user_id:
+        return project, "owner"
+    role = await _member_role(db, project_id, user_id)
+    if role is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project, role
+
+
 async def lock_owned_project(db: AsyncSession, project_id: str, user_id: str) -> None:
     """Acquire a project write lock before inspecting or changing its scoped data."""
     owned = await db.execute(update(Project).where(
@@ -496,8 +547,23 @@ def _apply_project_input(project: Project, payload: ProjectIn) -> None:
 
 
 @router.get("/projects")
-async def list_projects(archived: bool = False, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_projects(archived: bool = False, shared: bool = False, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     state = Project.archived_at.is_not(None) if archived else Project.archived_at.is_(None)
+    if shared:
+        # SG-0732 (D-WF2-12): projects shared WITH the caller. The
+        # default list stays owned-only; shared entries carry the
+        # caller's role and the owner's username (an explicit grant).
+        rows = (await db.execute(
+            select(Project, ProjectMember.role, User.username)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .join(User, User.id == Project.user_id)
+            .where(ProjectMember.user_id == user.id, state)
+            .order_by(Project.name, Project.id)
+        )).all()
+        return JSONResponse({"projects": [
+            {**_project_settings(project), "role": role, "shared_by": username}
+            for project, role, username in rows
+        ]}, headers={"Cache-Control": "no-store"})
     projects = await db.scalars(select(Project).where(Project.user_id == user.id, state).order_by(Project.name, Project.id))
     return JSONResponse({"projects": [_project_settings(project) for project in projects]},
                         headers={"Cache-Control": "no-store"})
@@ -599,19 +665,24 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
 
 @router.get("/projects/{project_id}")
 async def get_project(project_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    project = await _owned_project(db, project_id, user.id)
+    # SG-0732: members read the project too. Source queries run as the
+    # project OWNER (identical for the owner; the explicit grant covers
+    # the member's view of the owner's linked sources).
+    project, role = await _readable_project(db, project_id, user.id)
+    owner_id = project.user_id
     chats = (await db.execute(select(Chat.id, Chat.title).where(
         Chat.project_id == project_id
     ).order_by(Chat.updated_at.desc(), Chat.id))).mappings().all()
     files = (await db.execute(select(UploadedFile.id, UploadedFile.filename).join(
         ProjectFile, ProjectFile.file_id == UploadedFile.id
-    ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(user.id))
+    ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id))
       .order_by(UploadedFile.filename, UploadedFile.id))).mappings().all()
-    documents = (await db.execute(_project_documents(project_id, user.id))).mappings().all()
-    notes = (await db.execute(_project_notes(project_id, user.id))).mappings().all()
-    webpages = (await db.execute(_project_webpages(project_id, user.id))).mappings().all()
+    documents = (await db.execute(_project_documents(project_id, owner_id))).mappings().all()
+    notes = (await db.execute(_project_notes(project_id, owner_id))).mappings().all()
+    webpages = (await db.execute(_project_webpages(project_id, owner_id))).mappings().all()
     return JSONResponse({
         **_project_settings(project),
+        "role": role,
         "chats": [dict(chat) for chat in chats],
         "files": [dict(file) for file in files],
         "documents": [dict(document) for document in documents],
@@ -621,6 +692,47 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db), user=
     }, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/projects/{project_id}/tasks")
+async def list_project_tasks(project_id: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """SG-0093 (D-WS2-6): the project's tasks, oldest first.
+
+    Readable by the owner and by members (via _readable_project — the
+    task rows belong to the project owner, so the member reads the
+    owner's tasks for this project, never another account's). Anyone
+    else gets the same 404 as a missing project.
+    """
+    project, role = await _readable_project(db, project_id, user.id)
+    rows = (await db.execute(select(Task).where(
+        Task.project_id == project.id, Task.user_id == project.user_id,
+    ).order_by(Task.created_at, Task.id))).scalars().all()
+    return {"project_id": project.id, "role": role, "tasks": [task_out(r) for r in rows]}
+
+
+@router.post("/projects/{project_id}/tasks", status_code=201)
+async def create_project_task(project_id: str, payload: ProjectTaskIn,
+                              db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """SG-0093 (D-WS2-6): create a task scoped to a project.
+
+    Owner-only via _owned_project (members and other accounts get the
+    non-owner 404, the same answer every owner-only project endpoint
+    gives). The task's user_id is the project owner, so the existing
+    PATCH /tasks/{id} owner check already blocks members from changing
+    it (SG-0732 "all other writes owner-only"). No DELETE endpoint:
+    ``cancelled`` is the lifecycle's end state.
+    """
+    project = await _owned_project(db, project_id, user.id)
+    if payload.status not in TASK_STATUSES:
+        raise HTTPException(status_code=422, detail=f"Unknown task status: {payload.status}")
+    row = Task(id=_new_task_id_base("task"), user_id=user.id, project_id=project.id,
+               title=payload.title.strip(), description=payload.description or "",
+               status=payload.status, priority=payload.priority or "medium")
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return task_out(row)
+
+
 @router.get("/projects/{project_id}/search")
 async def search_project(
     project_id: str,
@@ -628,7 +740,10 @@ async def search_project(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    await _owned_project(db, project_id, user.id)
+    # SG-0732: members may search the project too; source queries run
+    # as the project owner (identical for the owner).
+    project, _role = await _readable_project(db, project_id, user.id)
+    owner_id = project.user_id
     term = q.strip()
     if not term:
         raise HTTPException(status_code=422, detail="Enter a search term.")
@@ -646,7 +761,7 @@ async def search_project(
     files = (await db.execute(
         select(UploadedFile.id, UploadedFile.filename)
         .join(ProjectFile, ProjectFile.file_id == UploadedFile.id)
-        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(user.id), or_(
+        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id), or_(
             UploadedFile.filename.icontains(term, autoescape=True),
             UploadedFile.extracted_text.icontains(term, autoescape=True),
         ))
@@ -654,15 +769,15 @@ async def search_project(
         .limit(limit + 1)
     )).mappings().all()
     latest_content = current_artifact_text()
-    documents = (await db.execute(_project_documents(project_id, user.id).where(or_(
+    documents = (await db.execute(_project_documents(project_id, owner_id).where(or_(
         Artifact.title.icontains(term, autoescape=True),
         latest_content.icontains(term, autoescape=True),
     )).limit(limit + 1))).mappings().all()
-    notes = (await db.execute(_project_notes(project_id, user.id).where(or_(
+    notes = (await db.execute(_project_notes(project_id, owner_id).where(or_(
         NotebookNote.title.icontains(term, autoescape=True),
         NotebookNote.content.icontains(term, autoescape=True),
     )).limit(limit + 1))).mappings().all()
-    webpages = (await db.execute(_project_webpages(project_id, user.id).where(or_(
+    webpages = (await db.execute(_project_webpages(project_id, owner_id).where(or_(
         NotebookSource.ref.icontains(term, autoescape=True),
         UploadedFile.filename.icontains(term, autoescape=True),
         UploadedFile.extracted_text.icontains(term, autoescape=True),
@@ -681,15 +796,115 @@ async def search_project(
 @router.put("/projects/{project_id}")
 async def update_project(project_id: str, payload: ProjectUpdateIn, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    await lock_owned_project(db, project_id, user.id)
-    project = await _owned_project(db, project_id, user.id)
+    # SG-0732 (D-WF2-11): the owner edits as before; an editor member
+    # may change name/instructions/default_model only (any other field
+    # in the payload → 403); a viewer may not edit at all (403).
+    project, role = await _readable_project(db, project_id, user.id)
+    if role == "owner":
+        await lock_owned_project(db, project_id, user.id)
+        # The lock is a no-op UPDATE: it serialises writers but does
+        # not refresh the instance _readable_project already loaded,
+        # so the revision check below would read pre-lock state and
+        # two concurrent edits could both pass. Re-read post-lock.
+        await db.refresh(project)
+    elif role == "editor":
+        forbidden = set(payload.model_fields_set) - EDITOR_EDITABLE_FIELDS
+        if forbidden:
+            raise HTTPException(status_code=403, detail=(
+                "Editors can only change the project name, instructions, and default model."))
+    else:
+        raise HTTPException(status_code=403, detail="Viewers cannot edit this project.")
     if (payload.expected_settings_revision is not None
             and payload.expected_settings_revision != _project_settings(project)["settings_revision"]):
         raise HTTPException(status_code=409, detail="Project settings changed in another view. Load the latest settings before saving.")
-    _apply_project_input(project, payload)
+    if role == "editor":
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(status_code=422, detail="Enter a project name.")
+        project.name = name
+        project.instructions = (payload.instructions or "").strip() or None
+        if "default_model" in payload.model_fields_set:
+            project.default_model = (payload.default_model or "").strip() or None
+    else:
+        _apply_project_input(project, payload)
     data = _project_settings(project)
     await db.commit()
     return data
+
+
+@router.get("/projects/{project_id}/members")
+async def list_project_members(project_id: str, db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """List a project's members (SG-0732). Owner + members can read it."""
+    project, _role = await _readable_project(db, project_id, user.id)
+    rows = (await db.execute(
+        select(ProjectMember, User.username)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id == project.id)
+        .order_by(User.username, ProjectMember.user_id)
+    )).all()
+    return {"members": [
+        {"user_id": m.user_id, "username": username, "role": m.role,
+         "granted_by": m.granted_by,
+         "created_at": m.created_at.isoformat() if m.created_at else None}
+        for m, username in rows
+    ]}
+
+
+@router.post("/projects/{project_id}/members", status_code=201)
+async def add_project_member(project_id: str, payload: ProjectMemberIn,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Grant an account access to a project (SG-0732, D-WF2-12).
+
+    Owner only. The member is named by username; an unknown username
+    is a 404, adding the owner or oneself is a 409, and a duplicate
+    grant is a 409. Membership grants access, never ownership.
+    """
+    project = await _owned_project(db, project_id, user.id)
+    role = (payload.role or "viewer").strip().lower()
+    if role not in PROJECT_MEMBER_ROLES:
+        raise HTTPException(status_code=422, detail="role must be viewer or editor")
+    target = await db.scalar(select(User).where(
+        User.username == payload.username.strip()))
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target.id == user.id:
+        raise HTTPException(status_code=409, detail="The project owner already has full access")
+    existing = await db.get(ProjectMember, (project.id, target.id))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="That account is already a member")
+    member = ProjectMember(project_id=project.id, user_id=target.id,
+                           role=role, granted_by=user.id)
+    db.add(member)
+    await db.commit()
+    return {"user_id": target.id, "username": target.username, "role": role,
+            "granted_by": user.id,
+            "created_at": member.created_at.isoformat() if member.created_at else None}
+
+
+@router.delete("/projects/{project_id}/members/{member_user_id}")
+async def remove_project_member(project_id: str, member_user_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Revoke a member's access (SG-0732). Owner only — except a member
+    removing themselves (leaving). Revocation takes effect on the next
+    request; there are no cached grants."""
+    project = await db.scalar(select(Project).where(Project.id == project_id))
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.user_id != user.id and member_user_id != user.id:
+        # Not the owner and not leaving: members cannot remove others.
+        # (A non-member gets the same 404 as a missing project.)
+        if await _member_role(db, project_id, user.id) is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=403, detail="Only the project owner can remove members")
+    member = await db.get(ProjectMember, (project.id, member_user_id))
+    if member is None:
+        raise HTTPException(status_code=404, detail="Member not found")
+    await db.delete(member)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.put("/projects/{project_id}/archive")
@@ -732,6 +947,11 @@ async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
     await db.execute(update(Chat).where(Chat.project_id == project.id).values(
         owner_id=user.id, project_id=None, updated_at=Chat.updated_at,
     ))
+    # SG-0093 (D-WS2-6): project tasks survive the project as unscoped
+    # tasks (same transaction) — the task is the owner's work; only the
+    # project link is context. No new stale pointer: project_id is
+    # nulled, never left dangling.
+    await db.execute(update(Task).where(Task.project_id == project.id).values(project_id=None))
     await db.delete(project)
     await db.commit()
 
@@ -740,7 +960,10 @@ async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
 async def export_project(project_id: str, include_source_text: bool = False,
                          db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Export a bounded project snapshot without provider credentials or local file paths."""
-    project = await _owned_project(db, project_id, user.id)
+    # SG-0732: members may export too; source queries run as the
+    # project owner (identical for the owner).
+    project, _role = await _readable_project(db, project_id, user.id)
+    owner_id = project.user_id
     chat_fields = select(Chat.id, Chat.title, Chat.model, Chat.instructions, Chat.use_saved_memory,
                          Chat.archive_retention_days, Chat.owner_id)
     if include_source_text:
@@ -767,11 +990,11 @@ async def export_project(project_id: str, include_source_text: bool = False,
         by_chat.setdefault(message.chat_id, []).append({"role": message.role, "content": message.content})
     files = select(UploadedFile.id, UploadedFile.filename).join(
         ProjectFile, ProjectFile.file_id == UploadedFile.id
-    ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(user.id))
+    ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id))
     files = files.order_by(UploadedFile.filename, UploadedFile.id)
-    documents = _project_documents(project_id, user.id)
-    notes = _project_notes(project_id, user.id)
-    webpages = _project_webpages(project_id, user.id)
+    documents = _project_documents(project_id, owner_id)
+    notes = _project_notes(project_id, owner_id)
+    webpages = _project_webpages(project_id, owner_id)
     if include_source_text:
         source_queries = {
             "files": files.add_columns(UploadedFile.extracted_text.label("content"), UploadedFile.owner_id),

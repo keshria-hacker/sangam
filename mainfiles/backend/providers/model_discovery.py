@@ -6,6 +6,7 @@ import logging
 import math
 import re
 import time
+from dataclasses import dataclass
 
 import httpx
 
@@ -113,7 +114,7 @@ async def fetch_openrouter_catalog_model(model_id: str, api_key: str) -> ModelIn
     if not (slug := openrouter_catalog_slug(model_id)):
         return None
     try:
-        async with asyncio.timeout(2), httpx.AsyncClient(timeout=2, follow_redirects=False) as client:
+        async with asyncio.timeout(settings.HTTP_PROBE_TIMEOUT_SECONDS), httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, follow_redirects=False) as client:
             response = await client.get(
                 f"https://openrouter.ai/api/v1/model/{slug}",
                 headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
@@ -427,6 +428,116 @@ async def fetch_models_from_provider(
     return all_models
 
 
+# ---------------------------------------------------------------------------
+# Invalid-key probe (SG-0397)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class KeyProbeResult:
+    """Structured verdict for one provider-key probe.
+
+    ``outcome`` is ``valid`` (the key was accepted), ``invalid_key``
+    (the provider rejected the credentials with its auth-error shape),
+    ``unreachable`` (no HTTP response at all) or ``error`` (any other
+    HTTP failure). ``provider_code`` is the vendor's own auth-error
+    code when the body carries one (OpenAI ``error.code``, Anthropic
+    ``error.type``, Google ``error.status``); it is None when the
+    verdict comes from the bare HTTP status alone.
+    """
+
+    outcome: str
+    http_status: int | None = None
+    provider_code: str | None = None
+    detail: str = ""
+
+
+def _probe_provider_code(payload: object) -> str | None:
+    """Extract the vendor's auth-error code from a model-list error body.
+
+    Precedence matters: Google's error shape carries the HTTP status as
+    an int ``code`` alongside the semantic string ``status``
+    (``UNAUTHENTICATED``) — the string code wins. OpenAI shapes carry
+    the specific code as a string ``code`` (``invalid_api_key``);
+    Anthropic shapes carry it as ``type`` (``authentication_error``).
+    """
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return None
+    code = error.get("code")
+    if isinstance(code, str) and code:
+        return code
+    for field in ("type", "status"):
+        value = error.get(field)
+        if isinstance(value, str) and value:
+            return value
+    if isinstance(code, int):
+        return str(code)
+    return None
+
+
+async def probe_provider_key(
+    api_key: str,
+    config: ProviderConfig,
+    timeout_seconds: float = CATALOG_FETCH_TIMEOUT_SECONDS,
+) -> KeyProbeResult:
+    """Probe one provider's model-list endpoint and classify the key.
+
+    This is the detection primitive behind the Settings model refresh
+    (SG-0397): the catalog fetch swallows 401/403 and returns ``[]``,
+    so without a probe a rejected key is indistinguishable from an
+    empty catalog or an unreachable provider. The probe performs the
+    same GET the catalog fetch does — same endpoint, same auth shape —
+    and classifies the outcome instead of returning models. It never
+    raises for an HTTP outcome: network/timeout failures are
+    ``unreachable``, other HTTP failures are ``error``.
+    """
+    if not api_key or not config.model_endpoint:
+        return KeyProbeResult(outcome="error", detail="No API key or model endpoint configured")
+
+    headers = {"Accept": "application/json"}
+    if config.auth_type == "bearer":
+        headers["Authorization"] = f"Bearer {api_key}"
+    elif config.auth_type == "header":
+        headers[config.auth_header_name] = api_key
+    if config.extra_headers:
+        headers.update(config.extra_headers)
+
+    try:
+        endpoint = httpx.URL(config.model_endpoint).copy_with(fragment=None)
+        url = endpoint
+        if config.auth_type == "query" and config.query_key:
+            url = endpoint.copy_set_param(config.query_key, api_key)
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds / 2)),
+            follow_redirects=False,
+        ) as client:
+            response = await client.get(str(url), headers=headers)
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as exc:
+        return KeyProbeResult(outcome="unreachable", detail=f"{type(exc).__name__}: {exc}")
+    if response.is_success:
+        return KeyProbeResult(
+            outcome="valid", http_status=response.status_code,
+            detail="The provider accepted the key",
+        )
+    status = response.status_code
+    provider_code = None
+    try:
+        provider_code = _probe_provider_code(response.json())
+    except (ValueError, TypeError):
+        provider_code = None
+    if status in {401, 403}:
+        return KeyProbeResult(
+            outcome="invalid_key", http_status=status, provider_code=provider_code,
+            detail="The provider rejected the API key",
+        )
+    return KeyProbeResult(
+        outcome="error", http_status=status, provider_code=provider_code,
+        detail=f"The provider returned HTTP {status}",
+    )
+
+
 def _derive_name(model_id: str, entry: dict, config: ProviderConfig) -> str:
     """Derive a human-readable name from the model entry."""
     if config.name_field:
@@ -440,7 +551,7 @@ def _derive_name(model_id: str, entry: dict, config: ProviderConfig) -> str:
 async def _ollama_reachable(base_url: str | None = None) -> bool:
     """Check if Ollama server is reachable."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags")
             return response.status_code == 200
     except httpx.HTTPError:

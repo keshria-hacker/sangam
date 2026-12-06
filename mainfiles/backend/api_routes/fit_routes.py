@@ -281,12 +281,18 @@ async def ollama_pull(payload: OllamaPullIn, user=Depends(get_current_user)):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
     with _PULL_LOCK:
+        # SG-0010 (D-UIP2-1): the active-pull dedup matches only the
+        # caller's own pulls — another account's active pull for the
+        # same model must not hand out its poll id. The pull itself is
+        # server-global in Ollama; only the poll handle is per-account.
         active = next((pull for pull in _PULLS.values()
-                       if pull["status"] == "pulling" and _pull_key(pull["model"]) == _pull_key(model)), None)
+                       if pull.get("user_id") == user.id
+                       and pull["status"] == "pulling" and _pull_key(pull["model"]) == _pull_key(model)), None)
         if active:
-            return dict(active)
+            return {k: v for k, v in active.items() if k != "user_id"}
         pull_id = uuid.uuid4().hex[:12]
-        _PULLS[pull_id] = {"id": pull_id, "model": model, "status": "pulling", "detail": ""}
+        _PULLS[pull_id] = {"id": pull_id, "model": model, "status": "pulling", "detail": "",
+                          "user_id": user.id}
     thread = threading.Thread(target=_pull_worker, args=(pull_id, model), daemon=True)
     try:
         thread.start()
@@ -300,9 +306,11 @@ async def ollama_pull(payload: OllamaPullIn, user=Depends(get_current_user)):
 async def ollama_pull_status(pull_id: str, user=Depends(get_current_user)):
     with _PULL_LOCK:
         rec = _PULLS.get(pull_id)
-        if not rec:
+        # SG-0010 (D-UIP2-1): a pull id is a per-account poll handle —
+        # another account gets the same 404 as an unknown id.
+        if not rec or rec.get("user_id") != user.id:
             raise HTTPException(status_code=404, detail="Unknown pull id")
-        return dict(rec)
+        return {k: v for k, v in rec.items() if k != "user_id"}
 
 
 @router.delete("/models/ollama/{model:path}")

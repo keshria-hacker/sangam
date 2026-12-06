@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import os
 import sys
 import tempfile
@@ -29,6 +30,23 @@ def _is_path_allowed(target: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+# SG-0088 (D-WS2-3): a capped unified diff of a file edit, so the Code
+# workspace can show what an agent run changed. The diff is bounded
+# (3 lines of context, 2000 chars) because the result is serialised
+# into the streamed tool_result step (capped at 8000 chars by
+# truncate_tool_result) and rendered in the run log.
+MAX_FILE_DIFF_CHARS = 2000
+
+
+def _unified_diff(before: str, after: str, path: str) -> str:
+    """Unified diff of two file contents, capped for streaming."""
+    lines = difflib.unified_diff(
+        before.splitlines(keepends=True), after.splitlines(keepends=True),
+        fromfile=f"a/{path}", tofile=f"b/{path}", n=3,
+    )
+    return "".join(lines)[:MAX_FILE_DIFF_CHARS]
 
 
 # -----------------------------------------------------------------------------
@@ -351,10 +369,17 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         target = (workspace_root / path).resolve()
     if not _is_path_allowed(target):
         return {"error": f"Access denied: path outside workspace root: {path}"}
+    # SG-0088 (D-WS2-3): diff against the previous content (a new file
+    # diffs as all additions) so the Code workspace can show the change.
+    try:
+        previous = target.read_text(encoding="utf-8") if target.is_file() else ""
+    except (OSError, UnicodeDecodeError):
+        previous = ""
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-        return {"ok": True, "path": str(target), "size": len(content)}
+        return {"ok": True, "path": str(target), "size": len(content),
+                "diff": _unified_diff(previous, content, path)}
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
 
@@ -398,9 +423,12 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     if old_text not in content:
         return {"error": "old_text not found in file (exact match required)"}
     count = content.count(old_text)
-    content = content.replace(old_text, new_text, 1)
-    target.write_text(content, encoding="utf-8")
-    return {"ok": True, "path": str(target), "replacements": 1, "other_matches": count - 1}
+    new_content = content.replace(old_text, new_text, 1)
+    target.write_text(new_content, encoding="utf-8")
+    # SG-0088 (D-WS2-3): the replaced hunk as a unified diff, so the
+    # Code workspace can show what the edit changed.
+    return {"ok": True, "path": str(target), "replacements": 1, "other_matches": count - 1,
+            "diff": _unified_diff(content, new_content, path)}
 
 
 edit_file_tool = ToolDefinition(

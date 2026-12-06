@@ -45,6 +45,7 @@ from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .token_hash import hash_token
 
 TOKEN_TTL_S = 900  # 15 minutes
 
@@ -77,8 +78,8 @@ def request_fingerprint(approval_id: str, tool: str, command_preview: str,
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
-def _hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+# SG-0592 (D-CQ-8): alias for the shared helper in token_hash.py.
+_hash_token = hash_token
 
 
 @dataclass

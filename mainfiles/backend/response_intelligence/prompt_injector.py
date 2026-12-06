@@ -5,6 +5,7 @@ Provider-neutral: works with all providers that support system messages.
 """
 from __future__ import annotations
 
+from .language import LANGUAGE_NAMES
 from .schema import QueryMode, ResponseGuidance
 
 
@@ -28,12 +29,40 @@ def build_system_prompt_additions(guidance: ResponseGuidance) -> list[str]:
 
     if intent.wants_detailed:
         additions.append("Provide comprehensive coverage. Include nuances, edge cases, and relevant context.")
+        # SG-0192 (D-RQ3-5): a detailed answer is a long answer —
+        # organise it with headings and subheadings. (Step-by-step
+        # answers already have numbers; comparisons already have
+        # tables; detailed prose is the wall-of-text risk.)
+        additions.append("Organise a long answer with headings and subheadings so each part is easy to find.")
+
+    # SG-0187 (D-RQ3-2): the user is confidently writing in a
+    # non-English language — answer in that language. The name comes
+    # from the fixed LANGUAGE_NAMES map, never from user text.
+    if intent.user_language:
+        additions.append(
+            f"Reply in {LANGUAGE_NAMES.get(intent.user_language, intent.user_language)}; "
+            "that is the language the user is writing in."
+        )
+
+    # SG-0186/SG-0362 (D-RQ3-3): the user coined or quoted terms in
+    # this message or earlier in the conversation — preserve them
+    # exactly. Generic line only: the terms themselves are never
+    # echoed into the prompt.
+    if intent.needs_terminology_preservation:
+        additions.append("Use the user's terminology and names exactly as they wrote them; do not rename, translate, or paraphrase named things.")
 
     if intent.wants_direct_answer:
         additions.append("START with the direct, specific answer. Only then add supporting context if needed.")
 
     if intent.has_followup:
         additions.append("This is a follow-up question. Maintain continuity with prior context. Reference previous details explicitly.")
+
+    # SG-0183 (D-RQ2-3): the user is correcting part of the previous
+    # reply. The resolver names the exact part on the provider-bound
+    # message; this line tells the model to fix only that part and to
+    # ask when the reference is unclear instead of guessing.
+    if intent.has_corrective_reference:
+        additions.append("The user is correcting part of your previous reply. Fix only the part they identified; if it is unclear which part they mean, ask which one before changing anything.")
 
     if intent.is_ambiguous:
         additions.append("The request is ambiguous. State your assumptions clearly before answering, or ask for clarification.")
@@ -202,6 +231,9 @@ def format_guidance_for_debug(guidance: ResponseGuidance) -> str:
         f"  wants_detailed: {guidance.intent.wants_detailed}",
         f"  wants_direct_answer: {guidance.intent.wants_direct_answer}",
         f"  has_followup: {guidance.intent.has_followup}",
+        f"  has_corrective_reference: {guidance.intent.has_corrective_reference}",
+        f"  user_language: {guidance.intent.user_language!r}",
+        f"  needs_terminology_preservation: {guidance.intent.needs_terminology_preservation}",
         f"  is_ambiguous: {guidance.intent.is_ambiguous}",
         f"  needs_step_by_step: {guidance.intent.needs_step_by_step}",
         f"  needs_examples: {guidance.intent.needs_examples}",
@@ -231,6 +263,8 @@ def format_guidance_for_debug(guidance: ResponseGuidance) -> str:
         f"  has_file_context: {guidance.profile.has_file_context}",
         f"  user_prefers_concise: {guidance.profile.user_prefers_concise}",
         f"  user_prefers_detailed: {guidance.profile.user_prefers_detailed}",
+        f"  proficiency: {guidance.profile.proficiency_level} "
+        f"({', '.join(guidance.profile.proficiency_evidence)})",
         "",
         f"Constraints: {guidance.constraints}",
         "",

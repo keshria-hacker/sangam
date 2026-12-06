@@ -139,8 +139,20 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     all_headers[k] = v
 
             if not allowed:
+                # SG-0590 (D-CQ-3): the 429 carries the pinned error
+                # envelope alongside the legacy "detail" key, like every
+                # other HTTP error. The request id is not set yet at this
+                # middleware layer (RequestIDMiddleware runs after it),
+                # so the correlation id is a fresh short id.
+                import json
+                import uuid
+
+                from .contracts import http_error_body
+
                 return Response(
-                    content='{"detail": "Rate limit exceeded. Please slow down."}',
+                    content=json.dumps(http_error_body(
+                        429, "Rate limit exceeded. Please slow down.",
+                        correlation_id=uuid.uuid4().hex[:12])),
                     status_code=429,
                     media_type="application/json",
                     headers=all_headers,

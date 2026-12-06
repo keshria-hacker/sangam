@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm, websearch
 from ..auth import get_current_user
-from ..config import APP_VERSION, settings
+from ..config import APP_VERSION, PROJECT_ROOT, settings
 from ..database import get_db
 from ..models import ProviderKey
 from ..schemas import (
@@ -71,16 +71,22 @@ async def set_provider_key(
     re-assign the legacy one. Writes a ``provider_key.set`` audit row.
     """
     from ..provider_keys import audit_provider_key, get_owned_provider_key_row, mask_key
+    from ..providers.config_validation import validate_provider_configuration
 
-    static = llm.list_providers_static()
-    if provider_id not in static:
+    # SG-0541: the shared per-provider validation is the live check for
+    # a registered id and for local runtimes (same 404/400 as before,
+    # in the same order — the blank-key 422 still comes after them).
+    report = validate_provider_configuration(provider_id, api_key=payload.api_key.strip())
+    if not report.checks.get("registered"):
         raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
-    if static[provider_id]["local"]:
+    if report.checks.get("local"):
         raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
 
     api_key = payload.api_key.strip()
     if not api_key:
         raise HTTPException(status_code=422, detail="API key cannot be blank")
+
+    static = llm.list_providers_static()
 
     existing = await get_owned_provider_key_row(db, provider_id, user.id)
     if existing:
@@ -168,6 +174,18 @@ async def refresh_provider_models(
             extra_headers=config.extra_headers,
             timeout_seconds=20.0,
         )
+        if not models:
+            # SG-0397: the catalog fetch swallows 401/403 and returns [],
+            # so an empty refresh cannot tell a rejected key from an empty
+            # catalog. Probe the same endpoint once to distinguish them.
+            from ..providers.model_discovery import probe_provider_key
+
+            probe = await probe_provider_key(api_key, config)
+            if probe.outcome == "invalid_key":
+                return RefreshModelsOut(
+                    provider_id=provider_id, success=False, count=0, models=[],
+                    key_invalid=True,
+                )
         return RefreshModelsOut(
             provider_id=provider_id,
             success=True,
@@ -225,9 +243,116 @@ async def health():
 @router.get("/version")
 async def app_version():
     """Report the running version and the optional operator-configured release."""
+    return _version_payload()
+
+
+def _version_payload() -> dict:
     latest = settings.DEPLOYMENT_UPDATE_VERSION
     available = bool(latest and tuple(map(int, latest.split("."))) > tuple(map(int, APP_VERSION.split("."))))
     return {"version": APP_VERSION, "latest_version": latest, "update_available": available}
+
+
+# ------------------------------------------------------------- About (SG-0173)
+# The in-app About surface: version, changelog, documentation and support
+# links. Everything served here is a real file in this repository (or the
+# repository itself) — no invented URLs. The changelog is parsed live from
+# the repo-root CHANGELOG.md so the About page can never drift from it.
+
+PROJECT_REPOSITORY_URL = "https://github.com/keshria-hacker/sangam"
+
+# doc id -> (repo-relative path, display title). The allowlist is the whole
+# contract: GET /api/about/doc/{name} serves exactly these files, as text.
+ABOUT_DOCUMENTS: dict[str, tuple[str, str]] = {
+    "changelog": ("CHANGELOG.md", "Changelog"),
+    "credits": ("THIRD_PARTY_NOTICES.md", "Third-party notices"),
+    "notice": ("NOTICE", "Notices"),
+    "architecture": ("docs/planning/ARCHITECTURE.md", "Architecture"),
+}
+
+_CHANGELOG_ENTRY_BODY_LIMIT = 2000
+_CHANGELOG_ENTRIES_LIMIT = 6
+
+
+def parse_changelog(text: str, limit: int = _CHANGELOG_ENTRIES_LIMIT) -> list[dict]:
+    """Parse ``## `` sections of CHANGELOG.md into [{title, body}].
+
+    The body is the section's non-empty lines joined with newlines, capped
+    so one long entry cannot bloat the About response. A file with no
+    ``## `` sections yields an empty list — never an invented entry.
+    """
+    entries: list[dict] = []
+    title: str | None = None
+    body_lines: list[str] = []
+
+    def flush() -> None:
+        if title is None:
+            return
+        body = "\n".join(line for line in body_lines if line.strip())
+        entries.append({"title": title, "body": body[:_CHANGELOG_ENTRY_BODY_LIMIT]})
+
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            flush()
+            if len(entries) >= limit:
+                title = None
+                body_lines = []
+                continue
+            title = line[3:].strip()
+            body_lines = []
+        elif title is not None and len(entries) < limit:
+            body_lines.append(line)
+    flush()
+    return entries[:limit]
+
+
+def _read_changelog_entries() -> list[dict]:
+    try:
+        text = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    return parse_changelog(text)
+
+
+@router.get("/about")
+async def about():
+    """About Sangam: version, changelog, documentation and support links.
+
+    Authenticated like ``GET /version`` (the shared api router requires
+    sign-in) — nothing here is sensitive. Response shape is part of the
+    backward-compatibility contract (SG-0602): new optional fields may
+    be added, existing fields never change type or meaning.
+    ``documents`` entries are served in-app by ``GET /about/doc/{id}``.
+    """
+    payload = _version_payload()
+    payload["changelog"] = _read_changelog_entries()
+    payload["documents"] = [
+        {"id": doc_id, "title": title, "path": path}
+        for doc_id, (path, title) in ABOUT_DOCUMENTS.items()
+    ]
+    payload["support"] = {
+        "note": "Sangam is self-hosted. Support is the in-app documentation below and the project repository.",
+        "repository_url": PROJECT_REPOSITORY_URL,
+    }
+    return payload
+
+
+@router.get("/about/doc/{name}")
+async def about_document(name: str):
+    """Serve one allowlisted About document as plain text (SG-0173)."""
+    from fastapi.responses import PlainTextResponse
+
+    entry = ABOUT_DOCUMENTS.get(name)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown document")
+    path, _title = entry
+    resolved = (PROJECT_ROOT / path).resolve()
+    if PROJECT_ROOT.resolve() not in resolved.parents and resolved != PROJECT_ROOT.resolve():
+        raise HTTPException(status_code=404, detail="Unknown document")
+    try:
+        text = resolved.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise HTTPException(status_code=404, detail="Document unavailable")
+    return PlainTextResponse(text)
 
 
 # ---------------------------------------------------------------------------

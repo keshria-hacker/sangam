@@ -32,8 +32,13 @@ import re
 import socket
 from urllib.parse import urlparse
 
+from .config import http_fetch_timeout, settings
+
 MAX_BODY_BYTES = 2_000_000
-FETCH_TIMEOUT_SECONDS = 15.0
+# SG-0591 (D-CQ-5): the fetch timeout's single home is
+# settings.HTTP_FETCH_TIMEOUT_SECONDS; this name stays so existing
+# importers (knowledge_routes, crawl_job) keep working.
+FETCH_TIMEOUT_SECONDS = settings.HTTP_FETCH_TIMEOUT_SECONDS
 
 
 class IngestUrlError(ValueError):
@@ -155,7 +160,7 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     validate_url(url)
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(FETCH_TIMEOUT_SECONDS, connect=8.0),
+            timeout=http_fetch_timeout(),
             follow_redirects=False,
         ) as client:
             resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})

@@ -29,10 +29,10 @@ class MessageContentPart(BaseModel):
 
 
 class MediaAttachment(BaseModel):
-    """A persisted media file attached to a message (image or audio)."""
+    """A persisted media file attached to a message (image, audio, or video)."""
 
     id: str
-    kind: Literal["image", "audio"]
+    kind: Literal["image", "audio", "video"]
     filename: str
     mime_type: str
     size_bytes: int
@@ -318,6 +318,10 @@ class RefreshModelsOut(BaseModel):
     success: bool = True
     count: int = 0
     models: list[ProviderModelEntry] = Field(default_factory=list)
+    # SG-0397: True when the refresh found the stored key rejected by
+    # the provider (a probe of the model-list endpoint returned 401/403).
+    # A new optional field — older clients ignore it (SG-0602).
+    key_invalid: bool = False
 
 
 class AuthCredentialsIn(BaseModel):

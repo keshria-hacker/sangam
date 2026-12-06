@@ -42,6 +42,11 @@ ALLOWED_MEDIA: dict[str, tuple[str, list[str]]] = {
     "ogg": ("audio", ["audio/ogg"]),
     "webm": ("audio", ["audio/webm", "video/webm"]),
     "m4a": ("audio", ["audio/mp4", "audio/x-m4a"]),
+    # Vision batch (D-VIS-6): video upload, mp4 only — one verified
+    # format. Video attachments are for the media-job frame-analysis
+    # kinds (video_frames / video_summary); they never flow into chat
+    # image parts (media_content_parts filters kind == "image").
+    "mp4": ("video", ["video/mp4"]),
 }
 
 
@@ -241,10 +246,12 @@ def _matches_image_header(contents: bytes, extension: str) -> bool:
 
 @router.post("/media/upload", response_model=MediaAttachment)
 async def upload_media(request: Request, file: UploadFile, current_user=Depends(get_current_user)):
-    """Upload an image or audio file; returns a MediaAttachment.
+    """Upload an image, audio, or video (mp4) file; returns a MediaAttachment.
 
     The attachment id can then be passed as `media_ids` on /chat/stream and
-    is persisted on the message's media_json column.
+    is persisted on the message's media_json column. Video attachments are
+    for the media-job frame-analysis kinds; chat image parts only ever
+    carry kind == "image" attachments.
     """
     filename = Path(file.filename or "upload").name
     filename = re.sub(r"[^a-zA-Z0-9._-]", "_", filename)

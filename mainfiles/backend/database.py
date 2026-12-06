@@ -133,6 +133,12 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE security_runs ADD COLUMN browser_cancelled BOOLEAN NOT NULL DEFAULT 0",
         },
         "messages": {
+            # response_time was missing here (found by the Alembic
+            # equivalence diff, stabilisation batch 1): the model has the
+            # column but neither the chain nor this table listed it, so
+            # existing databases upgraded by startup lacked it.
+            "response_time":
+                "ALTER TABLE messages ADD COLUMN response_time FLOAT",
             "tool_calls_json":
                 "ALTER TABLE messages ADD COLUMN tool_calls_json TEXT",
             "citations_json":
@@ -220,12 +226,30 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
             return
     try:
         await conn.execute(text(
+            # Table-level FOREIGN KEY (not inline REFERENCES) — identical
+            # in form to the a7b8c9d0e1f2 Alembic migration. The inline
+            # form reflects back with ondelete=None under SQLAlchemy's
+            # SQLite reflection, which made autogenerate flag a phantom
+            # FK diff forever; the table-level form reflects correctly.
+            # Semantically the same CASCADE behaviour. (Stabilisation
+            # batch 1, D-STAB1-3 amendment.)
+            #
+            # Deliberate difference from the migration: updated_at stays
+            # nullable here. The migration can declare it NOT NULL
+            # because its input is a chain-built database (NOT NULL by
+            # construction since the initial migration), but this rebuild
+            # runs on arbitrary old databases whose rows may carry NULL
+            # updated_at — the scoping test inserts one, and the copy
+            # would fail on a NOT NULL column. The chain's end state
+            # still matches the model: the migration declares NOT NULL
+            # and the catch-up revision needs no provider_keys op.
             "CREATE TABLE provider_keys_new ("
             "provider_id VARCHAR(32) NOT NULL, "
-            "user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE, "
+            "user_id VARCHAR(12), "
             "api_key_encrypted BLOB NOT NULL, "
             "updated_at DATETIME, "
-            "PRIMARY KEY (provider_id, user_id))"
+            "PRIMARY KEY (provider_id, user_id), "
+            "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)"
         ))
         await conn.execute(text(
             "INSERT INTO provider_keys_new (provider_id, user_id, api_key_encrypted, updated_at) "
@@ -243,8 +267,15 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
 
 
 async def init_db() -> None:
-    """Create tables on startup. For anything beyond SQLite-for-a-resume-project,
-    replace this with Alembic migrations."""
+    """Create / upgrade tables on startup — the live schema path.
+
+    Fresh databases get ``Base.metadata.create_all``; existing databases
+    are brought up to the current schema by ``_add_missing_columns``
+    and ``_rebuild_provider_keys_pk``. The Alembic chain is a verified
+    mirror of this schema (see ARCHITECTURE.md §3.2), not a replacement:
+    startup never runs Alembic. Any model change affecting an existing
+    database needs its column here AND a new Alembic revision.
+    """
     # Import models to register them with Base.metadata
     from .models import message_history_index
     async with engine.begin() as conn:

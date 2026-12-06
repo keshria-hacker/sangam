@@ -16,7 +16,7 @@ from typing import Literal
 
 import httpx
 
-from .config import settings
+from .config import http_fetch_timeout, settings
 
 
 @dataclass
@@ -81,7 +81,7 @@ def _request_failure(service: str, error: httpx.HTTPError) -> RuntimeError:
 
 async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]:
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0)) as client:
+        async with httpx.AsyncClient(timeout=http_fetch_timeout()) as client:
             response = await client.post(
                 "https://lite.duckduckgo.com/lite/",
                 data={"q": query, "kl": ""},

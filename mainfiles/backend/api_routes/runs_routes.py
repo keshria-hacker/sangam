@@ -16,6 +16,7 @@ from ..auth import get_current_user
 from ..browser_agent import (
     cancel_marker_exists,
     get_browser_live,
+    get_browser_paused,
     is_browser_cancel_requested,
     read_browser_progress,
 )
@@ -124,8 +125,12 @@ async def list_live_runs(user=Depends(get_current_user),
     browser_started_at / browser_latest_screenshot / browser_progress
     (D-BR-4: current action + completed/total from the driver's
     progress file). SG-0655 adds browser_cancel_requested (True once
-    a cancel has been requested for the in-flight run). RunRecord.to_dict
-    and the transition table are unchanged.
+    a cancel has been requested for the in-flight run). SG-0655
+    (D-BR2-4): a record with a paused session is included the same
+    way (it is not in flight, but it is actionable — Resume or
+    abandon) and enriched with browser_paused /
+    browser_paused_remaining (+ browser_mode from the session).
+    RunRecord.to_dict and the transition table are unchanged.
     """
     from .security_routes import _browser_profile_dir
 
@@ -133,13 +138,20 @@ async def list_live_runs(user=Depends(get_current_user),
     records = sorted(
         (record for record in run_store.list_for_owner(user.id)
          if not active_only or not record.state.is_terminal
-         or get_browser_live(record.run_id) is not None),
+         or get_browser_live(record.run_id) is not None
+         or get_browser_paused(record.run_id) is not None),
         key=lambda record: record.updated_at, reverse=True,
     )
     items = []
     for record in records[:params.limit]:
         item = record.to_dict()
         live = get_browser_live(record.run_id)
+        paused_session = get_browser_paused(record.run_id)
+        if paused_session is not None:
+            item["browser_paused"] = True
+            item["browser_paused_remaining"] = len(
+                paused_session.get("remaining_actions") or [])
+            item["browser_mode"] = paused_session.get("mode") or None
         if live is not None:
             latest: str | None = None
             shots_dir = _browser_profile_dir(record.run_id) / "screenshots"

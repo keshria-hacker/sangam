@@ -18,6 +18,7 @@ from ..config import settings
 from ..feature_flags import is_enabled
 from ..database import get_db
 from ..learn import LearnError, start_lesson, tutor_feedback
+from ..llm import recipient_for_model
 from .common import router
 
 
@@ -84,9 +85,13 @@ async def create_lesson(
 ):
     """Teacher agent produces a structured lesson on the topic."""
     _require_learn()
+    # SG-0139 (D-SN-13): resolve the recipient ONCE; the same id is
+    # passed to start_lesson and returned as the recipient, so the
+    # record names the model the topic was actually sent to.
+    model_id = await _model_id(payload.model, db, user_id=user.id)
     try:
         lesson = await start_lesson(
-            payload.topic, await _model_id(payload.model, db, user_id=user.id), db,
+            payload.topic, model_id, db,
             outline=[section.model_dump() for section in payload.outline],
         )
     except LearnError as exc:
@@ -94,7 +99,8 @@ async def create_lesson(
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
     await _record(db, await optional_user_id(request, db), _ae.LESSON_STARTED, {})
-    return {"topic": lesson.topic, "lesson": lesson.content}
+    return {"topic": lesson.topic, "lesson": lesson.content,
+            "recipient": recipient_for_model(model_id)}
 
 
 @router.post("/learn/feedback")
@@ -105,14 +111,15 @@ async def answer_feedback(
 ):
     """Tutor agent gives Socratic feedback on the learner's answer."""
     _require_learn()
+    model_id = await _model_id(payload.model, db, user_id=user.id)
     try:
         fb = await tutor_feedback(
             payload.topic, payload.lesson, payload.answer,
-            await _model_id(payload.model, db, user_id=user.id), db,
+            model_id, db,
         )
     except LearnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"feedback": fb.feedback}
+    return {"feedback": fb.feedback, "recipient": recipient_for_model(model_id)}
 
 
 @router.post("/learn/outline")
@@ -159,7 +166,8 @@ Return ONLY the JSON array, no other text."""
             outline = _json.loads(match.group(0))
         else:
             outline = _json.loads(raw)
-        return {"topic": payload.topic, "outline": outline}
+        return {"topic": payload.topic, "outline": outline,
+                "recipient": recipient_for_model(model_id)}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Outline generation failed: {exc}")
 
@@ -208,7 +216,8 @@ Return ONLY the JSON array, no other text."""
             questions = _json.loads(match.group(0))
         else:
             questions = _json.loads(raw)
-        return {"topic": payload.topic, "questions": questions}
+        return {"topic": payload.topic, "questions": questions,
+                "recipient": recipient_for_model(model_id)}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Quiz generation failed: {exc}")
 

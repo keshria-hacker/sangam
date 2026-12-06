@@ -71,6 +71,22 @@ def _contained(path: str | Path) -> Path:
     return cand
 
 
+async def _resolve_model_id(db: Any, model: str | None, user_id: str | None = None) -> str:
+    """Resolve the deep model id once (SG-0139, D-SN-13).
+
+    Mirrors ``_completer``'s resolution (payload model or the
+    configured default) so the recipient recorded on a deliberation
+    or debate job is the model the question is actually sent to.
+    Raises the same 422 ``_completer`` raises when no model exists.
+    """
+    from ..llm import default_model_id
+
+    model_id = model or await default_model_id(db, user_id=user_id)
+    if not model_id:
+        raise HTTPException(422, "No model configured.")
+    return model_id
+
+
 async def _completer(db: Any, model: str | None, user_id: str | None = None):
     from ..llm import default_model_id, stream_completion
 
@@ -160,7 +176,10 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
         # Domain seat locked BEFORE any analysis (council STEP 0); an
         # explicit domain_seat wins, otherwise lock from the question.
         domain_seat = payload.domain_seat or lock_domain_seat(payload.question, lenses)
-        result = await deliberate(payload.question, lenses, await _completer(db, payload.model, user_id=user.id),
+        # SG-0139 (D-SN-13): resolve the recipient once; the same id
+        # builds the completer and is returned as the recipient.
+        model_id = await _resolve_model_id(db, payload.model, user_id=user.id)
+        result = await deliberate(payload.question, lenses, await _completer(db, model_id, user_id=user.id),
                                   domain_seat=domain_seat, chairman=payload.chairman,
                                   profile=panel_name)
     except ValueError as exc:
@@ -182,6 +201,9 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
     out["ledger_entry_id"] = entry.id
     out["kill_criteria"] = kill_criteria
     out["review_date"] = review_date
+    from ..llm import recipient_for_model
+
+    out["recipient"] = recipient_for_model(model_id)
     return out
 
 
@@ -267,9 +289,22 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
         raise HTTPException(422, str(exc))
     job_id = f"deb-{uuid.uuid4().hex[:12]}"
     stop = threading.Event()
-    _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop}
+    # SG-0139 (D-SN-13): resolve the recipient BEFORE the background
+    # task starts, so the job record names the model the topic is
+    # actually sent to even if the task fails before its completer
+    # resolves. No model at all fails fast here with the same 422 the
+    # completer would raise inside the task.
+    from ..llm import recipient_for_model
+
+    model_id = await _resolve_model_id(db, payload.model, user_id=user.id)
+    recipient = recipient_for_model(model_id)
+    # SG-0010 (D-UIP2-1): the job records its owner at creation; both
+    # GET endpoints 404 for any other account (no-leak discipline, the
+    # same as the crawl endpoints) instead of serving the transcript.
+    _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop,
+                           "user_id": user.id, "recipient": recipient}
     asyncio.create_task(_run_debate_job(job_id, payload, stop, user_id=user.id))
-    return {"job_id": job_id, "status": "running",
+    return {"job_id": job_id, "status": "running", "recipient": recipient,
             "estimate": estimate_debate_cost(len(payload.persona_ids), payload.rounds,
                                              payload.cost_per_call_usd).to_dict()}
 
@@ -277,9 +312,10 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
 @router.get("/teams/debate/jobs/{job_id}")
 async def debate_job(job_id: str, user: Any = Depends(get_current_user)):
     job = _DEBATE_JOBS.get(job_id)
-    if job is None:
+    if job is None or job.get("user_id") != user.id:
         raise HTTPException(404, "Unknown debate job.")
-    return {"job_id": job_id, "status": job["status"], "result": job["result"], "error": job["error"]}
+    return {"job_id": job_id, "status": job["status"], "result": job["result"], "error": job["error"],
+            "recipient": job.get("recipient")}
 
 
 @router.get("/teams/debate/jobs/{job_id}/report")
@@ -291,7 +327,7 @@ async def debate_job_report(job_id: str, user: Any = Depends(get_current_user)):
     from ..teams.debate import closing_report
 
     job = _DEBATE_JOBS.get(job_id)
-    if job is None:
+    if job is None or job.get("user_id") != user.id:
         raise HTTPException(404, "Unknown debate job.")
     if job["status"] != "done" or not job["result"]:
         return {"job_id": job_id, "status": job["status"],

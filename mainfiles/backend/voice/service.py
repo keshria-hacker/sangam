@@ -112,6 +112,81 @@ def transcribe(audio: bytes, filename: str = "audio.webm") -> str:
     return text.strip()
 
 
+def transcribe_with_language(
+    audio: bytes, filename: str = "audio.webm"
+) -> tuple[str, str | None]:
+    """Audio bytes -> (transcript text, language code | None).
+
+    Uses the STT engine's own language report when it has one
+    (``transcribe_with_language`` on the engine — faster-whisper's
+    ``info.language``, OpenAI verbose-JSON ``language``); engines
+    without the method fall back to plain ``transcribe`` with language
+    None. Raises VoiceError exactly like :func:`transcribe`.
+    """
+    if not audio:
+        raise VoiceError("Empty audio.")
+    engine = _stt()
+    if engine is None:
+        raise VoiceError(
+            "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
+        )
+    fn = getattr(engine, "transcribe_with_language", None)
+    try:
+        if fn is None:
+            text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
+            language = None
+        else:
+            text, language = fn(audio, filename)
+    except VoiceError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("STT transcription failed: %s", exc)
+        raise VoiceError(f"Transcription failed: {exc}") from exc
+    if not (text or "").strip():
+        raise VoiceError("No speech detected in the audio.")
+    return text.strip(), _normalize_language(language)
+
+
+def _normalize_language(language: str | None) -> str | None:
+    """Normalise an engine-reported language to a 2-letter code.
+
+    faster-whisper already reports codes ("en"); OpenAI verbose_json
+    reports words ("english"). Only the server's own report is mapped —
+    an unrecognised value passes through unchanged, never invented.
+    """
+    if not language:
+        return None
+    code = language.strip().lower()
+    _WORDS = {
+        "english": "en", "french": "fr", "german": "de", "spanish": "es",
+        "italian": "it", "portuguese": "pt", "dutch": "nl",
+    }
+    return _WORDS.get(code, code)
+
+
+def detect_audio_language(audio: bytes, filename: str = "audio.webm") -> dict:
+    """Detect the language of a spoken recording (SG-0684, D-VOICE2-3).
+
+    Engine-reported language wins when the STT engine reports one
+    (``source: "engine"``); otherwise the local stopword detector runs
+    over the transcript (``source: "local"``); when neither can say,
+    ``language`` is None and ``source`` is ``"unknown"`` — never
+    guessed, never read from the filename or MIME type.
+    """
+    from .langdetect import detect_language
+
+    text, engine_language = transcribe_with_language(audio, filename)
+    if engine_language:
+        return {"transcript": text, "language": engine_language,
+                "confidence": 1.0, "source": "engine"}
+    detected = detect_language(text)
+    if detected["language"]:
+        return {"transcript": text, "language": detected["language"],
+                "confidence": detected["confidence"], "source": "local"}
+    return {"transcript": text, "language": None,
+            "confidence": detected["confidence"], "source": "unknown"}
+
+
 def list_voices() -> list[VoiceInfo]:
     engine = _tts()
     if engine is None:
@@ -171,6 +246,37 @@ def synthesize_chunked(text: str, voice_id: str | None = None,
         raise VoiceError(str(exc)) from exc
     return {"chunks": chunks, "audio": joined, "mime": mime or "audio/wav",
             "gaps_ms": [gap_ms] * (len(parts) - 1)}
+
+
+def describe_recipient(kind: str) -> dict[str, str] | None:
+    """Per-call recipient record for a voice engine (SG-0139, D-SN-14).
+
+    Resolves through the SAME ``_tts()`` / ``_stt()`` selection that
+    ``synthesize`` / ``transcribe`` use, so the recorded recipient is
+    the engine the audio/text is actually passed to — never invented.
+    Returns ``{"provider", "engine", "endpoint"}`` or None when no
+    engine resolves (the caller then fails with VoiceError, and no
+    recipient is recorded). Provider: ``local`` for on-device engines
+    (kokoro / faster-whisper); for the OpenAI-compatible engine the
+    provider is ``openai`` when the configured base host is
+    ``api.openai.com`` and ``openai-compatible`` otherwise, with the
+    base host as ``endpoint`` — the engine posts to any configured
+    server, so the host is the honest recipient, not the brand.
+    """
+    from urllib.parse import urlparse
+
+    engine = _tts() if kind == "tts" else _stt() if kind == "stt" else None
+    if engine is None:
+        return None
+    name = getattr(engine, "name", None) or "unknown"
+    if name in ("kokoro", "faster-whisper"):
+        return {"provider": "local", "engine": name, "endpoint": "local"}
+    if name == "openai":
+        base = (settings.VOICE_OPENAI_BASE_URL or "").strip()
+        host = urlparse(base).hostname if base else ""
+        provider = "openai" if host == "api.openai.com" else "openai-compatible"
+        return {"provider": provider, "engine": name, "endpoint": host or base or "unconfigured"}
+    return {"provider": "unknown", "engine": name, "endpoint": "unknown"}
 
 
 def transcribe_segments(audio: bytes, filename: str = "audio.webm") -> list[dict]:

@@ -26,6 +26,7 @@ FaceSwap (excluded: consent-sensitive).
 from __future__ import annotations
 
 import io
+import re as _re
 
 from .image_gen.engines import GeneratedImage
 
@@ -175,3 +176,146 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
         raise
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Mask is not a readable PNG: {exc}") from exc
+
+
+# ------------------------------------------------------------ Vision batch:
+# deterministic local edits (D-VIS-3). These ops are pure Pillow and
+# need NO image engine at all — unlike vary/inpaint/outpaint/
+# image-prompt above, which resolve an engine first. General
+# instruction-driven editing ("repaint this area", "change the
+# background to ...") stays provider-dependent and is NOT mapped here:
+# parse_edit_instruction raises UnsupportedOp for anything outside the
+# vocabulary below, so the server never pretends to have edited what
+# it did not.
+
+def _open_rgb(image_bytes: bytes):
+    """Decode image bytes to a Pillow RGB image (raises UnsupportedOp
+    on unreadable bytes — a caller error, never a silent no-op)."""
+    try:
+        from PIL import Image
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp("Pillow is not installed for local image editing.") from exc
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+        img.load()
+        return img.convert("RGB")
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+
+
+def _encode_png(img) -> list[GeneratedImage]:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return [GeneratedImage(buf.getvalue(), "image/png")]
+
+
+def rotate_local(image_bytes: bytes, degrees: float) -> tuple[list[GeneratedImage], str]:
+    """Rotate by degrees clockwise (Pillow rotates counter-clockwise,
+    so the sign is flipped here); the canvas expands to fit."""
+    img = _open_rgb(image_bytes)
+    return _encode_png(img.rotate(-degrees, expand=True)), f"local rotate {degrees} degrees clockwise"
+
+
+def flip_local(image_bytes: bytes, direction: str) -> tuple[list[GeneratedImage], str]:
+    """Flip horizontally (left-right mirror) or vertically (up-down)."""
+    from PIL import Image as _Image
+
+    img = _open_rgb(image_bytes)
+    if direction == "horizontal":
+        return _encode_png(img.transpose(_Image.FLIP_LEFT_RIGHT)), "local flip horizontal"
+    if direction == "vertical":
+        return _encode_png(img.transpose(_Image.FLIP_TOP_BOTTOM)), "local flip vertical"
+    raise UnsupportedOp(f"Unknown flip direction: {direction!r} (expected horizontal or vertical).")
+
+
+def grayscale_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Black-and-white: luminance, saved back as RGB PNG."""
+    img = _open_rgb(image_bytes)
+    return _encode_png(img.convert("L").convert("RGB")), "local grayscale (black and white)"
+
+
+def crop_local(image_bytes: bytes, width: int, height: int) -> tuple[list[GeneratedImage], str]:
+    """Centre crop to width x height. A crop larger than the image is
+    a caller error (never silently padded)."""
+    img = _open_rgb(image_bytes)
+    w, h = img.size
+    if width < 1 or height < 1 or width > w or height > h:
+        raise UnsupportedOp(
+            f"Centre crop {width}x{height} does not fit this image ({w}x{h}).")
+    left, top = (w - width) // 2, (h - height) // 2
+    return _encode_png(img.crop((left, top, left + width, top + height))), f"local centre crop {width}x{height}"
+
+
+def resize_local(image_bytes: bytes, width: int, height: int) -> tuple[list[GeneratedImage], str]:
+    """Resize to exact dimensions (Pillow lanczos — a resize, not AI
+    upscaling; labelled as such in the method string)."""
+    from PIL import Image as _Image
+
+    img = _open_rgb(image_bytes)
+    if width < 1 or height < 1:
+        raise UnsupportedOp("Resize dimensions must be >= 1.")
+    return _encode_png(img.resize((width, height), _Image.LANCZOS)), f"local resize to {width}x{height}, not AI upscaling"
+
+
+_ROTATE_RE = _re.compile(
+    r"^\s*rotate\s+(?P<deg>\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?\s*"
+    r"(?P<dir>clockwise|counter-?clockwise|counter|left|right)?\s*$")
+_FLIP_RE = _re.compile(r"^\s*flip\s+(?P<dir>horizontally|horizontal|vertically|vertical)\s*$")
+_GRAY_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?:black\s+and\s+white|grayscale|greyscale)\s*$")
+_CROP_RE = _re.compile(
+    r"^\s*crop(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
+_RESIZE_RE = _re.compile(
+    r"^\s*resize(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
+
+
+def parse_edit_instruction(instruction: str) -> tuple[str, dict]:
+    """Map a natural-language edit instruction to one local op.
+
+    Returns ``(op_name, kwargs)`` where op_name is one of
+    ``rotate``/``flip``/``grayscale``/``crop``/``resize``. Anything
+    outside the documented vocabulary raises UnsupportedOp naming the
+    provider-dependent remainder — the server never pretends a
+    generation-provider edit happened locally.
+    """
+    text = (instruction or "").strip().lower()
+    if not text:
+        raise UnsupportedOp("An edit instruction is required.")
+    match = _ROTATE_RE.match(text)
+    if match:
+        degrees = float(match.group("deg"))
+        direction = (match.group("dir") or "clockwise").replace("-", "")
+        if direction in ("counterclockwise", "counter", "left"):
+            degrees = -degrees % 360
+        return "rotate", {"degrees": degrees}
+    match = _FLIP_RE.match(text)
+    if match:
+        direction = match.group("dir")
+        return "flip", {"direction": "horizontal" if direction.startswith("horiz") else "vertical"}
+    if _GRAY_RE.match(text):
+        return "grayscale", {}
+    match = _CROP_RE.match(text)
+    if match:
+        return "crop", {"width": int(match.group("w")), "height": int(match.group("h"))}
+    match = _RESIZE_RE.match(text)
+    if match:
+        return "resize", {"width": int(match.group("w")), "height": int(match.group("h"))}
+    raise UnsupportedOp(
+        "This edit needs a generation provider (general instruction-driven "
+        "editing is provider-dependent). Supported locally: rotate N degrees, "
+        "flip horizontal/vertical, black and white, crop to WxH, resize to WxH.")
+
+
+_LOCAL_EDIT_OPS = {
+    "rotate": rotate_local,
+    "flip": flip_local,
+    "grayscale": grayscale_local,
+    "crop": crop_local,
+    "resize": resize_local,
+}
+
+
+def edit_by_instruction(image_bytes: bytes, instruction: str) -> tuple[list[GeneratedImage], str]:
+    """Parse an instruction and run the mapped local op."""
+    op_name, kwargs = parse_edit_instruction(instruction)
+    return _LOCAL_EDIT_OPS[op_name](image_bytes, **kwargs)

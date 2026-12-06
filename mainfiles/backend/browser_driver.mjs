@@ -25,6 +25,10 @@
 // and title for barrier signals and stops early with a `barrier`
 // marker result (the end-of-run Python detector still covers text
 // markers). Navigate results carry the HTTP status.
+// SG-0655 (D-BR2-4): the driver also polls a pause marker at the top
+// of each action iteration (after the cancel marker) and stops with a
+// `paused` marker result carrying the first unexecuted action index,
+// so the route can store the remainder for resume.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -178,6 +182,15 @@ const main = async () => {
   // through the existing finally + single console.log, so partial
   // results and screenshots already on disk survive.
   const cancelFile = payload.cancelFile || path.join(profileDir, 'cancel.requested');
+  // SG-0655 (D-BR2-4): on-disk pause marker, polled at the top of
+  // each action iteration, after the cancel check (cancel wins when
+  // both are set). The current action finishes, then the loop breaks,
+  // a paused marker result is appended (with the index of the first
+  // unexecuted action), and the run falls through the existing
+  // finally + single console.log, so partial results and screenshots
+  // already on disk survive — and, unlike cancel, the profile is NOT
+  // cleaned up by the route, so resume continues in the same profile.
+  const pauseFile = payload.pauseFile || path.join(profileDir, 'pause.requested');
   fs.mkdirSync(profileDir, { recursive: true });
   const shotDir = path.join(profileDir, 'screenshots');
   fs.mkdirSync(shotDir, { recursive: true });
@@ -198,6 +211,11 @@ const main = async () => {
 
   let context;
   try {
+    // SG-0648: --no-sandbox is a deployment-environment property,
+    // not a driver toggle — the Chromium sandbox cannot be enabled in
+    // this environment at all (probed 2026-12-05: refused as root,
+    // SIGTRAP as a non-root user). On a host where the agent runs
+    // non-root on a sandbox-capable kernel, drop the flag.
     context = await chromium.launchPersistentContext(profileDir, {
       headless: true, executablePath,
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -280,6 +298,16 @@ const main = async () => {
         writeProgress(i, a.action || '?', a.selector || null);
         break;
       }
+      // SG-0655 (D-BR2-4): pause holds state — same boundary as
+      // cancel, but the marker result carries paused + the index of
+      // the first unexecuted action so the route can store the
+      // remainder for resume.
+      if (fs.existsSync(pauseFile)) {
+        results.push({ action: 'paused', ok: false, paused: true,
+                       action_index: i, error: 'browser run paused' });
+        writeProgress(i, 'paused', null);
+        break;
+      }
       try {
         if (a.action === 'navigate') {
           // SG-0656: the goto response carries the HTTP status, so a
@@ -348,6 +376,13 @@ const main = async () => {
     // SG-0655: top-level flag so the Python wrapper need not infer
     // cancellation from the marker result alone.
     cancelled: results.some((r) => r.cancelled === true),
+    // SG-0655 (D-BR2-4): top-level pause flag + the index of the
+    // first unexecuted action (from the paused marker result).
+    paused: results.some((r) => r.paused === true),
+    paused_index: (() => {
+      const marker = results.find((r) => r.paused === true);
+      return marker && Number.isInteger(marker.action_index) ? marker.action_index : null;
+    })(),
   }));
 };
 

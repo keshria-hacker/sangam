@@ -3,6 +3,18 @@ api_routes/settings_routes.py — typed user settings (Phase 2 studio shell).
 
 Generic key-value settings backed by user_preferences.settings_json.
 The frontend's settings_schema.js is the source of truth for keys/defaults.
+
+Upgrade path (SG-0171, 2026-12-05): stored blobs are versioned by the
+``settingsVersion`` key inside the blob (absent = version 0, written
+before versioning existed). GET migrates a legacy blob on read via
+``backend.schema_migration.migrate_settings`` and persists the migrated
+form — a one-time upgrade write derived from the user's own values.
+PUT validates every known key against the schema and rejects invalid
+config with 422 (nothing stored); unknown keys are dropped as migration
+and reported, so old clients sending retired keys are not bricked.
+A blob whose version is newer than this build, or whose version marker
+is not an integer, cannot be migrated: GET serves schema defaults and
+leaves the stored blob untouched rather than guessing or destroying it.
 """
 import json
 
@@ -13,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import UserPreference
+from ..schema_migration import migrate_settings, validate_settings
 from .common import router
 
 
@@ -23,30 +36,64 @@ class SettingsIn(BaseModel):
 @router.get("/user/settings")
 async def get_user_settings(db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    """Return the user's settings blob (empty dict if unset)."""
+    """Return the user's settings blob, migrated to the current version.
+
+    An empty dict when unset; a corrupt (non-JSON) blob also returns an
+    empty dict, as before — it is unrecoverable, not migrated. The
+    response carries the additive ``migrated`` flag and ``migration``
+    report; the frontend reads only ``settings``.
+    """
     pref = await db.get(UserPreference, user.id)
     if not pref or not pref.settings_json:
-        return {"settings": {}}
+        return {"settings": {}, "migrated": False, "migration": None}
     try:
-        return {"settings": json.loads(pref.settings_json)}
+        stored = json.loads(pref.settings_json)
     except (ValueError, TypeError):
-        return {"settings": {}}
+        return {"settings": {}, "migrated": False, "migration": None}
+    if not isinstance(stored, dict):
+        return {"settings": {}, "migrated": False, "migration": None}
+    try:
+        migrated, report = migrate_settings(stored)
+    except ValueError as exc:
+        # Unmigratable (e.g. a future version): serve defaults and leave
+        # the stored blob untouched — never guess, never destroy.
+        return {"settings": {}, "migrated": False,
+                "migration": {"error": str(exc)}}
+    if report["changed"]:
+        pref.settings_json = json.dumps(migrated)
+        await db.commit()
+    return {"settings": migrated, "migrated": report["changed"],
+            "migration": report}
 
 
 @router.put("/user/settings")
 async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    """Replace the user's settings blob (validated client-side against the schema)."""
+    """Replace the user's settings blob (validated server-side).
+
+    Known keys with invalid values (wrong type, out-of-range number,
+    unknown select option, bad multiselect) are rejected with 422 and
+    nothing is stored. Unknown keys are dropped as migration and
+    reported; the stored blob is always stamped with the current
+    settings version.
+    """
     if not isinstance(payload.settings, dict):
         raise HTTPException(status_code=422, detail="settings must be an object")
     # Cap size to avoid abuse
     blob = json.dumps(payload.settings)
     if len(blob) > 100_000:
         raise HTTPException(status_code=422, detail="settings too large")
+    errors = validate_settings(payload.settings)
+    if errors:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid settings for: {', '.join(errors)}",
+        )
+    migrated, report = migrate_settings(payload.settings)
     pref = await db.get(UserPreference, user.id)
     if pref is None:
         pref = UserPreference(user_id=user.id)
         db.add(pref)
-    pref.settings_json = blob
+    pref.settings_json = json.dumps(migrated)
     await db.commit()
-    return {"ok": True}
+    return {"ok": True, "migrated": report["changed"], "migration": report}

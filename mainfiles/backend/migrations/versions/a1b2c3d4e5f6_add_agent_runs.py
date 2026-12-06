@@ -1,8 +1,14 @@
 """add agent runs table
 
-Revision ID: f6a7b8c9d0e1
-Revises: e5f6a7b8c9d0
+Revision ID: a1b2c3d4e5f6
+Revises: f6a7b8c9d0e1
 Create Date: 2026-10-09
+
+Re-parented 2026-12-06 (stabilisation batch 1, D-STAB1-2): this revision
+previously branched from ``e5f6a7b8c9d0`` alongside ``f6a7b8c9d0e1``
+(custom_agents), forking the chain. It now follows ``f6a7b8c9d0e1`` so
+the chain is linear. (The docstring previously also misstated its own
+revision id as ``f6a7b8c9d0e1``; fixed.)
 """
 
 from collections.abc import Sequence
@@ -11,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = 'a1b2c3d4e5f6'
-down_revision: str | Sequence[str] | None = 'e5f6a7b8c9d0'
+down_revision: str | Sequence[str] | None = 'f6a7b8c9d0e1'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

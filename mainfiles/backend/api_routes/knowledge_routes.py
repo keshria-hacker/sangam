@@ -292,8 +292,8 @@ async def ingest_url(
     from fastapi import HTTPException
 
     from ..document import truncate_preview
+    from ..config import http_fetch_timeout
     from ..ingest_url import (
-        FETCH_TIMEOUT_SECONDS,
         MAX_BODY_BYTES,
         IngestUrlError,
         html_to_text,
@@ -325,7 +325,7 @@ async def ingest_url(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(FETCH_TIMEOUT_SECONDS, connect=8.0),
+            timeout=http_fetch_timeout(),
             follow_redirects=False,
         ) as client:
             resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})

@@ -40,6 +40,20 @@ class IntentSignal(BaseModel):
     # 4. Follow-up understanding
     has_followup: bool = False
 
+    # SG-0183 (D-RQ2-3): the user is correcting part of the previous
+    # assistant reply ("fix it", "step 2 is wrong").
+    has_corrective_reference: bool = False
+
+    # SG-0187 (D-RQ3-2): the language the user is confidently writing
+    # in, "" when English or unknown. A non-empty value drives a
+    # reply-in-that-language prompt line; "" never does.
+    user_language: str = ""
+
+    # SG-0186/SG-0362 (D-RQ3-3): the user coined or quoted a term in
+    # this message or earlier in this conversation that the reply
+    # must preserve verbatim.
+    needs_terminology_preservation: bool = False
+
     # 5. Context preservation (handled via ConversationProfile)
     # 6. Ambiguity detection
     is_ambiguous: bool = False
@@ -124,6 +138,12 @@ class ConversationProfile(BaseModel):
     last_user_intent: QueryMode | None = None
     user_prefers_concise: bool = False
     user_prefers_detailed: bool = False
+    # SG-0178 (D-RQ2-2): per-conversation proficiency inferred from
+    # this chat's own user turns only — "beginner" | "intermediate" |
+    # "expert" — plus the evidence list naming the signals that fired.
+    # Nothing here is stored across chats or accounts.
+    proficiency_level: str = "intermediate"
+    proficiency_evidence: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(use_enum_values=True)
 

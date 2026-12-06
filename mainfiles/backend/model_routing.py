@@ -54,6 +54,22 @@ TASK_PRESETS: dict[str, dict[str, Any]] = {
         "prefer": "context",
         "blurb": "No capability gate: the largest context window for study material, then the cheapest estimated run.",
     },
+    # Vision batch (D-VIS-8): capability-aware routing to compatible
+    # vision / generation models. "vision" needs image input; "multimodal"
+    # needs image + audio input. The soft-score rule (D-EVAL-7) still
+    # applies: a model missing a need is ranked down, never hard-filtered.
+    "vision": {
+        "label": "Vision",
+        "needs": ["chat_image_input"],
+        "prefer": "latency",
+        "blurb": "A model that can receive images, preferring the fastest recorded reply.",
+    },
+    "multimodal": {
+        "label": "Multimodal",
+        "needs": ["chat_image_input", "chat_audio_input"],
+        "prefer": "latency",
+        "blurb": "A model that can receive images and audio, preferring the fastest recorded reply.",
+    },
 }
 
 

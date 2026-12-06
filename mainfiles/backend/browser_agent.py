@@ -85,6 +85,110 @@ def clear_browser_cancel(run_id: str) -> None:
         _BROWSER_CANCEL.discard(run_id)
 
 
+# ------------------------------------------------- SG-0655 (D-BR2-4) pause
+# Pause mirrors cancel exactly: an in-process flag (the route's view)
+# plus an on-disk marker (<profile_root>/<run.id>/pause.requested)
+# that the Node driver polls at the top of each action iteration.
+# Pause means stop-after-current-action HOLDING state — unlike cancel,
+# the remaining actions are kept in a paused session (below) so a
+# later resume continues the same plan in the same profile dir.
+# Cancel wins when both are set (the driver checks cancel first).
+_BROWSER_PAUSE: set[str] = set()
+PAUSE_MARKER_NAME = "pause.requested"
+
+
+def request_browser_pause(run_id: str) -> None:
+    """Record a pause request for an in-flight browser run (SG-0655)."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_PAUSE.add(run_id)
+
+
+def is_browser_pause_requested(run_id: str) -> bool:
+    """True when a pause has been requested and not yet cleared."""
+    with _BROWSER_LIVE_LOCK:
+        return run_id in _BROWSER_PAUSE
+
+
+def clear_browser_pause(run_id: str) -> None:
+    """Clear a run's pause request (SG-0655). No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_PAUSE.discard(run_id)
+
+
+def pause_marker_path(profile_dir: str | Path) -> Path:
+    """On-disk pause marker for a run's profile dir (SG-0655)."""
+    return Path(profile_dir) / PAUSE_MARKER_NAME
+
+
+def create_pause_marker(profile_dir: str | Path) -> Path:
+    """Create the on-disk pause marker the driver polls (SG-0655)."""
+    profile = Path(profile_dir)
+    profile.mkdir(parents=True, exist_ok=True)
+    marker = pause_marker_path(profile)
+    marker.touch(exist_ok=True)
+    return marker
+
+
+def pause_marker_exists(profile_dir: str | Path) -> bool:
+    """True when the on-disk pause marker exists (SG-0655)."""
+    try:
+        return pause_marker_path(profile_dir).is_file()
+    except OSError:
+        return False
+
+
+def clear_pause_marker(profile_dir: str | Path) -> None:
+    """Remove the on-disk pause marker, if present (SG-0655)."""
+    try:
+        pause_marker_path(profile_dir).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+# Paused sessions (SG-0655, D-BR2-4): the remaining validated actions
+# of a paused invocation, keyed by run id under the same lock as the
+# live/cancel/pause registries. Shape: {"mode", "remaining_actions"
+# (validated clean action dicts), "patterns" (allowlist at pause
+# time), "completed", "total"}. Same durability limit as the other
+# registries: in-process only, lost on restart — the durable record
+# of a pause is the `browser.paused` audit row. A paused run is
+# resumed or abandoned; a new browser POST on the same run does NOT
+# resume it (it starts a fresh list, like the cancel contract).
+_BROWSER_PAUSED: dict[str, dict] = {}
+
+
+def store_browser_paused(run_id: str, session: dict) -> None:
+    """Store a paused session for a run (SG-0655). Overwrites any
+    previous paused session for the run (only one pause can be
+    outstanding — resume consumes it)."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_PAUSED[run_id] = {
+            "mode": session.get("mode", ""),
+            "remaining_actions": [dict(a) for a in
+                                  session.get("remaining_actions", [])],
+            "patterns": list(session.get("patterns", [])),
+            "completed": int(session.get("completed", 0)),
+            "total": int(session.get("total", 0)),
+        }
+
+
+def get_browser_paused(run_id: str) -> dict | None:
+    """Copy of a run's paused session, or None (SG-0655)."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_PAUSED.get(run_id)
+        if entry is None:
+            return None
+        return {**entry,
+                "remaining_actions": [dict(a) for a in entry["remaining_actions"]],
+                "patterns": list(entry["patterns"])}
+
+
+def clear_browser_paused(run_id: str) -> None:
+    """Clear a run's paused session (SG-0655). No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_PAUSED.pop(run_id, None)
+
+
 def cancel_marker_path(profile_dir: str | Path) -> Path:
     """On-disk cancel marker for a run's profile dir (SG-0655)."""
     return Path(profile_dir) / CANCEL_MARKER_NAME
@@ -451,6 +555,15 @@ class BrowserResult:
     # current action). Partial results / screenshots are still in
     # results / screenshot_paths; the run itself is not "cancelled".
     cancelled: bool = False
+    # SG-0655 (D-BR2-4): True when the invocation was PAUSED (stop
+    # after the current action, holding state). Partial results /
+    # screenshots are still in results / screenshot_paths, and the
+    # remaining actions live in the paused session — resume continues
+    # them in the same profile dir. paused_index is the index into
+    # the driver action list where the run stopped (the first
+    # unexecuted action); None when the index is unknown.
+    paused: bool = False
+    paused_index: int | None = None
     # SG-0659: True when any result URL left the approved scope mid-run
     # (redirect / onward navigation the pre-run check could not see).
     # The offending URLs are listed; the driver stops the run at the
@@ -680,6 +793,7 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     # the pre-run check alone cannot see redirects or onward navigation).
     payload = {"actions": clean, "profileDir": str(profile),
                "cancelFile": str(cancel_marker_path(profile)),
+               "pauseFile": str(pause_marker_path(profile)),
                "allowedPatterns": list(patterns or [])}
     runner = driver_runner or _default_runner
     parsed = runner(payload, driver or default_driver_path(), timeout)
@@ -713,8 +827,41 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
         for url in parsed["out_of_scope_urls"]:
             if isinstance(url, str) and url not in bad_urls:
                 bad_urls.append(url)
+    # SG-0655 (D-BR2-4): paused when the driver says so (its own
+    # marker result or a "paused" flag), or when the on-disk marker
+    # appeared while it ran — a fake / older driver that ignores the
+    # file still yields a paused result here. paused_index comes from
+    # the driver when it reports one; otherwise it is derived as the
+    # count of completed (non-marker) results, which is the first
+    # unexecuted action index for a driver that stops at a boundary.
+    paused_index = parsed.get("paused_index")
+    if not isinstance(paused_index, int) or isinstance(paused_index, bool):
+        paused_index = None
+    paused = bool(parsed.get("paused")) or pause_marker_exists(profile) or any(
+        isinstance(r, dict) and r.get("paused") for r in results)
+    if paused and paused_index is None:
+        completed = 0
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            if result.get("paused") or result.get("cancelled"):
+                break
+            if result.get("action") in ("barrier", "scope"):
+                continue
+            completed += 1
+        paused_index = completed
+    if paused and paused_index is not None:
+        paused_index = max(0, min(paused_index, len(clean)))
+    # Cancel wins over pause (the driver checks the cancel marker
+    # first, so a real driver never reports both — this is defence in
+    # depth for a fake / older driver that does): a cancelled run
+    # holds no paused session.
+    if cancelled:
+        paused = False
+        paused_index = None
     return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots,
                          barrier=detect_access_barrier(results),
                          cancelled=cancelled,
+                         paused=paused, paused_index=paused_index,
                          out_of_scope=out_of_scope or bool(bad_urls),
                          out_of_scope_urls=bad_urls)

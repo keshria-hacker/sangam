@@ -23,37 +23,10 @@ from ..document import extract_text, truncate_preview
 from ..models import Message, Project, ProjectFile, UploadedFile
 from ..rag import delete_document_chunks, index_document
 from ..schemas import FileUploadOut
-from .common import _get_magic, router
+from .common import ALLOWED_MIME_TYPES, _get_magic, router
 from .projects_routes import lock_owned_project
 
 logger = logging.getLogger(__name__)
-
-# Magic byte validator for file uploads
-# Maps extension to expected MIME types (using python-magic)
-ALLOWED_MIME_TYPES = {
-    "pdf": ["application/pdf"],
-    "docx": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-    "txt": ["text/plain"],
-    "csv": ["text/csv"],
-    "xlsx": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-    "pptx": ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
-    "json": ["application/json"],
-    "html": ["text/html"],
-    "xml": ["application/xml", "text/xml"],
-    "md": ["text/markdown"],
-    "py": ["text/x-python", "text/plain"],
-    "java": ["text/x-java", "text/plain"],
-    "js": ["text/javascript", "application/javascript", "text/plain"],
-    "c": ["text/x-c", "text/plain"],
-    "cpp": ["text/x-c++src", "text/plain"],
-    "cs": ["text/x-csharp", "text/plain"],
-    "go": ["text/x-go", "text/plain"],
-    "rs": ["text/x-rust", "text/plain"],
-    "php": ["application/x-php", "text/plain"],
-    "sql": ["application/sql", "text/plain"],
-    "r": ["text/plain"],
-}
-
 
 @router.get("/files")
 async def list_files(
