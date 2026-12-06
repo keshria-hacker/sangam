@@ -12331,16 +12331,21 @@
   "feature_id": "SG-0660",
   "feature_name": "Pluggable connectors for external applications.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-1/D-CONN-2/D-CONN-11): pluggable connectors proven end-to-end — install via POST /connectors from a validated manifest, OAuth connect through the real callback against a local mock OAuth server (real HTTP token exchange, no httpx patching), list/disconnect through the real routes. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Pluggable connectors for external applications.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_oauth_connect_via_local_mock_server",
+   "tests/test_connector_acceptance.py::test_install_lists_and_409_and_422",
+   "tests/test_connector_acceptance.py::test_disconnect_removes_connection_and_tools"
   ],
   "commits": []
  },
@@ -12348,16 +12353,19 @@
   "feature_id": "SG-0661",
   "feature_name": "Read and search data from connected services.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-1/D-CONN-3/D-CONN-11): read and search proven through the real HTTP routes against a mock backend — GET /connectors/{name}/search and GET /connectors/{name}/items/{item_id} return the mock items with source attribution. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Read and search data from connected services.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_search_and_read_through_real_routes"
   ],
   "commits": []
  },
@@ -12365,16 +12373,20 @@
   "feature_id": "SG-0662",
   "feature_name": "Perform authorized actions through connected services.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-1/D-CONN-3/D-CONN-11): authorized actions proven through the real route — POST /connectors/{name}/actions archives a mock item and a subsequent read shows the mutation; unknown actions are 422. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Perform authorized actions through connected services.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_authorized_action_mutates_and_reads_back",
+   "tests/test_connector_acceptance.py::test_unknown_action_422_and_unsupported_capability_422"
   ],
   "commits": []
  },
@@ -12399,16 +12411,19 @@
   "feature_id": "SG-0664",
   "feature_name": "Connector discovery and installation.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-4/D-CONN-11): discovery and installation proven — GET /connectors lists builtins plus the installed custom connector with source/capabilities/permissions/backend, POST /connectors installs from a validated manifest (409 on re-install, 422 on a bad manifest). No marketplace is invented. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Connector discovery and installation.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_install_lists_and_409_and_422"
   ],
   "commits": []
  },
@@ -12416,16 +12431,19 @@
   "feature_id": "SG-0665",
   "feature_name": "Per-connector permissions.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-5/D-CONN-11): per-connector permissions proven server-side — the granted set is stored per user in the encrypted token JSON, narrowed via PUT /connectors/{name}/permissions (subset of declared only, 422 otherwise); a revoked permission is a 403 and the mock backend's call counter proves it was never invoked. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Per-connector permissions.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_permission_revocation_blocks_search_read_action"
   ],
   "commits": []
  },
@@ -12450,16 +12468,19 @@
   "feature_id": "SG-0667",
   "feature_name": "Connection health monitoring.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-6/D-CONN-11): connection health proven via GET /connectors/{name}/health — healthy when connected with the mock backend up, unavailable when the backend is flipped down, degraded when disconnected; no network probe is made to a real provider. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Connection health monitoring.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_health_healthy_degraded_unavailable"
   ],
   "commits": []
  },
@@ -12484,16 +12505,19 @@
   "feature_id": "SG-0669",
   "feature_name": "Connector-specific audit logs.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-7/D-CONN-11): connector-specific audit logs proven — every search/read/action/denial/permission-change writes one owner-scoped connector.* audit row (run_id oauth:<name>), listed via GET /connectors/{name}/audit for the acting account only; a second account sees none of them. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Connector-specific audit logs.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_connector_audit_owner_scoped"
   ],
   "commits": []
  },
@@ -12501,16 +12525,19 @@
   "feature_id": "SG-0670",
   "feature_name": "Search across multiple connected apps.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-8/D-CONN-11): multi-app search proven via GET /connectors/search over two connected mock connectors — both sources' items returned, a disconnected connector and a read-revoked one contribute nothing, one failing backend is recorded in errors without failing the search. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Search across multiple connected apps.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_multi_app_search_sources_and_exclusions"
   ],
   "commits": []
  },
@@ -12518,16 +12545,20 @@
   "feature_id": "SG-0671",
   "feature_name": "Unified tool interface for built-in and external integrations.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/mcp/bridge.py",
-   "tests/test_mcp.py"
+   "tests/test_mcp.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "MCP and built-in tools can share the executor contract. All external connector tools are not yet integrated.",
+  "decision": "Connector programme (2026-12-06, D-CONN-9/D-CONN-11): unified tool interface proven — connector capabilities become ToolDefinitions connector_<name>_<search|read|action> in the global registry, executed through the same ToolExecutor as builtins and MCP tools; a permission-denied tool call errors; disconnect unregisters the tools. All external connector tools are now integrated through this interface; live-service tool calls stay BLOCKED.",
   "acceptance": "Unified tool interface for built-in and external integrations.",
   "tests": [
-   "Evidence in test_mcp.py."
+   "tests/test_connector_acceptance.py::test_connector_tools_via_executor",
+   "tests/test_connector_acceptance.py::test_disconnect_removes_connection_and_tools"
   ],
   "commits": []
  },
@@ -12535,16 +12566,21 @@
   "feature_id": "SG-0672",
   "feature_name": "Custom connector development framework.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-10/D-CONN-11): custom connector development framework proven — ConnectorManifest + validate_manifest refuse invalid manifests with every reason named, a valid manifest installs and completes the OAuth + search path; documented in docs/connectors/CUSTOM_CONNECTOR.md. No marketplace, no dynamic loading, no fetched manifests. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Custom connector development framework.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_manifest_validation_rejects_bad_manifests",
+   "tests/test_connector_acceptance.py::test_install_lists_and_409_and_422",
+   "tests/test_connector_acceptance.py::test_oauth_connect_via_local_mock_server"
   ],
   "commits": []
  },
@@ -12552,16 +12588,20 @@
   "feature_id": "SG-0673",
   "feature_name": "Permission-aware results and source attribution.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/api_routes/connectors_routes.py",
-   "tests/test_phase5_ecosystem.py"
+   "tests/test_phase5_ecosystem.py",
+   "mainfiles/backend/connector_service.py",
+   "tests/test_connector_acceptance.py",
+   "docs/connectors/CUSTOM_CONNECTOR.md"
   ],
   "dependencies": [],
-  "decision": "Connector registration and OAuth have local fixtures. Capability and permissions vary by connector and need separate acceptance.",
+  "decision": "Connector programme (2026-12-06, D-CONN-8/D-CONN-11): permission-aware results and source attribution proven — every result carries source naming its connector, multi-app search excludes disconnected and read-revoked connectors, and denied permissions never invoke the backend. Live external-service acceptance (real Gmail/Drive/GitHub/etc. accounts) stays BLOCKED — never claimed from a mock connector.",
   "acceptance": "Permission-aware results and source attribution.",
   "tests": [
-   "Evidence in test_phase5_ecosystem.py."
+   "tests/test_connector_acceptance.py::test_search_and_read_through_real_routes",
+   "tests/test_connector_acceptance.py::test_multi_app_search_sources_and_exclusions"
   ],
   "commits": []
  },

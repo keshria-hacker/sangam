@@ -798,6 +798,8 @@ async with client.stream("POST", endpoint, json=payload) as response:
 
 **Semantic result validation (SG-0282).** `tools/result_validation.py` now validates all 12 builtin tools: calculate_arithmetic (recompute), web_search (relevance/completeness), read_file (path match), list_files (entry shapes), write_file (`ok` + path matches requested + `size == len(content)`), edit_file (`ok` + path matches + `replacements == 1`), execute_code (`returncode` is int, `stdout`/`stderr` are strings — a non-zero returncode is legitimate, not invalid), run_bash (`ok` is bool + `returncode` int + `stdout`/`stderr` strings + `command` matches requested command), generate_image (`image_url` + `media_id` non-empty strings, `mime_type` starts with `image/`, `markdown` contains the URL), code_map (shape of explain/path results), bar_chart/line_chart (non-empty title matching the request, rows list of {label non-empty str, value finite number}, `kind` matches for line). Relative returned paths are resolved in workspace terms (the same as relative requested paths), not against the process CWD. An invalid result becomes an error ToolResult, never a good result; handler error dicts are never validated.
 
+**Connector tools (2026-12-06, SG-0671, connector programme).** A connected connector's capabilities become tools named `connector_<name>_<search|read|action>` in the same global tool registry and the same `ToolExecutor` path as builtins and MCP tools (`mcp_<server>_<tool>`). They are registered on OAuth connect and unregistered on disconnect; the handler runs the capability through `backend/connector_service.py`, so the same server-side permission enforcement applies — a tool call without the permission returns an executor error result, never a silent empty result. See `docs/connectors/CUSTOM_CONNECTOR.md` for the manifest, permission model, and boundaries.
+
 **Per-integration fallbacks (SG-0284).** `tools/fallbacks.py` maps a tool to the markers of its integration being unavailable and a tailored message (what is unavailable + the alternative); the executor appends the message to the result content when a handler error dict or handler exception matches, so the model can relay it and the turn continues as ordinary chat (never crash/hang). Matrix: web_search (DuckDuckGo via httpx/bs4 — deps missing / network failure / non-200), generate_image (image-gen engine — flag off / no account / engine failure), code_map (code graph — build failure), provider-level unsupported model tool use → ordinary chat (existing, fixture-tested), Ollama without tools → `allow_tools=False` (existing). File tools and calculator/charts have no external integration — errors already specific, no fallback entry. `execute_code` has no entry: its schema enum (`language: ["python"]`) rejects other languages in argument validation before the handler runs, so its "Unsupported language" branch is unreachable through the executor (pinned by test). `run_bash` has no entry (local sandbox; a timeout is a failure, not an unavailable integration).
 
 ### 8.4 Automatic web search + research ranking and synthesis (2026-12-05, SG-0286/0287/0291/0292/0293/0294/0295)
@@ -1389,10 +1391,18 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
 | POST | `/api/media/storyboard` | Yes | Scene plan -> still-image prompts; no video rendered (Batch 11) |
 | POST | `/api/image/mask` | Yes | PNG mask in/out with edge feathering; server never invents a mask (Batch 11) |
-| GET | `/api/connectors` | Yes | List OAuth connectors + status for the signed-in account (Phase 5) |
+| GET | `/api/connectors` | Yes | List OAuth connectors + status for the signed-in account (Phase 5); per-connector source/capabilities/permissions/granted permissions/backend (connector programme) |
+| POST | `/api/connectors` | Yes | Install a custom connector from a validated manifest (connector programme; 409 re-install, 422 invalid manifest) |
+| GET | `/api/connectors/search` | Yes | Search across the caller's connected, read-granted apps; results source-attributed, per-connector failures in `errors` (connector programme) |
 | GET | `/api/connectors/{name}/authorize` | Yes | OAuth authorize URL (Phase 5) |
-| GET | `/api/connectors/{name}/callback` | Yes | OAuth callback, token stored encrypted under the signed-in account (Phase 5) |
-| DELETE | `/api/connectors/{name}` | Yes | Disconnect the signed-in account's OAuth connector (Phase 5) |
+| GET | `/api/connectors/{name}/callback` | Yes | OAuth callback, token stored encrypted under the signed-in account (Phase 5); stores the granted permission set and registers the connector's tools (connector programme) |
+| DELETE | `/api/connectors/{name}` | Yes | Disconnect the signed-in account's OAuth connector (Phase 5); unregisters the connector's tools (connector programme) |
+| GET | `/api/connectors/{name}/search` | Yes | Search one connected service, results source-attributed (connector programme) |
+| GET | `/api/connectors/{name}/items/{item_id}` | Yes | Read one item from a connected service (connector programme) |
+| POST | `/api/connectors/{name}/actions` | Yes | Perform an authorized action in a connected service (connector programme) |
+| PUT | `/api/connectors/{name}/permissions` | Yes | Narrow the granted permission set to a subset of the declared permissions (connector programme) |
+| GET | `/api/connectors/{name}/health` | Yes | Connection health: healthy/degraded/unavailable + checks (connector programme) |
+| GET | `/api/connectors/{name}/audit` | Yes | Owner-scoped connector audit rows for one connector (connector programme) |
 | GET | `/api/security/allowlist` | Yes | List target allowlist (Batch 2) |
 | POST | `/api/security/allowlist` | Yes | Add allowlist target (Batch 2) |
 | DELETE | `/api/security/allowlist/{target_id}` | Yes | Remove allowlist target (Batch 2) |
