@@ -409,7 +409,12 @@ async def test_openai_known_controls_work_without_a_catalog_cache(auth_client, m
         response = await auth_client.post("/api/chat/stream", json={**body, "reasoning_effort": effort})
         assert "Native model fixture." in response.text
     auto, explicit_off = delivered
-    assert auto["temperature"] is None and "sampling" not in auto
+    # D-VC-13 (SG-0227): a genuinely unspecified turn gets an automatic
+    # allocation; the trivial prompt allocates "off" for gpt-6-luna, which
+    # unlocks the caller's sampling — the auto leg now matches the
+    # explicit "off" leg.
+    assert auto["temperature"] == 0 and auto["sampling"] == {"top_p": 0.8}
+    assert auto["reasoning_effort"] == "off"
     assert explicit_off["temperature"] == 0 and explicit_off["sampling"] == {"top_p": 0.8}
     assert explicit_off["reasoning_effort"] == "off"
 
@@ -1022,7 +1027,11 @@ async def test_chat_wav_limits_chunked_requests_before_validation(auth_client, m
 
 
 @pytest.mark.parametrize(("model", "effort", "top_p", "expected_effort", "expected_sampling"), [
-    ("deepseek-v4-flash", None, 0.97, None, {"top_p": 0.97}),
+    # D-VC-13 (SG-0227): a genuinely unspecified turn gets an automatic
+    # allocation; the trivial prompt allocates "off" for deepseek, which
+    # reaches the wire as "none" and unlocks the caller's temperature /
+    # presence_penalty (top_p is dropped when thinking is off).
+    ("deepseek-v4-flash", None, 0.97, "none", {"temperature": 0, "presence_penalty": 0}),
     ("deepseek-flash", "max", 0.8, "max", {}),
     ("deepseek-flash", "off", 0.97, "none", {"temperature": 0, "presence_penalty": 0}),
     ("deepseek-v4-pro", "off", 0.7, "none", {"temperature": 0, "presence_penalty": 0, "top_p": 0.7}),

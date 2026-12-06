@@ -175,6 +175,38 @@ class SynthesizeIn(BaseModel):
         return replies
 
 
+class AnalyzeIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    replies: list[SynthesizeReplyIn] = Field(min_length=2, max_length=4)
+
+    @field_validator("replies")
+    @classmethod
+    def require_distinct_reply_models(cls, replies: list[SynthesizeReplyIn]) -> list[SynthesizeReplyIn]:
+        if len({r.model for r in replies}) != len(replies):
+            raise ValueError("Each reply must come from a distinct model.")
+        return replies
+
+
+@router.post("/compare/analyze")
+async def analyze_compare(
+    payload: AnalyzeIn,
+    user=Depends(get_current_user),
+):
+    """Deterministic comparative analysis (SG-0230, D-VC-8).
+
+    Compares the replies from a Compare run without any model call:
+    per-reply stats, shared vs unique claims, disagreements (numeric
+    conflicts, opposite verdicts), cited-source comparison, and a
+    deterministic summary. Model-written synthesis stays a separate,
+    live-model step (``/compare/synthesize``); this endpoint never
+    calls a model and never substitutes a synthesis.
+    """
+    from ..compare_analysis import analyze_comparison
+
+    return {"analysis": analyze_comparison(
+        payload.prompt, [reply.model_dump() for reply in payload.replies])}
+
+
 class ReviewIn(BaseModel):
     response: str = Field(min_length=1, max_length=8000)
     reviewer_model: str = Field(min_length=1)

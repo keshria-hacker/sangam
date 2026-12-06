@@ -187,11 +187,44 @@ class ToolExecutor:
                 fallback = fallback_message(
                     tool_call.name, str(result.get("error") or ""))
 
+            # SG-0393 (D-VC-10): per-tool result-shape validation — a
+            # well-typed result can still be malformed (a search result
+            # missing its snippet, a write result with a string size).
+            # A shape failure is FLAGGED, not errored: the raw result
+            # is still usable with a warning, and semantic validation
+            # is skipped for it (its shape is already broken; the
+            # semantic validators assume the shape). A validator bug
+            # fails open (log + proceed as valid) so it can never
+            # crash a turn.
+            shape_warning = None
+            if not is_handler_error and isinstance(result, dict):
+                try:
+                    from .result_schemas import validate_tool_result_shape
+
+                    shape_ok, shape_errors = validate_tool_result_shape(
+                        tool_call.name, result
+                    )
+                except Exception:  # noqa: BLE001 — fail open, never crash the turn
+                    logger.warning(
+                        "Tool result shape validation failed for '%s'",
+                        tool_call.name, exc_info=True)
+                    shape_ok, shape_errors = True, []
+                if not shape_ok:
+                    shape_warning = (
+                        "[Warning: "
+                        f"{tool_call.name} result did not match its expected shape: "
+                        + "; ".join(shape_errors[:3])
+                        + " — using the raw result as returned.]"
+                    )
+                    logger.warning(
+                        "Tool '%s' result failed shape validation: %s",
+                        tool_call.name, "; ".join(shape_errors[:3]))
+
             # SG-0493: semantic validation — a well-shaped result can
             # still be wrong (a calculator result that does not match
             # its expression, a search result unrelated to the query).
             # An invalid result is an error, never surfaced as good.
-            if not is_handler_error and isinstance(result, dict):
+            if not is_handler_error and isinstance(result, dict) and shape_warning is None:
                 from .result_validation import validate_tool_result
 
                 valid, reason = validate_tool_result(
@@ -208,6 +241,8 @@ class ToolExecutor:
                     )
 
             content = str(result)
+            if shape_warning:
+                content = f"{shape_warning}\n{content}"
             if fallback:
                 content += f"\n{fallback}"
             if len(content) > self.max_result_size:

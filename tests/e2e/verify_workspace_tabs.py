@@ -5952,6 +5952,77 @@ def verify_compare_and_arena(page, url):
         page.set_viewport_size(original_viewport)
 
 
+def verify_compare_analysis(page, url):
+    page.goto(url)
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.evaluate('''async () => {
+        const {renderCompareTab} = await import('/js/features/compare/compare.js');
+        window.compareCalls = [];
+        window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+        });
+        window.finishCompare = (path, data, status=200, headers={}) => compareCalls
+            .filter(call => call.path.endsWith(path)).at(-1).resolve(new Response(JSON.stringify(data), {status, headers}));
+        window.finishComparisonStream = (frames) => compareCalls.filter(call => call.path.endsWith('/compare/stream')).at(-1)
+            .resolve(new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\\n\\n').join('')));
+        renderCompareTab(document.querySelector('#compare-test'));
+    }''')
+    root = page.locator('#compare-test')
+    prompt = root.get_by_role('textbox', name='Compare prompt')
+    prompt.fill('How long is the drive from Paris to Lyon?')
+    page.evaluate("finishCompare('/models', {}, 503)")
+    root.get_by_role('button', name='Reload models').press('Enter')
+    page.evaluate('''() => {
+        window.compareFixtures = [
+            {id:'local::alpha', name:'Alpha', provider:'local', provider_label:'Local provider'},
+            {id:'cloud::beta', name:'Beta', provider:'cloud', provider_label:'Cloud provider'},
+        ];
+        finishCompare('/models', {models: compareFixtures});
+    }''')
+    run = root.get_by_role('button', name='Compare', exact=True)
+    run.press('Enter')
+    page.evaluate('''finishComparisonStream([
+        {type:'model_chunk', model:'local::alpha', text:'Yes, take the train. The drive takes about 5 hours, while the train takes 2 hours.'},
+        {type:'model_done', model:'local::alpha', elapsed_s:1},
+        {type:'model_chunk', model:'cloud::beta', text:'No, drive instead. The drive takes about 6 hours, while the train takes 2 hours.'},
+        {type:'model_done', model:'cloud::beta', elapsed_s:1},
+        {type:'compare_done'},
+    ])''')
+    status = root.locator('#cmpStatus')
+    expect(status).to_have_text('2 of 2 models returned a reply.')
+    analyse = root.get_by_role('button', name='Analyse the replies')
+    expect(analyse).to_be_visible()
+    analyse.press('Enter')
+    assert page.evaluate('''() => {
+        const calls = compareCalls.filter(call => call.path.endsWith('/compare/analyze'));
+        return calls.length === 1
+            && calls[0].body.prompt === 'How long is the drive from Paris to Lyon?'
+            && calls[0].body.replies.length === 2
+            && calls[0].body.replies[0].output.includes('5 hours');
+    }''')
+    page.evaluate('''finishCompare('/compare/analyze', {analysis: {
+        prompt: 'How long is the drive from Paris to Lyon?',
+        models: ['local::alpha', 'cloud::beta'],
+        per_model: {
+            'local::alpha': {model: 'local::alpha', chars: 84, words: 16, lines: 1, code_blocks: 0, headings: 0, list_items: 0, tables: 0, urls: [], url_count: 0},
+            'cloud::beta': {model: 'cloud::beta', chars: 83, words: 15, lines: 1, code_blocks: 0, headings: 0, list_items: 0, tables: 0, urls: [], url_count: 0},
+        },
+        shared_claims: [{text: 'The train takes 2 hours.', models: ['local::alpha', 'cloud::beta']}],
+        unique_claims: {'local::alpha': ['The drive takes about 5 hours.'], 'cloud::beta': ['The drive takes about 6 hours.']},
+        disagreements: [{kind: 'numeric_conflict', unit: 'hours', values: {'local::alpha': ['2', '5'], 'cloud::beta': ['2', '6']}, detail: 'different hours values: cloud::beta says 2, 6, local::alpha says 2, 5'}],
+        cited_sources: {shared: [], per_model: {'local::alpha': [], 'cloud::beta': []}},
+        summary: 'Alpha is 1.1x longer than Beta (16 vs 15 words); 1 shared claim(s), 2 unique claim(s); 1 disagreement(s).',
+    }})''')
+    out = root.locator('#cmpAnalysisOut')
+    expect(out).to_contain_text('1.1x longer than Beta')
+    expect(out.get_by_role('table', name='Reply statistics').get_by_role('rowheader', name='Alpha')).to_be_visible()
+    expect(out).to_contain_text('different hours values: cloud::beta says 2, 6, local::alpha says 2, 5')
+    expect(out).to_contain_text('The train takes 2 hours.')
+    expect(out).to_contain_text('The drive takes about 6 hours.')
+    print('PASS: Compare analysis renders stats, shared/unique claims, and disagreements from fixture replies')
+
+
 def verify_compare_reply_cap_disclosed(page, url):
     # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
     # so instead of leaving the cap undisclosed.
@@ -14156,6 +14227,7 @@ def main():
             verify_markdown_external_links(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_markdown_external_links_streaming(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_and_arena(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_compare_analysis(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_compare_reply_cap_disclosed(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_leaderboard(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_analytics_activity_text_view(page, f'http://127.0.0.1:{server.server_port}/package.json')

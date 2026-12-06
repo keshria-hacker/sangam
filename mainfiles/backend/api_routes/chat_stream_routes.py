@@ -8,10 +8,12 @@ import time
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Literal
 
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -268,6 +270,13 @@ async def chat_stream(  # noqa: PLR0912
     mistral = model_info.provider_id == "mistral"
     context_window = model_info.context_window or (profile.context_window if profile else None)
     reasoning_effort = payload.reasoning_effort
+    explicit_effort_requested = payload.reasoning_effort is not None
+    compute_allocation: dict | None = None  # SG-0227 (D-VC-7): set after the SG-0043 guard
+    # SG-0227 (D-VC-13): whether the user sent an effort at all, read
+    # BEFORE the per-provider validation below. An explicit effort that
+    # validation nulls (unsupported for this model) stays None — it is
+    # never silently replaced by an auto effort. Only a genuinely
+    # unspecified turn gets an automatic allocation.
     if groq_model:
         capabilities = groq_gpt_oss_capabilities(capabilities)
         context_window = min(context_window or GROQ_GPT_OSS_CONTEXT_WINDOW, GROQ_GPT_OSS_CONTEXT_WINDOW)
@@ -317,6 +326,54 @@ async def chat_stream(  # noqa: PLR0912
         and reasoning_effort not in ((capabilities.reasoning_efforts if capabilities else None) or ())
     ):
         reasoning_effort = None
+    # SG-0227 (D-VC-7): automatic compute allocation — only when the
+    # user did not choose an effort. The difficulty is assessed from
+    # the latest prompt and the effort is picked from the model's
+    # validated vocabulary (the allowed list IS the cap); the
+    # allocation is recorded in generation_details as
+    # ``compute_allocation`` so it is observable and testable. An
+    # explicit choice is recorded, never overridden. Allocation must
+    # never break chat, so it is guarded.
+    try:
+        from ..compute_allocation import allocate_compute, assess_difficulty
+
+        _prompt_text = payload.messages[-1].content if payload.messages else ""
+        _difficulty = assess_difficulty(_prompt_text)
+        if explicit_effort_requested:
+            # D-VC-13: the caller sent an effort. It is recorded as
+            # explicit, even when per-provider validation nulled it
+            # (unsupported for this model) — a nulled explicit effort
+            # must NOT fall through to auto-allocation.
+            compute_allocation = {
+                "difficulty": _difficulty["level"],
+                "difficulty_reasons": _difficulty["reasons"],
+                "effort": reasoning_effort,
+                "source": "explicit",
+                "capped": False,
+                "reasons": ["explicit user choice"],
+            }
+        else:
+            if profile is not None:
+                _allowed = list(profile.reasoning_efforts or [])
+            elif claude_efforts:
+                _allowed = list(claude_efforts)
+            elif model_info.provider_id == "gemini":
+                _allowed = list(gemini_reasoning_options(resolved_model_id))
+            else:
+                _allowed = list((capabilities.reasoning_efforts or []))
+            _allocation = allocate_compute(
+                _difficulty["level"],
+                provider_id=model_info.provider_id,
+                allowed_efforts=_allowed,
+            )
+            reasoning_effort = _allocation["effort"]
+            compute_allocation = {
+                **_allocation,
+                "difficulty_reasons": _difficulty["reasons"],
+            }
+    except Exception:  # noqa: BLE001 — allocation must never break chat
+        logger.warning("Compute allocation failed", exc_info=True)
+        compute_allocation = None
     adjustable_limit = capabilities.max_tokens_adjustable
     max_tokens = payload.max_tokens if adjustable_limit is True or (adjustable_limit is None and not verify_openrouter) else None
     output_limit = profile.max_output_tokens if profile else capabilities.max_output_tokens
@@ -1081,6 +1138,7 @@ async def chat_stream(  # noqa: PLR0912
             # SG-0303 (D-RV-5): citation-grounding verdict for this turn
             # (None when the turn used no web search, so no check ran).
             citation_grounding: dict | None = None
+            output_validation: dict | None = None
             # Wave-2 evidence collectors (see module helpers above).
             stream_tool_calls: dict[str, dict] = {}
             tool_images: dict[str, dict] = {}
@@ -1124,6 +1182,14 @@ async def chat_stream(  # noqa: PLR0912
                     "temperature": temperature,
                     "max_tokens": max_tokens,
                     "reasoning_effort": reasoning_effort,
+                    # SG-0227 (D-VC-7): the automatic compute allocation
+                    # for this turn (difficulty, effort, source, capped)
+                    # — present whenever the allocation ran, so the
+                    # Inspector and history can show what was chosen
+                    # and why. An explicit user choice is recorded as
+                    # source "explicit", never overridden.
+                    **({"compute_allocation": compute_allocation}
+                       if compute_allocation is not None else {}),
                     "duration_ms": duration_ms,
                     "output_style": payload.output_style,
                     "task_mode": payload.task_mode,
@@ -1137,6 +1203,12 @@ async def chat_stream(  # noqa: PLR0912
                     # flag in the stored record, never a rewrite.
                     **({"citation_grounding": citation_grounding}
                        if citation_grounding is not None else {}),
+                    # SG-0348 (D-VC-3): structured-output validation —
+                    # present only when the turn asked for a shape, so
+                    # the check ran. A failed check is a flag in the
+                    # stored record, never a rewrite.
+                    **({"output_validation": output_validation}
+                       if output_validation is not None else {}),
                     # SG-0246 (D-CODE-2): a length-finished reply WITH
                     # text is partial, not a refusal — flag it so the
                     # Inspector and history can tell it from a normal
@@ -1511,6 +1583,27 @@ async def chat_stream(  # noqa: PLR0912
                     except Exception:  # noqa: BLE001 — never break persistence
                         logger.warning("Citation-grounding check failed")
                         citation_grounding = None
+                # SG-0348 (D-VC-3): structured-output validation for
+                # replies the user asked for in a shape (JSON / table /
+                # numbered list / bullet list / code block). Same
+                # precedent as citation grounding: a flag in
+                # generation_details plus an event on failure — never a
+                # gate or a rewrite. Runs only when the classifier
+                # detected a requested format; a turn with no requested
+                # shape has nothing to validate, so no check runs.
+                # The guard keeps a checker bug from ever breaking a
+                # completed stream.
+                if provider_completed and guidance is not None:
+                    requested_format = (guidance.intent.requested_format or "")
+                    if requested_format:
+                        try:
+                            from ..output_validation import validate_requested_shape
+
+                            output_validation = validate_requested_shape(
+                                requested_format, collected)
+                        except Exception:  # noqa: BLE001 — never break persistence
+                            logger.warning("Structured-output validation failed")
+                            output_validation = None
                 await advance_chat_history(stream_db, chat.id, previous_revision, payload.model, user_id=current_user.id)
                 if user_message_id:
                     stream_db.add(Message(id=user_message_id, chat_id=chat.id, role="user",
@@ -1675,6 +1768,13 @@ async def chat_stream(  # noqa: PLR0912
                 # check, alongside the stored generation_details flag.
                 if citation_grounding is not None and not citation_grounding.get("passed", True):
                     yield sse_event(json.dumps(citation_grounding), event="citation_grounding")
+                # SG-0348 (D-VC-3): live signal for a failed
+                # structured-output validation, alongside the stored
+                # generation_details flag. The payload carries the
+                # exact mismatches plus a repair_hint naming the
+                # repair endpoint.
+                if output_validation is not None and not output_validation.get("valid", True):
+                    yield sse_event(json.dumps(output_validation), event="output_validation")
                 if saved_media:
                     yield sse_event(json.dumps({"media": saved_media, "summary": media_summary}), event="saved_media")
                 yield sse_event("[DONE]")
@@ -1741,3 +1841,110 @@ router.add_api_route(
         CHAT_AUDIO_CONTENT_TYPE: {"schema": {"$ref": "#/components/schemas/ChatStreamRequest"}},
     }}},
 )
+
+
+class RepairStructuredOutputIn(BaseModel):
+    model: str = Field(min_length=1, description="Model ID")
+    prompt: str = Field(min_length=1, max_length=8000)
+    requested_format: Literal["json", "table", "numbered_list", "bullet_list", "code_block"]
+    previous_reply: str = Field(min_length=1, max_length=100_000)
+    json_schema: dict | None = Field(
+        default=None,
+        description="Optional arbitrary JSON Schema the repaired reply must also satisfy (SG-0475)",
+    )
+    max_tokens: int = Field(default=2000, gt=0, le=128_000)
+
+
+@router.post("/chat/repair-structured-output")
+async def repair_structured_output(
+    payload: RepairStructuredOutputIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """One bounded repair attempt for a reply that failed structured-output validation (SG-0348, D-VC-4).
+
+    Re-runs the model once with a repair instruction quoting the exact
+    mismatches, validates the new reply (against the requested format
+    and, when supplied, the arbitrary ``json_schema``), and returns 200
+    with the validation — a still-failing repair returns 200 with the
+    validation failure, never a fabricated fix (the
+    ``/compare/synthesize`` 200-with-error precedent). An invalid
+    ``json_schema`` is a 422 with the exact schema errors. A previous
+    reply that already validates is returned as-is with attempts 0.
+    """
+    import json as _json
+
+    from ..llm import sanitize_error, stream_completion
+    from ..output_validation import (
+        extract_json_text,
+        validate_output,
+        validate_requested_shape,
+        validate_schema,
+    )
+
+    model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
+    if model_info is None:
+        raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
+    if payload.json_schema is not None:
+        schema_check = validate_schema(payload.json_schema)
+        if not schema_check["valid"]:
+            raise HTTPException(status_code=422, detail={
+                "schema_errors": schema_check["errors"],
+            })
+    validation = validate_requested_shape(payload.requested_format, payload.previous_reply)
+    if validation["valid"]:
+        return {
+            "repaired_output": payload.previous_reply,
+            "validation": validation,
+            "schema_validation": None,
+            "attempts": 0,
+        }
+    repair_instruction = (
+        "Your previous reply failed structured-output validation for the requested "
+        f"{payload.requested_format} format: {'; '.join(validation['mismatches'])}. "
+        f"{validation['repair_hint'] or ''} "
+        "Fix exactly these problems. Your previous reply was:\n\n"
+        f"{payload.previous_reply[:4000]}"
+    )
+    messages = [
+        {"role": "system", "content": repair_instruction},
+        {"role": "user", "content": payload.prompt},
+    ]
+    try:
+        parts: list[str] = []
+        async for chunk in stream_completion(
+            payload.model, messages, db,
+            temperature=0.7, max_tokens=payload.max_tokens,
+            user_id=user.id,
+        ):
+            text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+            if text:
+                parts.append(text)
+        repaired = "".join(parts)
+        if not repaired.strip():
+            raise ValueError("The model returned no reply.")
+    except Exception as exc:
+        return {
+            "repaired_output": None,
+            "validation": None,
+            "schema_validation": None,
+            "attempts": 1,
+            "error": sanitize_error(str(exc))[:500],
+        }
+    new_validation = validate_requested_shape(payload.requested_format, repaired)
+    schema_validation = None
+    if payload.json_schema is not None:
+        candidate, parse_error = extract_json_text(repaired)
+        if candidate is None:
+            schema_validation = {
+                "valid": False,
+                "errors": [{"path": "", "message": f"repaired reply is not valid JSON: {parse_error}"}],
+            }
+        else:
+            schema_validation = validate_output(_json.loads(candidate), payload.json_schema)
+    return {
+        "repaired_output": repaired,
+        "validation": new_validation,
+        "schema_validation": schema_validation,
+        "attempts": 1,
+    }
