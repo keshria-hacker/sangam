@@ -29,16 +29,34 @@ const ALL_TOOLS = ['web_search', 'read_file', 'list_files', 'write_file', 'edit_
   'run_bash', 'execute_code', 'code_map', 'generate_image'];
 
 let modelsCache = null;
+let modelsPartialProviders = [];
+
+/** Providers whose catalogs failed to refresh on the last /models fetch
+ *  (the X-Sangam-Incomplete-Providers header); models from those
+ *  providers may be missing from the list. */
+function getModelsPartialProviders() {
+  return [...modelsPartialProviders];
+}
 
 async function getModels() {
   if (modelsCache) return modelsCache;
   try {
-    const data = await (await apiFetch('/models')).json();
+    const res = await apiFetch('/models');
+    modelsPartialProviders = (res.headers.get('X-Sangam-Incomplete-Providers') || '')
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    const data = await res.json();
     modelsCache = data.models || data || [];
   } catch {
     modelsCache = [];
   }
   return modelsCache;
+}
+
+/** True when the model can be used for a tool-using run (same rule as the
+ *  backend /agent/run 422 gate: tools or chart_tools). */
+function modelSupportsTools(model) {
+  const caps = model?.capabilities || {};
+  return Boolean(caps.tools || caps.chart_tools);
 }
 
 export async function renderAgentHub(bodyEl) {
@@ -180,14 +198,20 @@ async function loadMine(bodyEl) {
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"><i class="fa-solid fa-play"></i> Run</button>
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       card.querySelector('[data-act="run"]')?.addEventListener('click', async () => {
         const agent = agents.find((x) => x.id === id);
-        openRunPanel(bodyEl, { name: agent.name, agentId: id });
+        // SG-0045 (D-P0X-5): the run panel needs the agent's tools (to
+        // know whether the run needs tool calling) and its saved model
+        // (to show it, even when it is no longer listed).
+        openRunPanel(bodyEl, {
+          name: agent.name, agentId: id,
+          tools: agent.tool_names || [], modelId: agent.model_id || null,
+        });
       });
       card.querySelector('[data-act="edit"]')?.addEventListener('click', async () => {
         const request = Symbol();
@@ -254,10 +278,14 @@ async function openForm(bodyEl, agent) {
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
         <button type="button" class="btn-secondary btn-sm" id="hubFormCancel">Cancel</button>
       </div>
-    </form>`;
+    </form>
+    <div id="hubKnowledge"></div>`;
   // Fill the model list after the form is visible — discovery can be slow or
   // blocked, and the form must never wait on it to appear.
   const form = wrap.querySelector('#hubForm');
+  // SG-0720: knowledge sources live outside the form so their controls
+  // never pollute the form's draft fingerprint or submit payload.
+  loadAgentKnowledge(wrap.querySelector('#hubKnowledge'), isEdit ? agent.id : null);
   const cancel = form.querySelector('#hubFormCancel');
   const fingerprint = () => JSON.stringify([...new FormData(form)]);
   const baseline = fingerprint();
@@ -323,15 +351,122 @@ async function openForm(bodyEl, agent) {
 
 const activeRunPanels = new WeakMap();
 
+// --- Per-assistant knowledge sources (SG-0720) ---
+//
+// Attach the agent's own files, projects, or notebooks; the run
+// prepends their excerpts to the system prompt. Only the caller's own
+// sources can be attached (the server enforces it).
+
+async function loadAgentKnowledge(container, agentId) {
+  if (!container) return;
+  if (!agentId) {
+    container.innerHTML = '<p class="settings-hint">Save the agent first, then attach files, projects, or notebooks as knowledge sources.</p>';
+    return;
+  }
+  container.innerHTML = `
+    <fieldset class="hub-tools-field"><legend>Knowledge sources</legend>
+      <div data-knowledge-list><p class="settings-hint">Loading…</p></div>
+      <div class="lib-prompt-controls">
+        <select class="provider-key-input" data-knowledge-kind aria-label="Source type">
+          <option value="file">File</option>
+          <option value="project">Project</option>
+          <option value="notebook">Notebook</option>
+        </select>
+        <select class="provider-key-input" data-knowledge-ref aria-label="Source"></select>
+        <button type="button" class="btn-secondary btn-sm" data-knowledge-attach>Attach</button>
+      </div>
+      <p class="settings-hint">Attached sources are read into the agent's runs as context.</p>
+    </fieldset>`;
+  const list = container.querySelector('[data-knowledge-list]');
+  const kindSel = container.querySelector('[data-knowledge-kind]');
+  const refSel = container.querySelector('[data-knowledge-ref]');
+
+  async function loadOptions(kind) {
+    const endpoints = {
+      file: ['/files', (d) => (d.files || []).map((f) => [f.id, f.filename])],
+      project: ['/projects', (d) => (d.projects || []).map((p) => [p.id, p.name])],
+      notebook: ['/notebooks', (d) => (d.notebooks || []).map((n) => [n.id, n.name])],
+    };
+    const [path, pick] = endpoints[kind];
+    try {
+      const data = await (await apiFetch(path)).json();
+      const options = pick(data);
+      refSel.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+      if (!options.length) refSel.replaceChildren(new Option(`No ${kind}s yet`, ''));
+    } catch {
+      refSel.replaceChildren(new Option(`Could not load ${kind}s`, ''));
+    }
+  }
+
+  async function refresh() {
+    try {
+      const { knowledge_sources: sources } = await (await apiFetch(`/agents/${encodeURIComponent(agentId)}/knowledge-sources`)).json();
+      if (!sources.length) {
+        list.innerHTML = '<p class="settings-hint">No knowledge sources attached yet.</p>';
+      } else {
+        list.innerHTML = sources.map((s) => `
+          <div class="lib-card" data-id="${escapeHtml(s.id)}">
+            <div class="lib-card-head"><strong>${escapeHtml(s.kind)}</strong><span class="lib-kind">${escapeHtml(s.ref)}</span></div>
+            <div class="lib-card-foot">
+              <button type="button" class="btn-secondary btn-sm hub-danger" data-knowledge-remove>Remove</button>
+            </div>
+          </div>`).join('');
+        list.querySelectorAll('.lib-card').forEach((card) => {
+          card.querySelector('[data-knowledge-remove]')?.addEventListener('click', async () => {
+            try {
+              await apiFetch(`/agents/${encodeURIComponent(agentId)}/knowledge-sources/${encodeURIComponent(card.dataset.id)}`, { method: 'DELETE' });
+              showToast({ type: 'success', title: 'Knowledge source removed' });
+              await refresh();
+            } catch (err) {
+              showToast({ type: 'error', title: 'Remove failed', message: err?.message });
+            }
+          });
+        });
+      }
+    } catch (err) {
+      list.innerHTML = `<p class="settings-hint">Could not load knowledge sources: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  }
+
+  kindSel.addEventListener('change', () => loadOptions(kindSel.value));
+  container.querySelector('[data-knowledge-attach]')?.addEventListener('click', async () => {
+    const ref = refSel.value;
+    if (!ref) {
+      showToast({ type: 'error', title: 'Choose a source to attach' });
+      return;
+    }
+    try {
+      await apiFetch(`/agents/${encodeURIComponent(agentId)}/knowledge-sources`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: kindSel.value, ref }),
+      });
+      showToast({ type: 'success', title: 'Knowledge source attached' });
+      await refresh();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Attach failed', message: err?.message });
+    }
+  });
+  await loadOptions(kindSel.value);
+  await refresh();
+}
+
 function openRunPanel(bodyEl, target) {
   const wrap = bodyEl.querySelector('#hubRunWrap');
   const previousRun = activeRunPanels.get(wrap);
   if (previousRun) {
     if (!window.confirm('Stop the current Agent run and open a new one?')) return;
     previousRun.abort();
-  } else if (wrap.hasAttribute('data-workspace-draft')
+  } else if (wrap.dataset.workspaceDraft === 'true'
       && !window.confirm('Discard the unsaved Agent task and open a new run?')) return;
   setWorkspaceDraftStatus(wrap, false);
+  // SG-0045 (D-P0X-5/D-P0X-6): the run panel picks the model for the run
+  // from the caller's own models (GET /models, owner-scoped) and blocks
+  // the run up front when no model can run it — the backend 422 stays as
+  // the safety net, this picker + pre-check is the UX close.
+  const runTools = target.agentId
+    ? (target.tools || [])
+    : (target.builtin?.tools || []);
+  const needsTools = runTools.length > 0;
   wrap.innerHTML = `
     <div class="hub-run">
       <h4><i class="fa-solid fa-play"></i> Run: ${escapeHtml(target.name)}</h4>
@@ -340,12 +475,95 @@ function openRunPanel(bodyEl, target) {
         <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
         <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop"></i> Stop</button>
       </div>
+      <label class="settings-hint">Model
+        <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run">
+          <option value="">Loading models…</option>
+        </select>
+      </label>
+      <p class="settings-hint" id="hubRunModelNote" role="status">Loading models…</p>
       <div class="hub-log" id="hubLog"></div>
     </div>`;
   const logEl = wrap.querySelector('#hubLog');
   const taskEl = wrap.querySelector('#hubTask');
   const runBtn = wrap.querySelector('#hubRunBtn');
   const stopBtn = wrap.querySelector('#hubStopBtn');
+  const modelSelect = wrap.querySelector('#hubRunModel');
+  const modelNote = wrap.querySelector('#hubRunModelNote');
+  let runModels = [];
+  const usable = (m) => !needsTools || modelSupportsTools(m);
+  const describeModel = (m) => {
+    if (!m) return '';
+    const label = `${m.name || m.id} (${m.provider || 'model'})`;
+    return needsTools
+      ? `${label} — ${modelSupportsTools(m) ? 'supports tool calling' : 'does not support tool calling'}`
+      : label;
+  };
+  const syncModelNote = () => {
+    const selected = runModels.find((m) => m.id === modelSelect.value);
+    const partial = getModelsPartialProviders();
+    const parts = [];
+    if (!runModels.length) {
+      parts.push('No model is available. Link a provider key in Settings or start Ollama, then reopen this run panel.');
+    } else if (selected) {
+      parts.push(`Model: ${describeModel(selected)}.`);
+      if (needsTools && !modelSupportsTools(selected)) {
+        parts.push('This run needs tool calling — choose a model that supports it.');
+      }
+    } else if (modelSelect.value) {
+      parts.push(`Model ${modelSelect.value} is no longer available. Choose another model.`);
+    }
+    if (partial.length) {
+      parts.push(`Some provider catalogs could not refresh (${partial.join(', ')}) — models from those providers may be missing.`);
+    }
+    if (modelNote) modelNote.textContent = parts.join(' ');
+  };
+  // Fill the model list after the panel is visible — discovery can be
+  // slow or blocked, and the panel must never wait on it to appear.
+  getModels().then((models) => {
+    if (!modelSelect?.isConnected) return;
+    runModels = models;
+    const savedModel = target.agentId ? (target.modelId || null) : null;
+    const stale = savedModel && !models.some((m) => m.id === savedModel);
+    if (!models.length) {
+      modelSelect.replaceChildren(
+        new Option('No model available — link a provider or start Ollama', ''));
+    } else {
+      const options = models.map((m) => {
+        const opt = new Option(
+          `${m.name || m.id} (${m.provider || 'model'})${usable(m) ? '' : ' — no tool calling'}`,
+          m.id);
+        if (!usable(m)) opt.disabled = true;
+        return opt;
+      });
+      if (stale) {
+        // The agent's saved model is gone: show it, disabled, selected —
+        // the pre-check blocks the run until another model is picked.
+        const staleOpt = new Option(`Unavailable: ${savedModel}`, savedModel);
+        staleOpt.disabled = true;
+        options.unshift(staleOpt);
+      }
+      modelSelect.replaceChildren(...options);
+      if (stale) {
+        modelSelect.value = savedModel;
+      } else if (savedModel) {
+        // The agent's saved model is its identity: keep it selected even
+        // when it cannot call tools — the pre-check blocks the run with
+        // the reason instead of silently switching models.
+        modelSelect.value = savedModel;
+      } else {
+        const first = models.find(usable) || models[0];
+        if (first) modelSelect.value = first.id;
+      }
+    }
+    syncModelNote();
+  }).catch(() => {
+    if (!modelSelect?.isConnected) return;
+    runModels = [];
+    modelSelect.replaceChildren(
+      new Option('No model available — link a provider or start Ollama', ''));
+    syncModelNote();
+  });
+  modelSelect.addEventListener('change', syncModelNote);
   let abort = null;
   let completedTask = '';
   const syncDraft = () => {
@@ -360,6 +578,26 @@ function openRunPanel(bodyEl, target) {
     if (abort) return;
     const task = taskEl.value.trim();
     if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); return; }
+    // SG-0045 (D-P0X-6): pre-check — block before any request when no
+    // model can run this task. The backend 422 stays as the safety net.
+    const modelId = modelSelect.value;
+    const selectedModel = runModels.find((m) => m.id === modelId);
+    const blockRun = (message) => {
+      appendStep(logEl, { kind: 'error', content: message });
+      showToast({ type: 'error', title: 'Cannot start run', message });
+    };
+    if (!modelId) {
+      blockRun('Choose a model before starting the run.');
+      return;
+    }
+    if (!selectedModel) {
+      blockRun(`Model ${modelId} is no longer available. Choose another model.`);
+      return;
+    }
+    if (needsTools && !modelSupportsTools(selectedModel)) {
+      blockRun(`Model ${modelId} does not support tool calling. Choose a model that supports tool calling to use Agent mode.`);
+      return;
+    }
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -376,13 +614,16 @@ function openRunPanel(bodyEl, target) {
       let url, body;
       if (target.agentId) {
         url = `/agents/${target.agentId}/run`;
-        body = { task };
+        // SG-0045 (D-P0X-7): the picker override rides in the new
+        // AgentRunIn.model field; the backend falls back to the agent's
+        // saved model (then the default) when it is absent.
+        body = { task, model: modelId };
       } else {
         // Built-in: map to the generic agent endpoint with the builtin's tools
         url = '/agent/run';
         // SG-0045: honour the "Default max steps" setting instead of the
         // old hardcoded 8. Clamped to the /agent/run backend limit of 15.
-        body = { message: task, tools: target.builtin.tools,
+        body = { message: task, tools: target.builtin.tools, model: modelId,
           max_steps: Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8)) };
       }
       const res = await apiFetch(url, {
@@ -452,6 +693,7 @@ function openRunPanel(bodyEl, target) {
 
 const AGENT_SUBVIEWS = [
   { id: 'agents',    label: 'Agents',    icon: 'fa-robot' },
+  { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
   { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
   { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },
   { id: 'runs',      label: 'Runs',      icon: 'fa-clock-rotate-left' },
@@ -489,6 +731,8 @@ async function renderAgentSubview(container, id) {
   try {
     if (id === 'agents') {
       await renderAgentHub(container);
+    } else if (id === 'tasks') {
+      await renderTasksView(container);
     } else if (id === 'teams') {
       const { renderTeamsTab } = await import('../teams/teams.js');
       if (!container.isConnected) return;
@@ -517,6 +761,164 @@ async function renderAgentSubview(container, id) {
   } finally {
     container.setAttribute('aria-busy', 'false');
   }
+}
+
+// --- Tasks sub-view (SG-0092, D-WS2-4) ---
+//
+// The "Tasks" half of the Agents/Tasks workspace: the caller's own
+// tasks across goals and projects (GET /tasks), with a per-row status
+// advance (PATCH /tasks/{id}) and a new-task form that creates into a
+// project (POST /projects/{id}/tasks, SG-0093). Nothing here runs an
+// agent; live-agent execution stays BLOCKED (needs a live model).
+
+const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
+
+async function renderTasksView(container) {
+  container.innerHTML = `
+    <div class="hub-tasks">
+      <h3 class="sp-section-title"><i class="fa-solid fa-list-check"></i> Tasks</h3>
+      <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
+      <form class="lib-prompt-controls" data-task-filter>
+        <label>Show
+          <select class="provider-key-input" data-task-show aria-label="Which tasks to show">
+            <option value="open">Open tasks</option>
+            <option value="all">All tasks</option>
+            <option value="todo">To do</option>
+            <option value="in_progress">In progress</option>
+            <option value="in_review">In review</option>
+            <option value="blocked">Blocked</option>
+            <option value="done">Done</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-task-refresh>Refresh</button>
+      </form>
+      <form class="lib-prompt-controls" data-task-create>
+        <label>New task
+          <input type="text" class="provider-key-input" data-task-title maxlength="200" required placeholder="Task title" aria-label="New task title">
+        </label>
+        <label>Project
+          <select class="provider-key-input" data-task-project aria-label="Project for the new task"></select>
+        </label>
+        <button type="submit" class="btn-secondary btn-sm">Add task</button>
+      </form>
+      <p class="settings-hint" data-task-status role="status">Loading tasks…</p>
+      <ul data-task-list></ul>
+    </div>`;
+  const statusEl = container.querySelector('[data-task-status]');
+  const list = container.querySelector('[data-task-list]');
+  const showSel = container.querySelector('[data-task-show]');
+  const createForm = container.querySelector('[data-task-create]');
+  const titleInput = container.querySelector('[data-task-title]');
+  const projectSel = container.querySelector('[data-task-project]');
+  let tasks = [];
+  let request = 0;
+
+  function visibleTasks() {
+    const show = showSel.value;
+    if (show === 'all') return tasks;
+    if (show === 'open') return tasks.filter((t) => !['done', 'cancelled'].includes(t.status));
+    return tasks.filter((t) => t.status === show);
+  }
+
+  function render() {
+    const rows = visibleTasks();
+    if (!rows.length) {
+      list.innerHTML = '<li><p class="settings-hint">No tasks match this filter.</p></li>';
+      return;
+    }
+    list.replaceChildren(...rows.map((task) => {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = task.title;
+      const badge = document.createElement('span');
+      badge.className = 'lib-kind';
+      badge.textContent = task.status;
+      const priority = document.createElement('span');
+      priority.className = 'settings-hint';
+      priority.textContent = task.priority || '';
+      const select = document.createElement('select');
+      select.className = 'provider-key-input';
+      select.setAttribute('aria-label', `Status for ${task.title}`);
+      select.replaceChildren(...TASK_STATUSES.map((s) => new Option(s, s)));
+      select.value = task.status;
+      select.addEventListener('change', async () => {
+        const next = select.value;
+        const previous = task.status;
+        select.disabled = true;
+        try {
+          const updated = await (await apiFetch(`/tasks/${encodeURIComponent(task.id)}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: next }),
+          })).json();
+          task.status = updated.status;
+          badge.textContent = updated.status;
+          showToast({ type: 'success', title: `Task ${updated.status.replaceAll('_', ' ')}` });
+          render();
+        } catch (err) {
+          select.value = previous;
+          showToast({ type: 'error', title: 'Could not update task', message: err?.message });
+        } finally {
+          select.disabled = false;
+        }
+      });
+      item.append(title, ' ', badge, ' ', priority, ' ', select);
+      return item;
+    }));
+  }
+
+  async function loadTasks() {
+    const current = ++request;
+    statusEl.textContent = 'Loading tasks…';
+    try {
+      const data = await (await apiFetch('/tasks?open_only=false')).json();
+      if (current !== request || !container.isConnected) return;
+      tasks = data.tasks || [];
+      statusEl.textContent = tasks.length ? '' : 'No tasks yet. Add one to a project below, or create a goal task from the Work tab.';
+      render();
+    } catch (err) {
+      if (current === request && container.isConnected) statusEl.textContent = `Could not load tasks: ${err?.message || err}`;
+    }
+  }
+
+  async function loadProjects() {
+    try {
+      const data = await (await apiFetch('/projects')).json();
+      const projects = data.projects || [];
+      projectSel.replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
+      createForm.querySelector('button[type="submit"]').disabled = !projects.length;
+      if (!projects.length) statusEl.textContent = 'Create a project first to add tasks here.';
+    } catch {
+      projectSel.replaceChildren(new Option('Could not load projects', ''));
+      createForm.querySelector('button[type="submit"]').disabled = true;
+    }
+  }
+
+  showSel.addEventListener('change', render);
+  container.querySelector('[data-task-refresh]')?.addEventListener('click', loadTasks);
+  createForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const title = titleInput.value.trim();
+    const projectId = projectSel.value;
+    if (!title || !projectId) return;
+    const button = createForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await apiFetch(`/projects/${encodeURIComponent(projectId)}/tasks`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      titleInput.value = '';
+      showToast({ type: 'success', title: 'Task added' });
+      await loadTasks();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not add task', message: err?.message });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  await loadProjects();
+  await loadTasks();
 }
 
 /** Runs sub-view: no duplicate list — Activity (Work > Activity) is the

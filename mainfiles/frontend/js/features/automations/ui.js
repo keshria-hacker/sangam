@@ -85,6 +85,7 @@ export async function renderAutomations(bodyEl) {
       </div>
       <div id="autoFormWrap"></div>
       <div class="hub-grid" id="autoList"><p class="settings-hint">Loading…</p></div>
+      <div id="autoDeliveries"></div>
     </div>`;
 
   bodyEl.querySelector('#autoNew')?.addEventListener('click', () => openForm(bodyEl, null));
@@ -107,10 +108,11 @@ async function loadAutomations(bodyEl) {
     }
     wrap.innerHTML = autos.map((a) => {
       const isCron = !['hourly', 'daily', 'weekly'].includes(a.trigger);
+      const icon = a.action === 'agent' ? 'fa-robot' : a.action === 'briefing' ? 'fa-newspaper' : 'fa-comment';
       return `
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head">
-          <i class="fa-solid ${a.action === 'agent' ? 'fa-robot' : 'fa-comment'}"></i>
+          <i class="fa-solid ${icon}"></i>
           <strong>${escapeHtml(a.name)}</strong>
           <label class="switch auto-toggle" title="${a.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation">
@@ -119,7 +121,7 @@ async function loadAutomations(bodyEl) {
         </div>
         <div class="hub-tools">
           <span class="auto-badge" title="${escapeHtml(triggerLabel(a.trigger))}"><i class="fa-solid fa-clock"></i> ${escapeHtml(isCron ? a.trigger : triggerLabel(a.trigger))}</span>
-          <span class="auto-badge"><i class="fa-solid ${a.action === 'agent' ? 'fa-robot' : 'fa-comment'}"></i> ${escapeHtml(a.action)}</span>
+          <span class="auto-badge"><i class="fa-solid ${icon}"></i> ${escapeHtml(a.action)}</span>
         </div>
         <div class="auto-runs">
           <span title="Last run"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
@@ -127,6 +129,7 @@ async function loadAutomations(bodyEl) {
         </div>
         <div class="hub-actions">
           <button class="btn-primary btn-sm" data-act="run"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play"></i> Run now</button>
+          ${a.action === 'briefing' ? '<button class="btn-secondary btn-sm" data-act="briefings"><i class="fa-solid fa-newspaper"></i> Deliveries</button>' : ''}
           <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
         </div>
@@ -196,10 +199,50 @@ async function loadAutomations(bodyEl) {
           showToast({ type: 'error', title: 'Delete failed', message: err?.message });
         }
       });
+      card.querySelector('[data-act="briefings"]')?.addEventListener('click', () => {
+        void renderBriefings(bodyEl, auto);
+      });
     });
   } catch (e) {
     if (!ownsList()) return;
     wrap.innerHTML = `<p class="settings-hint">Could not load automations: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+// SG-0724: list a briefing automation's delivered briefings; each
+// delivery links to the chat the digest was delivered into.
+async function renderBriefings(bodyEl, auto) {
+  const mount = bodyEl.querySelector('#autoDeliveries');
+  if (!mount) return;
+  mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4><p class="settings-hint">Loading…</p></div>`;
+  try {
+    const { briefings } = await (await apiFetch(`/automations/${encodeURIComponent(auto.id)}/briefings`)).json();
+    if (!briefings.length) {
+      mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4><p class="settings-hint">No briefings delivered yet. Use Run now to deliver one.</p></div>`;
+      return;
+    }
+    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4>
+      <div class="lib-grid">${briefings.map((b) => `
+        <div class="lib-card">
+          <div class="lib-card-head"><strong>${escapeHtml(b.title)}</strong></div>
+          <pre class="lib-template-body">${escapeHtml((b.content || '').slice(0, 200))}${(b.content || '').length > 200 ? '…' : ''}</pre>
+          <div class="lib-card-meta settings-hint">${escapeHtml(humanizeLast(b.created_at))}</div>
+          <div class="lib-card-foot">
+            ${b.chat_id ? `<button class="btn-secondary btn-sm" data-open-chat="${escapeHtml(b.chat_id)}"><i class="fa-regular fa-comment"></i> Open briefing chat</button>` : ''}
+          </div>
+        </div>`).join('')}</div></div>`;
+    mount.querySelectorAll('[data-open-chat]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const { openChat } = await import('../sidebar/sidebar.js');
+          await openChat(btn.dataset.openChat);
+        } catch {
+          showToast({ type: 'error', title: 'Could not open the briefing chat' });
+        }
+      });
+    });
+  } catch (err) {
+    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4><p class="settings-hint">Could not load deliveries: ${escapeHtml(err?.message || err)}</p></div>`;
   }
 }
 
@@ -235,6 +278,7 @@ function openForm(bodyEl, auto) {
         <select name="action" id="autoAction" class="provider-key-input">
           <option value="agent"${action === 'agent' ? ' selected' : ''}>Agent (run a task)</option>
           <option value="chat"${action === 'chat' ? ' selected' : ''}>Chat (send a message)</option>
+          <option value="briefing"${action === 'briefing' ? ' selected' : ''}>Briefing (scheduled summary)</option>
         </select>
       </label>
       <div id="autoAgentFields" class="${action === 'agent' ? '' : 'hidden'}">
@@ -246,6 +290,13 @@ function openForm(bodyEl, auto) {
       </div>
       <div id="autoChatFields" class="${action === 'chat' ? '' : 'hidden'}">
         <label>Message<textarea name="message" rows="4" class="provider-key-input" placeholder="The message to send…">${escapeHtml(cfg.message || '')}</textarea></label>
+      </div>
+      <div id="autoBriefingFields" class="${action === 'briefing' ? '' : 'hidden'}">
+        <fieldset class="hub-tools-field"><legend>Include in the briefing</legend>
+          ${['tasks', 'workflows', 'files', 'chats'].map((section) => `
+            <label class="popover-check"><input type="checkbox" name="briefing_include" value="${section}"${(cfg.include || ['tasks', 'workflows', 'files', 'chats']).includes(section) ? ' checked' : ''}> <span>${section === 'tasks' ? 'Open tasks' : section === 'workflows' ? 'Workflow runs needing attention' : section === 'files' ? 'New files' : 'New chats'}</span></label>`).join('')}
+        </fieldset>
+        <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A digest of monitored updates — no model-written summary.</small>
       </div>
       <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ?? true ? ' checked' : ''}> <span><strong>Enabled</strong><small>Run on schedule</small></span></label>
       <div class="hub-form-actions">
@@ -260,6 +311,7 @@ function openForm(bodyEl, auto) {
   const actionSel = wrap.querySelector('#autoAction');
   const agentFields = wrap.querySelector('#autoAgentFields');
   const chatFields = wrap.querySelector('#autoChatFields');
+  const briefingFields = wrap.querySelector('#autoBriefingFields');
   const name = form.elements.namedItem('name');
   const model = form.elements.namedItem('model');
   const submit = form.querySelector('[type="submit"]');
@@ -296,6 +348,7 @@ function openForm(bodyEl, auto) {
   actionSel?.addEventListener('change', () => {
     agentFields.classList.toggle('hidden', actionSel.value !== 'agent');
     chatFields.classList.toggle('hidden', actionSel.value !== 'chat');
+    briefingFields.classList.toggle('hidden', actionSel.value !== 'briefing');
   });
   const cancel = wrap.querySelector('#autoFormCancel');
   cancel.addEventListener('click', () => {
@@ -325,6 +378,13 @@ function openForm(bodyEl, auto) {
       }
       config.task = task;
       config.model = fd.get('model') || null;
+    } else if (actionVal === 'briefing') {
+      const include = fd.getAll('briefing_include');
+      if (!include.length) {
+        showToast({ type: 'error', title: 'Choose at least one briefing section' });
+        return;
+      }
+      config.include = include;
     } else {
       const message = (fd.get('message') || '').trim();
       if (!message) {

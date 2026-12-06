@@ -9,6 +9,7 @@
  *   5. Memory browser
  */
 import { apiFetch } from '../../shared/http.js';
+import { finishJob, startJob } from '../../core/jobs.js';
 import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
 import { downloadBlob, downloadText } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
@@ -118,6 +119,17 @@ export async function renderKnowledgeTab(bodyEl) {
           <button type="submit" class="btn-secondary" id="knIngestBtn">Ingest page</button>
         </form>
         <div id="knIngestStatus" class="settings-hint" role="status"></div>
+      </section>
+      <section class="kn-section">
+        <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
+        <p class="settings-hint">Follow links from a public seed page and index what is found. Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in the Runs centre.</p>
+        <form class="kn-mem-controls" id="knCrawlForm">
+          <input type="url" id="knCrawlUrl" class="provider-key-input" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" style="flex:1" required>
+          <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input" value="20" min="1" max="200" aria-label="Maximum pages to crawl" style="width:5rem"></label>
+          <label class="kn-toggle"><input type="checkbox" id="knCrawlApproved"> I approve crawling this site</label>
+          <button type="submit" class="btn-secondary" id="knCrawlBtn">Start crawl</button>
+        </form>
+        <div id="knCrawlStatus" class="settings-hint" role="status"></div>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-book"></i> Notebooks</h3>
@@ -317,6 +329,7 @@ export async function renderKnowledgeTab(bodyEl) {
     if (e.key === 'Enter') retrieveDocuments(bodyEl);
   });
   wirePageIngestion(bodyEl);
+  wireCrawl(bodyEl);
 
   await Promise.all([loadGraph(bodyEl), loadMcp(bodyEl), loadMemories(bodyEl)]);
 }
@@ -1322,6 +1335,62 @@ function wirePageIngestion(bodyEl) {
       loadGraph(bodyEl);
     } catch (err) {
       if (form.isConnected) status.textContent = `Ingest failed: ${err?.message || String(err)}`;
+    } finally {
+      button.disabled = false;
+      form.removeAttribute('data-workspace-pending-action');
+    }
+  });
+}
+
+/** SG-0010 (D-UIP2-1): frontend caller for Knowledge crawls. The
+ * POST is synchronous server-side, so the tab keeps its pending
+ * marker for the whole crawl and the close dialog warns; the job is
+ * also mirrored onto the Runs centre by the backend, so progress is
+ * visible there too. Approval is explicit in the UI because the
+ * backend 422s without approved: true. */
+function wireCrawl(bodyEl) {
+  const form = bodyEl.querySelector('#knCrawlForm');
+  const urlInput = form.querySelector('#knCrawlUrl');
+  const maxInput = form.querySelector('#knCrawlMax');
+  const approvedInput = form.querySelector('#knCrawlApproved');
+  const button = form.querySelector('#knCrawlBtn');
+  const status = bodyEl.querySelector('#knCrawlStatus');
+  const updateDraft = () => setWorkspaceDraftStatus(form, Boolean(urlInput.value.trim()));
+  urlInput.addEventListener('input', updateDraft);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const seedUrl = urlInput.value.trim();
+    if (button.disabled || !seedUrl) return;
+    if (!approvedInput.checked) {
+      status.textContent = 'Crawling fetches third-party sites — tick the approval box to start.';
+      return;
+    }
+    button.disabled = true;
+    form.setAttribute('data-workspace-pending-action', '');
+    status.textContent = `Crawling ${seedUrl}…`;
+    const jobId = startJob({
+      kind: 'crawl',
+      title: `Crawl ${seedUrl.slice(0, 60)}`,
+      workspaceId: bodyEl.closest('.tool-tab-body')?.id,
+    });
+    try {
+      const data = await (await apiFetch('/knowledge/crawl', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seed_url: seedUrl, max_pages: Number(maxInput.value) || 20, approved: true }),
+      })).json();
+      finishJob(jobId, data.cancelled ? 'stopped' : 'done');
+      showToast({ type: 'success', title: 'Crawl finished' });
+      if (!form.isConnected) return;
+      if (urlInput.value.trim() === seedUrl) urlInput.value = '';
+      approvedInput.checked = false;
+      updateDraft();
+      status.textContent = `Crawled ${data.indexed ?? 0} page(s) into Knowledge`
+        + (data.cancelled ? ' (cancelled — pages already fetched were kept).' : '.');
+      loadGraph(bodyEl);
+    } catch (err) {
+      finishJob(jobId, 'failed', err?.message || String(err));
+      if (form.isConnected) status.textContent = `Crawl failed: ${err?.message || String(err)}`;
     } finally {
       button.disabled = false;
       form.removeAttribute('data-workspace-pending-action');

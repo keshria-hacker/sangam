@@ -356,7 +356,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button class="btn-secondary btn-sm" id="ceDelete"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn-secondary btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'artifact')}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.type === 'code' ? `
@@ -565,7 +565,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     async function open(initialKey) {
       closeAllMenus();
       const request = ++listRequest;
-      menu.innerHTML = '<span class="settings-hint" role="status" style="padding:8px">Loading versions…</span>';
+      menu.innerHTML = '<span class="settings-hint" role="status" style="padding:var(--space-4)">Loading versions…</span>';
       menu.classList.remove('hidden');
       btn.setAttribute('aria-expanded', 'true');
       try {
@@ -580,7 +580,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> v${v.version}
             <span class="settings-hint">${escapeHtml(formatTime(v.created_at))}</span>
           </button>`).join('')
-          : '<span class="settings-hint" style="padding:8px">No versions</span>';
+          : '<span class="settings-hint" style="padding:var(--space-4)">No versions</span>';
         choices().forEach((b) => {
           b.addEventListener('click', async (ev) => {
             ev.stopPropagation();
@@ -611,7 +611,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         if (initialKey && document.activeElement === btn) focusEdge(initialKey);
       } catch {
         if (request !== listRequest || !btn.isConnected || !isOpen()) return;
-        menu.innerHTML = '<span class="settings-hint" role="status" style="padding:8px">Could not load versions</span>';
+        menu.innerHTML = '<span class="settings-hint" role="status" style="padding:var(--space-4)">Could not load versions</span>';
       }
     }
     btn.addEventListener('click', (event) => {

@@ -7,7 +7,7 @@
  * the findings that block the report) instead of hiding it.
  * Catalog entries are data only: nothing here installs or runs tools.
  */
-import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
@@ -148,6 +148,22 @@ export async function renderSecurityPage(bodyEl) {
             <li>${escapeHtml(x.title)} [${escapeHtml(x.severity)}] — ${escapeHtml(x.status)}${x.validation_verdict ? ` (${escapeHtml(x.validation_verdict)})` : ''}
             <button type="button" class="btn" data-validate="${escapeHtml(x.id)}" aria-label="Validate finding ${escapeHtml(x.title)} as PASS">Validate PASS</button></li>`).join('');
         } catch { findingsHtml = ''; }
+        // SG-0656 (D-BR2-5): the handoff for a detected barrier — kind
+        // + blocked URL + what the user can do next. Credentials are
+        // never filled in automatically; the review flow is the only
+        // credential path, and abandoning needs nothing (the run is
+        // already finished).
+        let barrierHtml = '';
+        try {
+          const b = await (await apiGet(`/security/runs/${r.id}/browser/barrier`)).json();
+          if (b.barrier) {
+            barrierHtml = `<p><strong>Access blocked: ${escapeHtml(b.barrier.kind)}</strong>${b.barrier.url ? ` at ${escapeHtml(b.barrier.url)}` : ''}</p>
+              <p>The run stopped here — no credentials were entered, nothing was retried, and the barrier was not bypassed.</p>
+              <p>What you can do next:</p>
+              <ul><li>Provide credentials through the review flow: run the browser again on this run with a reviewed action list (review first, then run it with the review_id) — credentials are supplied through that review, never filled in automatically.</li>
+              <li>Abandon this run — it is already finished; nothing further runs.</li></ul>`;
+          }
+        } catch { barrierHtml = ''; }
         const next = PHASES[PHASES.indexOf(r.phase) + 1];
         return `<article>
           <h4>${escapeHtml(r.target)}</h4>
@@ -158,6 +174,11 @@ export async function renderSecurityPage(bodyEl) {
           <button type="button" class="btn" data-report="${escapeHtml(r.id)}" aria-label="Build report for ${escapeHtml(r.target)}">Build report</button>
           <ul>${findingsHtml}</ul>
           <div data-report-out="${escapeHtml(r.id)}" role="region" aria-label="Report output"></div>
+          ${barrierHtml ? `<div data-barrier="${escapeHtml(r.id)}" role="region" aria-label="Access barrier for ${escapeHtml(r.target)}">${barrierHtml}</div>` : ''}
+          <div data-downloads="${escapeHtml(r.id)}" role="region" aria-label="Downloads for ${escapeHtml(r.target)}">
+            <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
+            <div data-downloads-list="${escapeHtml(r.id)}" hidden></div>
+          </div>
         </article>`;
       })).then((parts) => parts.join(''));
       runsEl.querySelectorAll('[data-approve]').forEach((b) => b.addEventListener('click', async () => {
@@ -180,6 +201,27 @@ export async function renderSecurityPage(bodyEl) {
       runsEl.querySelectorAll('[data-validate]').forEach((b) => b.addEventListener('click', async () => {
         await apiPost(`/security/findings/${b.dataset.validate}/validate`, { verdict: 'PASS', notes: 'Validated from Security page' });
         await loadRuns();
+      }));
+      // SG-0652 (D-BR2-3): per-run downloads — the owner-checked list
+      // endpoint, same-origin links to the serve endpoint (never a
+      // server path). Fetched on demand, not with the run list.
+      runsEl.querySelectorAll('[data-show-downloads]').forEach((b) => b.addEventListener('click', async () => {
+        const list = runsEl.querySelector(`[data-downloads-list="${b.dataset.showDownloads}"]`);
+        if (!list) return;
+        const open = list.hidden;
+        b.setAttribute('aria-expanded', String(open));
+        if (!open) { list.hidden = true; return; }
+        list.hidden = false;
+        list.innerHTML = '<p class="settings-hint">Loading downloads…</p>';
+        try {
+          const data = await (await apiGet(`/security/runs/${b.dataset.showDownloads}/downloads`)).json();
+          const files = data.downloads || [];
+          list.innerHTML = files.length
+            ? `<ul>${files.map((f) => `<li><a href="${getApiBaseUrl()}/security/runs/${encodeURIComponent(b.dataset.showDownloads)}/downloads/${encodeURIComponent(f.filename)}" download="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</a> · ${Number(f.size_bytes).toLocaleString()} bytes</li>`).join('')}</ul>`
+            : '<p class="settings-hint">No downloads saved for this run yet.</p>';
+        } catch (err) {
+          list.innerHTML = `<p class="settings-hint">Could not load downloads: ${escapeHtml(errText(err))}</p>`;
+        }
       }));
     } catch (err) { runsEl.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }
   }

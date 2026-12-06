@@ -374,6 +374,10 @@ export async function renderDevicesSection(container) {
         } catch (e) {
           if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't revoke device: ${e.message || e}` });
         }
+      }, {
+        // SG-0384 (D-SN-2): a revoked device must pair again — the same
+        // confirmation revoke-all already uses.
+        title: 'Revoke this device?', message: 'The device must pair again.', confirmLabel: 'Revoke',
       });
     });
     const revokeAll = pairedList.querySelector('[data-revoke-all]');

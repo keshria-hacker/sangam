@@ -50,6 +50,18 @@ export async function renderTeamsTab(bodyEl) {
       <p class="team-error" data-team-load-error role="alert" hidden></p>
       <button class="btn-secondary btn-sm" data-team-load-retry type="button" hidden>Retry loading teams</button>
       <div class="teams-results hidden" id="teamsResults"></div>
+      <section class="teams-debate" aria-label="Debate">
+        <h3>Debate</h3>
+        <p class="settings-hint">Stage a structured debate between personas on one topic, then read the synthesis. Debates run server-side and need a configured model.</p>
+        <form id="teamsDebateForm" class="kn-mem-controls">
+          <input type="text" id="teamsDebateTopic" class="provider-key-input" placeholder="Debate topic" aria-label="Debate topic" style="flex:1" required>
+          <select id="teamsDebatePersonas" class="provider-key-input" multiple size="4" aria-label="Debate personas"></select>
+          <label class="kn-toggle">Rounds <input type="number" id="teamsDebateRounds" class="provider-key-input" value="3" min="1" max="6" aria-label="Debate rounds" style="width:4rem"></label>
+          <button type="submit" class="btn-secondary" id="teamsDebateRun">Start debate</button>
+        </form>
+        <p class="settings-hint" data-debate-status role="status"></p>
+        <div class="teams-debate-result" data-debate-result></div>
+      </section>
     </div>`;
   const runBtn = bodyEl.querySelector('#teamsRun');
   const stopAllBtn = bodyEl.querySelector('#teamsStopAll');
@@ -106,6 +118,105 @@ export async function renderTeamsTab(bodyEl) {
   stopAllBtn.addEventListener('click', () => { abort?.abort(); });
   retry.addEventListener('click', loadTeams);
   await loadTeams();
+  wireDebate(bodyEl);
+}
+
+/** SG-0010 (D-UIP2-1): frontend caller for Teams debates. The run
+ * is a 202 + poll: the tab keeps its pending marker while the debate
+ * runs, so the close dialog warns, and the Activity Tray job carries
+ * the poll progress. */
+async function wireDebate(bodyEl) {
+  const form = bodyEl.querySelector('#teamsDebateForm');
+  if (!form) return;
+  const topicInput = form.querySelector('#teamsDebateTopic');
+  const personasSelect = form.querySelector('#teamsDebatePersonas');
+  const roundsInput = form.querySelector('#teamsDebateRounds');
+  const runDebateBtn = form.querySelector('#teamsDebateRun');
+  const status = bodyEl.querySelector('[data-debate-status]');
+  const resultEl = bodyEl.querySelector('[data-debate-result]');
+  let polling = null;
+
+  try {
+    const data = await (await apiFetch('/skills/personas')).json();
+    const personas = Array.isArray(data?.personas) ? data.personas : [];
+    personasSelect.innerHTML = personas.length
+      ? personas.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.id)}</option>`).join('')
+      : '<option value="">No personas available</option>';
+    personasSelect.disabled = !personas.length;
+  } catch (err) {
+    personasSelect.innerHTML = '<option value="">Personas unavailable</option>';
+    personasSelect.disabled = true;
+    status.textContent = `Could not load personas: ${err?.message || err}`;
+  }
+
+  const updateDraft = () => setWorkspaceDraftStatus(form, Boolean(topicInput.value.trim()));
+  topicInput.addEventListener('input', updateDraft);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const topic = topicInput.value.trim();
+    const personaIds = [...personasSelect.selectedOptions].map((o) => o.value).filter(Boolean);
+    const rounds = Math.min(6, Math.max(1, Number(roundsInput.value) || 3));
+    if (runDebateBtn.disabled || !topic || polling) return;
+    if (personaIds.length < 2) {
+      status.textContent = 'Pick at least two personas to debate.';
+      return;
+    }
+    runDebateBtn.disabled = true;
+    form.setAttribute('data-workspace-pending-action', '');
+    status.textContent = `Debating “${topic}”…`;
+    resultEl.innerHTML = '';
+    const jobId = jobsMod.startJob({
+      kind: 'debate',
+      title: `Debate: ${topic.slice(0, 50)}`,
+      workspaceId: bodyEl.closest('.tool-tab-body')?.id,
+    });
+    const finish = (outcome, error) => {
+      clearTimeout(polling);
+      polling = null;
+      runDebateBtn.disabled = false;
+      form.removeAttribute('data-workspace-pending-action');
+      jobsMod.finishJob(jobId, outcome, error || null);
+    };
+    try {
+      const data = await (await apiPost('/teams/debate/run', {
+        topic, persona_ids: personaIds, rounds,
+      })).json();
+      const debateJobId = data.job_id;
+      if (!debateJobId) throw new Error('The debate did not return a job id.');
+      const poll = async () => {
+        if (!form.isConnected) { finish('stopped'); return; }
+        try {
+          const job = await (await apiFetch(`/teams/debate/jobs/${encodeURIComponent(debateJobId)}`)).json();
+          jobsMod.updateJob(jobId, { detail: `Debate ${job.status}` });
+          if (job.status === 'done' && job.result) {
+            status.textContent = 'Debate finished.';
+            const result = job.result;
+            const transcript = Array.isArray(result.transcript) ? result.transcript : [];
+            resultEl.innerHTML = `<div class="kn-mem"><span class="kn-mem-content"><strong>Synthesis</strong><br>${escapeHtml(result.synthesis || '')}</span></div>`
+              + transcript.map((turn) => `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(turn.speaker || turn.persona || 'Debater')}</strong> (round ${escapeHtml(String(turn.round ?? ''))})<br>${escapeHtml(turn.content || turn.text || '')}</span></div>`).join('');
+            if (topicInput.value.trim() === topic) topicInput.value = '';
+            updateDraft();
+            showToast({ type: 'success', title: 'Debate finished' });
+            finish('done');
+          } else if (job.status === 'failed') {
+            status.textContent = `Debate failed: ${job.error || 'unknown error'}`;
+            showToast({ type: 'error', title: 'Debate failed', message: job.error || '' });
+            finish('failed', job.error || 'Debate failed');
+          } else {
+            polling = setTimeout(poll, 2000);
+          }
+        } catch (err) {
+          if (form.isConnected) status.textContent = `Could not check the debate: ${err?.message || String(err)}`;
+          finish('failed', err?.message || String(err));
+        }
+      };
+      polling = setTimeout(poll, 2000);
+    } catch (err) {
+      if (form.isConnected) status.textContent = `Debate failed: ${err?.message || String(err)}`;
+      showToast({ type: 'error', title: 'Debate failed', message: err?.message || String(err) });
+      finish('failed', err?.message || String(err));
+    }
+  });
 }
 
 function cardFor(container, agentId, role) {

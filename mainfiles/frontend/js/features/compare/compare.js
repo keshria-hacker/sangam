@@ -44,6 +44,14 @@ export async function renderCompareTab(bodyEl) {
         </div>
         <div id="cmpSynthOut" aria-live="polite"></div>
       </div>
+      <div class="cmp-analysis hidden" id="cmpAnalysis">
+        <h4>Comparative analysis</h4>
+        <p class="settings-hint">A deterministic comparison of the successful replies — length, structure, shared and unique claims, disagreements, and cited sources. No model call; nothing is synthesised here.</p>
+        <div class="cmp-ensemble-row">
+          <button class="btn-secondary btn-sm" id="cmpAnalyze" type="button">Analyse the replies</button>
+        </div>
+        <div id="cmpAnalysisOut" aria-live="polite"></div>
+      </div>
       <div class="cmp-arena">
         <h4>Arena Leaderboard</h4>
         <div id="cmpLeaderboard" tabindex="-1"><p class="cmp-muted">Loading…</p></div>
@@ -61,6 +69,9 @@ export async function renderCompareTab(bodyEl) {
   const synthSelect = bodyEl.querySelector('#cmpSynthModel');
   const synthBtn = bodyEl.querySelector('#cmpSynth');
   const synthOut = bodyEl.querySelector('#cmpSynthOut');
+  const analysisEl = bodyEl.querySelector('#cmpAnalysis');
+  const analyzeBtn = bodyEl.querySelector('#cmpAnalyze');
+  const analysisOut = bodyEl.querySelector('#cmpAnalysisOut');
   const resultsEl = bodyEl.querySelector('#cmpResults');
   const statusEl = bodyEl.querySelector('#cmpStatus');
   const root = bodyEl.querySelector('.compare-tab');
@@ -154,6 +165,7 @@ export async function renderCompareTab(bodyEl) {
   // the synthesis-model picker.
   function refreshBlindLabels() {
     renderSynthesis();
+    renderAnalysis();
     for (const model of reviews.keys()) renderReview(model);
     renderSynthModelOptions();
   }
@@ -185,6 +197,79 @@ export async function renderCompareTab(bodyEl) {
     } finally {
       synthPending = false;
       synthBtn.disabled = false;
+    }
+  }
+
+  // SG-0230 (D-VC-8): deterministic comparative analysis — no model
+  // call. Posts the completed replies to /compare/analyze and renders
+  // the stats table, shared/unique claims, disagreements, and cited
+  // sources. `analysisPending` guards double-clicks like synthPending.
+  let analysisPending = false;
+  let lastAnalysis = null;
+
+  function renderAnalysis() {
+    if (!lastAnalysis) return;
+    const a = lastAnalysis;
+    const rows = a.models.map((model) => {
+      const s = a.per_model[model];
+      return `<tr><th scope="row">${escapeHtml(displayLabel(model))}</th>`
+        + `<td>${s.words}</td><td>${s.chars}</td><td>${s.code_blocks}</td>`
+        + `<td>${s.headings}</td><td>${s.list_items}</td><td>${s.tables}</td>`
+        + `<td>${s.url_count}</td></tr>`;
+    }).join('');
+    const claimList = (claims) => claims.length
+      ? `<ul>${claims.map((c) => `<li>${escapeHtml(c.text)} <span class="cmp-muted">(${c.models.map((m) => escapeHtml(displayLabel(m))).join(', ')})</span></li>`).join('')}</ul>`
+      : '<p class="cmp-muted">None.</p>';
+    const uniqueList = a.models.map((model) => {
+      const items = a.unique_claims[model] || [];
+      return items.length
+        ? `<p><strong>${escapeHtml(displayLabel(model))} only:</strong></p><ul>${items.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`
+        : '';
+    }).join('');
+    const disagreementList = a.disagreements.length
+      ? `<ul>${a.disagreements.map((d) => `<li>${escapeHtml(d.detail)}</li>`).join('')}</ul>`
+      : '<p class="cmp-muted">No disagreements found.</p>';
+    const sourceList = a.cited_sources.shared.length
+      ? `<p>Shared: ${a.cited_sources.shared.map((u) => escapeHtml(u)).join(', ')}</p>`
+      : '<p class="cmp-muted">No cited URL is shared by two replies.</p>';
+    analysisOut.innerHTML = `
+      <p>${escapeHtml(a.summary)}</p>
+      <table class="cmp-analysis-table" aria-label="Reply statistics">
+        <thead><tr><th scope="col">Model</th><th scope="col">Words</th><th scope="col">Chars</th><th scope="col">Code blocks</th><th scope="col">Headings</th><th scope="col">List items</th><th scope="col">Tables</th><th scope="col">Cited URLs</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <h5>Shared claims</h5>${claimList(a.shared_claims)}
+      <h5>Unique claims</h5>${uniqueList || '<p class="cmp-muted">None.</p>'}
+      <h5>Disagreements</h5>${disagreementList}
+      <h5>Cited sources</h5>${sourceList}`;
+  }
+
+  async function analyze() {
+    if (analysisPending || !currentRun || currentRun.successful.size < 2) return;
+    analysisPending = true;
+    analyzeBtn.disabled = true;
+    analysisOut.innerHTML = '<p class="settings-hint">Analysing…</p>';
+    const replies = [...currentRun.successful]
+      .map((m) => ({ model: m, output: currentRun.outputs.get(m) || '' }))
+      .filter((r) => r.output.trim());
+    try {
+      const data = await (await apiPost('/compare/analyze', {
+        prompt: currentRun.prompt,
+        replies,
+      })).json();
+      if (data.analysis) {
+        lastAnalysis = data.analysis;
+        renderAnalysis();
+      } else {
+        lastAnalysis = null;
+        analysisOut.innerHTML = '<p class="team-error">Analysis failed. The comparison service did not return an analysis.</p>';
+      }
+    } catch (err) {
+      lastAnalysis = null;
+      analysisOut.innerHTML = `<p class="team-error">Analysis failed. ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      analysisPending = false;
+      analyzeBtn.disabled = false;
     }
   }
 
@@ -335,6 +420,7 @@ export async function renderCompareTab(bodyEl) {
     syncDraft();
   });
   synthBtn.addEventListener('click', () => synthesize());
+  analyzeBtn.addEventListener('click', () => analyze());
 
   async function runCompare() {
     if (abort || runBtn.disabled) return;
@@ -358,7 +444,9 @@ export async function renderCompareTab(bodyEl) {
     lastSynthesis = null;
     reviews.clear();
     synthOut.innerHTML = '';
+    analysisOut.innerHTML = '';
     ensembleEl.classList.add('hidden');
+    analysisEl.classList.add('hidden');
     if (!prompt) {
       showToast({ type: 'info', title: 'Enter a prompt first' });
       return;
@@ -410,6 +498,7 @@ export async function renderCompareTab(bodyEl) {
       if (successful.size >= 2) {
         voteNote.hidden = false;
         ensembleEl.classList.remove('hidden');
+        analysisEl.classList.remove('hidden');
         renderSynthModelOptions();
         for (const model of successful) {
           const card = cardFor(model);

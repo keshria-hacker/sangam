@@ -6,6 +6,7 @@
  * localStorage 'sangam-settings' blob. Re-applies on 'sangam:settings-changed'.
  */
 import { getSetting } from '../../shared/settings_store.js';
+import { applyThemeTokens } from '../../shared/theme_tokens.js';
 import { CODE_THEME_URLS } from '../../shared/constants.js';
 
 console.log('[Module] settings/appearance.js loaded');
@@ -42,6 +43,10 @@ export function applyAppearance() {
     themeEl.href = CODE_THEME_URLS[codeTheme];
     document.body.setAttribute('data-code-theme', codeTheme);
   }
+
+  // SG-0175 (D-EXT-7): user theme-token overrides apply as inline custom
+  // properties on the document root, after the theme values above.
+  applyThemeTokens(getSetting('customThemeTokens'));
 }
 
 /** Toggle dark/light theme (header button + Ctrl+Shift+T). */
@@ -63,7 +68,7 @@ export function initAppearance() {
   });
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
-    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion'].includes(key)) {
+    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens'].includes(key)) {
       applyAppearance();
     }
   });

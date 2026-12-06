@@ -100,6 +100,14 @@ export function renderRunsTab(bodyEl) {
         <label>Search run title
           <input type="search" name="query" class="provider-key-input" maxlength="150">
         </label>
+        <label>Task type
+          <select name="kind" class="provider-key-input" aria-label="Filter run history by task type">
+            <option value="">All task types</option>
+            <option value="agent">Agent</option>
+            <option value="code-agent">Code agent</option>
+            <option value="team">Team</option>
+          </select>
+        </label>
         <button type="submit" class="btn-secondary">Search runs</button>
         <button type="reset" class="btn-secondary">Clear search</button>
       </form>
@@ -123,7 +131,7 @@ export function renderRunsTab(bodyEl) {
       </div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
-  const history = { query: '', offset: 0, controller: null, detailController: new AbortController() };
+  const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };
   historyViews.set(bodyEl, history);
   const historyRetry = bodyEl.querySelector('[data-history-retry]');
   historyRetry.addEventListener('click', () => {
@@ -133,11 +141,15 @@ export function renderRunsTab(bodyEl) {
   filter.addEventListener('submit', (event) => {
     event.preventDefault();
     history.query = filter.elements.query.value.trim();
+    // SG-0092 (D-WS2-4): filter history by task type, composing with
+    // the title search — both travel as query params to GET /runs.
+    history.kind = filter.elements.kind.value;
     history.offset = 0;
     void loadHistory(bodyEl);
   });
   filter.addEventListener('reset', () => {
     history.query = '';
+    history.kind = '';
     history.offset = 0;
     void loadHistory(bodyEl);
   });
@@ -271,7 +283,7 @@ async function refreshLive(bodyEl, snapshot) {
     const data = await (await apiFetch('/runs/live?active_only=true', { signal: snapshot.controller.signal })).json();
     if (!Array.isArray(data.runs)) throw new Error('Invalid live runs response.');
     snapshot.ready = true;
-    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state) || run.browser_running);
+    snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state) || run.browser_running || run.browser_paused);
     snapshot.error = '';
   } catch (err) {
     if (snapshot.controller.signal.aborted) return;
@@ -407,10 +419,25 @@ function renderLive(bodyEl, snapshot) {
     // "Cancelling…" until the next poll drops the row.
     const cancelButton = run.browser_running && run.run_id
       ? ` <button type="button" class="btn-secondary btn-sm" data-browser-cancel="${escapeHtml(run.run_id)}" aria-label="Cancel browser run ${title}"${run.browser_cancel_requested ? ' disabled' : ''}>${run.browser_cancel_requested ? 'Cancelling…' : 'Cancel browser run'}</button>` : '';
+    // SG-0655 (D-BR2-4): Pause is offered for the same in-flight
+    // server records as Cancel (no confirm — pausing is reversible
+    // via Resume). Once requested it disables to "Pausing…" until
+    // the next poll reports the run paused. A paused run shows its
+    // remaining count with Resume + Abandon.
+    const pauseButton = run.browser_running && run.run_id
+      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-pause="${escapeHtml(run.run_id)}" aria-label="Pause browser run ${title}"${run.browser_pause_requested ? ' disabled' : ''}>${run.browser_pause_requested ? 'Pausing…' : 'Pause browser run'}</button>` : '';
+    const pausedLine = run.browser_paused && run.run_id
+      ? ` <span class="lib-kind" role="status">Paused — ${Number(run.browser_paused_remaining) || 0} action${Number(run.browser_paused_remaining) === 1 ? '' : 's'} left</span> <button type="button" class="btn-secondary btn-sm" data-browser-resume="${escapeHtml(run.run_id)}" aria-label="Resume browser run ${title}">Resume browser run</button> <button type="button" class="btn-secondary btn-sm" data-browser-abandon="${escapeHtml(run.run_id)}" aria-label="Abandon paused browser run ${title}">Abandon paused run</button>` : '';
+    // SG-0652 (D-BR2-3): downloads for this run, listed inline from
+    // the owner-checked list endpoint (same-origin links, never a
+    // server path). Offered while the run is in flight or paused;
+    // the Security page runs list is the durable home.
+    const downloadsToggle = (run.browser_running || run.browser_paused) && run.run_id
+      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-downloads-toggle="${escapeHtml(run.run_id)}" aria-expanded="false" aria-label="Show browser downloads for ${title}">Browser downloads</button><div data-browser-downloads="${escapeHtml(run.run_id)}" role="region" aria-label="Browser downloads for ${title}" hidden></div>` : '';
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
-      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveProgress}${liveShot}${cancelButton}`;
+      ${progress > 0 && progress <= 1 ? ` <progress max="1" value="${progress}" aria-label="Progress for ${title}"></progress>` : ''}${liveBadge}${liveProgress}${liveShot}${cancelButton}${pauseButton}${pausedLine}${downloadsToggle}`;
   };
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
@@ -421,20 +448,30 @@ function renderLive(bodyEl, snapshot) {
   snapshot.html = html;
   wrap.dataset.empty = String(snapshot.ready && !snapshot.error && !runs.length);
   // SG-0655: the innerHTML wipe drops focus; remember a focused
-  // Cancel button (by run id) so it can be restored below, copying
-  // the SG-0033 media-job / loadHistory focus-restore pattern.
-  const focusedCancel = document.activeElement?.dataset?.browserCancel
-    && wrap.contains(document.activeElement)
-    ? document.activeElement.dataset.browserCancel : null;
+  // browser control (Cancel / Pause / Resume / Abandon / Downloads
+  // toggle, by run id) so it can be restored below, copying the
+  // SG-0033 media-job / loadHistory focus-restore pattern.
+  const focusedBrowser = (() => {
+    const el = document.activeElement;
+    if (!el || !wrap.contains(el)) return null;
+    for (const [key, attr] of [['browserCancel', 'data-browser-cancel'], ['browserPause', 'data-browser-pause'], ['browserResume', 'data-browser-resume'], ['browserAbandon', 'data-browser-abandon'], ['browserDownloadsToggle', 'data-browser-downloads-toggle']]) {
+      if (el.dataset?.[key]) return { attr, value: el.dataset[key] };
+    }
+    return null;
+  })();
   wrap.innerHTML = html;
   attachBrowserCancelButtons(wrap);
-  if (focusedCancel && document.activeElement === document.body) {
-    const same = wrap.querySelector(`[data-browser-cancel="${CSS.escape(focusedCancel)}"]`);
+  attachBrowserPauseButtons(wrap);
+  attachBrowserResumeButtons(wrap);
+  attachBrowserDownloadsToggles(wrap);
+  if (focusedBrowser && document.activeElement === document.body) {
+    const same = wrap.querySelector(`[${focusedBrowser.attr}="${CSS.escape(focusedBrowser.value)}"]`);
     if (same && !same.disabled) same.focus({ preventScroll: true });
     else {
       // The row is gone, or its button is now disabled ("Cancelling…"
-      // — a disabled button cannot take focus): fall back to the
-      // next enabled Cancel button, then to the stable Refresh control.
+      // / "Pausing…" — a disabled button cannot take focus): fall
+      // back to the next enabled Cancel button, then to the stable
+      // Refresh control.
       const next = wrap.querySelector('[data-browser-cancel]:not([disabled])');
       if (next) next.focus({ preventScroll: true });
       else bodyEl.querySelector('#runsRefresh')?.focus({ preventScroll: true });
@@ -461,6 +498,91 @@ function attachBrowserCancelButtons(wrap) {
         else showToast({ type: 'info', title: 'Browser run already finished' });
       } catch (err) {
         if (wrap.isConnected) showToast({ type: 'error', title: 'Could not cancel browser run', message: err?.message || String(err) });
+      }
+    });
+  }
+}
+
+// SG-0655 (D-BR2-4): Pause buttons, same attach-after-render pattern
+// as Cancel. No confirm — pausing is reversible via Resume. The next
+// 5s poll shows the "Paused — N actions left" line with Resume.
+function attachBrowserPauseButtons(wrap) {
+  for (const button of wrap.querySelectorAll('[data-browser-pause]')) {
+    button.addEventListener('click', async () => {
+      const runId = button.dataset.browserPause;
+      if (!runId) return;
+      try {
+        const data = await (await apiPost(`/security/runs/${encodeURIComponent(runId)}/browser/pause`, {})).json();
+        if (!wrap.isConnected) return;
+        if (data.pause_requested) showToast({ type: 'info', title: 'Browser run pause requested — stopping after the current action' });
+        else showToast({ type: 'info', title: 'Browser run already finished' });
+      } catch (err) {
+        if (wrap.isConnected) showToast({ type: 'error', title: 'Could not pause browser run', message: err?.message || String(err) });
+      }
+    });
+  }
+}
+
+// SG-0655 (D-BR2-4): Resume + Abandon for a paused run. Resume
+// posts an empty body (the server holds the remaining plan); Abandon
+// confirms first, then posts {"abandon": true} — the remaining
+// actions never run and the browser profile is cleaned up.
+function attachBrowserResumeButtons(wrap) {
+  for (const button of wrap.querySelectorAll('[data-browser-resume]')) {
+    button.addEventListener('click', async () => {
+      const runId = button.dataset.browserResume;
+      if (!runId) return;
+      try {
+        const data = await (await apiPost(`/security/runs/${encodeURIComponent(runId)}/browser/resume`, {})).json();
+        if (!wrap.isConnected) return;
+        if (data.resumed) showToast({ type: 'info', title: 'Browser run resumed' });
+        else showToast({ type: 'info', title: 'Browser run already finished' });
+      } catch (err) {
+        if (wrap.isConnected) showToast({ type: 'error', title: 'Could not resume browser run', message: err?.message || String(err) });
+      }
+    });
+  }
+  for (const button of wrap.querySelectorAll('[data-browser-abandon]')) {
+    button.addEventListener('click', async () => {
+      const runId = button.dataset.browserAbandon;
+      if (!runId) return;
+      if (!window.confirm('Abandon this paused browser run? The remaining actions will not run and the browser profile will be cleaned up.')) return;
+      try {
+        const data = await (await apiPost(`/security/runs/${encodeURIComponent(runId)}/browser/resume`, { abandon: true })).json();
+        if (!wrap.isConnected) return;
+        if (data.abandoned) showToast({ type: 'info', title: 'Paused browser run abandoned' });
+        else showToast({ type: 'info', title: 'Browser run already finished' });
+      } catch (err) {
+        if (wrap.isConnected) showToast({ type: 'error', title: 'Could not abandon browser run', message: err?.message || String(err) });
+      }
+    });
+  }
+}
+
+// SG-0652 (D-BR2-3): Downloads toggle for a live/paused browser run.
+// Fetched on demand from the owner-checked list endpoint; links are
+// same-origin to the serve endpoint (never a server path).
+function attachBrowserDownloadsToggles(wrap) {
+  for (const button of wrap.querySelectorAll('[data-browser-downloads-toggle]')) {
+    button.addEventListener('click', async () => {
+      const runId = button.dataset.browserDownloadsToggle;
+      if (!runId) return;
+      const panel = wrap.querySelector(`[data-browser-downloads="${CSS.escape(runId)}"]`);
+      if (!panel) return;
+      const open = panel.hidden;
+      button.setAttribute('aria-expanded', String(open));
+      if (!open) { panel.hidden = true; return; }
+      panel.hidden = false;
+      panel.innerHTML = '<p class="settings-hint">Loading downloads…</p>';
+      try {
+        const data = await (await apiGet(`/security/runs/${encodeURIComponent(runId)}/downloads`)).json();
+        if (!panel.isConnected) return;
+        const files = data.downloads || [];
+        panel.innerHTML = files.length
+          ? `<ul>${files.map((f) => `<li><a href="${getApiBaseUrl()}/security/runs/${encodeURIComponent(runId)}/downloads/${encodeURIComponent(f.filename)}" download="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</a> · ${Number(f.size_bytes).toLocaleString()} bytes</li>`).join('')}</ul>`
+          : '<p class="settings-hint">No downloads saved for this run yet.</p>';
+      } catch (err) {
+        if (panel.isConnected) panel.innerHTML = `<p class="settings-hint">Could not load downloads: ${escapeHtml(err?.message || String(err))}</p>`;
       }
     });
   }
@@ -519,10 +641,11 @@ async function loadHistory(bodyEl, trigger) {
   state.controller?.abort();
   state.controller = new AbortController();
   const { signal } = state.controller;
-  const { query, offset } = state;
+  const { query, offset, kind } = state;
   const params = new URLSearchParams({ limit: '50' });
   if (offset) params.set('offset', String(offset));
   if (query) params.set('q', query);
+  if (kind) params.set('kind', kind);
   results.setAttribute('aria-busy', 'true');
   status.classList.remove('sr-only');
   status.textContent = 'Loading run history…';

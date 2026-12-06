@@ -6,7 +6,7 @@
  * There is currently no backend install/delete endpoint, so those actions are
  * honestly unavailable (not fake buttons).
  */
-import { apiFetch, apiGet, apiPost, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
@@ -306,6 +306,7 @@ function renderSkills(wrap, state) {
         <summary>Advanced skill tools</summary>
         <div id="libPacksV2" class="lib-section"><p class="settings-hint">Loading packs…</p></div>
         <div id="libIndividualSkills" class="lib-section"><p class="settings-hint">Loading skills…</p></div>
+        <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
         <div class="lib-section">
           <h5>Install dry-run preview</h5>
           <p class="settings-hint">Preview a local skill directory (server path) without writing anything.</p>
@@ -433,11 +434,64 @@ function loadSkillsV2(wrap) {
   const recEl = wrap.querySelector('#libRecommend');
   const packsEl = wrap.querySelector('#libPacksV2');
   const skillsEl = wrap.querySelector('#libIndividualSkills');
+  const discEl = wrap.querySelector('#libDiscovery');
   if (!recEl || !packsEl || !skillsEl) return;
   loadSkillRecommendations(recEl);
   loadPackPins(packsEl);
   loadIndividualSkills(skillsEl);
+  if (discEl) loadSkillDiscovery(discEl);
   wireDryRunPreview(wrap);
+}
+
+/** SG-0099/SG-0109 (D-SK2-3, D-SK2-5): repository skill discovery.
+ * Lists every SKILL.md found in the repo (loaded, available in a disabled
+ * pack, or unparseable) with its provenance license, plus the external
+ * cooking reference workspace record. Enabling a pack reloads this
+ * section so the skill's status flips to Loaded. */
+async function loadSkillDiscovery(discEl) {
+  try {
+    const data = await (await apiGet('/skills/discover')).json();
+    if (!discEl.isConnected) return;
+    const skills = data.skills || [];
+    const totals = data.totals || {};
+    const cooking = data.cooking || {};
+    const statusLabel = (s) => {
+      if (s.status === 'loaded') return 'Loaded';
+      if (s.status === 'unparseable') return `Unparseable: ${s.reason || 'registry parser rejected the file'}`;
+      return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
+    };
+    discEl.innerHTML = `
+      <h5>Discovered in this repository</h5>
+      <p class="settings-hint">${escapeHtml(String(totals.total ?? skills.length))} skills found in this repository — ${escapeHtml(String(totals.loaded ?? 0))} loaded, ${escapeHtml(String(totals.discovered ?? 0))} available, ${escapeHtml(String(totals.unparseable ?? 0))} unparseable.</p>
+      <div class="lib-grid">
+        ${skills.map((s) => `
+          <div class="lib-card" data-discovered-skill="${escapeHtml(s.id)}">
+            <div class="lib-card-head"><strong>${escapeHtml(s.name || s.id)}</strong><span class="lib-kind">${escapeHtml(s.status || '')}</span></div>
+            <p class="lib-desc">${escapeHtml(s.description || '')}</p>
+            <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
+            <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
+            <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
+            <div class="lib-card-foot">
+              ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
+            </div>
+          </div>`).join('') || '<p class="settings-hint">No skills discovered.</p>'}
+      </div>
+      <p class="settings-hint">External cooking reference workspace ${escapeHtml(cooking.identified_as || 'D:/projects/cooking')}: ${cooking.present ? `${escapeHtml(String(cooking.scanned ?? 0))} skills scanned.` : 'not present in this checkout — 0 skills scanned.'}</p>`;
+    for (const btn of discEl.querySelectorAll('[data-discover-enable]')) {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await apiPost(`/skills/packs/${encodeURIComponent(btn.dataset.discoverEnable)}/enable`, {});
+          await loadSkillDiscovery(discEl);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = `Enable failed: ${err?.message || String(err)}`;
+        }
+      });
+    }
+  } catch (err) {
+    if (discEl.isConnected) discEl.textContent = `Discovered skills unavailable. ${err?.message || String(err)}`;
+  }
 }
 
 async function loadSkillRecommendations(recEl) {
@@ -716,6 +770,174 @@ function skillMetadata(skill) {
     `<dt>${label}</dt><dd>${escapeHtml(String(value))}</dd>`).join('') + '</dl>';
 }
 
+// --- Personal prompt library (SG-0722) ---
+//
+// The caller's own saved prompts: search, category filter, save, edit,
+// delete, and "Use in chat" (prefills a new chat and bumps use_count).
+// The static PROMPT_TEMPLATES above stay as starter templates.
+
+async function loadMyPrompts(container) {
+  if (!container) return;
+  const state = { q: '', category: '', editing: null };
+  container.innerHTML = `
+    <div class="lib-prompt-controls">
+      <input type="search" class="provider-key-input" data-prompt-search placeholder="Search my prompts…" aria-label="Search my prompts">
+      <select class="provider-key-input" data-prompt-category aria-label="Filter by category">
+        <option value="">All categories</option>
+      </select>
+      <button type="button" class="btn-secondary btn-sm" data-prompt-new>New prompt</button>
+    </div>
+    <form class="hub-form" data-prompt-form hidden>
+      <h4 data-prompt-form-title>New prompt</h4>
+      <label>Title<input type="text" name="title" required maxlength="200" class="provider-key-input"></label>
+      <label>Category<input type="text" name="category" maxlength="64" class="provider-key-input" placeholder="general"></label>
+      <label>Tags (comma-separated)<input type="text" name="tags" class="provider-key-input" placeholder="review, code"></label>
+      <label>Prompt<textarea name="body" rows="4" required class="provider-key-input"></textarea></label>
+      <div class="hub-form-actions">
+        <button type="submit" class="btn-primary btn-sm">Save prompt</button>
+        <button type="button" class="btn-secondary btn-sm" data-prompt-cancel>Cancel</button>
+      </div>
+    </form>
+    <div class="lib-grid" data-prompt-list><p class="settings-hint">Loading…</p></div>`;
+
+  const search = container.querySelector('[data-prompt-search]');
+  const categorySel = container.querySelector('[data-prompt-category]');
+  const list = container.querySelector('[data-prompt-list]');
+  const form = container.querySelector('[data-prompt-form]');
+
+  async function refresh() {
+    try {
+      const params = new URLSearchParams();
+      if (state.q) params.set('q', state.q);
+      if (state.category) params.set('category', state.category);
+      const query = params.toString();
+      const { prompts } = await (await apiGet(`/prompts${query ? `?${query}` : ''}`)).json();
+      const categories = [...new Set(prompts.map((p) => p.category || 'general'))].sort();
+      const current = state.category;
+      categorySel.replaceChildren(
+        new Option('All categories', ''),
+        ...categories.map((c) => new Option(c, c)),
+      );
+      categorySel.value = current;
+      if (!prompts.length) {
+        list.innerHTML = '<p class="settings-hint">No saved prompts yet — save one from Chat or create one here.</p>';
+        return;
+      }
+      list.innerHTML = prompts.map((p) => `
+        <div class="lib-card" data-id="${escapeHtml(p.id)}">
+          <div class="lib-card-head">
+            <strong>${escapeHtml(p.title)}</strong>
+            <span class="lib-kind">${escapeHtml(p.category || 'general')}</span>
+          </div>
+          <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
+          <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}</div>
+          <div class="lib-card-foot">
+            <button class="btn-secondary btn-sm" data-prompt-use><i class="fa-regular fa-comment"></i> Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-copy><i class="fa-regular fa-copy"></i> Copy</button>
+            <button class="btn-secondary btn-sm" data-prompt-edit>Edit</button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del aria-label="Delete prompt"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>`).join('');
+      list.querySelectorAll('.lib-card').forEach((card) => {
+        const prompt = prompts.find((x) => x.id === card.dataset.id);
+        if (!prompt) return;
+        card.querySelector('[data-prompt-use]')?.addEventListener('click', async () => {
+          try {
+            await apiPost(`/prompts/${encodeURIComponent(prompt.id)}/use`, {});
+            const tabs = await import('../tabs/tabs.js');
+            tabs.switchTab('main');
+            const chat = await import('../chat/chat.js');
+            await chat.startNewChatWithText(prompt.body);
+          } catch {
+            showToast({ type: 'error', title: 'Could not open chat' });
+          }
+        });
+        card.querySelector('[data-prompt-copy]')?.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(prompt.body);
+            showToast({ type: 'success', title: `Copied: ${prompt.title}` });
+          } catch {
+            showToast({ type: 'error', title: 'Copy failed' });
+          }
+        });
+        card.querySelector('[data-prompt-edit]')?.addEventListener('click', () => {
+          state.editing = prompt;
+          form.hidden = false;
+          form.querySelector('[data-prompt-form-title]').textContent = 'Edit prompt';
+          form.elements.title.value = prompt.title;
+          form.elements.category.value = prompt.category || '';
+          form.elements.tags.value = (prompt.tags || []).join(', ');
+          form.elements.body.value = prompt.body;
+          form.elements.title.focus();
+        });
+        card.querySelector('[data-prompt-del]')?.addEventListener('click', async () => {
+          if (!confirm(`Delete prompt "${prompt.title}"?`)) return;
+          try {
+            await apiDelete(`/prompts/${encodeURIComponent(prompt.id)}`);
+            showToast({ type: 'success', title: 'Prompt deleted' });
+            await refresh();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Delete failed', message: err?.message });
+          }
+        });
+      });
+    } catch (err) {
+      list.innerHTML = `<p class="settings-hint">Could not load prompts: ${escapeHtml(err?.message || err)}</p>`;
+    }
+  }
+
+  search.addEventListener('input', () => {
+    state.q = search.value.trim();
+    void refresh();
+  });
+  categorySel.addEventListener('change', () => {
+    state.category = categorySel.value;
+    void refresh();
+  });
+  container.querySelector('[data-prompt-new]')?.addEventListener('click', () => {
+    state.editing = null;
+    form.hidden = false;
+    form.querySelector('[data-prompt-form-title]').textContent = 'New prompt';
+    form.reset();
+    form.elements.title.focus();
+  });
+  container.querySelector('[data-prompt-cancel]')?.addEventListener('click', () => {
+    form.hidden = true;
+    form.reset();
+    state.editing = null;
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      title: (fd.get('title') || '').trim(),
+      body: fd.get('body') || '',
+      category: (fd.get('category') || '').trim() || 'general',
+      tags: String(fd.get('tags') || '').split(',').map((t) => t.trim()).filter(Boolean),
+    };
+    if (!payload.title || !payload.body.trim()) {
+      showToast({ type: 'error', title: 'Title and prompt text are required' });
+      return;
+    }
+    try {
+      if (state.editing) {
+        await apiPut(`/prompts/${encodeURIComponent(state.editing.id)}`, payload);
+        showToast({ type: 'success', title: 'Prompt updated' });
+      } else {
+        await apiPost('/prompts', payload);
+        showToast({ type: 'success', title: 'Prompt saved' });
+      }
+      form.hidden = true;
+      form.reset();
+      state.editing = null;
+      await refresh();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Save failed', message: err?.message });
+    }
+  });
+  await refresh();
+}
+
 function renderTemplates(wrap) {
   // UI-simplify: "Use in chat" reuses chat.js startNewChatWithText
   // (new chat, composer prefilled, not sent); Copy stays as well.
@@ -736,10 +958,12 @@ function renderTemplates(wrap) {
       </div>
     </div>`;
   wrap.innerHTML = `
+    <div class="lib-section" id="libMyPrompts"><h4>My prompts</h4><div class="loading">Loading…</div></div>
     <div class="lib-section"><h4>Artifact templates</h4>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
     <div class="lib-section"><h4>Prompt templates</h4>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;
+  loadMyPrompts(wrap.querySelector('#libMyPrompts'));
   const all = [...ARTIFACT_TEMPLATES, ...PROMPT_TEMPLATES];
   wrap.querySelectorAll('[data-use-tpl]').forEach((b) => {
     b.addEventListener('click', async () => {

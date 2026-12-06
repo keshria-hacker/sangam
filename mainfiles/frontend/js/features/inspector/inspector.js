@@ -116,6 +116,29 @@ function generationRows(details) {
         ? `Yes — the reply cites URLs this turn did not retrieve: ${unknown}`
         : 'Yes — the reply cites URLs this turn did not retrieve']);
   }
+  // SG-0348 (D-VC-3): a reply that does not match the shape the user
+  // asked for — the flag is set in generation_details; the row appears
+  // only when the check failed, never on ordinary replies. The
+  // mismatches name the exact failure, and the repair hint names the
+  // repair endpoint.
+  if (details.output_validation && details.output_validation.valid === false) {
+    const mismatches = Array.isArray(details.output_validation.mismatches)
+      ? details.output_validation.mismatches.join('; ') : '';
+    rows.push(['Output shape invalid',
+      mismatches
+        ? `Yes — the reply does not match the requested ${details.output_validation.format || 'shape'}: ${mismatches}`
+        : 'Yes — the reply does not match the requested shape']);
+  }
+  // SG-0305 (D-RQ3-6): a reply to a request that expressed
+  // uncertainty, with no hedge in it — the flag is set in
+  // generation_details; the row appears only when the check failed,
+  // never on ordinary replies.
+  if (details.uncertainty_communication && details.uncertainty_communication.passed === false) {
+    rows.push(['Uncertainty not communicated',
+      details.uncertainty_communication.note
+        ? `Yes — ${details.uncertainty_communication.note}`
+        : 'Yes — the reply states thin-evidence claims flatly, with no hedge']);
+  }
   return rows.filter(([, value]) => value !== undefined).map(([label, value]) => messageRow(label, value)).join('');
 }
 

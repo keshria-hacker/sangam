@@ -131,6 +131,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   list.querySelectorAll('.remove-key-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
+      // SG-0384 (D-SN-2): the stored key value is unrecoverable once
+      // deleted and must be re-entered, so it confirms first.
+      if (!window.confirm(`Remove the stored ${providerLabel(btn.dataset.provider)} key? You will need to enter it again to use this provider.`)) return;
       setPending(true);
       const pid = btn.dataset.provider;
       try {
@@ -361,15 +364,15 @@ export function renderGatewaySection(container) {
     <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
-      <div class="gateway-presets" style="display:flex;gap:8px;margin-bottom:8px">
+      <div class="gateway-presets" style="display:flex;gap:var(--space-4);margin-bottom:var(--space-4)">
         <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1">Local</button>
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div style="display:flex;gap:var(--space-4);flex-wrap:wrap">
         <input class="provider-key-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint" style="flex:2;min-width:220px">
         <input class="provider-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key" style="flex:1;min-width:140px">
       </div>
-      <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+      <div style="display:flex;gap:var(--space-4);margin-top:var(--space-4);align-items:center">
         <button class="btn-primary btn-sm" type="button" data-or-save>Save</button>
         <button class="btn-secondary btn-sm" type="button" data-or-sync>Sync models</button>
         <span class="settings-hint" data-or-status role="status"></span>
@@ -652,6 +655,71 @@ export function renderLearnSection(container) {
 }
 
 /** Analytics as a Settings sub-page. */
+/**
+ * SG-0173 (D-DOC2-2): About Sangam — version, changelog, documentation and
+ * support links, served from GET /api/about. Documents open in-app via
+ * GET /api/about/doc/{id}; the only outbound link is the project
+ * repository, which the endpoint returns (never hard-coded here).
+ */
+export function renderAboutSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title">About Sangam</h3>
+    <div class="sp-section-body" data-about-body><p class="settings-hint">Loading…</p></div>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-about-body]');
+  return apiFetch('/about').then((response) => response.json()).then((data) => {
+    const version = typeof data?.version === 'string' ? data.version : 'unknown';
+    const update = data?.update_available && typeof data?.latest_version === 'string'
+      ? ` Version ${data.latest_version} is available.` : '';
+    const entries = Array.isArray(data?.changelog) ? data.changelog : [];
+    const docs = Array.isArray(data?.documents) ? data.documents : [];
+    const support = data?.support && typeof data.support === 'object' ? data.support : {};
+    const repo = webLink(support.repository_url);
+    body.innerHTML = `
+      <p class="settings-hint" data-about-version>Sangam ${escapeHtml(version)}.${escapeHtml(update)}</p>
+      <h4>Changelog</h4>
+      <div data-about-changelog>${entries.length ? entries.map((entry) => `
+        <details class="about-changelog-entry">
+          <summary>${escapeHtml(entry.title || 'Untitled')}</summary>
+          <p class="settings-hint" style="white-space:pre-wrap">${escapeHtml(entry.body || '')}</p>
+        </details>`).join('') : '<p class="settings-hint">No changelog entries available.</p>'}</div>
+      <h4>Documentation</h4>
+      <ul data-about-docs>${docs.map((doc) => `
+        <li><button type="button" class="btn-secondary btn-sm" data-about-doc="${escapeHtml(doc.id)}">${escapeHtml(doc.title || doc.id)}</button>
+        <span class="settings-hint">${escapeHtml(doc.path || '')}</span></li>`).join('')}</ul>
+      <details class="about-doc-view" data-about-doc-view hidden>
+        <summary data-about-doc-title>Document</summary>
+        <pre data-about-doc-text style="white-space:pre-wrap"></pre>
+      </details>
+      <h4>Credits</h4>
+      <p class="settings-hint" data-about-credits>Third-party notices are listed in the documentation above — open “Third-party notices”.</p>
+      <h4>Support</h4>
+      <p class="settings-hint" data-about-support>${escapeHtml(support.note || 'Sangam is self-hosted. Support is the in-app documentation above and the project repository.')}</p>
+      ${repo ? `<p><a href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer">Project repository</a></p>` : ''}`;
+    body.querySelectorAll('[data-about-doc]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const view = body.querySelector('[data-about-doc-view]');
+        const title = body.querySelector('[data-about-doc-title]');
+        const text = body.querySelector('[data-about-doc-text]');
+        title.textContent = button.textContent;
+        text.textContent = 'Loading…';
+        view.hidden = false;
+        view.open = true;
+        try {
+          const response = await apiFetch(`/about/doc/${encodeURIComponent(button.dataset.aboutDoc)}`, {}, false);
+          text.textContent = response.ok ? await response.text() : 'Could not load this document.';
+        } catch {
+          text.textContent = 'Could not load this document.';
+        }
+      });
+    });
+  }).catch(() => {
+    body.innerHTML = '<p class="settings-hint">Could not load About information.</p>';
+  });
+}
+
 export function renderInsightsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
@@ -680,7 +748,7 @@ export function renderQualityPreview(container) {
     <div class="sp-section-body">
       <textarea class="provider-key-input" data-qp-input rows="5" style="width:100%;box-sizing:border-box"
         placeholder="Paste AI-generated text here…" aria-label="Text to preview"></textarea>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <div style="display:flex;gap:var(--space-4);margin-top:var(--space-4);flex-wrap:wrap">
         <select class="provider-key-input" data-qp-mode aria-label="Preview mode">
           <option value="edit">Preview edits</option>
           <option value="detect">Find repeated phrases</option>
@@ -690,7 +758,7 @@ export function renderQualityPreview(container) {
       </div>
       <p role="status" data-qp-status></p>
       <button class="btn-secondary btn-sm" type="button" data-qp-retry hidden>Retry check</button>
-      <div data-qp-out style="margin-top:8px"></div>
+      <div data-qp-out style="margin-top:var(--space-4)"></div>
     </div>`;
   container.appendChild(wrap);
   const input = wrap.querySelector('[data-qp-input]');

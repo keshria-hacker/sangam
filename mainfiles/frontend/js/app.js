@@ -13,6 +13,10 @@ import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, take
 import { trapFocus } from './shared/focus_trap.js';
 import { setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
+import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
+// SG-0175 (D-EXT-6): registers the built-in palette contributions
+// ("Open Extensions") through the palette extension point.
+import './features/palette/builtin_contributions.js';
 import { renderRail, registerNavHandler } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
@@ -182,12 +186,17 @@ async function loadRailFeatures() {
 function initGlobalListeners() {
   // SG-0150: shell-wide offline indicator (see shared/offline.js).
   initOfflineBanner();
-  // Keyboard shortcuts
+  // Keyboard shortcuts (SG-0175, D-EXT-5): the bindings are rebindable
+  // actions — `matchShortcutEvent` resolves the pressed keys against the
+  // effective map (`customShortcuts` setting over the defaults in
+  // shared/shortcuts.js). Escape stays hard-coded (modal-close convention)
+  // and the palette openers live in features/palette/palette.js.
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
     const workspace = getChatWorkspaceActions(e.target);
-    // Ctrl/Cmd+K - New chat
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    const action = matchShortcutEvent(e, getSetting('customShortcuts'));
+    // New chat
+    if (action === 'new-chat') {
       e.preventDefault();
       if (workspace) openChatWorkspace();
       else chatStartNewChat();
@@ -197,8 +206,8 @@ function initGlobalListeners() {
       closeModelDropdown();
       elements.tempPopover?.classList.add('hidden');
     }
-    // Ctrl+Shift+C - Copy last assistant message
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+    // Copy last assistant message
+    if (action === 'copy-last') {
       e.preventDefault();
       const lastMsg = (workspace ? workspace.getMessages() : getMessages()).findLast((m) => m.role === 'assistant');
       if (lastMsg && lastMsg.content) {
@@ -209,8 +218,8 @@ function initGlobalListeners() {
         showToast({ type: 'info', message: 'No assistant message to copy.' });
       }
     }
-    // Ctrl+Shift+R - Regenerate last response
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
+    // Regenerate last response
+    if (action === 'regenerate') {
       e.preventDefault();
       const generating = workspace ? workspace.getIsGenerating() : getIsGenerating();
       const lastPrompt = workspace ? workspace.getLastUserText() : getLastUserText();
@@ -223,32 +232,32 @@ function initGlobalListeners() {
         showToast({ type: 'info', message: 'No previous response to regenerate.' });
       }
     }
-    // Ctrl/Cmd+, - Open settings
-    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+    // Open settings
+    if (action === 'open-settings') {
       e.preventDefault();
       openSettings();
     }
-    // Ctrl/Cmd+M - Open model selector
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') {
+    // Open model selector
+    if (action === 'switch-model') {
       e.preventDefault();
       if (workspace) workspace.focusModel();
       else elements.modelSelector.classList.contains('open') ? closeModelDropdown() : openModelDropdown();
     }
-    // / (when not in input) - Focus composer. Never steal focus from an open modal.
-    if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !document.activeElement.isContentEditable
+    // Focus composer (when not in input). Never steal focus from an open modal.
+    if (action === 'focus-composer' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !document.activeElement.isContentEditable
         && !document.querySelector('.modal-overlay:not(.hidden), .confirm-overlay:not(.hidden), .auth-overlay:not(.hidden)')) {
       e.preventDefault();
       if (workspace) workspace.focusComposer();
       else elements.messageInput?.focus();
     }
-    // Ctrl+Shift+T - Toggle theme
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't') {
+    // Toggle theme
+    if (action === 'toggle-theme') {
       e.preventDefault();
       import('./features/settings/appearance.js').then((m) => m.toggleTheme());
     }
-    // Alt+W - Toggle web search (Ctrl+Shift+W is reserved by browsers to close
+    // Toggle web search (Ctrl+Shift+W is reserved by browsers to close
     // the window and cannot be intercepted — the old binding was dangerous.)
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'w') {
+    if (action === 'toggle-web-search') {
       e.preventDefault();
       if (workspace) {
         const enabled = workspace.toggleWebSearch();
@@ -262,8 +271,8 @@ function initGlobalListeners() {
         showToast({ type: 'info', title: changed ? (on ? 'Web search on for the next reply' : 'Web search off') : 'Web search unavailable' });
       });
     }
-    // Ctrl+/ - Shortcuts help
-    if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+    // Shortcuts help
+    if (action === 'shortcuts-help') {
       e.preventDefault();
       openShortcutsModal();
     }
@@ -271,7 +280,28 @@ function initGlobalListeners() {
 
   // Shortcuts modal with focus trap
   let releaseShortcutsTrap = null;
+  // SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
+  // rebind is visible here. Rows carry data-shortcut-action; rows without
+  // one (Send, Esc, slash menu, Inspector) are not rebindable and stay static.
+  function refreshShortcutsModal() {
+    const overlay = elements.shortcutsOverlay;
+    if (!overlay) return;
+    const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+    overlay.querySelectorAll('[data-shortcut-action]').forEach((row) => {
+      const actionId = row.dataset.shortcutAction;
+      const parts = bindingDisplayParts(effective[actionId]);
+      if (!parts.length) return;
+      row.querySelectorAll('kbd').forEach((kbd) => kbd.remove());
+      const label = row.querySelector('span');
+      for (const part of parts) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = part;
+        row.insertBefore(kbd, label);
+      }
+    });
+  }
   function openShortcutsModal() {
+    refreshShortcutsModal();
     elements.shortcutsOverlay?.classList.remove('hidden');
     releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
   }

@@ -519,7 +519,7 @@ export function renderChatHistory(filter) {
   if (pinnedChats.length) {
     var pinLabel = document.createElement('div');
     pinLabel.className = 'chat-history-label';
-    pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" style="font-size:9px;margin-right:4px"></i> Pinned';
+    pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" style="font-size:var(--text-micro);margin-right:var(--space-2)"></i> Pinned';
     container.appendChild(pinLabel);
     pinnedChats.forEach(function(chat) { container.appendChild(buildChatItem(chat, true)); });
   }

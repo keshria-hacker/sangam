@@ -1,4 +1,5 @@
 import { apiFetch } from '../../shared/http.js';
+import { getSetting } from '../../shared/settings_store.js';
 import { getDraftRecoveryPreference, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
 import { getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
 import { showTool, showToolSection } from '../tabs/tabs.js';
@@ -90,6 +91,9 @@ function wireChatShareReview(details) {
 
   async function revoke(share, button) {
     if (read || revoking) return;
+    // SG-0384 (D-SN-2): revoking kills the published URL permanently
+    // (re-publish mints a new link), so it confirms first.
+    if (!window.confirm('Revoke this public link? Anyone with the link will lose access. You can publish a new link later.')) return;
     const hadFocus = document.activeElement === button;
     revoking = true;
     details.setAttribute('data-workspace-pending-action', '');
@@ -215,6 +219,13 @@ export function renderPrivacySection(container) {
           <button type="button" class="btn-secondary" data-privacy-open="provider-keys">Manage provider keys</button>
         </div>
       </section>
+      <section aria-label="Performance telemetry">
+        <h4>Performance telemetry</h4>
+        <p class="settings-hint" data-telemetry-state role="status"></p>
+        <p class="settings-hint">When opted in, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts, estimated cost, success or failure with a redacted error category, and bounded Chat stream counts (render updates, slow updates, frame samples, delayed or missing events). Never collected: message or prompt text, your identity, file contents, or provider keys. Nothing is sent anywhere else.</p>
+        <p class="settings-hint">Use the “Usage analytics” setting in Privacy &amp; Data to opt in or out. Your recorded events can be inspected in the Usage section.</p>
+        <button type="button" class="btn-secondary" data-privacy-open="usage">Open Usage</button>
+      </section>
       <section aria-label="Data retention">
         <h4>Data retention</h4>
         <p class="settings-hint">Draft recovery stores text in this browser tab for the signed-in account. Extra Chat tabs also need workspace memory.</p>
@@ -244,6 +255,16 @@ export function renderPrivacySection(container) {
       </section>
     </div>`;
   container.append(wrap);
+  // SG-0174 (D-DOC2-5): the disclosure states the current opt-in choice;
+  // refreshed on focus so flipping the toggle elsewhere updates it.
+  const telemetryState = wrap.querySelector('[data-telemetry-state]');
+  function syncTelemetry() {
+    telemetryState.textContent = getSetting('analyticsOptIn') === true
+      ? 'Performance telemetry is on: anonymous measurements are being recorded on this server.'
+      : 'Performance telemetry is off: nothing is being recorded.';
+  }
+  syncTelemetry();
+  wrap.addEventListener('focusin', syncTelemetry);
   wireArchiveReview(wrap.querySelector('.privacy-archive-review'));
   wireChatShareReview(wrap.querySelector('[data-chat-shares]'));
 

@@ -885,7 +885,9 @@ function buildMessageNode(msg, {
   const chatId = getActiveChatId?.();
 
   if (isUser) {
-    const hasMoreActions = branchMessage || quoteMessage || openMessageLabels || copyMessageLink || exportMessage || shareAction;
+    // SG-0722: "Save as prompt" is always available on the user's own
+    // messages, so the More menu is always rendered for user messages.
+    const hasMoreActions = true;
     const node = document.createElement('div');
     node.className = 'msg user';
     node.dataset.id = msg.id || '';
@@ -895,7 +897,7 @@ function buildMessageNode(msg, {
       <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
-        <div class="msg-content" aria-live="polite">${escapeHtml(msg.content)}</div>
+        <div class="msg-content">${escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
@@ -910,6 +912,7 @@ function buildMessageNode(msg, {
             ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
             ${shareAction}
             ${exportMessage ? '<button type="button" class="msg-action-btn export-msg-btn">Download Markdown</button>' : ''}
+            <button type="button" class="msg-action-btn save-prompt-msg-btn">Save as prompt</button>
           </div>` : ''}
         </div>
       </div>`;
@@ -922,6 +925,21 @@ function buildMessageNode(msg, {
     node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
     node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
     node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
+    // SG-0722: save this prompt to the personal prompt library.
+    node.querySelector('.save-prompt-msg-btn')?.addEventListener('click', async () => {
+      const text = (msg.content || '').trim();
+      if (!text) {
+        showToast({ type: 'error', title: 'Nothing to save' });
+        return;
+      }
+      const title = text.split('\n')[0].trim().slice(0, 40) || 'Saved prompt';
+      try {
+        await apiPost('/prompts', { title, body: text, category: 'general' });
+        showToast({ type: 'success', title: 'Saved to Prompt library' });
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not save prompt', message: error?.message || String(error) });
+      }
+    });
     const labels = labelMarkup(msg.labels);
     if (labels) node.querySelector('.msg-body')?.insertAdjacentHTML('beforeend', labels);
     for (const image of node.querySelectorAll('img[data-chat-image-id]')) {
@@ -1054,7 +1072,7 @@ function buildMessageNode(msg, {
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
-      <article class="assistant-response" aria-live="polite">${msg.content ? renderMarkdown(msg.content) : ""}</article>
+      <article class="assistant-response">${msg.content ? renderMarkdown(msg.content) : ""}</article>
       ${toolCallsHtml}
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}
@@ -1067,7 +1085,7 @@ function buildMessageNode(msg, {
         ${msg.interrupted ? `<span class="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
         ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
-        <button class="msg-action-btn save-msg-btn" aria-label="Save answer as a file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
+        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
         <button class="msg-action-btn msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
         <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
         <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>

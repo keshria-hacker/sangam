@@ -5,12 +5,17 @@ import { getModels, getSelectedModel } from '../../core/state.js';
 import { createProjectPlan } from './project_plan.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from './project_sources.js';
 
+// SG-0093 (D-WS2-6/8): the task lifecycle, shared with the Agents
+// Tasks view (hub.js) — keep in sync with backend/goal_models.py.
+const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
+
 export async function renderProjectsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
       <h2>Projects</h2>
       <label>Project <select class="provider-key-input"></select></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
+      <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
       <form data-project-editor>
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
@@ -42,7 +47,35 @@ export async function renderProjectsWorkspace(body) {
         <label><input type="checkbox" data-export-source-text> Include saved source text</label>
         <button type="button" class="btn-secondary" data-archive>Archive project</button>
         <button type="button" class="btn-secondary" data-delete-project aria-haspopup="dialog">Delete project…</button>
+        <section data-project-sharing>
+          <h3>Sharing</h3>
+          <p class="settings-hint" data-sharing-status role="status"></p>
+          <ul data-sharing-list></ul>
+          <form data-sharing-add>
+            <label>Share with (username) <input class="provider-key-input" maxlength="64" required></label>
+            <label>Role <select class="provider-key-input">
+              <option value="viewer">Viewer — can read</option>
+              <option value="editor">Editor — can rename and edit instructions</option>
+            </select></label>
+            <button type="submit" class="btn-secondary">Share project</button>
+          </form>
+        </section>
         <section data-project-plan aria-label="Project plan"></section>
+        <section data-project-knowledge aria-label="Knowledge">
+          <h3>Knowledge</h3>
+          <p class="settings-hint">Everything linked to this project — conversations, files, documents, notes and webpages — in one place.</p>
+          <ul data-knowledge-list></ul>
+          <p data-knowledge-status role="status"></p>
+        </section>
+        <section data-project-tasks aria-label="Project tasks">
+          <h3>Tasks</h3>
+          <ul data-task-list></ul>
+          <form data-task-create>
+            <label>New task <input class="provider-key-input" maxlength="200" required placeholder="Task title"></label>
+            <button type="submit" class="btn-secondary">Add task</button>
+          </form>
+          <p data-task-status role="status"></p>
+        </section>
         <form data-search>
           <label>Search project sources <input type="search" class="provider-key-input" maxlength="200" required></label>
           <button type="submit" class="btn-secondary">Search project</button>
@@ -107,6 +140,7 @@ export async function renderProjectsWorkspace(body) {
     </section>`;
   const projects = body.querySelector('select');
   const showArchived = body.querySelector('[data-show-archived]');
+  const showShared = body.querySelector('[data-show-shared]');
   const editor = body.querySelector('[data-project-editor]');
   const importForm = body.querySelector('[data-project-import]');
   const importFile = importForm.querySelector('input');
@@ -124,7 +158,21 @@ export async function renderProjectsWorkspace(body) {
   const members = body.querySelector('[data-project-members]');
   const archive = members.querySelector('[data-archive]');
   const deleteProject = members.querySelector('[data-delete-project]');
+  // SG-0732: project sharing (live membership).
+  const sharing = members.querySelector('[data-project-sharing]');
+  const sharingStatus = sharing.querySelector('[data-sharing-status]');
+  const sharingList = sharing.querySelector('[data-sharing-list]');
+  const sharingAdd = sharing.querySelector('[data-sharing-add]');
+  let currentRole = 'owner';
   const plan = createProjectPlan(members.querySelector('[data-project-plan]'), markDraft);
+  // SG-0093 (D-WS2-7/8): the unified Knowledge list and the project
+  // Tasks section live inside the members area (owner-only writes).
+  const knowledgeList = members.querySelector('[data-knowledge-list]');
+  const knowledgeStatus = members.querySelector('[data-knowledge-status]');
+  const taskList = members.querySelector('[data-task-list]');
+  const taskCreate = members.querySelector('[data-task-create]');
+  const taskTitle = taskCreate.querySelector('input');
+  const taskStatus = members.querySelector('[data-task-status]');
   const search = members.querySelector('[data-search]');
   const searchInput = search.querySelector('input');
   const results = members.querySelector('[data-search-results]');
@@ -315,11 +363,47 @@ export async function renderProjectsWorkspace(body) {
   }
 
   async function loadProjects(id = '', archived = showArchived.checked) {
-    const { projects: rows } = await (await apiGet(`/projects?archived=${archived}`)).json();
+    // SG-0732: the shared filter lists projects shared with the caller.
+    const path = showShared.checked ? '/projects?shared=true' : `/projects?archived=${archived}`;
+    const { projects: rows } = await (await apiGet(path)).json();
     if (!body.isConnected) return;
-    fillOptions(projects, archived ? 'Choose an archived project' : 'New project',
+    fillOptions(projects, showShared.checked ? 'Choose a shared project' : archived ? 'Choose an archived project' : 'New project',
       rows.map((project) => [project.id, project.name]));
     projects.value = id;
+  }
+
+  // SG-0732: load a project's members; only the owner sees the add form.
+  async function loadSharing(id, role) {
+    sharingAdd.hidden = role !== 'owner';
+    try {
+      const { members: rows } = await (await apiGet(`/projects/${encodeURIComponent(id)}/members`)).json();
+      sharingStatus.textContent = rows.length ? '' : 'Not shared with anyone yet.';
+      sharingList.replaceChildren(...rows.map((member) => {
+        const item = document.createElement('li');
+        item.textContent = `${member.username} — ${member.role}`;
+        if (role === 'owner') {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'btn-secondary btn-sm hub-danger';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', `Remove ${member.username} from this project`);
+          remove.addEventListener('click', async () => {
+            if (!confirm(`Remove ${member.username} from this project?`)) return;
+            try {
+              await apiFetch(`/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(member.user_id)}`, { method: 'DELETE' });
+              await loadSharing(id, role);
+            } catch (error) {
+              sharingStatus.textContent = error.message;
+            }
+          });
+          item.append(' ', remove);
+        }
+        return item;
+      }));
+    } catch (error) {
+      sharingStatus.textContent = `Could not load sharing: ${error.message}`;
+      sharingList.replaceChildren();
+    }
   }
 
   function action(label, handler) {
@@ -464,6 +548,97 @@ export async function renderProjectsWorkspace(body) {
     }
   }
 
+  // SG-0093 (D-WS2-7): one unified Knowledge list — every linked
+  // source kind in a single place, rendered from the GET /projects/{id}
+  // payload the workspace already loads (no new endpoint, no RAG
+  // widening). Open/Remove reuse the per-kind handlers above.
+  function renderKnowledge(project) {
+    const entries = [
+      ...project.chats.map((row) => ({ kind: 'chat', id: row.id, title: row.title,
+        open: () => openConversation(row.id), removeKind: 'chats' })),
+      ...project.files.map((row) => ({ kind: 'file', id: row.id, title: row.filename,
+        open: () => previewFile(row.id), removeKind: 'files' })),
+      ...project.documents.map((row) => ({ kind: 'document', id: row.id, title: row.title,
+        open: () => openDocument(row.id), removeKind: 'documents' })),
+      ...project.notes.map((row) => ({ kind: 'note', id: row.id, title: row.title,
+        open: (trigger) => previewNote(row, trigger), removeKind: 'notes' })),
+      ...project.webpages.map((row) => ({ kind: 'webpage', id: row.id, title: row.url,
+        open: () => previewFile(row.file_id), removeKind: 'webpages' })),
+    ];
+    knowledgeList.replaceChildren();
+    if (!entries.length) {
+      knowledgeStatus.textContent = 'Nothing linked yet — add conversations, files, documents, notes or webpages below.';
+      return;
+    }
+    knowledgeStatus.textContent = '';
+    for (const entry of entries) {
+      const item = document.createElement('li');
+      const badge = document.createElement('span');
+      badge.className = 'lib-kind';
+      badge.textContent = entry.kind;
+      item.append(badge, ' ',
+        action(entry.title, (event) => entry.open(event.currentTarget)), ' ',
+        action(`Remove ${entry.title}`, () => changeMembership(entry.removeKind, entry.id, false)));
+      knowledgeList.append(item);
+    }
+  }
+
+  // SG-0093 (D-WS2-8): project tasks — list + create + per-row status
+  // advance. Writes are owner-only (the form is hidden and the selects
+  // omitted for viewers/editors); members read.
+  async function loadProjectTasks(id) {
+    const current = request;
+    taskCreate.hidden = currentRole !== 'owner';
+    taskList.replaceChildren();
+    taskStatus.textContent = 'Loading tasks…';
+    try {
+      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/tasks`)).json();
+      if (request !== current || !members.isConnected) return;
+      const rows = data.tasks || [];
+      taskStatus.textContent = rows.length ? '' : 'No tasks yet.';
+      for (const task of rows) {
+        const item = document.createElement('li');
+        const title = document.createElement('strong');
+        title.textContent = task.title;
+        const badge = document.createElement('span');
+        badge.className = 'lib-kind';
+        badge.textContent = task.status;
+        const priority = document.createElement('span');
+        priority.className = 'settings-hint';
+        priority.textContent = task.priority || '';
+        item.append(title, ' ', badge, ' ', priority);
+        if (currentRole === 'owner') {
+          const select = document.createElement('select');
+          select.className = 'provider-key-input';
+          select.setAttribute('aria-label', `Status for ${task.title}`);
+          select.replaceChildren(...TASK_STATUSES.map((s) => new Option(s, s)));
+          select.value = task.status;
+          select.addEventListener('change', async () => {
+            const next = select.value;
+            const previous = task.status;
+            select.disabled = true;
+            try {
+              await apiFetch(`/tasks/${encodeURIComponent(task.id)}`, {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: next }),
+              });
+              await loadProjectTasks(projects.value);
+            } catch (error) {
+              select.value = previous;
+              taskStatus.textContent = error.message;
+            } finally {
+              select.disabled = false;
+            }
+          });
+          item.append(' ', select);
+        }
+        taskList.append(item);
+      }
+    } catch (error) {
+      if (request === current && members.isConnected) taskStatus.textContent = error.message;
+    }
+  }
+
   async function showProject(id, preserveEditor = false) {
     if (!body.isConnected) return;
     const current = ++request;
@@ -493,6 +668,11 @@ export async function renderProjectsWorkspace(body) {
     searchList.replaceChildren();
     if (!id) {
       status.textContent = '';
+      // SG-0732: no project selected — the editor creates a new one.
+      currentRole = 'owner';
+      editor.inert = false;
+      archive.hidden = false;
+      deleteProject.hidden = false;
       return;
     }
     status.textContent = 'Loading project…';
@@ -500,6 +680,14 @@ export async function renderProjectsWorkspace(body) {
       const project = await (await apiGet(`/projects/${encodeURIComponent(id)}`)).json();
       if (request !== current || !members.isConnected) return;
       if (!preserveEditor) setEditor(project);
+      // SG-0732: the caller's role on this project governs the editor
+      // (viewers cannot edit; editors send only the fields they may
+      // change) and the owner-only buttons.
+      currentRole = project.role || 'owner';
+      editor.inert = currentRole === 'viewer';
+      archive.hidden = currentRole !== 'owner';
+      deleteProject.hidden = currentRole !== 'owner';
+      await loadSharing(id, currentRole);
       sourceSettings = project.source_settings || {};
       archive.textContent = project.archived_at ? 'Restore project' : 'Archive project';
       newChat.hidden = Boolean(project.archived_at);
@@ -508,6 +696,10 @@ export async function renderProjectsWorkspace(body) {
       memberList('[data-documents]', project.documents, 'documents', 'title', openDocument);
       memberList('[data-notes]', project.notes, 'notes', 'title', (_id, note, trigger) => previewNote(note, trigger));
       memberList('[data-webpages]', project.webpages, 'webpages', 'url', (_id, page) => previewFile(page.file_id));
+      // SG-0093: the unified Knowledge list and the project Tasks
+      // section refresh with the project.
+      renderKnowledge(project);
+      await loadProjectTasks(id);
       linkedChatIds = new Set(project.chats.map(({ id: item }) => item));
       linkedFileIds = new Set(project.files.map(({ id: item }) => item));
       linkedDocumentIds = new Set(project.documents.map(({ id: item }) => item));
@@ -601,6 +793,46 @@ export async function renderProjectsWorkspace(body) {
       showArchived.disabled = projects.disabled = false;
     }
   });
+  // SG-0732: the shared filter reloads the project list from ?shared=true.
+  showShared.addEventListener('change', async () => {
+    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
+      showShared.checked = !showShared.checked;
+      return;
+    }
+    showShared.disabled = projects.disabled = true;
+    const previous = selected;
+    selected = '';
+    await showProject('');
+    try { await loadProjects(); }
+    catch (error) {
+      showShared.checked = !showShared.checked;
+      selected = previous;
+      await showProject(selected);
+      status.textContent = error.message;
+    } finally {
+      showShared.disabled = projects.disabled = false;
+    }
+  });
+  // SG-0732: share the selected project with another account by username.
+  sharingAdd.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    if (!id) return;
+    const username = sharingAdd.querySelector('input').value.trim();
+    const role = sharingAdd.querySelector('select').value;
+    if (!username) return;
+    try {
+      await apiFetch(`/projects/${encodeURIComponent(id)}/members`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, role }),
+      });
+      sharingAdd.reset();
+      sharingStatus.textContent = '';
+      await loadSharing(id, currentRole);
+    } catch (error) {
+      sharingStatus.textContent = error.message;
+    }
+  });
   editor.addEventListener('input', markDraft);
   uploadFile.addEventListener('change', markMemberDrafts);
   chatTitle.addEventListener('input', markMemberDrafts);
@@ -651,8 +883,13 @@ export async function renderProjectsWorkspace(body) {
   editor.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (save.disabled || importing || pending || projects.disabled || reloadSettings.disabled) return;
-    const payload = { ...editorValues(), name: name.value.trim(), instructions: instructions.value.trim() || null,
-      default_model: defaultModel.value || null, memory: memory.value.trim() || null };
+    // SG-0732: an editor member sends only the fields they may change;
+    // the server still enforces the restriction (403 otherwise).
+    const payload = currentRole === 'editor'
+      ? { name: name.value.trim(), instructions: instructions.value.trim() || null,
+          default_model: defaultModel.value || null }
+      : { ...editorValues(), name: name.value.trim(), instructions: instructions.value.trim() || null,
+          default_model: defaultModel.value || null, memory: memory.value.trim() || null };
     const id = projects.value;
     if (id && settingsRevision) payload.expected_settings_revision = settingsRevision;
     save.disabled = projects.disabled = showArchived.disabled = name.disabled = instructions.disabled
@@ -782,6 +1019,29 @@ export async function renderProjectsWorkspace(body) {
     changeMembership('notes', noteOptions.value, true));
   members.querySelector('[data-add-webpage]').addEventListener('click', () =>
     changeMembership('webpages', webpageOptions.value, true));
+  // SG-0093 (D-WS2-8): create a task scoped to this project (owner only
+  // — the form is hidden for members, and the server enforces it).
+  taskCreate.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    const title = taskTitle.value.trim();
+    if (!id || !title || pending) return;
+    pending = true;
+    const finishWrite = beginWrite();
+    const button = taskCreate.querySelector('button');
+    button.disabled = true;
+    try {
+      await apiPost(`/projects/${encodeURIComponent(id)}/tasks`, { title });
+      taskCreate.reset();
+      await loadProjectTasks(id);
+      taskStatus.textContent = 'Task added.';
+    } catch (error) {
+      taskStatus.textContent = error.message;
+    } finally {
+      finishWrite();
+      pending = button.disabled = false;
+    }
+  });
   archive.addEventListener('click', async () => {
     const id = projects.value;
     const archived = !showArchived.checked;

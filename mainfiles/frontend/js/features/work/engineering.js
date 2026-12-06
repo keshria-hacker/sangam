@@ -102,6 +102,7 @@ export async function renderEngineeringPage(bodyEl) {
             </label>` : ''}
             <button type="submit" class="btn-secondary btn-sm" aria-label="Advance pipeline stage">Advance: ${escapeHtml(p.next_stage)}</button>
           </form>` : '<p class="settings-hint">Pipeline finished.</p>'}
+          <p class="settings-hint" data-eng-advance-status role="status"></p>
         </div>`).join('') || '<p class="settings-hint">No pipelines yet.</p>';
       listEl.querySelectorAll('[data-advance]').forEach((form) => {
         const pipeId = form.closest('.eng-card').dataset.pipe;
@@ -139,9 +140,14 @@ export async function renderEngineeringPage(bodyEl) {
           ev.preventDefault();
           if (pendingStages.has(key) || completedStages.has(key)) return;
           const body = read();
+          const statusEl = form.closest('.eng-card')?.querySelector('[data-eng-advance-status]');
           pendingStages.add(key);
           updatePending();
           refreshStageControls();
+          // SG-0233: a visible status line while the advance runs —
+          // the subagent stage runs a team run server-side, so the
+          // wait is real and the tab must say what it is doing.
+          if (statusEl) statusEl.textContent = `Advancing to ${pipe.next_stage}…`;
           try {
             await apiPost(`/engineering/${encodeURIComponent(pipeId)}/advance`, body);
             completedStages.add(key);
@@ -156,6 +162,7 @@ export async function renderEngineeringPage(bodyEl) {
             pendingStages.delete(key);
             updatePending();
             refreshStageControls();
+            if (statusEl) statusEl.textContent = '';
           }
         });
       });
