@@ -187,23 +187,28 @@ def _blend(fg: str, bg: str, alpha: float) -> str:
 
 def test_type_scale_is_declared():
     css = CSS.read_text(encoding="utf-8")
-    assert "font-size:calc(15px * var(--font-scale))" in css  # body
+    # SG-0031 (D-P0X-1): the fluid sizes are tokenized now — the clamp
+    # values live in the --text-prose* tokens (pinned by
+    # tests/test_design_tokens.py), the rules reference the tokens.
+    assert "font-size:calc(var(--text-base) * var(--font-scale))" in css  # body
     assert "line-height:1.55" in css
-    assert "font-size:calc(14.5px * var(--font-scale)); line-height:1.7" in css  # .msg-content
-    assert "font-size: clamp(13px, 14.5px + 0.25vw, 16px)" in css  # .assistant-response
-    assert ".assistant-response h1 { font-size: clamp(1.75rem, 1.6rem + 1.5vw, 2.5rem)" in css
-    assert ".assistant-response h2 { font-size: clamp(1.5rem, 1.35rem + 1vw, 2rem)" in css
-    assert ".assistant-response h3 { font-size: clamp(1.25rem, 1.15rem + 0.75vw, 1.5rem)" in css
-    assert ".assistant-response h6 { font-size: clamp(0.95rem, 0.93rem + 0.1vw, 1rem)" in css
+    assert "font-size:calc(var(--text-body) * var(--font-scale)); line-height:1.7" in css  # .msg-content
+    assert "font-size: var(--text-prose)" in css  # .assistant-response
+    assert ".assistant-response h1 { font-size: var(--text-prose-h1)" in css
+    assert ".assistant-response h2 { font-size: var(--text-prose-h2)" in css
+    assert ".assistant-response h3 { font-size: var(--text-prose-h3)" in css
+    assert ".assistant-response h6 { font-size: var(--text-prose-h6)" in css
 
 
 def test_reading_width_and_spacing_scale_are_declared():
     css = CSS.read_text(encoding="utf-8")
     assert "--chat-max-w:760px" in css
     assert ".chat-column{max-width:var(--chat-max-w)" in css
-    assert "--space-1:4px" in css and "--space-2:8px" in css and "--space-3:12px" in css
-    assert ".messages{display:flex; flex-direction:column; gap:24px" in css
-    assert ".msg-actions{display:flex; align-items:center; gap:2px; margin-top:10px" in css
+    # SG-0031 (D-P0X-2): the spacing scale is the 2px grid --space-N = N×2px
+    # (old --space-1/2/3 = 4/8/12px are now --space-2/4/6).
+    assert "--space-2:4px" in css and "--space-4:8px" in css and "--space-6:12px" in css
+    assert ".messages{display:flex; flex-direction:column; gap:var(--space-12)" in css
+    assert ".msg-actions{display:flex; align-items:center; gap:var(--space-1); margin-top:var(--space-5)" in css
 
 
 def test_message_actions_reveal_on_keyboard_focus_for_all_messages():
@@ -215,4 +220,5 @@ def test_message_actions_reveal_on_keyboard_focus_for_all_messages():
     action = re.search(r"\.msg-action-btn\{(.*?)\}", css, re.S)
     assert action is not None
     assert "color:var(--text-tertiary)" in action.group(1)
-    assert "font-size:12px" in action.group(1)
+    # SG-0031 (D-P0X-1): 12px is the --text-meta token now.
+    assert "font-size:var(--text-meta)" in action.group(1)
