@@ -49,7 +49,7 @@
 - **Automations**: scheduled agent tasks and chat messages
 - **Routes & Combos**: keyword model routing, model chains, quotas
 - **Model Compare & Arena**: parallel comparison, voting, leaderboard
-- **Voice**: local-first TTS/STT with pluggable engines
+- **Voice**: local-first TTS/STT with pluggable engines, plus deterministic local VAD, staged recording summarization, audio-language detection (engine-first, local stopword fallback), and voice->tool spoken answers; real-time two-way conversation needs a live real-time voice engine and is not implemented (SG-0676 BLOCKED)
 - **Image Generation**: style presets with pluggable engines
 
 ---
@@ -1505,6 +1505,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/voice/stt` | Yes | Speech-to-text |
 | GET | `/api/voice/voices` | Yes | Available voices |
 | GET | `/api/voice/status` | Yes | Voice engine availability and the per-request narration text limit |
+| POST | `/api/voice/vad` | Yes | Voice activity detection: deterministic energy/silence segmentation of a WAV recording, no engine needed (SG-0678) |
+| POST | `/api/voice/summarize` | Yes | Summarize a recording: staged STT + deterministic extractive summary of the transcript (SG-0683) |
+| POST | `/api/voice/summarize-text` | Yes | Summarize an existing transcript with the same extractive summarizer (SG-0683) |
+| POST | `/api/voice/detect-language` | Yes | Audio-language detection: engine-reported language first, local stopword detector over the transcript second, unknown when neither can say (SG-0684) |
+| POST | `/api/voice/ask` | Yes | Voice interaction with tools and web search: transcript -> shared ToolExecutor (read-only `web_search`/`calculate_arithmetic` only) -> answer spoken back via TTS (SG-0685) |
 | POST | `/api/image/generate` | Yes | Generate images owned by the signed-in account |
 | GET | `/api/image/status` | Yes | Image engine status |
 | POST | `/api/learn/lesson` | Yes | Generate a lesson, optionally using a validated learner-edited outline; the response names the provider recipient (`recipient`: model + provider) (SG-0139) |

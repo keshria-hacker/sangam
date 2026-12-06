@@ -12651,7 +12651,7 @@
    "tests/test_voice.py"
   ],
   "dependencies": [],
-  "decision": "Voice Studio and Chat support staged transcription and speech. Real-time, VAD, meetings and multimodal parity remain incomplete.",
+  "decision": "Voice Studio and Chat support staged transcription and speech. Real-time two-way voice conversation stays BLOCKED (2026-12-06, D-VOICE2-5): it needs a live real-time voice engine (a streaming duplex audio model / realtime WebSocket API with an API key) — none is installed, none is reachable, and no key exists in this environment. The staged/local portions (transcription, speech, VAD, summarization, language detection, voice-to-tool) are Implemented under SG-0678/SG-0683/SG-0684/SG-0685; nothing further is locally closable for this row.",
   "acceptance": "Real-time two-way voice conversation where supported.",
   "tests": [
    "Evidence in test_voice.py."
@@ -12681,16 +12681,19 @@
   "feature_id": "SG-0678",
   "feature_name": "Voice activity detection.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/voice/vad.py",
+   "mainfiles/backend/api_routes/voice_routes.py",
    "mainfiles/frontend/js/features/voice/studio.js",
-   "tests/test_voice.py"
+   "tests/test_voice.py",
+   "tests/test_voice2.py"
   ],
   "dependencies": [],
-  "decision": "Voice Studio and Chat support staged transcription and speech. Real-time, VAD, meetings and multimodal parity remain incomplete.",
+  "decision": "Voice cluster batch (2026-12-06, D-VOICE2-1): deterministic local voice activity detection is implemented — energy/silence segmentation over recorded PCM WAV (backend/voice/vad.py, 20 ms RMS frames via numpy, noise floor = 20th-percentile frame RMS, threshold = min(max(3 x floor, 0.005), 0.5 x peak RMS), 100 ms minimum speech, 200 ms gap merge) exposed as POST /voice/vad; verified on synthetic fixture WAVs (silence -> no segments, tone burst -> one segment within one frame, two bursts -> two segments, short gap merged, short blip dropped, non-WAV -> 422). No VAD library, live engine, or model is involved; speaker separation is out of scope.",
   "acceptance": "Voice activity detection.",
   "tests": [
-   "Evidence in test_voice.py."
+   "tests/test_voice2.py: test_vad_single_burst_segment, test_vad_pure_silence_has_no_segments, test_vad_continuous_speech_still_found, test_vad_two_bursts_are_two_segments, test_vad_short_gap_is_merged_and_short_blip_dropped, test_vad_rejects_non_wav, test_voice_vad_route_matches_unit_result, test_voice_vad_route_rejects_non_wav (22 tests in tests/test_voice2.py, all passing, test-results/isolated-pytest-20261206-053228.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12773,16 +12776,20 @@
   "feature_id": "SG-0683",
   "feature_name": "Summarization of recordings and meetings.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/voice/service.py",
+   "mainfiles/backend/api_routes/voice_routes.py",
+   "mainfiles/backend/document_capability.py",
    "mainfiles/frontend/js/features/voice/studio.js",
-   "tests/test_voice.py"
+   "tests/test_voice.py",
+   "tests/test_voice2.py"
   ],
   "dependencies": [],
-  "decision": "Voice Studio and Chat support staged transcription and speech. Real-time, VAD, meetings and multimodal parity remain incomplete.",
+  "decision": "Voice cluster batch (2026-12-06, D-VOICE2-2): summarization of recordings and meetings is implemented through the staged path — POST /voice/summarize transcribes via the existing staged STT engine, then summarizes the transcript with the existing deterministic extractive summarizer (document_capability.summarize, TF-scored sentences verbatim from the transcript, long transcripts chunked by the summarizer); POST /voice/summarize-text runs the same summarizer over a transcript that already exists. The live-model narrative slice stays BLOCKED on a live model and is never claimed from the extractive summary.",
   "acceptance": "Summarization of recordings and meetings.",
   "tests": [
-   "Evidence in test_voice.py."
+   "tests/test_voice2.py: test_voice_summarize_audio_uses_staged_transcript (transcript + extractive summary, summary sentences verbatim from the transcript), test_voice_summarize_text_matches_summarizer_directly, test_voice_summarize_no_engine_is_503 (22 tests in tests/test_voice2.py, all passing, test-results/isolated-pytest-20261206-053228.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12790,16 +12797,21 @@
   "feature_id": "SG-0684",
   "feature_name": "Audio-language detection where supported.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/voice/langdetect.py",
+   "mainfiles/backend/voice/engines.py",
+   "mainfiles/backend/voice/service.py",
+   "mainfiles/backend/api_routes/voice_routes.py",
    "mainfiles/frontend/js/features/voice/studio.js",
-   "tests/test_voice.py"
+   "tests/test_voice.py",
+   "tests/test_voice2.py"
   ],
   "dependencies": [],
-  "decision": "Voice Studio and Chat support staged transcription and speech. Real-time, VAD, meetings and multimodal parity remain incomplete.",
+  "decision": "Voice cluster batch (2026-12-06, D-VOICE2-3): audio-language detection is implemented, layered and content-based — engine-reported language preferred (transcribe_with_language: faster-whisper info.language, OpenAI-compatible verbose_json language, normalised to 2-letter codes), otherwise the local stopword detector (backend/voice/langdetect.py, inverse-frequency-weighted function words for en/fr/de/es/it/pt/nl, returned only on >=3 distinct hits and >=0.55 confidence) over the transcript; when neither can say, language is null with source 'unknown', never guessed. Exposed as POST /voice/detect-language. Language is never read from the filename, MIME type, or any file metadata. Full audio-language identification outside the seven local languages needs a live engine and stays BLOCKED for those languages.",
   "acceptance": "Audio-language detection where supported.",
   "tests": [
-   "Evidence in test_voice.py."
+   "tests/test_voice2.py: test_langdetect_english_french_german_spanish, test_langdetect_unknown_on_gibberish_and_short_text, test_voice_detect_language_engine_path_wins, test_voice_detect_language_local_path_over_transcript, test_voice_detect_language_never_from_filename (French transcript in audio-en.wav still detects fr), test_voice_detect_language_unknown_on_gibberish (22 tests in tests/test_voice2.py, all passing, test-results/isolated-pytest-20261206-053228.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
@@ -12807,16 +12819,20 @@
   "feature_id": "SG-0685",
   "feature_name": "Voice interaction with tools and web search.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
+   "mainfiles/backend/api_routes/voice_routes.py",
+   "mainfiles/backend/tools/executor.py",
+   "mainfiles/backend/voice/service.py",
    "mainfiles/frontend/js/features/voice/studio.js",
-   "tests/test_voice.py"
+   "tests/test_voice.py",
+   "tests/test_voice2.py"
   ],
   "dependencies": [],
-  "decision": "Voice Studio and Chat support staged transcription and speech. Real-time, VAD, meetings and multimodal parity remain incomplete.",
+  "decision": "Voice cluster batch (2026-12-06, D-VOICE2-4): voice interaction with tools and web search is implemented through the staged path — POST /voice/ask transcribes the audio, runs the named read-only tool through the SAME shared guarded ToolExecutor the chat/agent path uses (allowlist: web_search with query=<transcript>, calculate_arithmetic with expression=<transcript>; any other tool is a 422 and is never executed, so voice can never write files, edit code, or run bash), composes a short answer from the real tool result (never invented), and speaks it back via the existing TTS path (base64 WAV in the JSON response; speak=false returns text only; no TTS engine is a 503 like /voice/tts). No live-model reply generation is involved: the answer is the tool result rendered as speech.",
   "acceptance": "Voice interaction with tools and web search.",
   "tests": [
-   "Evidence in test_voice.py."
+   "tests/test_voice2.py: test_voice_ask_web_search_spoken_back (stub executor proves the transcript becomes the web_search query and the result is spoken back as base64 WAV), test_voice_ask_real_executor_calculator (real shared ToolExecutor, transcript '12 * 8' -> exact result 96 spoken back), test_voice_ask_speak_false_returns_text_only, test_voice_ask_rejects_unallowlisted_tool (write_file -> 422, never executed), test_voice_ask_no_engine_is_503 (22 tests in tests/test_voice2.py, all passing, test-results/isolated-pytest-20261206-053228.log; fail on the stashed baseline as a collection error)."
   ],
   "commits": []
  },
