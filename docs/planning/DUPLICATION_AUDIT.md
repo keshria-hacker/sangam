@@ -13,7 +13,7 @@ No exact (method, path) duplicates: every live API route is served by exactly on
 
 No same-file top-level duplicates.
 
-Shared names across files: 14 top-level names appear in two or more files. That is NOT duplication: the frontend is ES modules (`type="module"`, `import`/`export`), so each file is its own scope.
+Shared names across files: 15 top-level names appear in two or more files. That is NOT duplication: the frontend is ES modules (`type="module"`, `import`/`export`), so each file is its own scope.
 
 ## 3. Configuration sources
 
@@ -40,7 +40,7 @@ Single source of truth per config area:
 | Python runtime dependencies | `requirements.txt` | Pinned pins; pyproject.toml carries metadata only. |
 | Python package metadata | `pyproject.toml` | Name/version metadata; no dependency pins duplicated here. |
 | Backend settings / env vars | `mainfiles/backend/config.py + .env.example` | Settings (pydantic BaseSettings) read env; .env.example documents every key once. |
-| Database migrations | `mainfiles/backend/database.py (_add_missing_columns, _rebuild_provider_keys_pk)` | Startup migrations live here; alembic.ini exists but has no version chain (no versions/ directory). |
+| Database migrations | `mainfiles/backend/database.py (_add_missing_columns, _rebuild_provider_keys_pk)` | Startup migrations live here (the live path); the Alembic chain in mainfiles/backend/migrations/versions/ (13 revisions, single head) is a verified mirror of the same schema — see ARCHITECTURE.md §3.2. |
 | Container (single service) | `docker-compose.yml` | One compose file for the default stack. |
 | Container (all services) | `docker-compose.all.yml` | Separate file for the all-services stack; the `redis` service is defined in both compose files — see §4, identical today and guarded against divergence. |
 | Process supervision | `supervisord.conf` | Only supervisor config. |
