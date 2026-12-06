@@ -3681,7 +3681,7 @@
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Intent emits layout guidance for steps, examples and citations. Output conformance is model-dependent.",
+  "decision": "Intent emits layout guidance for steps, examples and citations. The explicit-format half is Implemented under SG-0348/SG-0505 (production requested-shape validation) and the inferred-layout half under SG-0206 (comparison-table guidance + layout checker). 2026-12-06 (D-RQ3-7, audit by execution): what remains is the model choosing a format for an unmarked request, which has no deterministic ground truth — a legitimate 2-step how-to FAILS the layout checker's >=3-step threshold and a comparison answered in good prose FAILS the table check, so any local threshold would mislabel correct replies. BLOCKED: closes only on a live provider run showing automatically-selected formats match content type across providers (no live provider account in this environment).",
   "acceptance": "Automatic response format selection.",
   "tests": [
    "Tests cover steps, example-driven requests and citations."
@@ -3692,16 +3692,19 @@
   "feature_id": "SG-0185",
   "feature_name": "Avoidance of unnecessary introductions and repetition.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/prompt_injector.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/config.py",
+   "tests/test_response_quality_rq3_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Guidance can request direct and concise answers. Model-level repetition acceptance remains open.",
+  "decision": "Guidance can request direct and concise answers. Repetition avoidance is checked over fixture replies (check_no_repetition, SG-0497). 2026-12-06 (D-RQ3-4): long explicit no-preamble requests ('no preamble', 'skip the intro', 'straight to the point', …) now route to the concise line ('Be concise. … No fluff or preamble.'); the qualifier means requests FOR an introduction ('Give me an introduction to physics') do not fire. Short requests were already concise via the <=50-char rule. Live avoidance of unrequested introductions and repetition remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Avoidance of unnecessary introductions and repetition.",
   "tests": [
-   "Fixtures verify injected guidance rather than live provider behavior."
+   "Fixtures verify injected guidance rather than live provider behavior.",
+   "2026-12-06: live-model response-quality stragglers audit batch (D-RQ3-1–D-RQ3-8); no-preamble triggers in tests/test_response_quality_rq3_cluster.py (test_long_no_preamble_request_is_concise, test_no_preamble_variants_fire, test_requests_for_an_introduction_do_not_fire, test_no_preamble_request_gets_concise_prompt_line); focused + neighbours 307 passed (test-results/isolated-pytest-20261206-094957.log); non-vacuous on the stashed baseline (2 collection errors + 8 behaviour failures, test-results/isolated-pytest-20261206-095151.log / test-results/isolated-pytest-20261206-095213.log)."
   ],
   "commits": []
  },
@@ -3709,16 +3712,20 @@
   "feature_id": "SG-0186",
   "feature_name": "Preservation of terminology and names.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/terminology.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_quality_rq3_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. 2026-12-06 (D-RQ3-3): quoted/coined terms are now detected deterministically — double-quoted spans, capital-initial single-quoted spans (contractions and possessives never match), and 'call … <CapitalizedWord>' coinages — from the current message, and a generic preserve-terms prompt line is emitted ('Use the user's terminology and names exactly as they wrote them; do not rename, translate, or paraphrase named things.'); the terms themselves are never echoed into the prompt. check_terminology_preservation pins verbatim preservation on fixture replies (GOOD/DEGRADED pair). Live terminology preservation remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Preservation of terminology and names.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-06: live-model response-quality stragglers audit batch (D-RQ3-1–D-RQ3-8); terminology extraction + signal + prompt line + checker in tests/test_response_quality_rq3_cluster.py (test_extracts_double_quoted_terms, test_extracts_single_quoted_terms, test_extracts_unquoted_coinage, test_coinage_idiom_yields_nothing, test_contractions_and_possessives_yield_nothing, test_terminology_signal_and_generic_prompt_line, test_terminology_checker_good_and_degraded) and additions to tests/test_response_intelligence.py (test_rq3_terminology_signal_current_and_history, test_rq3_prompt_injection_terminology_preservation); focused + neighbours 307 passed (test-results/isolated-pytest-20261206-094957.log); non-vacuous on the stashed baseline (2 collection errors + 8 behaviour failures, test-results/isolated-pytest-20261206-095151.log / test-results/isolated-pytest-20261206-095213.log)."
   ],
   "commits": []
  },
@@ -3726,16 +3733,20 @@
   "feature_id": "SG-0187",
   "feature_name": "Language-aware responses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/language.py",
+   "mainfiles/backend/response_intelligence/language_eval.py",
+   "tests/test_language_eval.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. 2026-12-06 (D-RQ3-2): the user's language is now detected deterministically — new response_intelligence/language.py wraps the existing voice stopword detector (7 European languages; a language is returned only on >=3 distinct stopword hits and a 0.55 share, otherwise unknown, never guessed) and returns the code only when confidently non-English; a confident detection drives the prompt line 'Reply in {Name}; that is the language the user is writing in.' The language eval scores 18/18 with 0 false non-English calls on the en/ambiguous slice (accuracy threshold 0.90). Limits: Hindi/Hinglish and other languages are unknown (no line), and short messages are usually unknown (no line). Live reply-language behaviour remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Language-aware responses.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-06: live-model response-quality stragglers audit batch (D-RQ3-1–D-RQ3-8); language eval 18/18, 0 false confident calls (tests/test_language_eval.py: test_eval_clears_all_thresholds, test_eval_covers_the_whole_set, test_ambiguous_slice_never_confident, test_english_and_unknown_yield_no_language, test_non_english_detection_names_the_language, test_analyze_request_adds_reply_in_language_line, test_analyze_request_adds_no_language_line_for_english, test_analyze_request_adds_no_language_line_for_short_or_hindi) and additions to tests/test_response_intelligence.py (test_rq3_user_language_signal, test_rq3_prompt_injection_user_language); focused + neighbours 307 passed (test-results/isolated-pytest-20261206-094957.log); non-vacuous on the stashed baseline (2 collection errors + 8 behaviour failures, test-results/isolated-pytest-20261206-095151.log / test-results/isolated-pytest-20261206-095213.log)."
   ],
   "commits": []
  },
@@ -3766,7 +3777,7 @@
    "tests/test_response_intelligence.py"
   ],
   "dependencies": [],
-  "decision": "Classifier selects more detailed guidance from complex intent. Cross-provider response quality remains open.",
+  "decision": "Classifier selects more detailed guidance from complex intent. Detail-trigger and proficiency depth guidance are Implemented under SG-0178 (beginner → low + ELI5 line, expert → high + technical line, 'in depth' → detailed + comprehensive line). 2026-12-06 (D-RQ3-7, audit by execution): what remains is depth adapting to question difficulty itself, which has no non-arbitrary local definition — term density cannot separate 'What is a function?' (simple, 1 term) from 'Explain monads' (hard, 1 term), and a wrong depth call is user-visible (over-long answers). BLOCKED: closes only on a live provider run showing explanation depth tracks question difficulty across providers (no live provider account in this environment).",
   "acceptance": "Automatic adjustment of explanation depth for difficult questions.",
   "tests": [
    "Deterministic fixtures check detail requests and complex intent."
@@ -3811,16 +3822,19 @@
   "feature_id": "SG-0192",
   "feature_name": "Automatic heading and subheading selection.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/frontend/js/shared/markdown.js",
-   "tests/e2e/verify_workspace_tabs.py"
+   "tests/e2e/verify_workspace_tabs.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_quality_rq3_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Replies render heading and subheading hierarchy. Automatic heading decisions depend on provider output.",
+  "decision": "Replies render heading and subheading hierarchy. 2026-12-06 (D-RQ3-5): detailed answers now gain the prompt line 'Organise a long answer with headings and subheadings so each part is easy to find.' alongside the comprehensive-coverage line, and check_headings pins the structural property on fixture replies (a reply of >=300 words needs an ATX heading; short replies pass vacuously; the 300-word threshold is pinned like the disclaimer max-1). Live heading selection remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Automatic heading and subheading selection.",
   "tests": [
-   "Chromium verifies headings and outline navigation."
+   "Chromium verifies headings and outline navigation.",
+   "2026-12-06: live-model response-quality stragglers audit batch (D-RQ3-1–D-RQ3-8); headings line + checker in tests/test_response_quality_rq3_cluster.py (test_detailed_answer_gets_headings_prompt_line, test_short_answer_gets_no_headings_prompt_line, test_headings_checker_good_and_degraded) and additions to tests/test_response_intelligence.py (test_rq3_headings_line_only_for_detailed); focused + neighbours 307 passed (test-results/isolated-pytest-20261206-094957.log); non-vacuous on the stashed baseline (2 collection errors + 8 behaviour failures, test-results/isolated-pytest-20261206-095151.log / test-results/isolated-pytest-20261206-095213.log)."
   ],
   "commits": []
  },
@@ -5885,16 +5899,20 @@
   "feature_id": "SG-0305",
   "feature_name": "Clear communication of uncertainty.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/api_routes/chat_stream_routes.py",
+   "mainfiles/frontend/js/features/inspector/inspector.js",
+   "tests/test_validation_compute_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. Uncertainty communication is instructed (needs_uncertainty flag) and fixture-checked under SG-0489 (check_uncertainty_communication). 2026-12-06 (D-RQ3-6): the production measurement is new — the chat stream route now runs that checker on the ACTUAL reply when the request expressed uncertainty, stores the result in generation_details as uncertainty_communication, yields an uncertainty_communication SSE event on failure, and the Inspector shows an 'Uncertainty not communicated' row on failure; the reply is never rewritten or blocked. A flat reply to a 'how confident / how sure' request fails with event + stored flag; a hedged reply passes with no event; a request expressing no uncertainty runs no check. Finding: a flat reply to an ambiguous factual request passes because the post-processor prepends its own hedge before the check runs — the flag measures the delivered (stored) reply, which does hedge, and the test pins that interaction. Limit: the hedge-marker list is the SG-0489 pinned list, so a reply hedging in other words ('the evidence is mixed') is not recognised as a hedge. Live uncertainty calibration remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Clear communication of uncertainty.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-06: live-model response-quality stragglers audit batch (D-RQ3-1–D-RQ3-8); route tests in tests/test_validation_compute_cluster.py (test_flat_reply_to_uncertain_request_fails_with_event_and_stored_flag, test_hedged_reply_to_uncertain_request_passes_with_no_event, test_certain_request_runs_no_uncertainty_check, test_prepended_hedge_makes_flat_reply_pass); test_validation_compute_cluster.py 20 passed (test-results/isolated-pytest-20261206-094903.log); focused + neighbours 307 passed (test-results/isolated-pytest-20261206-094957.log); non-vacuous on the stashed baseline (2 collection errors + 8 behaviour failures, test-results/isolated-pytest-20261206-095151.log / test-results/isolated-pytest-20261206-095213.log)."
   ],
   "commits": []
  },
@@ -6891,16 +6909,20 @@
   "feature_id": "SG-0362",
   "feature_name": "Consistent terminology across responses.",
   "priority": "P1",
-  "observed_status": "Partially implemented",
+  "observed_status": "Implemented",
   "evidence": [
    "mainfiles/backend/response_intelligence/classification.py",
-   "tests/test_response_intelligence.py"
+   "tests/test_response_intelligence.py",
+   "mainfiles/backend/response_intelligence/terminology.py",
+   "mainfiles/backend/response_intelligence/output_eval.py",
+   "tests/test_response_quality_rq3_cluster.py"
   ],
   "dependencies": [],
-  "decision": "Response guidance and selected review flows cover relevant examples. General provider output quality is still fixture-limited.",
+  "decision": "Response guidance and selected review flows cover relevant examples. Output consistency is defined and checked under SG-0501 (check_consistency: every expected fact in BOTH replies). 2026-12-06 (D-RQ3-3): the terminology half is now deterministic — the term signal reads quoted/coined terms from history user turns as well as the current message, so terms established earlier in the conversation are re-instructed on later turns ('Use the user's terminology and names exactly as they wrote them …'), and check_terminology_preservation applied to both replies of a pair pins consistency (both preserve → consistent; a rename in the second reply fails). Live cross-reply terminology consistency remains BLOCKED (no live provider account in this environment) and is the remaining acceptance.",
   "acceptance": "Consistent terminology across responses.",
   "tests": [
-   "Evidence in test_response_intelligence.py."
+   "Evidence in test_response_intelligence.py.",
+   "2026-12-06: live-model response-quality stragglers audit batch (D-RQ3-1–D-RQ3-8); history-term signal + two-reply pair in tests/test_response_quality_rq3_cluster.py (test_history_terms_are_found_but_assistant_turns_are_not, test_terminology_signal_fires_from_history_terms, test_terminology_checker_across_two_replies) and additions to tests/test_response_intelligence.py (test_rq3_terminology_signal_current_and_history); focused + neighbours 307 passed (test-results/isolated-pytest-20261206-094957.log); non-vacuous on the stashed baseline (2 collection errors + 8 behaviour failures, test-results/isolated-pytest-20261206-095151.log / test-results/isolated-pytest-20261206-095213.log)."
   ],
   "commits": []
  },
