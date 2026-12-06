@@ -153,6 +153,18 @@ class FasterWhisperSTTEngine:
             return False
 
     def transcribe(self, audio: bytes, filename: str = "audio.webm") -> str:
+        text, _language = self.transcribe_with_language(audio, filename)
+        return text
+
+    def transcribe_with_language(
+        self, audio: bytes, filename: str = "audio.webm"
+    ) -> tuple[str, str | None]:
+        """Transcribe and report the language faster-whisper detected.
+
+        Returns (text, language) where language is the BCP-47-ish code
+        from ``info.language`` (e.g. "en", "fr") or None when the model
+        reports none.
+        """
         if not self.is_available():
             raise RuntimeError(f"faster-whisper unavailable: {self._load_error}")
         import tempfile, os
@@ -164,8 +176,9 @@ class FasterWhisperSTTEngine:
             tmp.write(audio)
             tmp_path = tmp.name
         try:
-            segments, _info = model.transcribe(tmp_path, beam_size=5)  # type: ignore[operator]
-            return " ".join(s.text.strip() for s in segments).strip()
+            segments, info = model.transcribe(tmp_path, beam_size=5)  # type: ignore[operator]
+            text = " ".join(s.text.strip() for s in segments).strip()
+            return text, getattr(info, "language", None) or None
         finally:
             try:
                 os.unlink(tmp_path)
@@ -261,6 +274,17 @@ class OpenAIAudioEngine:
         return bool(base)
 
     def transcribe(self, audio: bytes, filename: str = "audio.webm") -> str:
+        text, _language = self.transcribe_with_language(audio, filename)
+        return text
+
+    def transcribe_with_language(
+        self, audio: bytes, filename: str = "audio.webm"
+    ) -> tuple[str, str | None]:
+        """Transcribe via verbose_json so the server reports its language.
+
+        Returns (text, language) where language is the server-reported
+        code (e.g. "english" from OpenAI's verbose_json) or None.
+        """
         import httpx
 
         from ..config import settings
@@ -271,14 +295,15 @@ class OpenAIAudioEngine:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         resp = httpx.post(
             f"{base}/v1/audio/transcriptions",
-            data={"model": settings.VOICE_OPENAI_STT_MODEL},
+            data={"model": settings.VOICE_OPENAI_STT_MODEL,
+                  "response_format": "verbose_json"},
             files={"file": (filename, audio)},
             headers=headers,
             timeout=180,
         )
         resp.raise_for_status()
         data = resp.json()
-        return str(data.get("text", "")).strip()
+        return str(data.get("text", "")).strip(), data.get("language") or None
 
     # Protocol compat: is_available dispatches on kind via attribute set by service.
     def is_available(self) -> bool:  # type: ignore[override]

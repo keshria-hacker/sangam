@@ -112,6 +112,81 @@ def transcribe(audio: bytes, filename: str = "audio.webm") -> str:
     return text.strip()
 
 
+def transcribe_with_language(
+    audio: bytes, filename: str = "audio.webm"
+) -> tuple[str, str | None]:
+    """Audio bytes -> (transcript text, language code | None).
+
+    Uses the STT engine's own language report when it has one
+    (``transcribe_with_language`` on the engine — faster-whisper's
+    ``info.language``, OpenAI verbose-JSON ``language``); engines
+    without the method fall back to plain ``transcribe`` with language
+    None. Raises VoiceError exactly like :func:`transcribe`.
+    """
+    if not audio:
+        raise VoiceError("Empty audio.")
+    engine = _stt()
+    if engine is None:
+        raise VoiceError(
+            "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
+        )
+    fn = getattr(engine, "transcribe_with_language", None)
+    try:
+        if fn is None:
+            text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
+            language = None
+        else:
+            text, language = fn(audio, filename)
+    except VoiceError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("STT transcription failed: %s", exc)
+        raise VoiceError(f"Transcription failed: {exc}") from exc
+    if not (text or "").strip():
+        raise VoiceError("No speech detected in the audio.")
+    return text.strip(), _normalize_language(language)
+
+
+def _normalize_language(language: str | None) -> str | None:
+    """Normalise an engine-reported language to a 2-letter code.
+
+    faster-whisper already reports codes ("en"); OpenAI verbose_json
+    reports words ("english"). Only the server's own report is mapped —
+    an unrecognised value passes through unchanged, never invented.
+    """
+    if not language:
+        return None
+    code = language.strip().lower()
+    _WORDS = {
+        "english": "en", "french": "fr", "german": "de", "spanish": "es",
+        "italian": "it", "portuguese": "pt", "dutch": "nl",
+    }
+    return _WORDS.get(code, code)
+
+
+def detect_audio_language(audio: bytes, filename: str = "audio.webm") -> dict:
+    """Detect the language of a spoken recording (SG-0684, D-VOICE2-3).
+
+    Engine-reported language wins when the STT engine reports one
+    (``source: "engine"``); otherwise the local stopword detector runs
+    over the transcript (``source: "local"``); when neither can say,
+    ``language`` is None and ``source`` is ``"unknown"`` — never
+    guessed, never read from the filename or MIME type.
+    """
+    from .langdetect import detect_language
+
+    text, engine_language = transcribe_with_language(audio, filename)
+    if engine_language:
+        return {"transcript": text, "language": engine_language,
+                "confidence": 1.0, "source": "engine"}
+    detected = detect_language(text)
+    if detected["language"]:
+        return {"transcript": text, "language": detected["language"],
+                "confidence": detected["confidence"], "source": "local"}
+    return {"transcript": text, "language": None,
+            "confidence": detected["confidence"], "source": "unknown"}
+
+
 def list_voices() -> list[VoiceInfo]:
     engine = _tts()
     if engine is None:

@@ -9,17 +9,21 @@ first use, and every failure degrades to "engine unavailable".
 from __future__ import annotations
 
 from .engines import EngineStatus, VoiceInfo
+from .langdetect import detect_language
 from .service import (
     VoiceError,
     describe_recipient,
+    detect_audio_language,
     list_voices,
     reset_voice_for_testing,
     synthesize,
     synthesize_chunked,
     transcribe,
     transcribe_segments,
+    transcribe_with_language,
     voice_status,
 )
+from .vad import detect_voice_activity
 
 
 def register_voice_extension() -> bool:
@@ -48,6 +52,9 @@ __all__ = [
     "VoiceError",
     "VoiceInfo",
     "describe_recipient",
+    "detect_audio_language",
+    "detect_language",
+    "detect_voice_activity",
     "list_voices",
     "register_voice_extension",
     "reset_voice_for_testing",
@@ -55,5 +62,6 @@ __all__ = [
     "synthesize_chunked",
     "transcribe",
     "transcribe_segments",
+    "transcribe_with_language",
     "voice_status",
 ]
