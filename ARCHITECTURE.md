@@ -1423,7 +1423,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/agents/{id}` | Yes | Get agent |
 | PUT | `/api/agents/{id}` | Yes | Update agent |
 | DELETE | `/api/agents/{id}` | Yes | Delete agent |
-| POST | `/api/agents/{id}/run` | Yes | Run agent (SSE) |
+| POST | `/api/agents/{id}/run` | Yes | Run agent (SSE; optional `model` override in the body — the picked Hub model — else the agent's saved model, else the default; P0 leftovers batch SG-0045) |
 | GET | `/api/agents/{id}/knowledge-sources` | Yes | List a custom agent's attached knowledge sources (P1 workspace-features, SG-0720) |
 | POST | `/api/agents/{id}/knowledge-sources` | Yes | Attach a caller-owned file, project, or notebook to a custom agent (P1 workspace-features, SG-0720); idempotent re-attach returns the existing row |
 | DELETE | `/api/agents/{id}/knowledge-sources/{source_id}` | Yes | Detach a knowledge source from a custom agent (P1 workspace-features, SG-0720) |
