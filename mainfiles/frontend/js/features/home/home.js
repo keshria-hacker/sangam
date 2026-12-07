@@ -7,6 +7,7 @@
  * redacted diagnostics export.
  */
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { downloadText } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -70,11 +71,8 @@ export async function renderHome(bodyEl) {
     </div>`;
 
   // --- Suggested starts (feature-gated) ---
-  let features = {};
-  try {
-    const data = await (await apiFetch('/features')).json();
-    features = (data && data.features) || {};
-  } catch { /* offline — show the basics */ }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  const features = await getFeatures();
   const startsEl = bodyEl.querySelector('#homeStarts');
   const visible = SUGGESTED_STARTS.filter((s) => !s.feature || features[s.feature]);
   startsEl.innerHTML = visible.map((s) => `

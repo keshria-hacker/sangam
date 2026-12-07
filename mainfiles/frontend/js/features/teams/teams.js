@@ -8,6 +8,7 @@
  */
 
 import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -22,12 +23,8 @@ export function isTeamsEnabled() {
 
 export async function initTeams() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.
-  try {
-    const data = await (await apiFetch('/features')).json();
-    teamsEnabled = !!(data && data.features && data.features.multi_agent);
-  } catch {
-    teamsEnabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  teamsEnabled = !!(await getFeatures()).multi_agent;
   if (!teamsEnabled) return false;
   window.__sangamTeams = true;
   return true;

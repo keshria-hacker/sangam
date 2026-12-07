@@ -176,13 +176,10 @@ async function initRail() {
 async function loadRailFeatures() {
   const container = document.getElementById('railNav');
   if (!container) return;
-  try {
-    const { apiFetch } = await import('./shared/http.js');
-    const data = await (await apiFetch('/features')).json();
-    renderRail(container, data.features || {});
-  } catch {
-    renderRail(container, {});
-  }
+  // OPT-8: the shared getter dedupes this with every other startup caller
+  // (voice/image/teams/learn/palette/analytics) — one /features request.
+  const { getFeatures } = await import('./shared/features.js');
+  renderRail(container, await getFeatures());
 }
 
 function initGlobalListeners() {

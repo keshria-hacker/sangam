@@ -36,6 +36,7 @@ import { wireSettingsPortability } from './settings_portability.js';
 import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 
 console.log('[Module] settings_page.js loaded');
 
@@ -587,9 +588,10 @@ export function renderSettingsPage(bodyEl) {
       status.setAttribute('role', 'status');
       status.textContent = 'Checking Analytics availability…';
       host.append(status);
-      const ready = apiFetch('/features').then((response) => response.json()).then((data) => {
+      // OPT-8: shared getter — one /features request for the whole startup.
+      const ready = getFeatures().then((features) => {
         if (!host.isConnected) return;
-        if (!data.features?.[entry.flag]) {
+        if (!features?.[entry.flag]) {
           status.textContent = 'Turn on Analytics in Features to see usage.';
           return;
         }

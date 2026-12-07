@@ -6,7 +6,8 @@
  * `learning` feature flag is on.
  */
 
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiPost } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
@@ -19,13 +20,8 @@ const studyStates = new WeakMap();
 
 export async function initLearn() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.
-  let enabled = false;
-  try {
-    const data = await (await apiFetch('/features')).json();
-    enabled = !!(data && data.features && data.features.learning);
-  } catch {
-    enabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  const enabled = !!(await getFeatures()).learning;
   if (!enabled) return false;
   // Navigation via studio rail — nothing to unhide.
   return true;

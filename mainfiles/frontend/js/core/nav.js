@@ -7,6 +7,7 @@
  */
 import { openToolTab, showTool, switchTab, getActiveViewTool } from '../features/tabs/tabs.js';
 import { apiPost } from '../shared/http.js';
+import { updateFeaturesCache } from '../shared/features.js';
 import { showToast } from '../shared/toast.js';
 
 console.log('[Module] nav.js loaded');
@@ -118,6 +119,8 @@ async function enableAndOpen(item, btn, container) {
     showToast({ type: 'success', title: `${item.label} turned on` });
     // Re-render the rail with fresh feature state, then navigate.
     const features = data.features || {};
+    // OPT-8: seed the shared cache from the toggle response.
+    updateFeaturesCache(data.features);
     renderRail(container, features);
     navigate(item.action);
     markRailActive(container, item.id);

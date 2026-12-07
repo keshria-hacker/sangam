@@ -14,6 +14,7 @@ scripts/vendor_manifest.json. These tests pin the offline contract:
 - every local asset index.html / the theme code references actually exists,
   including the KaTeX fonts the vendored CSS references.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -90,8 +91,7 @@ def test_every_vendored_file_matches_manifest():
         path = FRONTEND / entry["path"]
         assert path.is_file(), f"vendored file missing: {entry['path']}"
         assert _sha256(path) == entry["sha256"], (
-            f"hash mismatch for {entry['path']}: file no longer matches "
-            "the pinned manifest hash"
+            f"hash mismatch for {entry['path']}: file no longer matches the pinned manifest hash"
         )
         assert path.stat().st_size == entry["bytes"]
 
@@ -129,7 +129,10 @@ def test_code_theme_urls_are_local_and_exist():
     urls = re.findall(r"'([a-z-]+)':\s*'(js/vendor/highlight/[^']+)'", text)
     assert urls, "CODE_THEME_URLS has no vendored entries"
     assert {name for name, _ in urls} == {
-        "github-dark", "atom-one-dark", "nord", "github",
+        "github-dark",
+        "atom-one-dark",
+        "nord",
+        "github",
     }, "a code theme URL was lost or added without vendoring it"
     for _name, url in urls:
         assert (FRONTEND / url).is_file(), f"vendored theme missing: {url}"
@@ -138,9 +141,36 @@ def test_code_theme_urls_are_local_and_exist():
 def test_index_html_vendor_assets_exist_on_disk():
     text = INDEX_HTML.read_text(encoding="utf-8")
     refs = re.findall(r'(?:src|href)="(js/vendor/[^"]+)"', text)
-    assert len(refs) == 8, f"expected 8 vendored refs in index.html, got {refs}"
+    # OPT-8: mermaid + KaTeX (+ the dead auto-render) load lazily on first
+    # use via shared/markdown.js, so index.html carries only the 4 eager
+    # vendor refs (marked, highlight.js, DOMPurify, hljs theme CSS).
+    assert len(refs) == 4, f"expected 4 eager vendored refs in index.html, got {refs}"
     for ref in refs:
         assert (FRONTEND / ref).is_file(), f"index.html references missing file: {ref}"
+
+
+def test_mermaid_and_katex_are_lazy_not_eager():
+    """OPT-8 (D-OPT8-2): the 2.9 MB mermaid + 277 KB KaTeX must not load on
+    first load. index.html carries no script/link tag for them; the lazy
+    loaders in shared/markdown.js reference the same vendored files (which
+    still exist on disk and still match the manifest — see the hash test)."""
+    text = INDEX_HTML.read_text(encoding="utf-8")
+    assert "mermaid.min.js" not in text
+    assert "katex.min.js" not in text
+    assert "auto-render.min.js" not in text
+    assert "katex.min.css" not in text
+    markdown = MARKDOWN_JS.read_text(encoding="utf-8")
+    assert "export function ensureMermaid()" in markdown
+    assert "export function ensureKaTeX()" in markdown
+    assert "js/vendor/mermaid.min.js" in markdown
+    assert "js/vendor/katex/katex.min.js" in markdown
+    assert "js/vendor/katex/katex.min.css" in markdown
+    # The KaTeX SRI hash moved with the loader (it must still match the
+    # integrity attribute index.html used to carry).
+    assert "sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" in markdown
+    assert (VENDOR / "mermaid.min.js").is_file()
+    assert (VENDOR / "katex" / "katex.min.js").is_file()
+    assert (VENDOR / "katex" / "katex.min.css").is_file()
 
 
 def test_katex_css_font_references_all_resolve_locally():
