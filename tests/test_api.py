@@ -865,8 +865,14 @@ class FileUploadTestsCoverage(unittest.TestCase):
         db.add.assert_not_called()
 
     def test_upload_file_malformed_content_length_header(self):
-        """Malformed Content-Length header falls through to read-based check (line 322)."""
+        """Malformed Content-Length header is a client error — 400 (D-STAB6-4).
+
+        Previously this fell through to the read-based check and the
+        upload succeeded; a request whose declared length disagrees
+        with its body is now rejected up front, before any bytes are read.
+        """
         import asyncio
+        from fastapi import HTTPException
         from backend.api import upload_file
 
         mock_request = MagicMock()
@@ -882,13 +888,47 @@ class FileUploadTestsCoverage(unittest.TestCase):
             tempfile.TemporaryDirectory() as upload_dir,
             patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
             patch("backend.api_routes.files_routes._get_magic", return_value=None),
-            patch("backend.api_routes.files_routes.extract_text", return_value="extracted"),
-            patch("backend.api_routes.files_routes.index_document", return_value=1),
         ):
             with patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)):
-                result = asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
-            self.assertTrue(result.original_download_available)
-            self.assertEqual((Path(upload_dir) / f"{result.file_id}_test.txt").read_bytes(), b"small content")
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
+        self.assertEqual(error.exception.status_code, 400)
+        mock_file.read.assert_not_awaited()
+
+    def test_upload_file_negative_content_length_header(self):
+        """A negative Content-Length is malformed too — 400 (D-STAB6-4)."""
+        import asyncio
+        from fastapi import HTTPException
+        from backend.api import upload_file
+
+        mock_request = MagicMock()
+        mock_request.headers = {"content-length": "-5"}
+        mock_file = MagicMock()
+        mock_file.filename = "test.txt"
+        mock_file.read = AsyncMock(return_value=b"small content")
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(upload_file(mock_request, mock_file, _make_mock_db(),
+                                    user=MagicMock(id="file-owner")))
+        self.assertEqual(error.exception.status_code, 400)
+        mock_file.read.assert_not_awaited()
+
+    def test_upload_file_oversize_content_length_header(self):
+        """A declared Content-Length over the limit is 413 before reading (D-STAB6-4)."""
+        import asyncio
+        from fastapi import HTTPException
+        from backend.api import upload_file
+
+        mock_request = MagicMock()
+        mock_request.headers = {"content-length": str(2 * 1024 * 1024)}
+        mock_file = MagicMock()
+        mock_file.filename = "test.txt"
+        mock_file.read = AsyncMock(return_value=b"small content")
+        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1):
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(upload_file(mock_request, mock_file, _make_mock_db(),
+                                        user=MagicMock(id="file-owner")))
+        self.assertEqual(error.exception.status_code, 413)
+        mock_file.read.assert_not_awaited()
 
     def test_upload_file_index_document_failure(self):
         """File indexing failure doesn't break upload - returns -1 (lines 364-365)."""

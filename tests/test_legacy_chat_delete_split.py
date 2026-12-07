@@ -16,7 +16,8 @@ uses (``backend/chat_ownership.py: effective_chat_owner``):
 * effectively owned by another account — including a chat
   directly owned by another account inside the caller's own
   project, where the direct owner wins over the project — ->
-  403, the row survives, no audit row;
+  404 with the same "Chat not found" message as a missing chat
+  (D-STAB7-4), the row survives, no audit row;
 * ownerless with no effective owner (no project) -> 403 for any
   account; the intended path is claim-then-delete, which also
   leaves a durable audit trail;
@@ -25,10 +26,13 @@ uses (``backend/chat_ownership.py: effective_chat_owner``):
 * a refused delete changes nothing else: the chat stays readable
   and renameable afterwards.
 
-403 (not 404) for refusals: the claim route already returns 403
-for exactly these rows, so 404 buys no secrecy and 403 gives the
-UI a meaningful message (the sidebar delete handler surfaces the
-body's ``detail`` in its toast).
+404 for wrong-owner refusals (D-STAB7-4): the claim route returns
+404 for exactly these rows, so a wrong-owner id is
+indistinguishable from a nonexistent id. The one refusal that
+stays 403 is the ownerless chat with no effective owner: no other
+owner exists to protect, the chat is legacy-readable by the
+caller, and 403 carries the claim-first guidance (the sidebar
+delete handler surfaces the body's ``detail`` in its toast).
 
 Chats, projects, blobs, messages and references are seeded
 directly in the DB (no creation path in this batch touches them).
@@ -360,7 +364,7 @@ def test_ownerless_no_project_delete_403_then_claim_then_delete(client):
         assert audit[0][0] == alice_id
 
 
-def test_chat_directly_owned_by_another_account_in_own_project_403(client):
+def test_chat_directly_owned_by_another_account_in_own_project_404(client):
     chat_id = "1234567890ab"
     project_id = "234567890abc"
     with client:
@@ -374,8 +378,8 @@ def test_chat_directly_owned_by_another_account_in_own_project_403(client):
         _seed_chat(chat_id, owner_id=bob_id, project_id=project_id)
         _seed_message("777777777777", chat_id)
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
-        assert r.status_code == 403, r.text
-        assert "another account" in r.json()["detail"]
+        assert r.status_code == 404, r.text
+        assert r.json()["detail"] == "Chat not found"
         assert _chat_exists(chat_id) is True
         assert _message_count(chat_id) == 1
         assert _delete_audit_rows(chat_id) == []
@@ -386,7 +390,7 @@ def test_chat_directly_owned_by_another_account_in_own_project_403(client):
         assert len(_delete_audit_rows(chat_id)) == 1
 
 
-def test_claimed_chat_delete_403_for_non_claimer_204_for_claimer(client):
+def test_claimed_chat_delete_404_for_non_claimer_204_for_claimer(client):
     chat_id = "34567890abcd"
     _seed_chat(chat_id)
     with client:
@@ -396,7 +400,8 @@ def test_claimed_chat_delete_403_for_non_claimer_204_for_claimer(client):
         r = client.post(f"/api/chats/{chat_id}/claim", headers=h_alice)
         assert r.status_code == 200, r.text
         r = bob_client.delete(f"/api/chats/{chat_id}", headers=h_bob)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
+        assert r.json()["detail"] == "Chat not found"
         assert _chat_exists(chat_id) is True
         assert _delete_audit_rows(chat_id) == []
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
@@ -407,7 +412,7 @@ def test_claimed_chat_delete_403_for_non_claimer_204_for_claimer(client):
         assert audit[0][0] == alice_id
 
 
-def test_ownerless_chat_in_another_accounts_project_delete_403(client):
+def test_ownerless_chat_in_another_accounts_project_delete_404(client):
     chat_id = "4567890abcde"
     project_id = "567890abcdef"
     with client:
@@ -419,7 +424,8 @@ def test_ownerless_chat_in_another_accounts_project_delete_403(client):
         # Alice is not the effective owner (Bob owns via his
         # project); her delete is refused and the row survives.
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
+        assert r.json()["detail"] == "Chat not found"
         assert _chat_exists(chat_id) is True
         assert _delete_audit_rows(chat_id) == []
         # Bob, the effective owner via his project, can delete it.

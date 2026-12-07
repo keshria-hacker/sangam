@@ -14,11 +14,11 @@ exact claim rule):
   do;
 * a chat effectively owned by another account — directly
   (``Chat.owner_id``) or via its project (``Project.user_id``)
-  — is refused (403) and unchanged; an ownerless chat in the
+  — is refused (404) and unchanged; an ownerless chat in the
   claimer's own project is claimable and records the claimer
   as its direct owner;
 * an already-claimed chat cannot be re-claimed by someone else
-  (403), and a re-claim by the current owner is a 200 no-op
+  (404), and a re-claim by the current owner is a 200 no-op
   that writes no second audit row;
 * an unauthenticated claim is rejected and the chat stays
   ownerless; a missing chat returns 404;
@@ -305,16 +305,18 @@ def test_ownerless_chat_claimed_by_first_account(client):
         assert chat_id not in _listed_ids(bob_client, h_bob)
         # Bob cannot re-claim it; the owner and the audit log are
         # unchanged by the refusal — and he can no longer delete it.
-        # (Legacy-chat delete split, SG-0094/SG-0147: a chat
-        # effectively owned by another account is refused 403, not
-        # 404 — the claim route already returns 403 for exactly
-        # these rows, so 404 buys no secrecy. Intended behaviour
-        # change; this assertion was 404 before the split.)
+        # (D-STAB7-4: a chat effectively owned by another account
+        # is refused 404 with the same "Chat not found" message as
+        # a missing chat, on claim and on delete alike, so a
+        # wrong-owner id is indistinguishable from a nonexistent
+        # id. This replaces the delete-split rationale, whose
+        # "404 buys no secrecy" argument collapsed once the claim
+        # routes also 404.)
         r = bob_client.post(f"/api/chats/{chat_id}/claim", headers=h_bob)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _chat_owner(chat_id) == alice_id
         assert len(_claim_audit_rows(chat_id)) == 1
-        assert bob_client.delete(f"/api/chats/{chat_id}", headers=h_bob).status_code == 403
+        assert bob_client.delete(f"/api/chats/{chat_id}", headers=h_bob).status_code == 404
         assert _chat_exists(chat_id) is True
         # Alice re-claiming her own chat is a 200 no-op that writes
         # no second audit row.
@@ -362,7 +364,7 @@ def test_chat_in_another_accounts_project_refused(client):
         # owner, and the row is unchanged with no audit row.
         assert client.get(f"/api/chats/{chat_id}", headers=h_alice).status_code == 404
         r = client.post(f"/api/chats/{chat_id}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _chat_owner(chat_id) is None
         assert _claim_audit_rows(chat_id) == []
         # Bob still owns it via his project and can claim it
@@ -380,7 +382,7 @@ def test_chat_directly_owned_by_another_account_refused(client):
         bob_id = _user_id("bob_phase2")
         _seed_chat(chat_id, owner_id=bob_id)
         r = client.post(f"/api/chats/{chat_id}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         # Refused and unchanged: Bob still owns and reads it, and
         # no audit row was written.
         assert _chat_owner(chat_id) == bob_id

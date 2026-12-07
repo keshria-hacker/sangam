@@ -8,9 +8,9 @@ claim endpoint for Uploaded files.
   account and then becomes visible/previewable/downloadable/
   deletable by that account only — via the existing ``visible_to``
   and owner checks, which this batch does not touch;
-* a row owned by another account is refused (403) and unchanged;
+* a row owned by another account is refused (404) and unchanged;
 * an already-claimed row cannot be re-claimed by someone else
-  (403), and a re-claim by the current owner is a 200 no-op that
+  (404), and a re-claim by the current owner is a 200 no-op that
   writes no second audit row;
 * an unauthenticated claim is rejected and the row stays ownerless;
 * claiming is recorded in the audit log (a ``security_audit`` row,
@@ -250,7 +250,7 @@ def test_legacy_row_with_bytes_claimed_by_first_account(client, tmp_path):
         # Bob cannot re-claim it; the owner and the audit log are
         # unchanged by the refusal.
         r = bob_client.post(f"/api/files/{file_id}/claim", headers=h_bob)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _file_owner(file_id) == alice_id
         assert len(_claim_audit_rows(file_id)) == 1
         # Alice re-claiming her own row is a 200 no-op that writes
@@ -301,7 +301,7 @@ def test_row_owned_by_another_account_cannot_be_claimed(client, tmp_path):
         _seed_legacy_file(file_id, "bobs.txt", owner_id=bob_id,
                           with_bytes=True, tmp_path=tmp_path)
         r = client.post(f"/api/files/{file_id}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         # Refused and unchanged: Bob still owns it, still reads and
         # downloads it, and no audit row was written.
         assert _file_owner(file_id) == bob_id

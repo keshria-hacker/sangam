@@ -14,10 +14,10 @@ audit findings):
   the existing ``load_media_attachment`` owner check, which this
   batch does not touch; there is no media list or delete route,
   so a claim proves servability only;
-* a sidecar owned by another account is refused (403) and
+* a sidecar owned by another account is refused (404) and
   unchanged;
 * an already-claimed sidecar cannot be re-claimed by someone
-  else (403), and a re-claim by the current owner is a 200
+  else (404), and a re-claim by the current owner is a 200
   no-op that writes no second audit row and does not rewrite
   the sidecar;
 * an unauthenticated claim is rejected and the sidecar stays
@@ -255,7 +255,7 @@ def test_legacy_sidecar_with_bytes_claimed_by_first_account(client, tmp_path):
         # Bob cannot re-claim it; the sidecar and the audit log
         # are unchanged by the refusal.
         r = bob_client.post(f"/api/media/{media_id}/claim", headers=h_bob)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         assert _sidecar_json(media_id, tmp_path)["owner_id"] == alice_id
         assert len(_claim_audit_rows(media_id)) == 1
         # Alice re-claiming her own sidecar is a 200 no-op that
@@ -289,7 +289,7 @@ def test_legacy_sidecar_without_bytes_claimed(client, tmp_path):
         assert client.get(f"/api/media/{media_id}", headers=h_alice).status_code == 404
         assert bob_client.get(f"/api/media/{media_id}", headers=h_bob).status_code == 404
         assert bob_client.post(f"/api/media/{media_id}/claim",
-                               headers=h_bob).status_code == 403
+                               headers=h_bob).status_code == 404
 
 
 # ------------------------------------------------------------ owned by someone else
@@ -303,7 +303,7 @@ def test_sidecar_owned_by_another_account_cannot_be_claimed(client, tmp_path):
         _seed_sidecar(media_id, "bobs.png", owner_id=bob_id,
                       with_bytes=True, tmp_path=tmp_path)
         r = client.post(f"/api/media/{media_id}/claim", headers=h_alice)
-        assert r.status_code == 403, r.text
+        assert r.status_code == 404, r.text
         # Refused and unchanged: Bob still owns it, still serves
         # it, and no audit row was written.
         assert _sidecar_json(media_id, tmp_path)["owner_id"] == bob_id

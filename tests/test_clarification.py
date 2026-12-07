@@ -1383,7 +1383,10 @@ async def test_chat_regeneration_keeps_omitted_tool_selection(auth_client, monke
     }
     invalid = await auth_client.post("/api/chat/stream", json={**request, "tool_names": ["unavailable"]})
     assert invalid.status_code == 422
-    assert invalid.json()["detail"][0]["loc"] == ["body", "tool_names", 0]
+    # D-STAB7-2: the field-error list lives in error.details.errors;
+    # `detail` is the string "Request validation failed".
+    assert invalid.json()["detail"] == "Request validation failed"
+    assert invalid.json()["error"]["details"]["errors"][0]["loc"] == ["body", "tool_names", 0]
     selected = ["calculate_arithmetic"]
     for selection, enabled in ((selected, True), ([], False)):
         first = await auth_client.post("/api/chat/stream", json={**request, "tool_names": selection})
@@ -4161,18 +4164,17 @@ async def test_project_chat_access_is_scoped_across_workspaces(auth_client):
         ("POST", f"{nb_path}/notes/from-chat", {"chat_id": private, "message_id": reply_id}),
         # DELETE is not in this list: the legacy-chat delete split
         # (SG-0094/SG-0147) gates DELETE on the chat's effective
-        # owner, not visibility, so deleting a chat effectively
-        # owned by another account is refused 403 — the claim route
-        # already returns 403 for exactly these rows, so 404 buys
-        # no secrecy — instead of the 404 the visibility-gated
-        # routes return. Intended behaviour change; asserted below.
+        # owner, not visibility — and D-STAB7-4 makes a chat
+        # effectively owned by another account answer 404, like the
+        # visibility-gated routes. Asserted below.
     ]
     for method, path, body in calls:
         response = await auth_client.request(method, path, json=body)
         assert response.status_code == 404, (method, path, response.text)
 
     response = await auth_client.request("DELETE", chat_path)
-    assert response.status_code == 403, ("DELETE", chat_path, response.text)
+    assert response.status_code == 404, ("DELETE", chat_path, response.text)
+    assert response.json()["detail"] == "Chat not found"
 
     async with AsyncSessionLocal() as db:
         saved = await db.get(Chat, private)

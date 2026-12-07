@@ -76,6 +76,86 @@ def test_redaction_parity_between_modules():
         assert "REDACTED" in a and "REDACTED" in b, f"{name} missing marker"
 
 
+def test_redaction_parity_all_three_paths():
+    """D-STAB3-1: every canonical secret shape is masked by ALL THREE paths.
+
+    ``redact_secrets`` (response_events), ``sanitize_error`` (llm) and
+    ``redact_sensitive_hook`` (hooks) must agree: before this batch
+    ``sanitize_error`` missed the vendor/JWT/private-key shapes and the
+    hook missed Bearer/AWS/HF/GitLab/JWT/github_pat_/private-key shapes.
+    Non-vacuous: each of the shapes below leaks through at least one of
+    the old paths (proven on the stashed baseline, see CODEX_PROGRESS).
+    """
+    from backend.hooks import HookedResult, redact_sensitive_hook
+    from backend.llm import sanitize_error
+
+    for name, secret in FAKE_SECRETS.items():
+        text = f"boom: {secret}"
+        a = sanitize_error(text)
+        assert secret not in a, f"{name} leaked via sanitize_error: {a}"
+        assert "REDACTED" in a, f"{name} missing marker via sanitize_error"
+        hook_out = redact_sensitive_hook(
+            "read_file", {}, HookedResult(content=text, data={}))
+        assert secret not in hook_out.content, (
+            f"{name} leaked via redact_sensitive_hook: {hook_out.content}")
+        assert "REDACTED" in hook_out.content, (
+            f"{name} missing marker via redact_sensitive_hook")
+
+
+def test_unified_redaction_preserves_hashes_and_long_words():
+    """D-STAB3-1: git SHAs / content hashes / long words survive all paths.
+
+    The old ``sanitize_error`` generic 40+-char catch-alls redacted these,
+    destroying the diagnostic value of the error text. A bare long
+    base64/hex run is not attributable to a credential: every real
+    provider token has a distinctive prefix/shape in the canonical set.
+    """
+    from backend.contracts import redact_error_message
+    from backend.hooks import HookedResult, redact_sensitive_hook
+    from backend.llm import sanitize_error
+
+    preserved = {
+        "git_sha": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "base64_content_hash": "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZH",
+        "long_word": "pneumonoultramicroscopicsilicovolcanoconiosisxx",
+        "model_id": "openai::gpt-5",
+    }
+    for name, value in preserved.items():
+        text = f"failed at {value} while retrying"
+        for label, fn in (
+            ("redact_secrets", redact_secrets),
+            ("redact_error_message", redact_error_message),
+            ("sanitize_error", sanitize_error),
+        ):
+            assert fn(text) == text, f"{name} altered by {label}: {fn(text)}"
+        hook_out = redact_sensitive_hook(
+            "read_file", {}, HookedResult(content=text, data={}))
+        assert hook_out.content == text, (
+            f"{name} altered by redact_sensitive_hook: {hook_out.content}")
+
+
+def test_memory_defense_blocks_new_canonical_shapes():
+    """D-STAB3-1/D-STAB3-2: memory defense blocks the canonical shapes.
+
+    ``scan_text`` must refuse the write (block) for every fake-secret
+    shape except ``password_assign`` — and its findings must never echo
+    the secret value back. Known gap (pre-existing, not widened here):
+    ``password_assign`` is ``password: hunter2hunter2``, a 14-char
+    value below defense's 16-char assignment minimum; lowering the
+    minimum would start blocking ordinary short passwords in notes.
+    """
+    from backend.memory.defense import scan_text
+
+    for name, secret in FAKE_SECRETS.items():
+        if name == "password_assign":
+            continue
+        scan = scan_text(f"note: {secret}")
+        assert scan["action"] == "block", f"{name} not blocked: {scan}"
+        assert scan["findings"], f"{name} has no findings: {scan}"
+        assert secret not in str(scan), f"{name} value echoed: {scan}"
+
+
 def test_redact_pii_covers_machine_pattern_pii():
     """SG-0148: e-mail, phone, SSN-like, card-like and IPv4 are redacted."""
     for name, value in FAKE_PII.items():

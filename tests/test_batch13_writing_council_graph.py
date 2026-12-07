@@ -469,5 +469,8 @@ def test_code_graph_new_routes(client, tmp_path):
     assert r.status_code == 200, r.text
     assert "files" in r.json() and "limitations" in r.json()
     r = client.get("/api/code-graph/impact", params={"symbol": "definitely-not-a-symbol"}, headers=h)
-    assert r.status_code == 200, r.text
-    assert "error" in r.json()
+    # Stab7 (D-STAB7-3): an unresolvable symbol is a 404 envelope at the
+    # route boundary, not a 200 with an error field.
+    assert r.status_code == 404, r.text
+    assert r.json()["error"]["code"] == "not_found"
+    assert "definitely-not-a-symbol" in r.json()["detail"]

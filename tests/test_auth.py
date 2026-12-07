@@ -441,8 +441,16 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "Short1!",
         })
         self.assertEqual(resp.status_code, 422)
-        detail = str(resp.json()["detail"])
-        self.assertIn("at least 10 characters", detail, f"Expected 'at least 10 characters' in {detail}")
+        body = resp.json()
+        # Stab7 (D-STAB7-2b): validation `detail` is the string
+        # "Request validation failed"; the field message lives in
+        # `error.details.errors`.
+        self.assertEqual(body["detail"], "Request validation failed")
+        errors = body["error"]["details"]["errors"]
+        self.assertTrue(
+            any("at least 10 characters" in e["msg"] for e in errors),
+            f"Expected 'at least 10 characters' in {errors}",
+        )
 
     async def test_register_rejects_no_uppercase(self):
         """Password without uppercase should be rejected."""
