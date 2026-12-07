@@ -1178,15 +1178,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (226 test files: unit,
-`integration/`, `e2e/`, `manual/`). As of stabilisation batch 14 (2026-12-07):
-**3,462 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
+The test suite is a single unified tree at `tests/` (227 test files: unit,
+`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-1 (2026-12-07):
+**3,472 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 1500
---scratch-dir /dev/shm/sangam-suite`); 3,573 tests collected. The 3 in-split
-failures are the known split-run artifacts, each re-proven standalone in this
-batch (`test_api.py` provider-key deletions 2/2, `test_skill_discovery.py` 9/9),
-so the reconciled standalone total is 3,462 = 3,459 in-split + 3 new
-encryption-error tests run standalone. Skipped count is unchanged at 108. No
+--scratch-dir /dev/shm/sangam-suite`); 3,584 tests collected. The 4 in-split
+failures are the known split-run artifacts (the same 3 as batch 14: `test_api.py`
+provider-key deletions 2/2, `test_skill_discovery.py` 9/9) plus the §13.2 docs-drift
+pin, which failed because the batch legitimately added 2 routes (582 → 584) and
+was fixed in-batch, re-proven standalone 1/1 — so the reconciled total is 3,472
+in-split + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
@@ -1734,6 +1735,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/code-graph/explain-change` | Yes | Explain a unified diff via the graph: files, symbols, per-symbol impact (Batch 13) |
 | GET | `/api/code-graph/export` | Yes | Graph export, JSON or standalone HTML (Deep-read Wave-2) |
 | GET | `/api/code-graph/diagram` | Yes | Architecture diagram IR generated from the code graph (Deep-read Wave-2) |
+| GET | `/api/code-graph/files` | Yes | Lightweight file list for file-linking (OPT-1): ~16 KB, never blocks — `building` + empty list while the background build runs (Phase 2B) |
+| GET | `/api/code-graph/status` | Yes | Background-build state + progress: idle/building/ready/failed, files_done/files_total (OPT-1, Phase 2B) |
 | GET | `/api/knowledge/graph/check` | Yes | Fingerprint drift vs the cached code graph (Deep-read Wave-2) |
 | GET | `/api/devices/discovery` | Yes | mDNS LAN discovery; 403 unless LAN_ENABLED (Deep-read Wave-2) |
 | GET | `/api/system/doctor` | Yes | System health report with fix hints, never 500s (Deep-read Wave-2) |
@@ -2211,7 +2214,9 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 - `backend/graph_provenance.py`: `AnswerProvenance` tracks "used in this answer"
 
 ### Code Graph Per-Ecosystem Coverage (2026-12-05, SG-0248/0260/0262)
+
 - Supported ecosystems are exactly Python (stdlib `ast`) and JavaScript/TypeScript (pure-Python scanner, `JS_EXTRACTOR_ID py-js-regex-v1`); `discover_files` indexes only `.py` `.js` `.jsx` `.mjs` `.cjs` `.ts` `.tsx`. No other ecosystem is claimed.
+- **Build off the event loop (OPT-1, Phase 2B, D-OPT1-1/D-OPT1-2).** The graph is built in a threadpool/background daemon thread, never synchronously inside an async route handler: `ensure_fresh_graph_async()` serves a cached fresh graph at once, serves a stale graph at once while a single-flight background rebuild runs, and builds a cold graph in `asyncio.to_thread` (concurrent cold callers share one build). Build state + progress is `GET /code-graph/status`; startup kicks off a background warm-up build (off when `TEST_MODE=1`). The graph maps Sangam's own code only: any directory named `vendor` is pruned, `*.min.*` files, files over 1 MiB, and files with a line over 100,000 chars are skipped (thresholds ~6x/100x above the largest/longest first-party source; the vendored 2.9 MB single-line `mermaid.min.js` used to cost ~78–97 s in the extractor alone). Skips are counted in `stats` (`skipped_minified` / `skipped_long_line` / `skipped_oversize` / `skipped_dirs` / `skipped_files`), never silent. A cold build of the whole tree takes ~8 s. Chat render no longer fetches the 7.3 MB export for file-linking — it fetches `GET /code-graph/files` (~16 KB, `building` + empty list while the graph builds).
 
 | Capability | Python | JavaScript / TypeScript |
 |---|---|---|
@@ -2226,7 +2231,7 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 | Impact analysis | `impact_analysis` / `affected` span files via `calls` + `imports` | same |
 
 - "Semantic" search over the graph is BM25 + PageRank over symbol text (`code_graph_queries.find_code`); the graph stores no definition bodies (only `body_hash`), so there is no embedding-based semantic search over code.
-- Change-aware test selection (stabilisation batch 11, D-STAB11-2): `scripts/select-affected-tests.py` maps changed files to affected tests over the same graph — changed test → itself; every symbol defined in a changed Python file through `impact_analysis` (test callers selected, ambiguous/unresolvable symbols reported, never guessed); test files importing the changed file; JS modules by rule to the e2e files whose text references them (JS does not cross the Python/JS call boundary — proven by probe); CSS/docs/scripts by a documented rule table; anything else is listed unmapped. Output is deterministic (sorted tests, `--json` with per-test reasons); `--graph` loads/saves a graph JSON validated with `check_freshness` (a full-tree build takes ~3 minutes). The selector supplements, never replaces, full-suite verification per batch.
+- Change-aware test selection (stabilisation batch 11, D-STAB11-2): `scripts/select-affected-tests.py` maps changed files to affected tests over the same graph — changed test → itself; every symbol defined in a changed Python file through `impact_analysis` (test callers selected, ambiguous/unresolvable symbols reported, never guessed); test files importing the changed file; JS modules by rule to the e2e files whose text references them (JS does not cross the Python/JS call boundary — proven by probe); CSS/docs/scripts by a documented rule table; anything else is listed unmapped. Output is deterministic (sorted tests, `--json` with per-test reasons); `--graph` loads/saves a graph JSON validated with `check_freshness` (a full-tree build takes ~8 s since OPT-1, Phase 2B — vendored/minified files are no longer indexed and the build runs off the event loop; it was ~3 minutes before that, dominated by the vendored `mermaid.min.js`). The selector supplements, never replaces, full-suite verification per batch.
 - Context gathering before edits (SG-0260): `ToolExecutor.execute_planned` gathers context for every mutating target (`write_file` / `edit_file`) before its group executes — `code_graph_queries.gather_edit_context` (outline ≤ 20 symbols, imports, importer files, caller files ≤ 10, freshness note) — and prefixes it onto the first mutating call's result content plus `result.data["context_gathered"]`. The write still executes (gather, never refuse); a graph failure yields a note and execution proceeds. No synthetic tool result is emitted (an orphan `tool_call_id` would break strict providers).
 - Complete-file generation (SG-0246): `response_intelligence/completeness.py` `assess_code_completeness` checks a generated file (parses in its language, no truncation/placeholder marker) and `POST /chats/{id}/messages/{mid}/code-document` returns the additive `completeness` assessment; the file is always saved verbatim (never blocked, never silently fixed) and the UI warns in `.code-document-status`. A `length`-finished chat reply with text gets `generation_details.truncated: true`, surfaced as a "Reply truncated" row in the Inspector.
 - File-path links (SG-0249): the shared Markdown renderer (`shared/markdown.js` `linkFilePaths`) wraps workspace-relative paths in prose as `.md-file-link` anchors only when the path is in the known-files registry (populated from a code-included Knowledge graph load or `/code-graph/export`); paths inside code fences/inline code and paths outside the graph index stay plain text. Clicking a link opens Knowledge on the file's first code symbol (`knowledge.js` `openCodeFile`).
