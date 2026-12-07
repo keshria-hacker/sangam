@@ -2635,3 +2635,182 @@ Tenth batch of Phase 2 stabilisation (survey `~/workspace/sangam-stabilisation/s
 **Evidence.** Responsive checker: 30/30 PASS, 0 failures (`test-results/stab10-responsive.log`). First run was 5 PASS + 100 contrast failures; root-caused by direct computed-style probes — the whole light-theme cluster was a harness artifact (mid-page theme flip measured mid-transition; checker fixed to a fresh light render, D-STAB10-10) and the remaining failures were real (fixed at token level, D-STAB10-10/D-STAB10-11). Before/after computed-style probe for a sampled tokenized rule: `.msg-agent-badge` 999px and `.clarification-card` 10px identical on the 23d2e99 baseline vs the fixed tree. Slop checker: 0 FAIL, 1 WARN (documented SLOP-07) on the fixed tree; `--json` parses (findings == [SLOP-07]). Non-vacuity, all proven on a `23d2e99` worktree baseline: slop checker exits 2 with 81 FAIL (54 SLOP-03, 6 SLOP-04, 8 SLOP-05 including the exact send/stop + edit display assignments) (`test-results/stab10-slop-baseline.log`); responsive checker exits 1 with the 7 real breaks (agents select right=433, image-gen row right=543, file inputs 260x21) (`test-results/stab10-responsive-baseline.log`); 5 of the 17 new tests fail on the baseline (checker-clean ×2, slop-runs-clean, no-`.style.display`, skill-gate) (`test-results/stab10-tests-baseline.log`) — the 12 that pass are fixture-logic tests and cap/existence guards, which assert things true on the baseline too. Neighbours: frontend modules 107/107 (`node --experimental-vm-modules scripts/check_frontend_modules.mjs`); full `verify_workspace_tabs.py` 377 PASS, zero uncaught browser errors (`test-results/stab10-e2e-tabs.log`) — the first run caught a real batch regression (D-STAB10-12: the workspace stop button's inline `display:none` survived the `.hidden` conversion, so Stop never appeared; fixed in the product AND in the test fixture's minimal DOM, plus one pinned tertiary colour updated to the new token value) and the re-run is clean; design-tokens / vendor-libs / chat neighbour suites 64 passed (`test-results/isolated-pytest-20261207-034710.log`). Full isolated suite, reconciled in sixths (round-robin, 214 files) + integration, `--cached-embeddings --scratch-dir /dev/shm/sangam-suite`: S1 425 passed / 40 skipped (`test-results/isolated-pytest-stab10-s1.log`), S2 497 passed / 24 skipped (`test-results/isolated-pytest-stab10-s2.log`), S3 493 passed / 3 failed (`test-results/isolated-pytest-stab10-s3.log`), S4 651 passed / 6 skipped (`test-results/isolated-pytest-stab10-s4.log`), S5 580 passed (`test-results/isolated-pytest-stab10-s5.log`), S6 745 passed / 38 skipped (`test-results/isolated-pytest-stab10-s6.log`), integration 42 passed (`test-results/isolated-pytest-stab10-int.log`) — total **3,391 passed / 108 skipped / 3 failed**. Reconciles exactly with the batch-9 baseline (3,374 + 17 new tests = 3,391; skipped 108 identical). The 3 failures are the known split-run artifacts, re-proven standalone in this batch: `test_api.py` 56/56 (`test-results/stab10-artifact-api.log`), `test_skill_discovery.py` 9/9 (`test-results/stab10-artifact-skill.log`). A runtime restart killed the first sixths loop mid-sixth-5 (sixth 5 log held only dots, sixth 6 never started); sixths 5+6 were re-run fresh on a regenerated split verified identical to the first (diff of the sixth-1 list). No single green run is claimed. ARCHITECTURE.md §12.1 gains the UI-gates paragraph (new contract: the two checkers, the gate, the token set, the `.hidden` convention). No push was attempted in this batch (per instructions); the last push remains the successful 2026-12-06 third push to `integration/full-program-2026-12-05` (729/4/0, head `45377c9f`).
 
 **Deliberately left, with reasons.** (a) No pre-emptive 768px breakpoint block — only proven breaks get rules (D-STAB10-2). (b) Card radius is NOT unified — 10px vs 12px stays, as a WARN (D-STAB10-3). (c) Width/height geometry, 1–3px hairline radii, `padding:0`/`margin:0` resets, data-driven colours, computed geometry and the `utils.js` show/hide helper stay (D-STAB10-1/3). (d) P2-5 (ownership systems) is batch 11+ territory, not this batch. (e) The 4 remaining partials (SG-0095, SG-0184, SG-0189, SG-0676) stay as they are — this batch changes no traceability rows. (f) The contrast sampler caps at 300 text elements per surface measurement (documented in the checker); `--text-disabled` and other never-sampled-as-text tokens are not asserted. (g) No Phase 3 product work; no project names/branding in Sangam.
+
+## December 7 stabilisation batch 11 (toolkit sweep + test selection + audits, R1/R6/R7/R8/R9) — DECIDED 2026-12-07, by delegation
+
+Eleventh batch of Phase 2 stabilisation (`~/workspace/sangam-stabilisation/plan.md` batch 11; the "maximum toolkit" checkpoint for the reference list as a whole). No traceability row changes in this batch — counts stay 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733; `FEATURE_TRACEABILITY.json` is NOT touched. Decisions D-STAB11-1–D-STAB11-9 recorded here and in CODEX_PROGRESS.md BEFORE any implementation, decided by Abhishek's delegation ("I don't know anything do it which is correct and good and best for sangam and the requirement, don't ask me next just do it non stop work optimizely"). Study first: every upstream project below was verified live (URL + design read) this session before deciding.
+
+- **D-STAB11-1 (R1(a) — codebase-memory-mcp REJECTED as standing dev tooling, on evidence from a real trial — this re-examines batch 9's grep-only decline).** Trial: latest release v0.12.1 linux-amd64 tarball downloaded, SHA-256 verified against the release `checksums.txt` (`84530151…`, matches), binary runs (`--version` 0.12.1), indexed Sangam in 19 s (16,477 nodes / 71,375 edges, fast mode). Findings: (a) Smart CI test selection returns `decision: "run_all"` with reasons `INVENTORY_UNKNOWN` / `RULE_RUN_ALL` / `SELECTION_UNAVAILABLE` — the README states narrowing "currently supports C/C++ family code" and "static reachability without admitted coverage never omits a suite"; Sangam is Python + JS with no coverage map, so its headline feature cannot select anything here. (b) `detect_changes --scope impact` is unusable on this repo's diverged history: it takes `origin/integration/full-program` (`5594bb9`) as merge-base and reports `changed_total: 15728` / `seed_symbols: 4831` / `impacted_total: 1111` for a one-line probe change — the whole local divergence reads as "changed". (c) `search_graph` works (BM25 finds `impact_analysis` + its test + its route) but duplicates Sangam's own `code_graph.py` + `code_graph_queries.py`, already wired into the agent executor (edit-context gathering) and the MCP bridge — no gap. (d) Cost: 331 MB binary + daemon + `~/.cache` index, and the default index pulls `.venv-linux` noise (parse-partial on `greenlet.h`) unless a `.cbmignore` is maintained. DECISION: do not install it in the repo, do not add an MCP bridge entry, do not keep the binary (it lives in `/tmp/cbm`, ephemeral). No adapted-code-register row is owed (tool evaluated, not adopted); the survey's draft A6 row is used for the native R1(b) selector instead. Re-examination condition recorded: if the repo history is ever made linear again AND a Python coverage map exists, re-evaluate — until then the call stands.
+- **D-STAB11-2 (R1(b) — change-aware test selector, built natively over `code_graph.impact_analysis`).** New `scripts/select-affected-tests.py` (stdlib + `backend.code_graph` only, no new dependency). Inputs: `--diff <ref>` (git diff file list), `--files …`, or `--stdin`; output: deterministic sorted test list (text) plus `--json` with per-test reasons and an explicit unmapped list; exit 0 on success, 1 on usage errors. Mapping rules, in order: (1) a changed test file selects itself; (2) every symbol defined in a changed file goes through `impact_analysis` — caller files under `tests/` are selected (reason: calls `<symbol>`); ambiguous/unresolvable symbols are reported, never guessed; (3) test files importing the changed file (imports edges) are selected; (4) JS modules do not cross the Python/JS call boundary — proven by probe (chat.js: 107 symbols → 0 Python test callers) — so a changed JS file maps by rule to the e2e verify files + `.spec.ts` files whose text references its path, plus the frontend module check; (5) CSS → the slop checker + responsive checker + `verify_workspace_tabs.py`; docs (`.md` under `docs/`) → docs-drift tests; `scripts/*.py` → tests referencing the script name; anything else → unmapped, listed honestly. Measured feasibility (probe `/tmp/stab11-probe-selector.py`): full-tree graph build is 173.8 s (734 files, 23,984 symbols, 66,535 edges) — so the selector supports `--graph <path>` to load/save a graph JSON and validates a cached graph with `check_freshness` before reuse; a fresh build is the default and its stats are printed. The selector supplements, never replaces, full-suite verification per batch. Register row A6 (survey draft, now landed): the idea only, no code copied.
+- **D-STAB11-3 (R8 — Repomix as a documented, repeatable local audit procedure + one fresh sweep).** New `scripts/repomix_audit.sh`: pins `repomix@1.19.0` via npx, packs `mainfiles/backend` + `tests` + `mainfiles/frontend/js` + `scripts/*.py` to `/tmp/stab11-pack.txt` (packs live in `/tmp`, never in the repo), then runs the sweep checks. Sweep method (batch 9's, repeated): (a) `scripts/audit_duplication.py` re-run — regenerated `DUPLICATION_AUDIT.md` byte-identical (0 route dups, 0 same-file frontend dups, 15 shared names, 13 config files, compose redis identical); (b) pack word-count dead-code sweep over every top-level backend def (names occurring ≤1× in the pack are candidates, verified by hand before any deletion, batch-9 policy: zero callers, no `__all__`/dynamic reference, no live sibling); (c) inconsistency greps — "belongs to another account" appears only in the three D-STAB7-4 docstrings and the deliberate agent-tool exception (`code_agent.py:735,737`); TODO/FIXME hits (13) are all inside `response_intelligence/completeness.py`, which matches TODO patterns by design. Concrete sweep findings and any deletions are recorded in the VERIFIED section. Register row A13 (survey draft): tooling note only, no Sangam path.
+- **D-STAB11-4 (R6 — skill-spec conformance audit; spec read at agentskills.io/specification, updated 2026-08-04 — the repo's `spec/SKILL.md` is now only a pointer to it).** Audit script `/tmp/stab11-skill-audit.py` over all 24 pack skills (+ the 5 installed user skills): ONE systematic dialect deviation, not 24 separate failures — the spec requires `name` to be the slug matching the parent directory (`^[a-z0-9]+(-[a-z0-9]+)*$`, 1–64 chars); Sangam puts the human display title in `name` and the slug in `id`, and `id` == dir name with spec charset in all 29 skills. Everything else conforms: descriptions 103–255 chars (spec 1–1024), SKILL.md ≤500 lines, links resolve inside the skill dir, no escaping or >1-level-deep links, no `metadata`/`allowed-tools`/`compatibility` misuse. Fixes: (a) `skills/verify.py` gains a `spec-identifier` check (`id`, when present, must satisfy the spec name rules and equal the parent dir name — fail otherwise), plus `compatibility` length (1–500) and `metadata` string→string checks, and the module docstring records the dialect (Sangam's `id` IS the spec's `name`; `name` is the display title); the registry already falls back to a slugified name when `id` is absent (`registry.py:415`), so the check tolerates absent `id` and fails only a non-conformant present one. (b) 22 of 24 pack descriptions lack the spec's SHOULD ("describe both what the skill does and when to use it") — only `citation-verify` and `science-lit-review` already carry a "Use when …" clause — so each of the other 22 gains a grounded "Use when …" clause written from its own skill text. The 5 installed user skills are NOT edited (their descriptions are lock-hashed installed content). Register row A11 (survey draft): spec audit + verifier fixes, no files copied.
+- **D-STAB11-5 (R7 — JS testing-best-practices audit; checklist read: goldbergyoni/javascript-testing-best-practices, Aug 2025, 50+ practices, sections 0–5).** Verdicts, each with local evidence: 1.1/1.2/1.3 test names, AAA, BDD assertions — substantially conformant (descriptive `test_<area>_<case>` names; no structural change). 1.4 black-box — Python unit tests legitimately test internals; component tests cover the public surface; N/A as a JS rule. 1.5 stubs over mocks — conformant (conftest OCR stubs are stubs, not mocks). 1.6 realistic data — conformant in the stab suites (fixtures over "foo" data). 1.7 property-based testing — GAP, fixed: no `hypothesis` in the venv and no new dependency is wanted, so a stdlib-only seeded-random property test is added for `jsonutil.loads_or` (round-trip over generated JSON values + never-raises over generated garbage). 1.8 short inline snapshots — conformant (e2e snapshots 72K; visual baselines are batch-10's generated-on-the-fly set). 1.9 copy only what's necessary — conformant in the stab suites. 1.10 expect errors, don't catch — conformant: all 5 `except: pass` sites examined (setUp/tearDown cleanup, intentional circuit-breaker tripping, try/except/else assert pattern, NameError-only collection) and each is legitimate. 1.11 tag tests — NOT adopted as markers (only `asyncio`/`parametrize`/`skipif` marks exist; no slow/fast taxonomy and no timing data justifies one); the R1(b) selector supersedes static tagging for this repo's workflow. 1.12 categorize ≥2 levels — conformant (file + name grouping; 63 `class Test` groups in 11 files). 1.13 TDD hygiene — the batch non-vacuity proof is the repo's form of it. 2.1 portfolio / 2.2 component / 2.3 contract / 2.4 middleware isolation / 2.7 per-test data / 2.8 cleanup / 2.9 HTTP interceptor / 2.10 response schema — conformant (component tests via ASGI client, `contracts.py` + envelope tests, fresh test DB per test via conftest, `cassette.py` record/replay). 2.5 static analysis — conformant for backend (ruff/mypy/bandit in quality.sh); for tests see 4.4. 2.6 chaos, 2.11 integration chaos — not done; batch 14 territory. 3.1 separate UI/functionality, 3.3 fully rendered, 3.6 stub flaky/slow, 3.9 smoke across sitemap — conformant (verify_workspace_tabs renders real modules with stubbed fetch; verify_app_smoke is the sitemap smoke). 3.2 stable-attribute queries — conformant: 2,055 `get_by_role`/`get_by_text`/`get_by_label` uses, ZERO class-selector locators in the two verify files; `data-testid` count is 0 because stable semantic ids (`data-chat-field`, `tabbody-feat-*`) serve the same role. 3.4 don't sleep — examined, no fix: the only 3 `time.sleep` sites are the mechanism, not a wait (Windows file-handle retry in cleanup; backend-startup process poll; a route handler deliberately delaying a module fetch to test the loading state). 3.5 network serving — covered by batch 8 vendoring + blocked-CDN probe. 3.7 few E2E — conformant in substance: only `smoke.spec.ts` is the required gate (run_smoke.sh), but the other 13 specs are each documented as runnable the same way against a fresh mock backend — not dead, just opt-in. 3.10 tests as live docs, 3.11 visual issues — conformant (batch-10 gate + checkers). 4.1/4.2 coverage — GAP, recorded not fixed here: CI enforces `fail-under=66` with `--cov`, but the local pyproject comment still cites the Oct-7 measurement (66.27%) and the isolated runner measures no coverage locally; re-measurement belongs to batch 14's full-suite verification. 4.3 mutation testing — GAP, recorded: no mutmut in the env; the batch non-vacuity proof (new tests fail on the stashed baseline) is the repo's mutation-lite; a full mutmut run belongs to batch 14. 4.4 test linters — GAP, fixed in part: `quality.sh` never lints `tests/`, and `ruff check tests/` reports 4,272 errors — but 2,894 of them (PLC0415 2,686 + E402 208) are the established function-level-import pattern batch 7 already decided in prose, so `pyproject.toml` `tests/**` per-file-ignores gain PLC0415 + E402 (measured 4,272 → 1,378); the remaining 1,378 (I001 315, F401 189, ARG002 171, F811 166, ARG005 147, …) are recorded with their breakdown as input for a dedicated lint batch, NOT fixed here (a 1,378-fix churn would violate the narrow-work rule). 5.1 linters abort builds — partially: ruff runs in quality.sh for backend only; CI runs no ruff at all (adding it now would fail — it waits on the lint batch). 5.2 local dev-CI — `quality.sh` exists; its pytest line still calls plain `pytest tests/` (which fails at collection in this shell — the isolated runner is the verified path); updating quality.sh's test step is deferred with the lint batch, not silently fixed here. 5.3 e2e over prod mirror — the smoke runner's fresh-DB mock backend is the repo's form of it. 5.4 parallelize — the sixths split is the manual parallelization; no `-n` in the isolated runner; recorded. 5.5 license / 5.6 vuln deps — conformant (SBOM + notices + CI safety job). 5.7 dep updates, 5.8 misc — recorded, no action. 5.9 build matrix — single-env local dev, N/A. Register row A12 (survey draft): checklist audit + the property test + the ruff-config fix, ideas only.
+- **D-STAB11-6 (R9 — science-skills gap audit; catalogue read: K-Dense-AI/scientific-agent-skills, 177 skills, MIT).** Sangam's science-essentials pack has 5 skills (`citation-hygiene`, `citation-verify`, `data-analysis`, `literature-review`, `science-lit-review`); the upstream catalogue's relevant categories are Research Methodology & Planning (13), Scientific Communication (23), Data Analysis & Visualization (18). Adoptions (toolkit only, Sangam-native skill text, no files copied): (a) into `science-lit-review` — the candidate-labeling discipline from `hypothesis-generation` (SKILL.md read: "A hypothesis is a proposal to be challenged, not a finding"; keep observation / research question / hypothesis / prediction / evidence distinct; keep every candidate labeled `candidate`; "not located within the documented search boundary," never "no prior work exists") — as a "Candidate claims" rules block, since that skill already synthesizes findings with traceable claims; (b) into `data-analysis` — a "Challenge the conclusion" checklist compressed from `scientific-critical-thinking`'s 6-step appraisal workflow (fix the question/unit, extract evidence before judging, assess design/confounding, separate supported conclusions from assumptions, write the critique traceably). Rejected with reasons: all domain skills (bioinformatics, cheminformatics, proteomics, clinical, materials, neuroscience, …) — Sangam is a general workspace, not a science workbench; `database-lookup` / `paperclip` / `paperzilla` (external corpora + keys, product surface); `peer-review` / `scientific-writing` / `scientific-slides` / `scientific-schematics` as new skills (product-side, batch 12 / Phase 3); `consciousness-council` (council work is batch 12's R10); `dhdna-profiler` (cognitive profiling, out of scope); `research-lookup` / `paper-lookup` / `exa-search` (covered by Sangam's own research retrieval + literature-review); `citation-management` / `pyzotero` (citation management vs Sangam's citation verification — adjacent, not a gap to close here); `exploratory-data-analysis` / `statistical-analysis` / `statistical-power` (the `data-analysis` workflow covers the shape; the appraisal checklist in (b) is the adopted residue). Product-side R9 (memory/diagram/council) stays with batch 12. Register row A14 (survey draft): both adoptions, patterns only.
+- **D-STAB11-7 (full-list re-sweep — every survey rejection re-examined once more for toolkit use in this batch's context).** All 89 URLs re-probed 2026-12-07 (`/tmp/stab11-url-recheck.txt`): 80 return 200, 9 return 404 — the 8 from Dec 6 plus `debpalash/VoiceStudio`, newly 404 (AGPL, already rejected; nothing to adopt from a dead URL). Per-project adopt/reject-with-reason is recorded in the VERIFIED section's table (CODEX_PROGRESS.md carries the full table; RESUME.md the summary). Headline re-examinations: `harper` — still rejected (writing_lint.py covers it; no cargo toolchain; batch 9's reasoning stands); `keploy` — record/replay thinking already used in batch 6; as a tool it duplicates `cassette.py`; `OpenHands` event-sourced trajectory — deferred to batch 14 (verification log), not this batch; `superpowers` — engineering pack already covers it; `karpathy-skills` — behavioural advice, no license, low value; `autoskills` — bulk-install design conflict + unclear license, stands; `awesome-mcp-servers` — catalogue consulted for R1(a), no code/pattern; `gpt-researcher` — batch 14 territory; `mempalace` — benchmark methodology still unverified, batch 12 owns memory; `graphify` — duplicates `code_graph.py`; `browser-use`/`crawl4ai` — duplicates browser agent/crawl job (batch 8 same); `tester-army/e2e` — duplicates Playwright e2e, no license; `mem0`/R4, `diagram-design`/R5, `council`/R10 — batch 12's scope, not this batch; whole products (`open-webui`, `dify`, `langflow`, `anything-llm`, `LibreChat`, `ComfyUI`, `open-design`, `OpenMontage`, `open-notebook`, `awesome-llm-apps`, `Open-Generative-AI`, `ego-lite`, `sketchvlm`) — Phase 3, not stabilisation; AGPL (`openpanel`, `overmind`, `VoiceStudio`) — incompatible; `esrendil-works/pi` — still 404 (the project exists elsewhere — K-Dense's catalogue references Pi 0.99.2 — but no toolkit adoption from a dead URL; Sangam has its own agent runtime; a future batch must resolve the correct URL from the photo first).
+- **D-STAB11-8 (verification — acceptance checklist, spec-kit format).** Acceptance criteria, each independently checkable: - [ ] Selector: `scripts/select-affected-tests.py` runs on the batch-10 diff and selects the batch-10 test files (`test_stab10_design_slop.py`, `test_stab10_ui_finish_gate.py`) plus the neighbour files, and on a synthetic change set selects exactly the fixture tests that call the changed symbols; two runs on the same input produce byte-identical output; `--graph` cache reuse is proven by a second run that skips the rebuild. - [ ] Selector tests in `tests/test_stab11_test_selection.py` fail on the stashed baseline (non-vacuous). - [ ] Skill-spec: `run_skill_checks` reports the new `spec-identifier` check; all 24 pack skills pass it; the 22 description when-clauses are present; new tests in `tests/test_stab11_skill_spec.py` fail on the stashed baseline. - [ ] JS audit: the `loads_or` property test passes and fails on the stashed baseline; ruff on `tests/` is 1,378 after the config change (down from 4,272) with the breakdown recorded. - [ ] Science: the two skill-text additions exist, pass `skills/verify.py`, and are covered by tests asserting the new rules' presence. - [ ] Repomix: `scripts/repomix_audit.sh` runs and reproduces the pack; the sweep's dead-code candidates are each dispositioned (deleted with proof, or kept with reason). - [ ] Re-sweep table complete: all 89 URLs dispositioned. - [ ] Neighbours green: skill suites, code-graph suites, `test_api`, `test_stab10_*`, frontend module checks. - [ ] Full isolated suite reconciled in splits + integration; known split-run artifacts proven standalone before being called artifacts. Scoped commits: implementation + docs checkpoint, local only, no push.
+- **D-STAB11-9 (deliberately left).** (a) The 4 remaining partials (SG-0095, SG-0184, SG-0189, SG-0676) stay as they are — this batch changes no traceability rows. (b) `FEATURE_TRACEABILITY.json` is NOT touched. (c) No push. (d) Batch 12 (memory/diagram/council), batch 13 (docs rewrite), batch 14 (deep verification) scope is untouched. (e) No Phase 3 product work; no project names/branding in Sangam. (f) The remaining 1,378 ruff errors on `tests/` and the local coverage-measurement gap are recorded for a later batch, not fixed here (D-STAB11-5).
+## December 7 stabilisation batch 11 (toolkit sweep + test selection + audits, R1/R6/R7/R8/R9) — VERIFIED 2026-12-07
+
+**Selector (R1b, D-STAB11-2).** `scripts/select-affected-tests.py` works on real
+change sets. Batch-10 diff (`23d2e99..86e4d43`, 27 changed files): selected 8
+test files — `test_stab10_design_slop.py`, `test_stab10_ui_finish_gate.py`
+(the batch-10 tests), `test_cluster_d_records.py`, `test_docs_routes_drift.py`,
+`tests/e2e/verify_app_smoke.py`, `tests/e2e/verify_responsive.py`,
+`tests/e2e/verify_workspace_tabs.py`, `tests/e2e/ux-refine.spec.ts` — with 2
+honestly unmapped (`mainfiles/frontend/index.html`, `scripts/design-slop-waivers.json`;
+no mapping rule for those types) and 0 ambiguous symbols (graph 742 files,
+24,028 symbols; log `/tmp/stab11-demo-b10.json`). Synthetic change set
+(`skills/verify.py` + `jsonutil.py` + `frontend/js/features/chat/chat.js`):
+selected exactly the 14 tests that call or reference them — all 7 skill suites
+that call `verify.py` symbols, all 5 `loads_or` callers, both e2e files
+referencing `chat.js` — 0 unmapped, 0 ambiguous (`/tmp/stab11-demo-synth1.json`).
+Determinism: two runs on the same input with a fresh `--graph` cache are
+byte-identical (`/tmp/stab11-demo-det-B.json` vs `-C.json`; run C reports
+"graph: cached"). The first two synthetic runs differed only in `stats` because
+the tree changed between them (the `_payload` deletion landed mid-run: 24,028
+vs 24,027 symbols) while the selection was identical — recorded honestly, not
+hidden. The `--stdin` input path works too (1 file in → the same 7 verify.py
+tests out, exit 0). The selector supplements, never replaces, the full suite.
+
+**Skill-spec audit (R6, D-STAB11-4).** `run_skill_checks` reports the new
+`spec-identifier` check (plus `compatibility` 1–500 and `metadata` str→str);
+all 24 pack skills pass it and all 5 installed user skills pass it (untouched);
+all 24 pack descriptions now carry a "Use when …" clause (the 2 that already
+had one were left alone). Verified by direct run over all 29 skill dirs: 0
+failures. One batch-caused failure the full suite caught: the new check failed
+`test_deep_skills.py::test_curated_preview_writes_nothing_and_installs_per_skill`
+because the importer staged previews into a random mkdtemp dir
+(`sangam-skill-import-XXXX`), so `id != dir name` for every well-formed skill.
+Fix (the behaviour was wrong, not the test): `_materialize` in
+`mainfiles/backend/skills/importer.py` now stages into a subdir named after the
+skill — as it will be installed at `config/skills/<skill>` — and callers clean
+up the mkdtemp parent; this also fixes the scan's reported skill name (it was
+the temp name). Pinned by two new tests in `test_stab11_skill_spec.py`
+(conformant preview passes with 0 failed checks and `scan.skill` ==
+"imported-skill"; a mismatched id still fails the check). The pre-existing
+test passes after the fix; the focused re-run (deep skills + skill suites)
+is green.
+
+**JS testing audit (R7, D-STAB11-5).** Seeded stdlib-only property test for
+`jsonutil.loads_or` (500 round-trip + 300 garbage + 500 type-mismatch cases,
+seed 20261207) passes; it fails on a mutant that drops the type check
+(`test_loads_or_type_mismatch_returns_default` fails, 1 failed / 3 passed,
+`test-results/isolated-pytest-20261207-060310.log`) — the property test is
+non-vacuous by mutation, since `loads_or` itself is unchanged in this batch
+and the test passes on the stashed baseline. `ruff check tests/` re-measured
+1,376 errors after the `pyproject.toml` change (was 4,272; the earlier 1,378
+reading differs by 2 — cause not established, no test file changed except the
+new clean ones; the new batch-11 test files contribute 0 errors). Breakdown:
+I001 315, F401 190, ARG002 171, F811 166, ARG005 147, PLR0402 75, SIM117 45,
+PLW0108 41, B023 39, F841 36, PLR0917 21, PLW1510 19, plus a long tail of
+1-error rules. The remaining 1,376 stay recorded for a dedicated lint batch.
+
+**Science audit (R9, D-STAB11-6).** Candidate-labeling rules in
+`science-lit-review` and the "Challenge the conclusion" checklist in
+`data-analysis` exist, pass `skills/verify.py`, and are covered by tests
+asserting their presence.
+
+**Repomix audit (R8, D-STAB11-3).** `scripts/repomix_audit.sh` runs end to
+end (repomix@1.19.0 pinned via npx; pack 11,239,299 bytes, 776 files —
+backend 393, tests 257, frontend 100 non-vendor, scripts 26; the vendored
+minified JS is excluded by repomix's default ignores, which accounts for the
+pack being smaller than the pre-compaction 14.6 MB build). One correction found
+while running it: repomix 1.19.0 accepts directories only as targets, so the
+script passes the `scripts/` directory, not the `scripts/*.py` glob from the
+DECIDED text (the glob fails with "Target path is not a directory"); the
+decision's intent (pack backend + tests + frontend JS + scripts) is unchanged.
+Duplication audit re-run: route duplicates 0, same-file frontend duplicates 0,
+shared module-scope names 15, config files 13, compose redis identical=True —
+`DUPLICATION_AUDIT.md` regenerated with no diff. Dead-code sweep, refined in
+this batch (decorated defs and `__all__` exports excluded; `tests/` defs
+excluded — test functions/classes are pytest-collected entry points, the same
+false-positive class as route handlers; the pack still includes tests/ as the
+occurrence corpus): 3,175 product defs scanned, 1 candidate. The earlier
+360-candidate figure came from the unrefined word-count (route handlers +
+test functions); hand verification dispositioned all of them. Four deletions,
+each proven dead (zero references in code, tests, or docs; no `__all__` or
+dynamic reference; live neighbours kept): `code_graph_queries._lexical_score`
+(superseded by `_bm25_scores`; its own docstring admitted `find_code` no
+longer used it), `providers/registry._get_settings` (nothing called it),
+`ratelimit_redis.RateLimitResult` (+ its now-unused `dataclass` import; both
+stores return `tuple[bool, dict]`), `api_routes/devqa_routes._payload`
+(every route uses `AnyIn.data()` instead). The sweep also caught one dead
+helper in this batch's own new code (`select-affected-tests.py::_is_e2e_file`,
+defined but never called) — deleted. All four deletions are pinned by
+`tests/test_stab11_dead_code.py`. Two sweep corrections recorded: the `tests/`
+scope fix above, and the decorated-def exclusion (all 341 api_routes + 15
+api_skills candidates were live `@router` handlers).
+
+**Re-sweep (D-STAB11-7).** Full per-project table in CODEX_PROGRESS.md
+VERIFIED section: adopted this batch 5, adopted batch 10 (re-confirmed) 2,
+deferred to batch 12: 3 (mem0/R4, diagram-design/R5, council/R10), already
+adapted 3, duplicates 10, product/scope 55, AGPL 3, dead URLs 8 — total 89
+(80×200, 9×404). Register rows A6, A11, A12, A13, A14 landed in
+`docs/planning/ADAPTED_CODE_REGISTER.md` §2 + `THIRD_PARTY_NOTICES.md` §5.
+
+**Non-vacuity (stashed baseline).** New tests run against the stashed
+batch-10 baseline (implementation stashed, test files kept):
+`test_stab11_test_selection.py` fails at collection (selector script missing);
+`test_stab11_skill_spec.py` 8/8 fail; `test_stab11_dead_code.py` 2/3 fail
+(the live-neighbours guard passes on the baseline too, as it should);
+`test_stab11_science_gaps.py` 2/3 fail (the pass-`verify.py` guard passes on
+the baseline too, as it should); `test_stab11_repomix_audit.py` 3/3 fail —
+15 failed, 2 passed (both guards, correctly), plus the collection error
+(`test-results/isolated-pytest-20261207-060759.log`,
+`...-060810.log`). `test_stab11_jsonutil_property.py` passes on the baseline
+(`loads_or` unchanged) and is proven non-vacuous by the mutant run above.
+
+**Neighbours.** Skill suites, code-graph suites, `test_stab10_*`, `test_stab6_*`,
+`test_ratelimit_redis.py`, `test_provider_keys_scoping.py`: 180 passed, 12
+failed — all 12 in `test_provider_keys_scoping.py`, the known split-run
+artifact, re-proven standalone 15/15
+(`test-results/isolated-pytest-20261207-055438.log`). Frontend module check:
+all 107 modules parse + link. New tests: 29 in 6 files (27 + 2 importer
+tests added after the suite caught the preview-staging failure), all green
+(`test-results/isolated-pytest-20261207-055223.log`, 27 passed, after fixing
+4 test-file ruff errors of my own: 2× PLR0911, 1× F401, 1× PLW1510 — the
+batch's own new files now contribute 0 ruff errors; the 2 importer tests
+pass in the focused re-run `test-results/isolated-pytest-20261207-071007.log`,
+47 passed). One of my own tests also failed in the split run and was fixed
+in the test, not the product: `test_repomix_audit_script_pins_version_and_packs_to_tmp`
+asserted the string `scripts/*.py` appears nowhere in `repomix_audit.sh`,
+but the script's own comment names the glob — the assertion now checks
+non-comment lines only.
+
+**Full suite.** Reconciled in sixths (round-robin by file order, 213 root
+files) + integration, `--cached-embeddings --timeout 1500 --scratch-dir
+/dev/shm/sangam-suite`, `tests/manual/test_chat_manual.py` excluded (manual
+repro script, errors at collection, 0 tests): S1 500 passed / 24 skipped /
+0 failed (`test-results/isolated-pytest-20261207-060851.log`), S2 503 passed /
+3 failed — re-run (`test-results/isolated-pytest-20261207-071114.log`), S3 640
+passed / 6 skipped / 0 failed (`...-062024.log`), S4 575 passed / 0 failed
+(`...-062535.log`), S5 741 passed / 38 skipped / 0 failed — re-run
+(`...-071627.log`), S6 418 passed / 40 skipped / 1 failed — re-run
+(`...-072256.log`), integration 42 passed / 0 failed (`...-063800.log`) —
+total **3,419 passed / 108 skipped / 4 failed**. The 4 failures are all
+known split-run artifacts, each re-proven standalone before being called
+artifacts: S2's `test_api.py` provider-key deletions (2) + `test_skill_discovery.py`
+(1) pass standalone 65/65 (`test-results/isolated-pytest-20261207-071034.log`),
+and S6's `test_sg0654_browser_progress` timing flake passes standalone 7/7
+(`...-072541.log`). Reconciles exactly with the batch-10 baseline: standalone-pass 3,394
+(3,391 in-split + 3 artifacts) + 29 new tests = 3,423; in-split 3,419
+passed + 4 artifacts = 3,423; skipped 108 unchanged. No single green run is claimed. Splits 2/5/6
+were re-run after fixes (first run: 5 failed — the 3 artifacts plus the
+batch-caused deep-skills preview failure and my own repomix-test assertion
+bug, both fixed and re-proven in the re-runs).
+
+**Counts.** 729 Implemented / 4 Partially / 0 Not implemented of 733 —
+unchanged; `FEATURE_TRACEABILITY.json` untouched (verified: `observed_status`
+counter 729/4). The 4 partials (SG-0095, SG-0184, SG-0189, SG-0676) stay as
+they are. No push was attempted in this batch (per instructions); the last
+push remains the successful 2026-12-06 third push to
+`integration/full-program-2026-12-05` (729/4/0, head `45377c9f`).
+
+**Deliberately left, with reasons.** (a) The remaining 1,376 ruff errors on
+`tests/` and the local coverage-measurement gap stay recorded for a later
+batch (D-STAB11-5). (b) `quality.sh`'s pytest line still calls plain `pytest
+tests/` (fails at collection in this shell); updating it is deferred with the
+lint batch. (c) codebase-memory-mcp stays rejected as standing dev tooling
+(D-STAB11-1); re-examine only if history becomes linear again AND a Python
+coverage map exists. (d) Batch 12/13/14 scope untouched; no Phase 3 product
+work; no project names/branding in Sangam.

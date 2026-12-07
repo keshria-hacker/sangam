@@ -3422,3 +3422,184 @@ Tenth batch of Phase 2 stabilisation (survey `~/workspace/sangam-stabilisation/s
 **Evidence.** Responsive checker: 30/30 PASS, 0 failures (`test-results/stab10-responsive.log`). First run was 5 PASS + 100 contrast failures; root-caused by direct computed-style probes — the whole light-theme cluster was a harness artifact (mid-page theme flip measured mid-transition; checker fixed to a fresh light render, D-STAB10-10) and the remaining failures were real (fixed at token level, D-STAB10-10/D-STAB10-11). Before/after computed-style probe for a sampled tokenized rule: `.msg-agent-badge` 999px and `.clarification-card` 10px identical on the 23d2e99 baseline vs the fixed tree. Slop checker: 0 FAIL, 1 WARN (documented SLOP-07) on the fixed tree; `--json` parses (findings == [SLOP-07]). Non-vacuity, all proven on a `23d2e99` worktree baseline: slop checker exits 2 with 81 FAIL (54 SLOP-03, 6 SLOP-04, 8 SLOP-05 including the exact send/stop + edit display assignments) (`test-results/stab10-slop-baseline.log`); responsive checker exits 1 with the 7 real breaks (agents select right=433, image-gen row right=543, file inputs 260x21) (`test-results/stab10-responsive-baseline.log`); 5 of the 17 new tests fail on the baseline (checker-clean ×2, slop-runs-clean, no-`.style.display`, skill-gate) (`test-results/stab10-tests-baseline.log`) — the 12 that pass are fixture-logic tests and cap/existence guards, which assert things true on the baseline too. Neighbours: frontend modules 107/107 (`node --experimental-vm-modules scripts/check_frontend_modules.mjs`); full `verify_workspace_tabs.py` 377 PASS, zero uncaught browser errors (`test-results/stab10-e2e-tabs.log`) — the first run caught a real batch regression (D-STAB10-12: the workspace stop button's inline `display:none` survived the `.hidden` conversion, so Stop never appeared; fixed in the product AND in the test fixture's minimal DOM, plus one pinned tertiary colour updated to the new token value) and the re-run is clean; design-tokens / vendor-libs / chat neighbour suites 64 passed (`test-results/isolated-pytest-20261207-034710.log`). Full isolated suite, reconciled in sixths (round-robin, 214 files) + integration, `--cached-embeddings --scratch-dir /dev/shm/sangam-suite`: S1 425 passed / 40 skipped (`test-results/isolated-pytest-stab10-s1.log`), S2 497 passed / 24 skipped (`test-results/isolated-pytest-stab10-s2.log`), S3 493 passed / 3 failed (`test-results/isolated-pytest-stab10-s3.log`), S4 651 passed / 6 skipped (`test-results/isolated-pytest-stab10-s4.log`), S5 580 passed (`test-results/isolated-pytest-stab10-s5.log`), S6 745 passed / 38 skipped (`test-results/isolated-pytest-stab10-s6.log`), integration 42 passed (`test-results/isolated-pytest-stab10-int.log`) — total **3,391 passed / 108 skipped / 3 failed**. Reconciles exactly with the batch-9 baseline (3,374 + 17 new tests = 3,391; skipped 108 identical). The 3 failures are the known split-run artifacts, re-proven standalone in this batch: `test_api.py` 56/56 (`test-results/stab10-artifact-api.log`), `test_skill_discovery.py` 9/9 (`test-results/stab10-artifact-skill.log`). A runtime restart killed the first sixths loop mid-sixth-5 (sixth 5 log held only dots, sixth 6 never started); sixths 5+6 were re-run fresh on a regenerated split verified identical to the first (diff of the sixth-1 list). No single green run is claimed. ARCHITECTURE.md §12.1 gains the UI-gates paragraph (new contract: the two checkers, the gate, the token set, the `.hidden` convention). No push was attempted in this batch (per instructions); the last push remains the successful 2026-12-06 third push to `integration/full-program-2026-12-05` (729/4/0, head `45377c9f`).
 
 **Deliberately left, with reasons.** (a) No pre-emptive 768px breakpoint block — only proven breaks get rules (D-STAB10-2). (b) Card radius is NOT unified — 10px vs 12px stays, as a WARN (D-STAB10-3). (c) Width/height geometry, 1–3px hairline radii, `padding:0`/`margin:0` resets, data-driven colours, computed geometry and the `utils.js` show/hide helper stay (D-STAB10-1/3). (d) P2-5 (ownership systems) is batch 11+ territory, not this batch. (e) The 4 remaining partials (SG-0095, SG-0184, SG-0189, SG-0676) stay as they are — this batch changes no traceability rows. (f) The contrast sampler caps at 300 text elements per surface measurement (documented in the checker); `--text-disabled` and other never-sampled-as-text tokens are not asserted. (g) No Phase 3 product work; no project names/branding in Sangam.
+
+## December 7 stabilisation batch 11 (toolkit sweep + test selection + audits) — DECIDED 2026-12-07, by delegation
+
+Decisions D-STAB11-1–D-STAB11-9 recorded in RESUME.md + here BEFORE any implementation (full text in RESUME.md; this is the short record). **D-STAB11-1 (R1a):** codebase-memory-mcp v0.12.1 trialled for real (SHA-256-verified binary, indexed Sangam in 19 s: 16,477 nodes / 71,375 edges) and REJECTED as standing dev tooling — Smart CI returns `run_all` for Python (C/C++-only narrowing), `detect_changes` is unusable on the diverged history (15,728 "changed" for a 1-line probe), search duplicates Sangam's own code graph; 331 MB binary + daemon + `.venv-linux` index noise. **D-STAB11-2 (R1b):** native change-aware test selector `scripts/select-affected-tests.py` over `code_graph.impact_analysis` (changed test → itself; defined symbols → impact callers; importers; JS/CSS/docs/scripts by rule; unmapped listed honestly); full-tree build measured 173.8 s, so `--graph` caching with `check_freshness` validation; supplements, never replaces, the full suite. **D-STAB11-3 (R8):** `scripts/repomix_audit.sh` (repomix@1.19.0 pinned, packs to `/tmp`); duplication audit re-run byte-identical; pack dead-code sweep + inconsistency greps; batch-9 deletion policy. **D-STAB11-4 (R6):** spec read at agentskills.io (2026-08-04); one systematic dialect deviation (display title in `name`, slug in `id` — all 29 skills); `verify.py` gains a `spec-identifier` check + `compatibility`/`metadata` checks + the dialect in its docstring; 22 pack descriptions gain a grounded "Use when …" clause (installed user skills untouched). **D-STAB11-5 (R7):** goldbergyoni checklist audited practice-by-practice (verdicts in RESUME.md); fixes: stdlib-only seeded property test for `jsonutil.loads_or` (1.7) and `pyproject.toml` tests/** ignores gain PLC0415 + E402 (4,272 → 1,378 ruff errors, remainder recorded for a lint batch); the 3 `time.sleep` sites, 1.11 tagging, coverage, mutation, parallelize, chaos, matrix recorded with reasons. **D-STAB11-6 (R9):** 177-skill catalogue audited; adoptions as Sangam-native skill text: candidate-labeling + search-boundary honesty into `science-lit-review` (from `hypothesis-generation`), "Challenge the conclusion" checklist into `data-analysis` (from `scientific-critical-thinking`); domain skills, external-corpus skills, and new-skill product work rejected/recorded; product-side R9 stays with batch 12. **D-STAB11-7 (re-sweep):** all 89 URLs re-probed (80×200, 9×404 incl. newly-dead `VoiceStudio`); every rejection re-examined; full per-project table in the VERIFIED section. **D-STAB11-8:** acceptance checklist (spec-kit format) in RESUME.md. **D-STAB11-9:** 4 partials stay; no traceability changes; no push; batches 12/13/14 untouched; no Phase 3 work; no names/branding in Sangam. Register rows (survey drafts, now landed): A6 selector (R1b), A11 spec audit (R6), A12 JS audit (R7), A13 Repomix tooling note (R8), A14 science adoptions (R9).
+
+## December 7 stabilisation batch 11 — VERIFIED (D-STAB11-7 re-sweep table)
+
+All 89 reference URLs re-probed 2026-12-07 (`/tmp/stab11-url-recheck.txt`):
+80 return 200, 9 return 404. Every project dispositioned once below —
+adopted (this batch or an earlier one), deferred to batch 12, or rejected
+with reason. Adopted rows have register entries in
+`docs/planning/ADAPTED_CODE_REGISTER.md` §2 + `THIRD_PARTY_NOTICES.md` §5.
+
+### Adopted in this batch
+
+| Project | HTTP | Verdict | What was taken |
+| --- | --- | --- | --- |
+| DeusData/codebase-memory-mcp | 200 | ADOPT (idea only, A6) | "Smart CI" change-aware test-selection idea → `scripts/select-affected-tests.py`, reimplemented natively over `code_graph`. The tool itself was REJECTED (returns `run_all` for Python; impact query unusable on diverged history). |
+| anthropics/skills | 200 | ADOPT (A11) | Skill-spec conformance audit (agentskills.io/specification) → `spec-identifier` / `compatibility` / `metadata` checks in `skills/verify.py` + 22 "Use when …" description clauses. No files copied. |
+| goldbergyoni/javascript-testing-best-practices | 200 | ADOPT (A12) | Checklist audit → stdlib-only seeded property test for `jsonutil.loads_or` + `pyproject.toml` tests/** ignores (PLC0415, E402). Checklist as guidance only. |
+| yamadashy/repomix | 200 | ADOPT (A13) | Local dev-time packer → `scripts/repomix_audit.sh` (repomix@1.19.0 pinned) + `scripts/sweep_dead_code.py`. No Repomix code in the product. |
+| K-Dense-AI/scientific-agent-skills | 200 | ADOPT (A14) | Candidate-labeling discipline → `science-lit-review`; "Challenge the conclusion" checklist → `data-analysis`. Patterns only, reworded natively. |
+
+### Adopted in batch 10 (re-confirmed, not re-done)
+
+| Project | HTTP | Verdict | What was taken |
+| --- | --- | --- | --- |
+| pbakaus/impeccable | 200 | ADOPTED batch 10 (A7) | Deterministic design-slop checker `scripts/design-slop-check.py`. |
+| Leonxlnx/taste-skill | 200 | ADOPTED batch 10 (A8) | Rendered multi-viewport consistency checker + finish gate. Prose taste guidance already in Sangam's `taste-quality` pack; only the executable checker/gate was new. |
+
+### Deferred to batch 12 (memory/diagram/council — not this batch)
+
+| Project | HTTP | Verdict | Reason |
+| --- | --- | --- | --- |
+| mem0ai/mem0 | 200 | DEFER (R4) | Retrieval-algorithm shape; batch 12 owns memory. Benchmark numbers are for its managed platform, not the open SDK — do not cite as expected gains. |
+| cathrynlavery/diagram-design | 200 | DEFER (R5) | Diagram CI-validation pattern; batch 12 owns diagrams. |
+| 0xNyk/council-of-high-intelligence | 200 | DEFER (R10) | Duo / focused-triad deliberation modes; batch 12 owns council. |
+
+### Already adapted in earlier batches
+
+| Project | HTTP | Verdict | Reason |
+| --- | --- | --- | --- |
+| github/spec-kit | 200 | REJECT | Already adapted (A4: acceptance checklists + traceability). Nothing new. |
+| mattpocock/skills | 200 | REJECT | Already adapted (`skills/verify.py` cites the invocation contract). Nothing new. |
+| open-webui/open-webui | 200 | REJECT | Already adapted (A1–A3: composer, RAG, state). The rest is Phase 3 product work. |
+
+### Rejected — duplicates something Sangam already has
+
+| Project | HTTP | Verdict | Reason |
+| --- | --- | --- | --- |
+| Graphify-Labs/graphify | 200 | REJECT | Duplicates `code_graph.py` + `knowledge_graph.py` + `hybrid_retrieval.py`. |
+| keploy/keploy | 200 | REJECT | Record/replay duplicates `cassette.py`; the record/replay thinking was already used in batch 6. |
+| tester-army/e2e | 200 | REJECT | Duplicates Playwright e2e (`tests/e2e/`). No license detected — nothing copyable anyway. |
+| Automattic/harper | 200 | REJECT | Offline grammar checker (Rust); `writing_lint.py` covers it. No cargo toolchain; large effort for a covered need. Batch 9 reasoning stands. |
+| browser-use/browser-use | 200 | REJECT | Duplicates `browser_agent.py` / `browser_driver.mjs`. Playwright already covers manual UI driving. |
+| unclecode/crawl4ai | 200 | REJECT | Duplicates `crawl_job.py` / `ingest_url.py`. |
+| obra/superpowers | 200 | REJECT | TDD/workflow methodology overlaps the `engineering` pack (`tdd`, `code-review`, `grill`, `handoff`, `retro`). |
+| MemPalace/mempalace | 200 | REJECT | Memory + temporal graph already exist; its only residue (benchmark methodology for memory evals) was not verified this session — do not adopt on the description alone. Batch 12 owns memory. |
+| msitarzewski/agency-agents | 200 | REJECT | Agency/orchestration product surface; Sangam has `agent_runtime/orchestration.py`, `hive.py`, `council_mode.py`. |
+| punkpeye/awesome-mcp-servers | 200 | REJECT | Catalogue, not an adaptation; consulted when picking dev MCP servers (e.g. R1a) but contributes no code or pattern. |
+
+### Rejected — product work (Phase 3) or out of stabilisation scope
+
+| Project | HTTP | Verdict | Reason |
+| --- | --- | --- | --- |
+| langgenius/dify | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| langflow-ai/langflow | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| Mintplex-Labs/anything-llm | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| LibreChat-AI/LibreChat | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| Comfy-Org/ComfyUI | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| nexu-io/open-design | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| calesthio/OpenMontage | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| Brandon-Collins7/sketchvlm | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| lfnovo/open-notebook | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| Shubhamsaboo/awesome-llm-apps | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| Anil-matcha/Open-Generative-AI | 200 | REJECT (Phase 3) | Whole-product / product-surface repo. |
+| citrolabs/ego-lite | 200 | REJECT (Phase 3) | A browser for agents; product surface. |
+| assafelovic/gpt-researcher | 200 | REJECT (batch 14) | Deep-research product behaviour; Sangam's research + research-eval already implemented. Batch 14 territory at most. |
+| HKUDS/RAG-Anything | 200 | REJECT (Phase 3) | Multimodal RAG is a new product capability, large effort. |
+| StarTrail-org/PixelRAG | 200 | REJECT (Phase 3) | Pixel-native retrieval, research-grade, large. |
+| OpenHands/OpenHands | 200 | REJECT | Full agent framework; porting its loop is product-scale, not stabilisation. Its event-sourced trajectory idea is the only residue worth a future look — deferred to batch 14 (verification log), unverified this session. |
+| DietrichGebert/ponytail | 200 | REJECT | Agent/orchestration framework; Sangam has its own agent runtime. Adopting one is a rewrite, not stabilisation. |
+| Yeachan-Heo/oh-my-claudecode | 200 | REJECT | Agent/orchestration framework; Sangam has its own agent runtime. |
+| ultraworkers/claw-code | 200 | REJECT | Agent framework; Sangam has its own agent runtime. Note: its current GitHub description reads "An agent-managed museum exhibit, built in Rust" — it does not currently present as an agent framework; verify before any future reliance. |
+| midudev/autoskills | 200 | REJECT | Bulk-install model directly contradicts Sangam's ask-before-act importer (no bulk install, no `-y` path, preview-then-install per skill). Design conflict + unclear license (`NOASSERTION`). |
+| multica-ai/andrej-karpathy-skills | 200 | REJECT | A single `CLAUDE.md` of behavioural advice; idea-only, low stabilisation value, no license; Sangam already carries equivalent guidance. |
+| zhaoxuya520/reverse-skill | 200 | REJECT | Reverse-engineering skill pack; out of stabilisation scope. |
+| H-mmer/pentest-agents | 200 | REJECT | Pentest skill pack; out of scope (security batches already ran). No license. |
+| trailhq/Graft | 200 | REJECT | No detectable license; description empty via API. Nothing verifiable to take. |
+| vectorize-io/hindsight | 200 | REJECT | No detectable license; description empty via API. Nothing verifiable to take. |
+| ayghri/i-have-adhd | 200 | REJECT | No stabilisation-sized builder use found. |
+| stablyai/orca | 200 | REJECT | No stabilisation-sized builder use found. |
+| THU-MAIC/OpenMAIC | 200 | REJECT | No stabilisation-sized builder use found. |
+| ChrisTitusTech/winutil | 200 | REJECT | Windows utility; out of scope. |
+| affaan-m/ECC | 200 | REJECT | No stabilisation-sized builder use found. |
+| HarnessMD/munder-difflin | 200 | REJECT | No stabilisation-sized builder use found. |
+| AlexsJones/llmfit | 200 | REJECT | No stabilisation-sized builder use found. |
+| iwe-org/iwe | 200 | REJECT | No stabilisation-sized builder use found. |
+| 666ghj/MiroFish | 200 | REJECT | No stabilisation-sized builder use found. |
+| garrytan/gstack | 200 | REJECT | No stabilisation-sized builder use found. |
+| quickemu-project/quickemu | 200 | REJECT | VM tool; out of scope. |
+| PersonalJarvis/PersonalJarvis | 200 | REJECT | No stabilisation-sized builder use found. |
+| morluto/rea | 200 | REJECT | No stabilisation-sized builder use found. |
+| coollabsio/coolify | 200 | REJECT | Self-hosting platform; out of scope. |
+| Dodaios/Dodaios | 200 | REJECT | No stabilisation-sized builder use found. |
+| Z4nzu/hackingtool | 200 | REJECT | Security tool; out of scope. |
+| usestrix/strix | 200 | REJECT | No stabilisation-sized builder use found. |
+| feder-cr/invisible_dots | 200 | REJECT | No stabilisation-sized builder use found. |
+| odysseus-dev/odysseus | 200 | REJECT | No stabilisation-sized builder use found. |
+| AhmadHassan-BTed/Turnitout-Humanizer | 200 | REJECT | No stabilisation-sized builder use found. |
+| Egonex-AI/Understand-Anything | 200 | REJECT | No stabilisation-sized builder use found. |
+| KeygraphHQ/shannon | 200 | REJECT | No stabilisation-sized builder use found. |
+| vxcontrol/pentagi | 200 | REJECT | No stabilisation-sized builder use found. |
+| reconurge/flowsint | 200 | REJECT | No stabilisation-sized builder use found. |
+| p-e-w/heretic | 200 | REJECT | No stabilisation-sized builder use found. |
+| ItzCrazyKns/Vane | 200 | REJECT | No stabilisation-sized builder use found. |
+| gotify/server | 200 | REJECT | Notification server; out of scope. |
+| mohit67890/imajev | 200 | REJECT | No stabilisation-sized builder use found. |
+| togg53192-cmd/jailbreaks | 200 | REJECT | No stabilisation-sized builder use found. |
+| wheresryan22/anatomy | 200 | REJECT | No stabilisation-sized builder use found. |
+
+### Rejected — license incompatible (AGPL)
+
+| Project | HTTP | Verdict | Reason |
+| --- | --- | --- | --- |
+| OpenPanel-dev/openpanel | 200 | REJECT | AGPL-3.0 — incompatible with Sangam's no-GPL/AGPL/LGPL policy; analytics product surface in any case. |
+| overmind-core/overmind | 200 | REJECT | AGPL-3.0 — incompatible; agency/orchestration product surface in any case. |
+| debpalash/VoiceStudio | 404 | REJECT | AGPL-3.0 — incompatible; URL now 404 (was live Dec 6); voice is separately blocked (SG-0676: no live real-time voice engine). Nothing to adopt from a dead URL. |
+
+### Dead URLs (404 on 2026-12-07; most likely misread names, renames, or repos since made private/deleted — re-check against the original photo before Phase 3)
+
+| Project | HTTP | Verdict | Reason |
+| --- | --- | --- | --- |
+| peteryang/no-ai-slop | 404 | REJECT | Dead URL; nothing to adopt. |
+| esrendil-works/pi | 404 | REJECT | Dead URL; the project exists elsewhere (K-Dense's catalogue references Pi 0.99.2) but no toolkit adoption from a dead URL. Sangam has its own agent runtime; a future batch must resolve the correct URL from the photo first. |
+| diegosouzap/OmniRoute | 404 | REJECT | Dead URL; nothing to adopt. |
+| tt-all/archify | 404 | REJECT | Dead URL; nothing to adopt. |
+| lilyasviel/Foocus | 404 | REJECT | Dead URL; nothing to adopt. |
+| paperclipsai/paperclip | 404 | REJECT | Dead URL; nothing to adopt. |
+| Louis-CPM/coucou | 404 | REJECT | Dead URL; nothing to adopt. |
+| academa-labs/manimx | 404 | REJECT | Dead URL; nothing to adopt. |
+
+Counts: adopted in this batch 5, adopted in batch 10 (re-confirmed) 2, deferred to batch 12: 3, already adapted 3, duplicates 10, product/scope 55, AGPL 3, dead URLs 8 — total 89 (80×200, 9×404).
+
+**VERIFIED 2026-12-07 (full text in RESUME.md; this is the short record).**
+Selector: batch-10 diff → 8 tests incl. both stab10 tests (2 honestly
+unmapped, 0 ambiguous); synthetic set (verify.py + jsonutil.py + chat.js) →
+exactly the 14 calling/referencing tests, 0 unmapped; two cached runs
+byte-identical; `--stdin` works. Skill-spec: `spec-identifier` /
+`compatibility` / `metadata` checks live in `verify.py`; all 24 pack + 5
+installed skills pass; 22 "Use when …" clauses added. One batch-caused
+failure caught by the suite: the new check failed curated-preview staging
+(random mkdtemp dir name) — fixed by staging into a skill-named subdir in
+`importer.py:_materialize` (also fixes the scan's skill name), pinned by 2
+new tests. JS audit: seeded property test for `loads_or` (non-vacuous by
+mutant); ruff on `tests/` re-measured 1,376 (was 4,272; earlier 1,378 reading
+differs by 2, cause not established; new test files contribute 0).
+Science: both skill-text additions exist, pass checks, covered by tests.
+Repomix: `repomix_audit.sh` runs end to end (repomix@1.19.0; pack 11.2 MB,
+776 files; `scripts/` directory, not the `scripts/*.py` glob — repomix
+accepts directories only); duplication audit re-run with no diff; dead-code
+sweep refined (decorated defs, `__all__` exports, `tests/` defs excluded):
+3,175 defs, 1 candidate; 4 deletions proven dead (`_lexical_score`,
+`_get_settings`, `RateLimitResult` + dataclass import, `devqa_routes._payload`)
+plus the sweep catching one dead helper in the batch's own new selector
+(`_is_e2e_file`); all pinned by `test_stab11_dead_code.py`. Re-sweep table
+above: 89 dispositioned (5 adopted this batch, 2 batch-10 re-confirmed,
+3 deferred to batch 12, 3 already adapted, 10 duplicates, 55
+product/scope, 3 AGPL, 8 dead URLs). Register rows A6, A11, A12, A13, A14
+landed. Non-vacuity: 15 failed / 2 guards passed on the stashed baseline
+plus the selector collection error; `loads_or` property test proven by
+mutant. Neighbours: 180 passed / 12 failed (all `test_provider_keys_scoping`,
+known artifact, 15/15 standalone); frontend modules 107/107. New tests: 29
+in 6 files, all green. Full suite reconciled in sixths + integration:
+**3,419 passed / 108 skipped / 4 failed** — the 4 are known split-run
+artifacts re-proven standalone (test_api 56/56 + skill_discovery 9/9;
+sg0654 7/7); reconciles exactly with the batch-10 baseline (standalone-pass
+3,394 + 29 new = 3,423 = 3,419 in-split + 4 artifacts; skipped 108).
+Counts unchanged: 729 Implemented / 4 Partially / 0 Not implemented of 733;
+`FEATURE_TRACEABILITY.json` untouched. No push was attempted in this batch.
+Implementation commit + docs checkpoint commit follow (local only).
