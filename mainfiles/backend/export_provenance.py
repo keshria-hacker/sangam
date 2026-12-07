@@ -64,13 +64,3 @@ def provenance_is_legacy(provenance: ExportProvenance | None) -> bool:
     return provenance is not None and provenance.legacy is True
 
 
-def provenance_owner_matches(provenance: ExportProvenance | None, user_id: str) -> bool:
-    """True when the provenance names the given account as effective owner.
-
-    A missing provenance (old export) is treated as "no information",
-    not as a match — callers fall back to today's importer-owned
-    behaviour for it. A legacy provenance never matches.
-    """
-    if provenance is None or provenance.legacy:
-        return False
-    return provenance.owner_id is not None and provenance.owner_id == user_id

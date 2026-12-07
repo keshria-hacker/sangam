@@ -61,10 +61,6 @@ def _wordlist() -> set[str]:
     return _WORDS
 
 
-def wordlist_size() -> int:
-    return len(_wordlist())
-
-
 _CONFUSIONS: dict[str, str] = {
     "their": "check: their = belonging to them; there = place; they're = they are",
     "there": "check: there = place; their = belonging to them; they're = they are",

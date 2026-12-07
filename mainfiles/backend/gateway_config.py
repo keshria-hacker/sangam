@@ -57,5 +57,3 @@ def set_endpoint(endpoint: str) -> str:
     return ep
 
 
-def get_config_summary() -> dict:
-    return {"endpoint": get_endpoint()}

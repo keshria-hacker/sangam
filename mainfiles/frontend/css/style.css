@@ -293,15 +293,25 @@ a{color:var(--accent);}
   border: 0;
 }
 
-/* Reduced motion support */
+/* Reduced motion support — one block (was two media blocks: the later
+   block's .001ms values already won in the cascade, so the merged block
+   keeps them; iteration-count + scroll-behavior come from the first block,
+   and the sidebar/scrim `transition: none` from the second — a .001ms
+   transition still runs, `none` removes it). The JS-driven
+   `body[data-reduce-motion]` rule further down uses the same .001ms
+   values, so all three reduced-motion mechanisms agree on one duration. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: .001ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: .001ms !important;
     scroll-behavior: auto !important;
+  }
+  .sidebar,
+  .sidebar-scrim {
+    transition: none !important;
   }
 }
 
@@ -1427,9 +1437,9 @@ server auto-selected for the Code path or the artifact workspace. */
   --border:#a0a0a0; --border-soft:#707070; --accent:#8bdcff; --accent-rgb:139,220,255;
 }
 body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-motion] *::after{
-  animation-duration:0.01ms!important;
+  animation-duration:.001ms!important;
   animation-iteration-count:1!important;
-  transition-duration:0.01ms!important;
+  transition-duration:.001ms!important;
   scroll-behavior:auto!important;
 }
 .composer-provider{color:var(--text-secondary);font-size:var(--text-meta);overflow-wrap:anywhere;}
@@ -3045,13 +3055,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 
 @media (min-width:901px){
   .sidebar.collapsed + .sidebar-scrim{display:none;}
-}
-
-/* ---------- Reduced motion ---------- */
-@media (prefers-reduced-motion:reduce){
-  *{animation-duration:.001ms !important; transition-duration:.001ms !important;}
-  .sidebar{transition:none !important;}
-  .sidebar-scrim{transition:none !important;}
 }
 
 /* ---------- Forced colors (Windows High Contrast) ---------- */

@@ -42,6 +42,3 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         return response
 
 
-def get_request_id(request: Request) -> str:
-    """Get the request ID from request state (set by RequestIDMiddleware)."""
-    return getattr(request.state, "request_id", "unknown")

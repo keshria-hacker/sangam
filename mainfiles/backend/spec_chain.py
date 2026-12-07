@@ -429,14 +429,6 @@ async def list_reviews(db: AsyncSession, pipeline_id: str) -> list[ChainReview]:
     return list(rows.scalars().all())
 
 
-async def latest_package(db: AsyncSession, pipeline_id: str) -> ReviewPackage | None:
-    rows = await db.execute(
-        select(ReviewPackage).where(
-            ReviewPackage.pipeline_id == pipeline_id
-        ).order_by(ReviewPackage.created_at.desc()))
-    return rows.scalars().first()
-
-
 def chain_out(chain: list[SpecChainArtifact],
               runs: list[PipelineTaskRun],
               packages: list[ReviewPackage],

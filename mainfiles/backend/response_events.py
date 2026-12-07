@@ -565,22 +565,3 @@ def normalize_error(  # noqa: PLR0912
     )
 
 
-def model_capabilities_from_flags(  # noqa: PLR0913
-    *,
-    streaming: bool = True,
-    tools: bool = False,
-    reasoning: bool = False,
-    vision: bool = False,
-    documents: bool = False,
-    citations: bool = False,
-    structured_output: bool = False,
-) -> ModelCapabilities:
-    return ModelCapabilities(
-        streaming=streaming,
-        tools=tools,
-        reasoning=reasoning,
-        vision=vision,
-        documents=documents,
-        citations=citations,
-        structured_output=structured_output,
-    )

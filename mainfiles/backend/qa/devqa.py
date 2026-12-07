@@ -710,16 +710,6 @@ TEST_TAGS = {"cold": "fast, no network", "live": "needs network (opt-in via SANG
              "quarantined": "flaky — never counted as green while quarantined"}
 
 
-def classify_test(path: str, quarantined: list[str]) -> str:
-    """Tag one test file: quarantined wins over live, live wins over cold."""
-    name = Path(path).name
-    if name in (quarantined or []):
-        return "quarantined"
-    if "live" in name or "network" in name:
-        return "live"
-    return "cold"
-
-
 def suite_report(counts: dict) -> dict:
     """Suite report that refuses to call a quarantined pass green."""
     quarantined_passed = counts.get("quarantined_passed", 0)

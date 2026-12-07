@@ -76,18 +76,6 @@ def set_override(name: str, enabled: bool) -> dict[str, bool]:
         return dict(current)
 
 
-def clear_override(name: str) -> dict[str, bool]:
-    """Remove a runtime override (falls back to env default)."""
-    global _overrides
-    name = name.lower()
-    with _lock:
-        current = _load()
-        current.pop(name, None)
-        _overrides = current
-        _save(current)
-        return dict(current)
-
-
 def is_enabled(name: str) -> bool:
     """Single source of truth: override wins, else the env-backed default."""
     name = name.lower()

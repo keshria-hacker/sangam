@@ -308,7 +308,3 @@ def get_fallback_chain() -> FallbackChain:
     return _fallback_chain
 
 
-def reset_fallback_chain() -> None:
-    """Reset the global chain (for tests)."""
-    global _fallback_chain
-    _fallback_chain = None

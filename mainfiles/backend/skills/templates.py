@@ -57,14 +57,6 @@ AGENT_TASK_TEMPLATES: dict[str, dict[str, Any]] = {
 }
 
 
-def list_templates() -> list[dict[str, Any]]:
-    """Every template with its skill id, description and budgets."""
-    return [{"template": name, "skill_id": entry["skill_id"],
-             "description": entry["description"],
-             "budgets": dict(entry["budgets"])}
-            for name, entry in AGENT_TASK_TEMPLATES.items()]
-
-
 def resolve_template(name: str, params: dict[str, Any] | None = None,
                      registry: SkillRegistry | None = None) -> dict[str, Any]:
     """Resolve a template + typed params to a skill prompt and budgets.

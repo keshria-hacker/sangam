@@ -358,14 +358,6 @@ def start_mdns(port: int, enabled: bool, ips: list[str] | None = None) -> MdnsAd
         return _ADVERTISER
 
 
-def stop_mdns() -> None:
-    global _ADVERTISER
-    with _ADVERTISER_LOCK:
-        if _ADVERTISER is not None:
-            _ADVERTISER.stop()
-            _ADVERTISER = None
-
-
 def mdns_status() -> dict:
     if _ADVERTISER is None:
         return {

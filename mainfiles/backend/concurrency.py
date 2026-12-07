@@ -129,11 +129,6 @@ def try_acquire_generation(user_id: str) -> Slot | None:
     return limiter.try_acquire("generation", user_id)
 
 
-def try_acquire_upload(user_id: str) -> Slot | None:
-    """Take an upload slot for ``user_id``, or ``None``."""
-    return limiter.try_acquire("upload", user_id)
-
-
 def release(slot: Slot | None) -> None:
     """Return a slot (no-op for ``None`` / double release)."""
     limiter.release(slot)

@@ -83,17 +83,6 @@ def chunk_text(text: str, max_chars: int = 800) -> list[dict]:
     return chunks
 
 
-def join_chunk_gaps(n_chunks: int, gap_ms: int = 250) -> list[int]:
-    """Silence gap (ms) inserted between consecutive chunks.
-
-    Deterministic and explicit: chunk joins are ``gap_ms`` of silence,
-    not a crossfade nobody asked for.
-    """
-    if n_chunks <= 1:
-        return []
-    return [gap_ms] * (n_chunks - 1)
-
-
 # ---------------------------------------------------------------- audiobook
 
 def segment_seed(seed: int, chapter_index: int, span_index: int) -> int:

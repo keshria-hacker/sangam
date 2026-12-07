@@ -348,18 +348,3 @@ class BranchStore:
                          f"Parent summary:\n{parent.summary}\n---\n{child.summary}")
         self._branches[child.branch_id] = child
         return child
-
-
-# ------------------------------------------------------- slow-tool promotion
-def slow_tool_promotion(elapsed_s: float, threshold_s: float = 60.0) -> dict:
-    """the turn contract background-job promotion rule for a long tool call.
-
-    Returns {promote: bool, reason}: calls over the budget should be
-    promoted to a background job surfaced in the Runs feed instead of
-    blocking the turn. No job is created here — the caller owns jobs.
-    """
-    if elapsed_s >= threshold_s:
-        return {"promote": True,
-                "reason": f"tool call ran {elapsed_s:.0f}s (>= {threshold_s:.0f}s budget); "
-                          "promote to a background job in the Runs feed"}
-    return {"promote": False, "reason": ""}

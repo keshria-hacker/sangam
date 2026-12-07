@@ -552,10 +552,6 @@ class LocalArtifactStore(ArtifactStore):
         return {"artifact_id": artifact_id, "size_bytes": path.stat().st_size}
 
 
-def utcnow_iso() -> str:
-    return datetime.now(UTC).isoformat()
-
-
 # --------------------------------------------- signed artifact downloads
 # Phase 1: a signed URL lets an artifact be downloaded through a single
 # bearer token (no session needed) for a short window. The token binds

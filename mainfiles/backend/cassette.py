@@ -86,21 +86,12 @@ SECRET_HEADERS = frozenset({"authorization", "x-api-key", "api-key", "x-subscrip
 _SECRET_BODY_KEYS = re.compile(r"(api[_-]?key|secret|token|password)", re.I)
 
 ENV_MODE = "SANGAM_CASSETTE_MODE"
-ENV_DIR = "SANGAM_CASSETTE_DIR"
 
 
 def cassette_mode() -> str:
     """Effective mode: env var, else 'off'. Never auto-activates in prod."""
     mode = os.environ.get(ENV_MODE, "off").strip().lower()
     return mode if mode in ("replay", "record", "off") else "off"
-
-
-def cassette_dir() -> Path:
-    raw = os.environ.get(ENV_DIR, "")
-    if raw:
-        return Path(raw)
-    # Default location, relative to this file's repo (mainfiles/backend -> repo root).
-    return Path(__file__).resolve().parents[2] / "tests" / "cassettes"
 
 
 # ---------------------------------------------------------------------------
