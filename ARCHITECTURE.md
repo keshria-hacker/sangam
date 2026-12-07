@@ -141,7 +141,7 @@
 │   │       ├── anthropic.py / gemini.py / nvidia.py
 │   │       ├── litellm_fallback.py / compat.py / inaccessible.py
 │   │       └── enhanced/       # Intelligent routing layer
-│   ├── frontend/               # Static frontend (served via Python http.server)
+│   ├── frontend/               # Static frontend (served via scripts/serve_frontend.py, gzip — OPT-8)
 │   │   ├── index.html          # Single-page application HTML
 │   │   ├── css/style.css       # Complete design system
 │   │   ├── js/
@@ -342,8 +342,31 @@ shipped frontend. Fonts and icons were already self-hosted.
 | Highlight.js | 11.11.0 | Code syntax highlighting | Vendored (`js/vendor/highlight.min.js` + `js/vendor/highlight/*.min.css`; themes github-dark/github at 11.11.0, atom-one-dark/nord at 11.9.0 — the versions the app used from CDN) |
 | Marked | 15.0.7 | Markdown → HTML rendering | Vendored (`js/vendor/marked.min.js`) |
 | DOMPurify | 3.2.4 | HTML sanitization | Vendored (`js/vendor/purify.min.js`) |
-| KaTeX | 0.16.9 | LaTeX math rendering (SRI integrity hashes kept on the tags) | Vendored (`js/vendor/katex/` — JS + CSS + 60 font files; the CSS's relative `fonts/...` URLs are preserved) |
+| KaTeX | 0.16.9 | LaTeX math rendering (SRI integrity hashes kept — now on the dynamic loader, see below) | Vendored (`js/vendor/katex/` — JS + CSS + 60 font files; the CSS's relative `fonts/...` URLs are preserved) |
 | Mermaid | 10.6.1 | Diagram rendering (on-demand Preview button) | Vendored (`js/vendor/mermaid.min.js`) |
+
+**Frontend performance (Phase 2B batch OPT-8, 2026-12-08):** the static server
+is `scripts/serve_frontend.py` (stdlib-only `ThreadingHTTPServer` + gzip,
+brotli when installed; compressible types only, files ≥ 1 KB, `Vary:
+Accept-Encoding`, `no-store` on `index.html`, `Last-Modified`/304
+preserved), launched by `start.py` instead of plain `python -m http.server`
+— first load 6.37 MB → 0.78 MB static-only (60 requests), 6.55 MB → 0.86 MB
+full-stack. Mermaid and KaTeX are lazy: no eager tag in `index.html`;
+`shared/markdown.js` `ensureMermaid()` / `ensureKaTeX()` load them on first
+use (one shared in-flight promise each, SRI kept for KaTeX, CSS injected on
+first math use); `renderMermaidSvg` awaits the loader, `enhanceMath`
+upgrades equations in place once KaTeX lands (source text is the fallback).
+`auto-render.min.js` is not loaded at all — no `renderMathInElement`
+caller exists. `GET /api/features` is deduped by `shared/features.js`
+`getFeatures()` (one shared in-flight request + cache, 7× → 1 at startup;
+toggle POSTs seed the cache from their response). `assets/logo.png` is
+256×256 (20 KB, was 1024×1024 / 1.4 MB). The remaining first load is
+dominated by woff2 fonts (~430 KB of 862 KB, already compressed). No
+FastAPI `GZipMiddleware` (frontend is a separate static process; SSE +
+gzip is a flushing risk) and no brotli dependency (module not installed;
+gzip captures the win). DCL is contention-dominated on the dev VM and is
+not claimed as a win — transfer bytes, request count, and JS heap are the
+measured metrics (probe: `~/workspace/sangam-optimise/opt8/`).
 
 **Vendor update procedure** (D-STAB8-4): bump version + URL in
 `scripts/vendor_manifest.json`, run
@@ -2130,7 +2153,7 @@ The `start.py` launcher:
 2. **Install dependencies** — `pip install -r requirements.txt` (with SHA-256 caching)
 3. **Bootstrap `.env`** — creates `.env` from `.env.example` if missing and fills in a valid `MASTER_KEY` when the value is blank
 4. **Free stale ports** — kills any process holding port 8001 or 5500
-5. **Start frontend first** — `python -m http.server 5500` serving `mainfiles/frontend/` (started before the backend so the backend's stdout pipe is not inherited)
+5. **Start frontend first** — `python scripts/serve_frontend.py --port 5500` serving `mainfiles/frontend/` with gzip (OPT-8; was plain `python -m http.server`, which served the 6.37 MB first load uncompressed) (started before the backend so the backend's stdout pipe is not inherited)
 6. **Start backend** — `uvicorn backend.main:app --host 127.0.0.1 --port 8001` with `mainfiles/` on `PYTHONPATH`, stdout piped through the launcher
 7. **Monitor** — watches both processes; terminates both on Ctrl+C
 
