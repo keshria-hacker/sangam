@@ -947,12 +947,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     stopBtn.disabled = false;
 
     if (generating) {
-      sendBtn.style.display = 'none';
-      stopBtn.style.display = '';
+      sendBtn.classList.add('hidden');
+      stopBtn.classList.remove('hidden');
       if (isPinned) document.title = 'Generating… — Sangam';
     } else {
-      sendBtn.style.display = '';
-      stopBtn.style.display = 'none';
+      sendBtn.classList.remove('hidden');
+      stopBtn.classList.add('hidden');
       if (isPinned) document.title = 'Sangam — Universal AI Chat Platform';
     }
   }
@@ -2133,9 +2133,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
     typingNode.style.setProperty('--provider-color', info.color);
     typingNode.innerHTML = `
-      <div class="msg-avatar" style="color:${info.color}" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
+      <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:${info.color}">${escapeHtml(info.label)}</span></div>
+        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span></div>
         <article class="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);

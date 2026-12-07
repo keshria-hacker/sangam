@@ -364,15 +364,15 @@ export function renderGatewaySection(container) {
     <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
-      <div class="gateway-presets" style="display:flex;gap:var(--space-4);margin-bottom:var(--space-4)">
+      <div class="gateway-presets">
         <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1">Local</button>
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
       </div>
-      <div style="display:flex;gap:var(--space-4);flex-wrap:wrap">
-        <input class="provider-key-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint" style="flex:2;min-width:220px">
-        <input class="provider-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key" style="flex:1;min-width:140px">
+      <div class="flex-row-gap-wrap">
+        <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint">
+        <input class="provider-key-input gateway-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key">
       </div>
-      <div style="display:flex;gap:var(--space-4);margin-top:var(--space-4);align-items:center">
+      <div class="gateway-actions">
         <button class="btn-primary btn-sm" type="button" data-or-save>Save</button>
         <button class="btn-secondary btn-sm" type="button" data-or-sync>Sync models</button>
         <span class="settings-hint" data-or-status role="status"></span>
@@ -746,9 +746,9 @@ export function renderQualityPreview(container) {
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Writing cleanup preview</h3>
     <div class="sp-section-body">
-      <textarea class="provider-key-input" data-qp-input rows="5" style="width:100%;box-sizing:border-box"
+      <textarea class="provider-key-input w-full" data-qp-input rows="5"
         placeholder="Paste AI-generated text here…" aria-label="Text to preview"></textarea>
-      <div style="display:flex;gap:var(--space-4);margin-top:var(--space-4);flex-wrap:wrap">
+      <div class="qp-actions">
         <select class="provider-key-input" data-qp-mode aria-label="Preview mode">
           <option value="edit">Preview edits</option>
           <option value="detect">Find repeated phrases</option>

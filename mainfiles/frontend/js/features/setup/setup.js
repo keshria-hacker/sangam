@@ -154,7 +154,7 @@ export async function maybeShowFirstRunSetup() {
         <select id="setupProvider" class="provider-key-input" aria-label="Provider">
           ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}">${escapeHtml(k.label || k.provider_id)}</option>`).join('')}
         </select>
-        <input type="password" id="setupKey" class="provider-key-input" placeholder="Paste API key…" aria-label="API key" style="margin-top:var(--space-4);width:100%">
+        <input type="password" id="setupKey" class="provider-key-input setup-key-input" placeholder="Paste API key…" aria-label="API key">
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupSaveKey">Save key &amp; test it</button>

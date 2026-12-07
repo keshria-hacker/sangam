@@ -36,7 +36,7 @@ export function renderDevQaPage(bodyEl) {
       <section>
         <h3>Writing check</h3>
         <p class="settings-hint">Paste text to check it. Suggestions only — nothing is rewritten for you.</p>
-        <textarea id="dqLintText" class="provider-key-input" rows="4" style="width:100%" aria-label="Text to check"></textarea>
+        <textarea id="dqLintText" class="provider-key-input w-full" rows="4" aria-label="Text to check"></textarea>
         <button type="button" class="btn-secondary" id="dqLintBtn" style="margin-top:var(--space-4)" disabled>Check writing</button>
         <p class="settings-hint" id="dqLintStatus" role="status"></p>
         <div id="dqLintOut" class="kn-mem-list">${EMPTY('No text checked yet.')}</div>
@@ -53,8 +53,8 @@ export function renderDevQaPage(bodyEl) {
         <p class="settings-hint">Register a local service URL you run, then probe it. Uptime
         comes only from probes actually recorded — no history means unknown, not 100%.</p>
         <form class="kn-mem-controls" id="dqSvcForm">
-          <input type="text" id="dqSvcName" class="provider-key-input" placeholder="Service name" aria-label="Service name" style="flex:1">
-          <input type="text" id="dqSvcUrl" class="provider-key-input" placeholder="https://localhost:PORT/health" aria-label="Service URL" style="flex:1">
+          <input type="text" id="dqSvcName" class="provider-key-input flex-1" placeholder="Service name" aria-label="Service name">
+          <input type="text" id="dqSvcUrl" class="provider-key-input flex-1" placeholder="https://localhost:PORT/health" aria-label="Service URL">
           <button type="submit" class="btn-secondary" id="dqSvcBtn" disabled>Register</button>
         </form>
         <p class="settings-hint" id="dqSvcStatus" role="status"></p>

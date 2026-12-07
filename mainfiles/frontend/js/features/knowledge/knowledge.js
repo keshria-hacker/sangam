@@ -101,7 +101,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <h3><i class="fa-solid fa-magnifying-glass"></i> Retrieve documents</h3>
         <p class="settings-hint">Searches your documents by meaning and by exact words, with citations.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="knRetrieveQ" class="provider-key-input" placeholder="Ask about your documents…" aria-label="Retrieve documents query" style="flex:1">
+          <input type="text" id="knRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about your documents…" aria-label="Retrieve documents query">
           <button class="btn-secondary" id="knRetrieveBtn">Retrieve</button>
         </div>
         <div id="knRetrieveResults" class="kn-mem-list"></div>
@@ -115,7 +115,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <h3><i class="fa-solid fa-globe"></i> Add from URL</h3>
         <p class="settings-hint">Ingest a public web page as a document. Only public http/https pages are fetched; private addresses and redirects are refused.</p>
         <form class="kn-mem-controls" id="knIngestForm">
-          <input type="url" id="knIngestUrl" class="provider-key-input" placeholder="https://example.com/article" aria-label="URL to ingest" style="flex:1" required>
+          <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="URL to ingest" required>
           <button type="submit" class="btn-secondary" id="knIngestBtn">Ingest page</button>
         </form>
         <div id="knIngestStatus" class="settings-hint" role="status"></div>
@@ -124,8 +124,8 @@ export async function renderKnowledgeTab(bodyEl) {
         <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
         <p class="settings-hint">Follow links from a public seed page and index what is found. Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in the Runs centre.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
-          <input type="url" id="knCrawlUrl" class="provider-key-input" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" style="flex:1" required>
-          <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input" value="20" min="1" max="200" aria-label="Maximum pages to crawl" style="width:5rem"></label>
+          <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
+          <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input kn-crawl-max" value="20" min="1" max="200" aria-label="Maximum pages to crawl"></label>
           <label class="kn-toggle"><input type="checkbox" id="knCrawlApproved"> I approve crawling this site</label>
           <button type="submit" class="btn-secondary" id="knCrawlBtn">Start crawl</button>
         </form>
@@ -136,7 +136,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <p class="settings-hint">Group sources, notes, and transforms per project. Retrieval honours each source's context mode.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
-          <input type="text" id="nbDesc" class="provider-key-input" placeholder="Description (optional)" aria-label="Notebook description" style="flex:1">
+          <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description">
           <button class="btn-secondary" id="nbCreateBtn">Create notebook</button>
         </div>
         <div id="nbList" class="kn-mem-list"></div>
@@ -148,12 +148,12 @@ export async function renderKnowledgeTab(bodyEl) {
         <details class="advanced-section" id="knMemToolsAdvanced">
           <summary>Advanced memory tools</summary>
         <form class="kn-mem-controls" id="memv2ExtractForm">
-          <textarea id="memv2ExtractText" class="provider-key-input" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" style="flex:1" required></textarea>
+          <textarea id="memv2ExtractText" class="provider-key-input flex-1" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" required></textarea>
           <button type="submit" class="btn-secondary" id="memv2ExtractBtn">Extract facts</button>
         </form>
         <div id="memv2ExtractResults" class="kn-mem-list" role="status"></div>
         <div class="kn-mem-controls">
-          <input type="text" id="memv2ReflectQ" class="provider-key-input" placeholder="Reflect on… e.g. what do I prefer?" aria-label="Reflect query" style="flex:1">
+          <input type="text" id="memv2ReflectQ" class="provider-key-input flex-1" placeholder="Reflect on… e.g. what do I prefer?" aria-label="Reflect query">
           <button class="btn-secondary" id="memv2ReflectBtn">Reflect</button>
         </div>
         <div id="memv2ReflectResults" class="kn-mem-list"></div>
@@ -163,14 +163,14 @@ export async function renderKnowledgeTab(bodyEl) {
         </div>
         <div id="memv2Timeline" class="kn-mem-list"></div>
         <div class="kn-mem-controls">
-          <input type="text" id="memv2TranscriptChat" class="provider-key-input" placeholder="Chat id (blank = all)" aria-label="Transcript chat id" style="flex:1">
+          <input type="text" id="memv2TranscriptChat" class="provider-key-input flex-1" placeholder="Chat id (blank = all)" aria-label="Transcript chat id">
           <button class="btn-secondary" id="memv2TranscriptBtn">List transcripts</button>
         </div>
         <div id="memv2TranscriptList" class="kn-mem-list"></div>
         <form data-memory-editor aria-label="Update saved memory">
           <div class="kn-mem-controls">
             <input name="id" type="text" class="provider-key-input" placeholder="Memory ID" aria-label="Memory id to update" required>
-            <input name="content" type="text" class="provider-key-input" placeholder="New content (blank = keep)" aria-label="New memory content" style="flex:1">
+            <input name="content" type="text" class="provider-key-input flex-1" placeholder="New content (blank = keep)" aria-label="New memory content">
             <input name="importance" type="number" min="0" max="1" step="any" class="provider-key-input" placeholder="Importance 0–1" aria-label="New importance">
             <input name="room" type="text" maxlength="64" class="provider-key-input" placeholder="Group" aria-label="New group">
             <input name="drawer" type="text" maxlength="64" class="provider-key-input" placeholder="Folder" aria-label="New folder">
@@ -187,7 +187,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <h4>Observations</h4>
         <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
         <form class="kn-mem-controls" id="mrObsForm">
-          <input type="text" id="mrObsClaim" class="provider-key-input" placeholder="A belief, e.g. I prefer concise answers" aria-label="Observation claim" style="flex:1" required>
+          <input type="text" id="mrObsClaim" class="provider-key-input flex-1" placeholder="A belief, e.g. I prefer concise answers" aria-label="Observation claim" required>
           <select id="mrObsKind" class="provider-key-input" aria-label="Observation kind">
             <option value="fact">Fact</option>
             <option value="decision">Decision</option>
@@ -201,7 +201,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <h4>Deep research</h4>
         <p class="settings-hint">Ask a question; Sangam searches, curates sources, and writes a report. A report only includes claims that cite a source actually retrieved.</p>
         <form class="kn-mem-controls" id="mrResearchForm">
-          <input type="text" id="mrResearchQ" class="provider-key-input" placeholder="What should Sangam research?" aria-label="Research question" style="flex:1" maxlength="2000" required>
+          <input type="text" id="mrResearchQ" class="provider-key-input flex-1" placeholder="What should Sangam research?" aria-label="Research question" maxlength="2000" required>
           <button type="submit" class="btn-secondary" id="mrResearchBtn" disabled>Start research</button>
           ${RESEARCH_RECIPIENT_DISCLOSURE}
         </form>
@@ -210,7 +210,7 @@ export async function renderKnowledgeTab(bodyEl) {
           <summary>Reference catalogue</summary>
         <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="mrCatQ" class="provider-key-input" placeholder="Search the catalogue…" aria-label="Catalogue search" style="flex:1">
+          <input type="text" id="mrCatQ" class="provider-key-input flex-1" placeholder="Search the catalogue…" aria-label="Catalogue search">
           <button class="btn-secondary" id="mrCatBtn">Search</button>
         </div>
         <div id="mrCatList" class="kn-mem-list"></div>
@@ -218,7 +218,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <h4>Workspace pack</h4>
         <p class="settings-hint">Bundle a folder inside your workspace into one AI-ready text pack (file tree + contents, token estimate). Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="mrPackPath" class="provider-key-input" placeholder="Folder inside the workspace (blank = whole workspace)" aria-label="Pack path" style="flex:1">
+          <input type="text" id="mrPackPath" class="provider-key-input flex-1" placeholder="Folder inside the workspace (blank = whole workspace)" aria-label="Pack path">
           <button class="btn-secondary" id="mrPackBtn">Build pack</button>
         </div>
         <div id="mrPackStatus" class="kn-mem-list"></div>

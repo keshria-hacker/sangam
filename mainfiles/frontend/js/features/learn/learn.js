@@ -280,7 +280,7 @@ function outlineRow(section = {}) {
     <input class="provider-key-input" data-title maxlength="160" value="${escapeHtml(title)}" aria-label="Section title">
     <textarea rows="3" data-points aria-label="Key points">${escapeHtml(points.join('\n'))}</textarea>
     <div class="learn-outline-meta">
-      <label>Minutes <input type="number" data-duration value="${minutes}" min="1" max="60" style="width:60px"></label>
+      <label>Minutes <input type="number" data-duration value="${minutes}" min="1" max="60" class="learn-duration-input"></label>
       <button class="icon-btn" type="button" data-del aria-label="Remove section"><i class="fa-solid fa-trash"></i></button>
     </div>
   </div>`;

@@ -54,9 +54,9 @@ export async function renderTeamsTab(bodyEl) {
         <h3>Debate</h3>
         <p class="settings-hint">Stage a structured debate between personas on one topic, then read the synthesis. Debates run server-side and need a configured model.</p>
         <form id="teamsDebateForm" class="kn-mem-controls">
-          <input type="text" id="teamsDebateTopic" class="provider-key-input" placeholder="Debate topic" aria-label="Debate topic" style="flex:1" required>
+          <input type="text" id="teamsDebateTopic" class="provider-key-input flex-1" placeholder="Debate topic" aria-label="Debate topic" required>
           <select id="teamsDebatePersonas" class="provider-key-input" multiple size="4" aria-label="Debate personas"></select>
-          <label class="kn-toggle">Rounds <input type="number" id="teamsDebateRounds" class="provider-key-input" value="3" min="1" max="6" aria-label="Debate rounds" style="width:4rem"></label>
+          <label class="kn-toggle">Rounds <input type="number" id="teamsDebateRounds" class="provider-key-input teams-debate-rounds" value="3" min="1" max="6" aria-label="Debate rounds"></label>
           <button type="submit" class="btn-secondary" id="teamsDebateRun">Start debate</button>
         </form>
         <p class="settings-hint" data-debate-status role="status"></p>

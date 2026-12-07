@@ -235,7 +235,7 @@ async function openNotebook(bodyEl, nbId) {
             <option value="file">Uploaded file</option>
             <option value="chat">Chat</option>
           </select>
-          <input type="text" id="nbSourceRef" class="provider-key-input" placeholder="URL, file id, note id, or chat id" aria-label="Source reference" style="flex:1">
+          <input type="text" id="nbSourceRef" class="provider-key-input flex-1" placeholder="URL, file id, note id, or chat id" aria-label="Source reference">
           <select id="nbSourceMode" class="provider-key-input" aria-label="Context mode">
             <option value="full">Full</option>
             <option value="summary">Summary</option>
@@ -248,7 +248,7 @@ async function openNotebook(bodyEl, nbId) {
       <section>
         <h5>Retrieve</h5>
         <div class="kn-mem-controls">
-          <input type="text" id="nbRetrieveQ" class="provider-key-input" placeholder="Ask about this notebook…" aria-label="Notebook retrieve query" style="flex:1">
+          <input type="text" id="nbRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about this notebook…" aria-label="Notebook retrieve query">
           <button class="btn-secondary" id="nbRetrieveBtn">Retrieve</button>
         </div>
         <div id="nbRetrieveResults" class="kn-mem-list"></div>
@@ -257,7 +257,7 @@ async function openNotebook(bodyEl, nbId) {
         <h5>Notes</h5>
         <div class="kn-mem-controls">
           <input type="text" id="nbNoteTitle" class="provider-key-input" placeholder="Note title" aria-label="Note title">
-          <input type="text" id="nbNoteContent" class="provider-key-input" placeholder="Note content — use [[Other title]] to link" aria-label="Note content" style="flex:1">
+          <input type="text" id="nbNoteContent" class="provider-key-input flex-1" placeholder="Note content — use [[Other title]] to link" aria-label="Note content">
           <button class="btn-secondary" id="nbNoteBtn">Add note</button>
         </div>
         <details class="advanced-section">
@@ -276,7 +276,7 @@ async function openNotebook(bodyEl, nbId) {
         <p class="settings-hint">Run a custom prompt over this notebook's sources. The output is saved as a transform and as a note.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbTransformName" class="provider-key-input" placeholder="Transform name" aria-label="Transform name">
-          <input type="text" id="nbTransformPrompt" class="provider-key-input" placeholder="Prompt, e.g. Summarize the key insights" aria-label="Transform prompt" style="flex:1">
+          <input type="text" id="nbTransformPrompt" class="provider-key-input flex-1" placeholder="Prompt, e.g. Summarize the key insights" aria-label="Transform prompt">
           <button class="btn-secondary" id="nbTransformBtn">Run transform</button>
         </div>
         <div id="nbTransforms" class="kn-mem-list"></div>
