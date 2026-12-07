@@ -20,6 +20,20 @@ At the programme close-out the verified suite was **3,280 passed / 108 skipped /
 (`test_api.py` + `test_skill_discovery.py`, 65/65). The batch-13 numbers are in
 `RESUME.md` / `CHANGELOG.md` (this batch's verification section).
 
+At Phase 2B batch OPT-10 (final deep verification, 2026-12-08) the reconciled
+suite is **3,595 passed / 108 skipped / 0 unreconciled failures (3,703
+collected)** — sixths + integration, logs
+`test-results/isolated-pytest-opt10-{collect,p1,p2,p3,p4,p5,p6,p6r,int}.log`.
+The 5 in-split failures were genuine OPT-7/OPT-8 regressions fixed in-batch
+(design-slop gate, duplication audit, loop-yield calibration, Alembic
+`fileConfig` logger-disable, stale e2e locators + notifications `role`); see
+`docs/planning/RESUME.md` (OPT-10 section) for the reconciliation arithmetic
+and the per-fix evidence. End-to-end in the same batch: app smoke 155 PASS
+(`test-results/opt10-app-smoke7.log`), workspace tabs 169/169 functions via
+the fault-tolerant driver (`test-results/opt10-workspace-tabs2.log`), fresh-DB
+walkthrough 30/30 (`test-results/opt10-walkthrough.log`), adversarial probe
+41/41 (`test-results/opt10-adversarial-probe.log`).
+
 ## 2. Layout of `test-results/`
 
 `test-results/` holds 2,000+ files (logs, JSONs, bench scripts, fixtures). The
@@ -77,6 +91,21 @@ each batch re-proves them before calling them artifacts:
 - TTFT timing flake (`test_ttft_and_stage_timings_on_real_stream_route`) and
   `test_db_hot_paths_query_profile` wall-clock sensitivity.
 - `test_voice.py` disk-full failures when `/dev/shm` fills (9/9 standalone).
+- Alembic `env.py` `fileConfig` logger-disable (found by OPT-10, fixed
+  in-batch): `fileConfig(...)` with the default
+  `disable_existing_loggers=True` sets `disabled=True` on every
+  already-created logger, so a test asserting a WARNING log from
+  `backend.skills.executor` saw nothing when `test_alembic_chain.py` ran
+  first in the split — it passes standalone. Fixed with
+  `disable_existing_loggers=False`; the sixth-6 re-run is clean. Any
+  logger-silence failure that appears only after an alembic import in the
+  same split belongs here, not in the test.
+- Loop-yield test calibration (OPT-10, test-only, not an artifact): the
+  OPT-6 loop-yield test's 400k-item fixture now renders in ~0.9 s, below
+  the test's 1.0 s discrimination floor — the yield mechanism itself works
+  (probe delay 0.032 s). Fixture recalibrated to 1M items (2.2 s); a
+  timing-floor failure on this test is a calibration issue, not a product
+  regression, until the probe delay is checked.
 
 A failure that is NOT on this list, or that fails standalone too, is a real
 regression until proven otherwise.
@@ -85,7 +114,14 @@ regression until proven otherwise.
 
 - `tests/e2e/verify_workspace_tabs.py` — the full workspace-tabs suite (377 PASS
   at batch 10, zero uncaught browser errors); run it the same way, in full, not
-  `--only` a subset, when a batch touches the frontend.
+  `--only` a subset, when a batch touches the frontend. `main()` stalls in its
+  inline Library/documents section (pre-existing, proven on a pristine
+  baseline), so since the accessibility batch the full run goes through the
+  fault-tolerant driver `test-results/a11y-run-all.py`, which runs all 169
+  `verify_*` functions in `main()` order and records PASS/FAIL per check —
+  169/169 at OPT-10 (`test-results/opt10-workspace-tabs2.log`). The 377 figure
+  counts PASS lines (each check prints several); the 169 figure counts
+  functions — they are different units, not a regression.
 - `tests/e2e/verify_app_smoke.py` + `tests/e2e/visual-baselines/README.md` —
   smoke + visual baselines (desktop/tablet/mobile × light/dark/high-contrast,
   0.4% threshold, `--update-visual-baselines`).

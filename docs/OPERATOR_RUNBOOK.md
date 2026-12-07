@@ -18,6 +18,7 @@ without an explicit `--confirm`.
 
 | Thing | Path |
 | --- | --- |
+| Start the app | `python start.py` from the repo root — creates `.env`/venv, installs deps, launches the backend + the frontend (frontend via `scripts/serve_frontend.py`, gzip; see README.md) |
 | SQLite database | `mainfiles/history/sangam.db` (gitignored) |
 | Uploads | `mainfiles/uploads/` (plain uploads at the root; `media/` sidecars; `design-systems/` contracts) |
 | Vector index | ChromaDB dir (`CHROMA_DB_PATH`, default under the data dir) |

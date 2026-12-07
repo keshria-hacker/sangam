@@ -1214,15 +1214,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (229 test files: unit,
-`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-3 (2026-12-07):
-**3,494 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
-reconciled in sixths + integration (`--cached-embeddings --timeout 1500
---scratch-dir /dev/shm/sangam-suite`); 3,607 tests collected. The 5 in-split
-failures were all re-proven standalone in the batch (the workflow pause/resume
-test 3/3, the S4 code-graph drift test 1/1, and the same 3 known split-run
-artifacts as batch 14/OPT-1/OPT-2: `test_api.py` provider-key deletions ×2 and
-`test_skill_discovery.py` ×1, 3/3 in one standalone run) — so the reconciled total is 3,494 in-split
+The test suite is a single unified tree at `tests/` (236 test files: unit,
+`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-10 (2026-12-08):
+**3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
+reconciled in sixths + integration (`--cached-embeddings --timeout 2700
+--scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
+failures were all genuine OPT-7/OPT-8 regressions fixed in-batch (the design-slop
+gate broken by OPT-7 CSS, the duplication audit drifted by OPT-7's new module,
+the OPT-6 loop-yield test's timing floor, Alembic `fileConfig` disabling existing
+loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
+— each re-proven in the clean re-runs, see `docs/planning/RESUME.md` OPT-10) — so the reconciled total is 3,595 in-split
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
@@ -1297,7 +1298,7 @@ The `.github/workflows/ci.yml` has three jobs (`verify`, `browser-release`, `sec
 
 **browser-release** — installs Playwright 1.64.0 + Chromium and runs `scripts/verify_browser_release.py --download-fixtures` (two isolated Chromium suites for streaming, state restoration, tabs, attachments and provider switching; the gate fails if either suite fails or skips a check).
 
-> **Note:** the coverage gate is the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-09, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%, because the response-intelligence and enhanced-provider subsystems still have limited coverage. That baseline is a dated measurement, not a current suite claim — the current suite is §12.1. Raise `fail_under` in `pyproject.toml` (and the workflow) as coverage grows.
+> **Note:** the coverage gate is the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-07, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%, because the response-intelligence and enhanced-provider subsystems still have limited coverage. That baseline is a dated measurement, not a current suite claim — the current suite is §12.1. Raise `fail_under` in `pyproject.toml` (and the workflow) as coverage grows.
 
 **security** — Bandit static analysis and Safety dependency scan, uploaded as build artifacts (both non-blocking).
 
