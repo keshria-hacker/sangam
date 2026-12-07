@@ -888,6 +888,8 @@ async with client.stream("POST", endpoint, json=payload) as response:
 
 **Connector tools (2026-12-06, SG-0671, connector programme).** A connected connector's capabilities become tools named `connector_<name>_<search|read|action>` in the same global tool registry and the same `ToolExecutor` path as builtins and MCP tools (`mcp_<server>_<tool>`). They are registered on OAuth connect and unregistered on disconnect; the handler runs the capability through `backend/connector_service.py`, so the same server-side permission enforcement applies — a tool call without the permission returns an executor error result, never a silent empty result. See `docs/connectors/CUSTOM_CONNECTOR.md` for the manifest, permission model, and boundaries.
 
+**Mock provider through the agent loop (OPT-2, Phase 2B, 2026-12-07, F-OPT2).** The mock provider (`providers/mock_provider.py`, enabled only by `TEST_MODE=1` + `SANGAM_MOCK_PROVIDER=1`) used to be wired only into the chat-stream path; the agent loop (`code_agent.run_agent` → `_llm_with_tools`) went straight to litellm and failed every mock run with `No API key configured for provider 'mock'`. `_llm_with_tools` now branches first: when the resolved provider is `mock` and the test flags are on, it delegates to `MockProvider.complete_with_tools` and returns a duck-typed litellm `ModelResponse` (`.choices[0].message.{content, tool_calls}`, `.finish_reason`, `.usage=None` — usage unknown, never estimated); `_resolve_model` still raises for the mock when the flags are off, so the mock is unreachable in production, and the live-provider path (key resolution order, litellm call) is untouched. The mock's tool behaviour is scripted and deterministic, in priority order: after a tool observation it returns a final answer (runs terminate in at most 2 model calls); an explicit JSON directive `{"tool": ..., "arguments": {...}}` in the task is emitted verbatim; the Design Studio task shape `Save the entry page at <path>` emits `write_file` with a canned responsive HTML page embedding the brief; verb heuristics cover `list_files` / `read_file` / `write_file` / `code_map` (arguments parsed from the task); otherwise a final text answer echoing the task. `web_search` is deliberately not a heuristic (the live search path is dead in this environment — F-OPT7); a chosen tool is emitted only if the run offers it. This unlocks local agent runs, Code Agent file writes (which park on the existing durable approval gate — `write_file` is approval-gated by default — and resume via `POST /agent/approve/{id}`), and Design Studio generation without a live key. There is no server-side pause endpoint for agent runs: Cancel is the client-side SSE abort (the UI Stop button), Pause is the approval park, Resume is approving or re-running; an abandoned parked run resolves as `timeout` after the 120 s approval window, never hangs, and the server stays healthy. Measured live (fresh server, mock on): agent `list_files` run 0.03 s, code-agent write with approval 0.47 s, design generate 0.54 s, live-provider model with no key still fails with the exact old error in 0.01 s (before: all three mock surfaces failed in ~0.02 s with the key error).
+
 **Per-integration fallbacks (SG-0284).** `tools/fallbacks.py` maps a tool to the markers of its integration being unavailable and a tailored message (what is unavailable + the alternative); the executor appends the message to the result content when a handler error dict or handler exception matches, so the model can relay it and the turn continues as ordinary chat (never crash/hang). Matrix: web_search (DuckDuckGo via httpx/bs4 — deps missing / network failure / non-200), generate_image (image-gen engine — flag off / no account / engine failure), code_map (code graph — build failure), provider-level unsupported model tool use → ordinary chat (existing, fixture-tested), Ollama without tools → `allow_tools=False` (existing). File tools and calculator/charts have no external integration — errors already specific, no fallback entry. `execute_code` has no entry: its schema enum (`language: ["python"]`) rejects other languages in argument validation before the handler runs, so its "Unsupported language" branch is unreachable through the executor (pinned by test). `run_bash` has no entry (local sandbox; a timeout is a failure, not an unavailable integration).
 
 ### 8.4 Automatic web search + research ranking and synthesis (2026-12-05, SG-0286/0287/0291/0292/0293/0294/0295)
@@ -1178,16 +1180,14 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (227 test files: unit,
-`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-1 (2026-12-07):
-**3,472 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
+The test suite is a single unified tree at `tests/` (228 test files: unit,
+`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-2 (2026-12-07):
+**3,491 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 1500
---scratch-dir /dev/shm/sangam-suite`); 3,584 tests collected. The 4 in-split
-failures are the known split-run artifacts (the same 3 as batch 14: `test_api.py`
-provider-key deletions 2/2, `test_skill_discovery.py` 9/9) plus the §13.2 docs-drift
-pin, which failed because the batch legitimately added 2 routes (582 → 584) and
-was fixed in-batch, re-proven standalone 1/1 — so the reconciled total is 3,472
-in-split + integration, all failures accounted for. Skipped count is unchanged at 108. No
+--scratch-dir /dev/shm/sangam-suite`); 3,602 tests collected. The 3 in-split
+failures are the known split-run artifacts (the same 3 as batch 14/OPT-1: `test_api.py`
+provider-key deletions 2/2, `test_skill_discovery.py` 9/9, each re-proven standalone) —
+so the reconciled total is 3,491 in-split + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
