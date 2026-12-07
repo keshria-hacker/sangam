@@ -1,5 +1,7 @@
 # Sangam implementation roadmap
 
+> **Frozen plan — superseded (2026-12-07, stabilisation batch 13).** This roadmap was last edited 2026-11-29. Its "Delivery sequence" describes as pending/open work that is now Implemented (SG-0015/0017/0019/0033, SG-0001–SG-0036, SG-0037–SG-0056 and the rest — only SG-0095, SG-0184, SG-0189 and SG-0676 remain Partially implemented, none of them in this list). Current state: `docs/planning/RESUME.md` and the programme close-out `docs/planning/FINAL_IMPLEMENTATION_REPORT.md` (729 Implemented / 4 Partially / 0 Not implemented of 733). This file is kept as the Nov-29 historical plan; do not follow its sequence as open work.
+
 Authority: `integration-program/SANGAM_Codex_Master_Prompt_FULL.md` (read in full on 2026-10-31).
 Status index: [FEATURE_TRACEABILITY.json](FEATURE_TRACEABILITY.json), all 733 stable IDs.
 Resume instructions and evidence: [CODEX_PROGRESS.md](CODEX_PROGRESS.md).
