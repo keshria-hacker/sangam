@@ -86,6 +86,13 @@ def _api_client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL",
                         "sqlite+aiosqlite:" + "//" + f"/{tmp_path}/test.db")
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
+    # OPT-3 (found by the neighbour run): the module-level
+    # os.environ.setdefault("MASTER_KEY", ...) above only helps if no
+    # earlier-collected file imported backend.config first — settings
+    # is constructed once at import, so a later setdefault leaves
+    # settings.MASTER_KEY None and every key write 503s. Apply the key
+    # to the settings object too, like DATABASE_URL/UPLOAD_DIR.
+    monkeypatch.setattr(settings, "MASTER_KEY", os.environ["MASTER_KEY"])
     (tmp_path / "uploads").mkdir(parents=True, exist_ok=True)
     reset_engine_for_testing()
     assert PROD_DB_MARKER not in str(settings.DATABASE_URL), "SAFETY ABORT"

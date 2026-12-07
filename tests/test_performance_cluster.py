@@ -403,6 +403,14 @@ def test_file_processing_profile(tmp_path):
     fixtures.append((pptx_path, "pptx", "pptx-1slide"))
 
     measured: list[tuple[str, float, float]] = []
+    # OPT-3: document extractors import their format libs lazily, so the
+    # first extract of each format pays a one-time import (~0.75 s for
+    # pandas on CSV). Warm each extractor once, untimed — this test
+    # measures steady-state extract speed; the one-time import cost is
+    # covered by test_opt3_startup_hot_paths.py and the live probes,
+    # not by this per-file budget.
+    for path, extension, _label in fixtures:
+        _profile_extract(path, extension)
     for path, extension, label in fixtures:
         elapsed_ms, rss_delta_kib = _profile_extract(path, extension)
         rss_delta_mb = rss_delta_kib / 1024

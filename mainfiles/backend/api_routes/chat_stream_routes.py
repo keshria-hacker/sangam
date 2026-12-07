@@ -33,7 +33,7 @@ from ..memory import (
 )
 from ..models import (
     Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectSavedReply, SavedChatArtifact,
-    SavedChatCode, UploadedFile, UserPreference,
+    SavedChatCode, UploadedFile,
 )
 from ..rag import TOP_K as RAG_TOP_K
 from ..rag import retrieve_relevant_chunks
@@ -116,6 +116,7 @@ from .chats_routes import (
 from .common import (
     _background_tasks,
     account_allows_web_search,
+    get_user_preference,
     logger,
     router,
     sse_event,
@@ -196,7 +197,7 @@ def _stream_citation(metadata: dict | None, content: str | None) -> dict | None:
     return cite
 
 
-async def telemetry_opted_in_for_user(db, user_id: str) -> bool:
+async def telemetry_opted_in_for_user(db, user_id: str, request=None) -> bool:
     """SG-0174 (D-DOC2-3): whether the caller's provider telemetry is on.
 
     One shared definition of consent (``analytics.events``): only an
@@ -207,7 +208,7 @@ async def telemetry_opted_in_for_user(db, user_id: str) -> bool:
     try:
         from ..analytics import is_telemetry_opted_in
 
-        pref = await db.get(UserPreference, user_id)
+        pref = await get_user_preference(db, user_id, request)
         return is_telemetry_opted_in(pref.settings_json if pref else None)
     except Exception:  # noqa: BLE001 — never break the stream
         return False
@@ -609,7 +610,7 @@ async def chat_stream(  # noqa: PLR0912
         last_user, manual_search=payload.web_search,
         has_audio_input=audio_input is not None,
     )
-    search_allowed = (payload.web_search or auto_search) and await account_allows_web_search(db, current_user.id)
+    search_allowed = (payload.web_search or auto_search) and await account_allows_web_search(db, current_user.id, request)
     web_search_auto = bool(auto_search and search_allowed)
     if search_allowed:
         try:
@@ -622,7 +623,7 @@ async def chat_stream(  # noqa: PLR0912
 
     if chat is None:
         first_user_msg = next((m.content for m in payload.messages if m.role == "user"), "New chat")
-        use_saved_memory = not payload.disable_saved_memory and await new_chat_uses_saved_memory(db, current_user.id)
+        use_saved_memory = not payload.disable_saved_memory and await new_chat_uses_saved_memory(db, current_user.id, request)
         chat = Chat(title=first_user_msg[:60], model=payload.model,
                     owner_id=current_user.id, use_saved_memory=use_saved_memory)
         db.add(chat)
@@ -817,7 +818,7 @@ async def chat_stream(  # noqa: PLR0912
             # Applied BEFORE build_system_prompt_additions so the injected
             # instructions reflect the user's explicit choice.
             try:
-                pref = await db.get(UserPreference, current_user.id)
+                pref = await get_user_preference(db, current_user.id, request)
                 if pref is not None and guidance.profile is not None:
                     if pref.response_style == "concise":
                         guidance.profile.user_prefers_concise = True
@@ -1046,7 +1047,7 @@ async def chat_stream(  # noqa: PLR0912
             apply_adhd_style_to_messages,
         )
 
-        _adhd_pref = await db.get(UserPreference, current_user.id)
+        _adhd_pref = await get_user_preference(db, current_user.id, request)
         _adhd_settings = _adhd_pref.settings_json if _adhd_pref else None
         if payload.output_style == "adhd" or (
             payload.output_style == "normal" and adhd_style_enabled(_adhd_settings)
@@ -1180,7 +1181,7 @@ async def chat_stream(  # noqa: PLR0912
             # SG-0174 (D-DOC2-3): provider telemetry is opt-in. Resolve the
             # caller's choice once per stream; unknown or opted-out means
             # the in-memory ledger records nothing for this stream.
-            telemetry_opted_in = await telemetry_opted_in_for_user(stream_db, current_user.id)
+            telemetry_opted_in = await telemetry_opted_in_for_user(stream_db, current_user.id, request)
             user_message_id = None if payload.regenerate else uuid.uuid4().hex[:12]
             # Use request ID from middleware for correlation (Phase 2)
             request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
@@ -1547,7 +1548,7 @@ async def chat_stream(  # noqa: PLR0912
                         _no_slop = None
                         _adhd = None
                         try:
-                            _pref = await stream_db.get(UserPreference, current_user.id)
+                            _pref = await get_user_preference(stream_db, current_user.id, request)
                             if _pref and _pref.settings_json:
                                 _s = json.loads(_pref.settings_json)
                                 if 'noSlop' in _s:
@@ -1780,7 +1781,7 @@ async def chat_stream(  # noqa: PLR0912
                     extraction_scope = {"chat_id": chat.id, "user_id": current_user.id,
                                         "exclude_chat_ids": excluded_memory_chat_ids}
                     try:
-                        pref = await stream_db.get(UserPreference, current_user.id)
+                        pref = await get_user_preference(stream_db, current_user.id, request)
                         auto_extract = True
                         if pref and pref.settings_json:
                             s = json.loads(pref.settings_json)

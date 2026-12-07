@@ -28,7 +28,7 @@ from ..export_provenance import ExportProvenance, chat_provenance, provenance_is
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
     ChatTurnFailure, Message, Project,
-    SavedChatArtifact, SavedChatCode, User, UserPreference,
+    SavedChatArtifact, SavedChatCode, User,
 )
 from ..providers import get_catalog_model
 from ..schemas import (
@@ -46,7 +46,7 @@ from .artifacts_routes import (
     stage_reply_document, visible_reply_family,
 )
 from .chat_media import prune_generated_media
-from .common import chat_text_matches, router, visible_chat_scope
+from .common import chat_text_matches, get_user_preference, router, visible_chat_scope
 from .files_routes import read_file_preview
 from .media_routes import media_attachment_url, media_file_response, read_media_items
 from .projects_routes import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision
@@ -204,8 +204,8 @@ async def advance_chat_history(
         raise ChatHistoryConflict()
 
 
-async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str) -> bool:
-    preference = await db.get(UserPreference, user_id)
+async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str, request=None) -> bool:
+    preference = await get_user_preference(db, user_id, request)
     if not preference or not preference.settings_json:
         return True
     try:
@@ -240,7 +240,7 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
 
     use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
-        db, current_user.id
+        db, current_user.id, request
     )
     chat = Chat(title=title[:60], model=model_id, project_id=project_id,
                 owner_id=current_user.id, use_saved_memory=use_saved_memory)
@@ -402,7 +402,7 @@ async def import_chat_transcript(
     chat = Chat(title=source.title.strip() or "Imported conversation",
                 owner_id=None if legacy else current_user.id,
                 model=source.model, created_at=created_at, updated_at=now,
-                use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id))
+                use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
     db.add(chat)
     await db.flush()
     if source.provenance is not None:

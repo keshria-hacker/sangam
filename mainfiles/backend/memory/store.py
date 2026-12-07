@@ -16,8 +16,6 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
-import chromadb
-
 from ..rag import _get_client  # reuse the persistent client singleton
 from .models import MemoryKind, MemoryRecord
 
@@ -43,6 +41,13 @@ _collection: Any = None
 def _get_collection() -> Any:
     global _collection
     if _collection is None:
+        # OPT-3 (D-OPT3-1): lazy import — chromadb costs ~0.4–0.5 s of
+        # startup and is only needed on first memory use (the client
+        # itself is created lazily by rag._get_client).
+        # Deliberately function-level (same tolerance as OPT-1/OPT-2
+        # lazy imports).
+        import chromadb  # noqa: PLC0415
+
         client = _get_client()
         try:
             _collection = client.get_collection(COLLECTION_NAME)

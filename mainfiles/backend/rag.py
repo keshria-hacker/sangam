@@ -28,14 +28,38 @@ RAG never takes down a chat request.
 #    Override the persistent chromadb directory (useful in tests).
 #
 
+import importlib
 import logging
 import os
 import re
 from pathlib import Path
 from typing import Any
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
+
+# OPT-3 (D-OPT3-1): chromadb is imported lazily, NOT here — it costs
+# ~0.4–0.5 s of startup (1.44 s standalone) and is only needed on
+# first RAG use. The tests patch backend.rag.chromadb.PersistentClient
+# at module level, so the name is resolved lazily through the module
+# __getattr__ below (PEP 562) and the functions resolve it through
+# _lazy() — a bare global lookup inside a function does NOT consult
+# __getattr__ (NameError), and _lazy() also honours a patched value
+# sitting in the module __dict__. See backend/document.py for the
+# same pattern (found the hard way: document.py needed two neighbour
+# runs to get its patchable surface right).
+def __getattr__(name: str):
+    """Lazily resolve the chromadb module (PEP 562)."""
+    if name == "chromadb":
+        return importlib.import_module("chromadb")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _lazy(name: str):
+    """Return a lazily-imported module global, honouring a patched value."""
+    if name in globals():
+        return globals()[name]
+    value = __getattr__(name)
+    globals()[name] = value
+    return value
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +102,13 @@ _collection: Any = None
 def _get_client() -> Any:
     global _client
     if _client is None:
+        # OPT-3: lazy import via _lazy (see the module header note).
+        chromadb = _lazy("chromadb")
+        # Deliberately function-level: importing chromadb.config at
+        # module top level would pull chromadb into startup (same
+        # tolerance as OPT-1/OPT-2 lazy imports).
+        from chromadb.config import Settings as ChromaSettings  # noqa: PLC0415
+
         CHROMA_DB_DIR.mkdir(parents=True, exist_ok=True)
         _client = chromadb.PersistentClient(
             path=str(CHROMA_DB_DIR),
@@ -89,6 +120,9 @@ def _get_client() -> Any:
 def _get_collection() -> Any:
     global _collection
     if _collection is None:
+        # OPT-3: lazy import via _lazy (see the module header note).
+        chromadb = _lazy("chromadb")
+
         client = _get_client()
         try:
             _collection = client.get_collection("document_chunks")
@@ -472,6 +506,9 @@ def delete_document_chunks(file_id: str) -> bool:
 def reset_vector_index() -> None:
     """Drop and recreate the collection (useful in tests)."""
     global _collection
+    # OPT-3: lazy import via _lazy (see the module header note).
+    chromadb = _lazy("chromadb")
+
     try:
         client = _get_client()
         client.delete_collection("document_chunks")

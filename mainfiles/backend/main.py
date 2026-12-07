@@ -57,6 +57,70 @@ install_redacting_filter()
 logger.configure(patcher=redact_loguru_record)
 
 
+# OPT-3 (D-OPT3-3): /health never blocks on Ollama. A background task
+# started in lifespan probes Ollama every 30 s and caches the status
+# string; /health serves only the last-known value ("unknown" until the
+# first probe completes — the same initial value the handler used
+# before). This also removes the blackhole tail-risk: today a firewall
+# that blackholes instead of refusing would stall /health for the full
+# probe timeout on every uncached call.
+_OLLAMA_STATUS_TTL_SECONDS = 30.0
+_ollama_status_cache: dict[str, object] = {"value": "unknown", "probed_at": 0.0}
+
+
+async def _probe_ollama_status() -> str:
+    """One Ollama reachability probe; returns the /health status string."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+            return "connected" if resp.status_code == 200 else f"http_{resp.status_code}"
+    except Exception:
+        return "unreachable"
+
+
+async def _ollama_status_refresher() -> None:
+    """Refresh the cached Ollama status forever (started in lifespan)."""
+    import asyncio as _asyncio
+
+    while True:
+        try:
+            _ollama_status_cache["value"] = await _probe_ollama_status()
+            _ollama_status_cache["probed_at"] = time.monotonic()
+        except Exception as exc:  # noqa: BLE001 — a failed probe must never kill the refresher
+            logger.debug(f"Ollama status probe failed: {exc}")
+        await _asyncio.sleep(_OLLAMA_STATUS_TTL_SECONDS)
+
+
+def _warm_included_routers(app: FastAPI) -> int:
+    """OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation.
+
+    FastAPI 0.141.1 keeps ``include_router`` results lazy: the first
+    request to ANY route materialises all 8 included routers (~580
+    routes — dependency analysis + pydantic TypeAdapters, ~1.8 s).
+    Calling ``effective_candidates()`` here, in lifespan, pays that
+    cost once at startup instead of stalling the first user request.
+    Spawn-to-first-/health total is unchanged by placement (verified by
+    measurement); the win is that the first request and the readiness
+    probe answer fast once serving starts. Best-effort and version
+    tolerant: if a future FastAPI drops these internals, startup
+    proceeds and the first request pays the cost as before.
+    """
+    warmed = 0
+    for route in app.router.routes:
+        if type(route).__name__ != "_IncludedRouter":
+            continue
+        candidates = getattr(route, "effective_candidates", None)
+        if callable(candidates):
+            candidates()
+            warmed += 1
+        low_priority = getattr(route, "effective_low_priority_routes", None)
+        if callable(low_priority):
+            low_priority()
+    return warmed
+
+
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log every request/response with timing and request ID for traceability."""
 
@@ -259,6 +323,18 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
+        # OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation so
+        # the first request after startup does not stall ~2 s building
+        # route dependants. Best-effort — startup never fails on it.
+        try:
+            _warmed = _warm_included_routers(app)
+            if _warmed:
+                logger.info("Included routers warmed: %d", _warmed)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"Router warm-up skipped: {exc}")
+        # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
+        # serves the cached value and never blocks on the probe.
+        _ollama_task = _asyncio.create_task(_ollama_status_refresher())
         # OPT-1 (D-OPT1-4): warm the code graph in the background so
         # the first user request after a restart usually finds a ready
         # graph. Best-effort daemon thread — never delays or fails
@@ -275,6 +351,7 @@ def create_app() -> FastAPI:
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()
+        _ollama_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama
         _cleanup_ollama()
@@ -460,7 +537,6 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health_check():
         """Comprehensive health check with dependency status."""
-        import httpx
         from sqlalchemy import text
 
         from .database import engine
@@ -495,16 +571,10 @@ def create_app() -> FastAPI:
             checks["database"] = f"error: {exc}"
             checks["status"] = "degraded"
 
-        # Check Ollama (if configured)
-        try:
-            async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
-                resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
-                if resp.status_code == 200:
-                    checks["ollama"] = "connected"
-                else:
-                    checks["ollama"] = f"http_{resp.status_code}"
-        except Exception:
-            checks["ollama"] = "unreachable"
+        # Check Ollama (if configured) — OPT-3 (D-OPT3-3): serve the
+        # last-known status from the background refresher; /health never
+        # blocks on the probe. "unknown" until the first probe completes.
+        checks["ollama"] = _ollama_status_cache["value"]
 
         # Foundation: extension registry status
         try:
