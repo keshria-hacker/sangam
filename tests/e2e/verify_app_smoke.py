@@ -1145,6 +1145,10 @@ def verify_project_chat_sharing(page, backend_url):
         controls.get_by_text('Review public conversation links', exact=True).press('Enter')
         expect(controls).to_contain_text('Snapshot fixture project')
         expect(controls.locator('input, textarea, a[href*="#"]')).to_have_count(0)
+        # D-STAB14-11: revoking confirms first (window.confirm, deliberate
+        # SG-0384 safety) — accept it as a user would, or Playwright's
+        # auto-dismiss aborts the revoke and no DELETE reaches the backend.
+        page.once('dialog', lambda dialog: dialog.accept())
         controls.get_by_role('button', name=re.compile('Revoke link for assistant message in Snapshot fixture conversation')).press('Enter')
         expect(controls.get_by_role('status')).to_contain_text('1 active links shown.')
         guest_message.reload(wait_until='domcontentloaded')
@@ -1152,6 +1156,7 @@ def verify_project_chat_sharing(page, backend_url):
         guest.reload(wait_until='domcontentloaded')
         expect(guest.locator('#transcript')).to_contain_text('Added before publishing.')
         revoke = controls.get_by_role('button', name='Revoke link for Snapshot fixture conversation')
+        page.once('dialog', lambda dialog: dialog.accept())
         revoke.press('Enter')
         expect(controls.get_by_role('status')).to_contain_text('Public link revoked.')
         expect(controls.get_by_role('status')).to_contain_text('No public links are active.')
@@ -1317,7 +1322,7 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
     The signed-in owner claims the legacy fixture design, a second
     account (inserted into the isolated smoke database, since the app
     is single-registration) is denied the preview, download and direct
-    API reads with 403, and the owner can still open the now-owned
+    API reads with 404, and the owner can still open the now-owned
     design. The frontend and API run on different ports, so this also
     exercises the production-style origin pair for an owned design.
     """
@@ -1348,9 +1353,9 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
     assert status == 200, f'Second-account login failed: {status} {body!r}'
     other_token = json.loads(body)['access_token']
     status, _body = _api_request(backend_url, '/api/designs/proj-browser-fixture/index.html', other_token)
-    assert status == 403, f'Other account read expected 403, got {status}'
+    assert status == 404, f'Other account read expected 404, got {status}'
     status, _body = _api_request(backend_url, '/api/designs/proj-browser-fixture/claim', other_token, method='POST', data={})
-    assert status == 403, f'Other account claim expected 403, got {status}'
+    assert status == 404, f'Other account claim expected 404, got {status}'
 
     context = browser.new_context(service_workers='block')
     try:
@@ -1366,10 +1371,10 @@ def verify_design_ownership_in_browser(page, browser, frontend_url, backend_url,
         expect(viewer.locator('#authOverlay')).to_be_hidden(timeout=15000)
         design = open_fixture_design(viewer)
         expect(design.locator('#dsPreviewStatus')).to_contain_text(
-            'This design belongs to another account', timeout=15000)
+            'Design not found. It may belong to another account', timeout=15000)
         expect(design.get_by_role('button', name='Download HTML')).to_be_disabled()
         expect(design.locator('iframe')).not_to_have_attribute('srcdoc', re.compile('Private Design fixture'))
-        print('PASS: a second account sees the owned Design as belonging to another account in the real app', flush=True)
+        print('PASS: a second account sees the owned Design as not found (may belong to another account) in the real app', flush=True)
     finally:
         context.close()
 
@@ -1884,6 +1889,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             files_chat.fill('/projects')
             files_chat.press('Enter')
             projects.get_by_role('combobox', name='Project', exact=True).select_option(value=settings_project_id)
+            # D-STAB14-10: exactly one Remove per linked source — the
+            # unified Knowledge list is the single place with the action
+            # (a second copy in the per-kind list broke strict mode here).
+            expect(projects.get_by_role('button', name='Remove Saved project fixture')).to_have_count(1)
             expect(projects.get_by_role('button', name='Remove Saved project fixture')).to_be_visible()
             print('PASS: Closing Projects leaves a submitted membership change running and reopening shows the saved link', flush=True)
             source_settings_button = projects.get_by_role('button', name='Source settings for Saved project fixture')

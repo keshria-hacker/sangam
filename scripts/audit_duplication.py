@@ -140,6 +140,19 @@ def check_live_route_duplicates() -> list[dict]:
     ]
 
 
+def _frontend_own_files() -> list[Path]:
+    """Sangam's own frontend JS. Vendored third-party bundles under
+    ``js/vendor/`` (stabilisation batch 8: marked, DOMPurify, highlight.js,
+    KaTeX, Mermaid — verbatim CDN bytes, pinned in
+    ``scripts/vendor_manifest.json``) are NOT Sangam code: minified bundles
+    reuse single-letter top-level names across scopes, which this scanner
+    would misread as same-file duplicates. The vendor tree has its own
+    integrity check (``scripts/vendor_frontend_libs.py --check``)."""
+    vendor = FRONTEND_JS / "vendor"
+    return [p for p in sorted(FRONTEND_JS.rglob("*.js"))
+            if vendor not in p.parents]
+
+
 def scan_frontend_duplicates() -> list[dict]:
     """Top-level (column-0) definitions duplicated in the SAME file.
 
@@ -150,7 +163,7 @@ def scan_frontend_duplicates() -> list[dict]:
     is a SyntaxError at load). Returns [{name, file, count}].
     """
     per_file: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for path in sorted(FRONTEND_JS.rglob("*.js")):
+    for path in _frontend_own_files():
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
         except Exception:  # noqa: BLE001 - unreadable file is not a duplicate
@@ -174,7 +187,7 @@ def scan_frontend_duplicates() -> list[dict]:
 def count_shared_module_names() -> int:
     """Top-level names appearing in 2+ different files (module scope: not duplicates)."""
     files_for: dict[str, set[str]] = defaultdict(set)
-    for path in sorted(FRONTEND_JS.rglob("*.js")):
+    for path in _frontend_own_files():
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
         except Exception:  # noqa: BLE001 - unreadable file is not a finding

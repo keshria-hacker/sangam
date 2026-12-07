@@ -6,11 +6,13 @@
  *   fall back to the cache when offline. This guarantees UI updates
  *   are visible after a normal reload — no stale cache pinning.
  * - Versioned cache; old caches purged on activate.
+ * - Stabilisation batch 8: all third-party libraries are vendored under
+ *   js/vendor/ (no CDN), so the old CDN URL patterns are gone; same-origin
+ *   vendor files are cached by the origin branch below like any other asset.
  */
-const CACHE = 'sangam-v2';
+const CACHE = 'sangam-v3';
 const STATIC_PATTERNS = [
   /\/css\//, /\/js\//, /\/assets\//, /favicon\.ico$/,
-  /fonts\.googleapis\.com/, /cdnjs\.cloudflare\.com/, /cdn\.jsdelivr\.net/,
 ];
 
 self.addEventListener('install', (event) => {

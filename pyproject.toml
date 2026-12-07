@@ -48,6 +48,8 @@ docstring-code-format = true
     "PLR0913",  # too-many-arguments
     "PLR0915",  # too-many-statements
     "S101",     # assert-in-test — required for testing
+    "PLC0415",  # function-level imports — established test-suite pattern
+    "E402",     # module-level import not at top — same pattern
 ]
 "mainfiles/backend/llm.py" = [
     "F811",     # redefined-while-unused — intentional re-exports from providers package
@@ -119,7 +121,7 @@ filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",
 ]
-norecursedirs = ["tests/manual"]
+norecursedirs = ["tests/manual", "tests/fixtures"]
 
 [tool.coverage.run]
 source = ["mainfiles/backend"]
