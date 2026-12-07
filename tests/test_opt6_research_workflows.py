@@ -637,14 +637,16 @@ async def test_loop_node_yields_to_event_loop():
     every 1000 items, so other coroutines — the pause endpoint in
     particular — run while a long loop executes. Without the yield a
     probe coroutine scheduled alongside the loop cannot run until the
-    loop finishes (~3 s for 400k items); with it the probe runs within
+    loop finishes (~2.2 s for 1M items, measured OPT-10; 400k renders
+    in ~0.9 s on this machine, below the test's 1.0 s discrimination
+    floor, so the fixture uses 1M items); with it the probe runs within
     milliseconds. The HTTP-level test below guards the pause outcome;
     this one guards the mechanism."""
     from backend.workflows import _run_node
 
     node = {"id": "b", "type": "loop",
-            "config": {"items": json.dumps([f"item{i}" for i in range(400000)]),
-                       "item_template": "got {{item}}"}}
+            "config": {"items": json.dumps([f"item{i}" for i in range(1000000)]),
+                       "item_template": "got {{item}}"}} 
     probe_ran_at: list[float] = []
     loop_done_at: list[float] = []
 
