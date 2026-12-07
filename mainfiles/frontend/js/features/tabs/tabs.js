@@ -931,8 +931,14 @@ function closeTabs(requested, keep = 'main') {
 /** Mount the tool view once into its own persistent container. */
 async function mountTab(tab) {
   if (tab.mounted) return;
-  tab.mounted = true;
   const body = $('#toolViewBody');
+  // No shell to mount into (a minimal embed, or a test page that only
+  // renders one view): bail like renderToolPanes/renderTabStrip do,
+  // before marking mounted, so a later attempt can still succeed.
+  // Without this, body.appendChild throws as an unhandled async
+  // rejection (switchTab fires mountTab without awaiting it).
+  if (!body) return;
+  tab.mounted = true;
   const container = document.createElement('div');
   container.id = `tabbody-${tab.id}`;
   container.className = 'tool-tab-body';

@@ -40,8 +40,8 @@ export async function renderSecurityPage(bodyEl) {
       <p class="settings-hint">Check a target against a scope file first. In scope still
       needs its own per-run approval; out of scope is rejected, not warned about.</p>
       <div class="kn-mem-controls">
-        <input type="text" id="secScopeTarget" class="provider-key-input" placeholder="Target host, e.g. example.com" aria-label="Target host" style="flex:1">
-        <input type="text" id="secScopeDomains" class="provider-key-input" placeholder="In-scope domains, comma-separated" aria-label="In-scope domains" style="flex:1">
+        <input type="text" id="secScopeTarget" class="provider-key-input flex-1" placeholder="Target host, e.g. example.com" aria-label="Target host">
+        <input type="text" id="secScopeDomains" class="provider-key-input flex-1" placeholder="In-scope domains, comma-separated" aria-label="In-scope domains">
         <button type="button" class="btn-secondary" id="secScopeBtn">Check scope</button>
       </div>
       <div id="secScopeOut" class="kn-mem-list"><p class="settings-hint">No scope checked yet.</p></div>
@@ -49,10 +49,10 @@ export async function renderSecurityPage(bodyEl) {
       <div id="secCatalog" role="region" aria-label="Security tool catalog"><p class="settings-hint">Loading…</p></div>
       <h3>New run</h3>
       <form id="secRunForm">
-        <label>Target <input type="text" id="secRunTarget" placeholder="https://staging.example.com" aria-label="Run target" required></label>
-        <label>Scope <input type="text" id="secRunScope" placeholder="Staging only, no production" aria-label="Run scope"></label>
+        <label>Target <input type="text" id="secRunTarget" class="provider-key-input" placeholder="https://staging.example.com" aria-label="Run target" required></label>
+        <label>Scope <input type="text" id="secRunScope" class="provider-key-input" placeholder="Staging only, no production" aria-label="Run scope"></label>
         <label>Tool class
-          <select id="secRunClass" aria-label="Tool class">
+          <select id="secRunClass" class="provider-key-input" aria-label="Tool class">
             <option value="recon">recon (passive only)</option>
             <option value="scan">scan (catalogued, not auto-run in v1)</option>
             <option value="browser-automation">browser-automation</option>

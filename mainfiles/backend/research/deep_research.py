@@ -84,6 +84,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
+from ..jsonutil import loads_or
 
 JOB_STATES = ("planned", "searching", "curating", "compressing",
               "writing", "done", "failed")
@@ -136,18 +137,20 @@ class ResearchJob(Base):
 
 
 def research_job_out(row: ResearchJob) -> dict:
+    # D-STAB6-3: corrupt JSON columns degrade to [] — the job stays
+    # listed/readable with its other fields intact.
     return {
         "id": row.id, "notebook_id": row.notebook_id,
         "question": row.question, "breadth": row.breadth,
         "depth": row.depth, "word_budget": row.word_budget,
         "status": row.status, "error": row.error,
-        "plan": json.loads(row.plan_json or "[]"),
-        "queries": json.loads(row.queries_json or "[]"),
-        "sources": json.loads(row.sources_json or "[]"),
-        "learnings": json.loads(row.learnings_json or "[]"),
+        "plan": loads_or(row.plan_json, []),
+        "queries": loads_or(row.queries_json, []),
+        "sources": loads_or(row.sources_json, []),
+        "learnings": loads_or(row.learnings_json, []),
         "report": row.report_md,
-        "citations": json.loads(row.citations_json or "[]"),
-        "evidence": json.loads(row.evidence_json or "[]"),
+        "citations": loads_or(row.citations_json, []),
+        "evidence": loads_or(row.evidence_json, []),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

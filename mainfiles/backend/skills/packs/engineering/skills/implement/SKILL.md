@@ -3,7 +3,7 @@ id: implement
 name: Implement
 category: engineering
 invocation: both
-description: Build from an approved spec and ticket graph, ticket by ticket, in dependency order. Verify each ticket before moving on, and never mark work done on an untested change.
+description: "Build from an approved spec and ticket graph, ticket by ticket, in dependency order. Verify each ticket before moving on, and never mark work done on an untested change. Use when building from an approved spec and ticket graph."
 tags: [implement, build, execution]
 triggers: ["implement the spec", "implement", "build this"]
 ---

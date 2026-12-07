@@ -3,7 +3,7 @@ id: pdf
 name: Pdf
 category: productivity
 invocation: both
-description: Create PDF documents deterministically with a stdlib-only hand-rolled writer — title plus headed sections, no PDF library needed. Output starts with %PDF.
+description: Create PDF documents deterministically with a stdlib-only hand-rolled writer — title plus headed sections, no PDF library needed. Output starts with %PDF. Use when the user asks for a PDF document.
 tags: [pdf, document, generation]
 triggers: ["create a pdf", "make a pdf", "generate a pdf"]
 ---
@@ -12,6 +12,7 @@ triggers: ["create a pdf", "make a pdf", "generate a pdf"]
 Create a PDF deterministically — do not describe PDF bytes in chat.
 Use the skill script:
 
+Run from the skill directory (this file's folder):
 ```
 python3 scripts/generate.py --title "Doc" --out out.pdf \
   --sections '[{"heading": "Intro", "body": "Text here"}]'

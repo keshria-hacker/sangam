@@ -3,7 +3,7 @@ id: tool-discipline
 name: Tool Discipline
 category: behavioral
 invocation: both
-description: Agent loop discipline — act autonomously on reversible work, verify every side effect, and keep the user in the loop on irreversible ones.
+description: Agent loop discipline — act autonomously on reversible work, verify every side effect, and keep the user in the loop on irreversible ones. Use when running an agent loop that takes actions on the user's behalf.
 parameters:
   - name: task
     type: string

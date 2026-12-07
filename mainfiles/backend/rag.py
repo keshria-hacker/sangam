@@ -49,6 +49,13 @@ CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100
 # Number of chunks to retrieve at query time
 TOP_K = 5
+# D-STAB4-3 / D-STAB4-5: hard cap on the keyword-side pool fetch. The
+# pool is normally bounded by term relevance (see
+# hybrid_retrieval.keyword_where_document); this cap only bounds the
+# degenerate case (a term matching most of the index) and the
+# zero-match fallback fetch. Same value as the memory path's
+# KEYWORD_POOL_LIMIT.
+KEYWORD_POOL_LIMIT = 500
 
 # Directory where chromadb stores its persistent index.
 # Placed alongside the uploads directory, which is sibling of this file's
@@ -315,8 +322,12 @@ def retrieve_hybrid_chunks(
 ) -> list[dict[str, Any]]:
     """Hybrid retrieval: vector ranking fused with BM25 keyword ranking.
 
-    Fetches up to ``top_k * 3`` vector candidates, then the full chunk
-    pool for the given files (capped at 500, keyword side only) from
+    Fetches up to ``top_k * 3`` vector candidates, then the keyword
+    pool for the given files — full chunk texts only for the
+    term-matching shortlist (D-STAB4-5: ``where_document`` prefilter
+    over the query terms, 500 hard cap as the degenerate-case bound;
+    a stopwords-only query skips the keyword fetch, and a prefilter
+    that matches nothing falls back to the unfiltered pool) — from
     the same collection, fuses them with RRF and reranks deterministically
     (see ``backend.hybrid_retrieval``). On any keyword-side failure it
     degrades to the vector ranking rather than failing the request;
@@ -328,7 +339,7 @@ def retrieve_hybrid_chunks(
     if not query or not file_ids or top_k <= 0:
         return []
     try:
-        from .hybrid_retrieval import hybrid_rank
+        from .hybrid_retrieval import hybrid_rank, keyword_where_document
 
         collection = _get_collection()
         results = collection.query(
@@ -354,11 +365,39 @@ def retrieve_hybrid_chunks(
             })
         if not vector_candidates:
             return []
+        # Keyword side (D-STAB4-5): same treatment as the memory path
+        # (D-STAB4-3) — full chunk texts only for the term-matching
+        # shortlist, via keyword_where_document; a stopwords-only
+        # query skips the fetch; when the prefilter matches nothing,
+        # fall back to the unfiltered pool for the given files (same
+        # result when the terms are genuinely absent, rescues
+        # mixed-case-only occurrences). The 500 cap stays as the
+        # degenerate-case bound.
         keyword_candidates: list[dict[str, Any]] = []
         try:
-            pool = collection.get(
-                where={"file_id": {"$in": file_ids}}, limit=500,
-            ) or {}
+            clause = keyword_where_document(query)
+            pool: dict[str, Any] = {}
+            if clause is not None:
+                try:
+                    pool = collection.get(
+                        where={"file_id": {"$in": file_ids}},
+                        where_document=clause,
+                        limit=KEYWORD_POOL_LIMIT,
+                        include=["documents", "metadatas"],
+                    ) or {}
+                except Exception:
+                    # Prefilter failed: fall back to the unfiltered pool.
+                    pool = collection.get(
+                        where={"file_id": {"$in": file_ids}},
+                        limit=KEYWORD_POOL_LIMIT,
+                        include=["documents", "metadatas"],
+                    ) or {}
+                if not (pool.get("ids") or []):
+                    pool = collection.get(
+                        where={"file_id": {"$in": file_ids}},
+                        limit=KEYWORD_POOL_LIMIT,
+                        include=["documents", "metadatas"],
+                    ) or {}
             pool_docs = pool.get("documents", []) or []
             pool_metas = pool.get("metadatas", []) or []
             for i, doc in enumerate(pool_docs):

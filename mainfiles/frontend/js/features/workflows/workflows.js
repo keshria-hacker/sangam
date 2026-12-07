@@ -33,11 +33,11 @@ export async function renderWorkflowsTab(bodyEl) {
       <section data-workflow-create>
         <h3>Create workflow</h3>
         <div class="kn-mem-controls">
-          <input type="text" id="wfName" class="provider-key-input" placeholder="Workflow name" aria-label="Workflow name" style="flex:1">
+          <input type="text" id="wfName" class="provider-key-input flex-1" placeholder="Workflow name" aria-label="Workflow name">
           <button class="btn-secondary" id="wfCreateBtn">Create</button>
           <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
         </div>
-        <textarea id="wfDefinition" class="provider-key-input" rows="12" style="width:100%;margin-top:var(--space-4);font-family:var(--font-mono)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
+        <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
         <div id="wfCreateStatus" class="settings-hint" role="status"></div>
         <div id="wfPreviewStatus" role="status"></div>
       </section>
@@ -158,7 +158,7 @@ async function loadWorkflows(bodyEl) {
     box.innerHTML = items.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
         <span class="kn-mem-content"><strong>${escapeHtml(w.name)}</strong> · trigger ${escapeHtml(w.trigger)}</span>
-        <input type="text" class="provider-key-input wf-run-input" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON" style="flex:1">
+        <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON">
         <button class="btn-secondary wf-run-btn" type="button">Run</button>
         <button class="btn-secondary wf-runs-btn">Runs</button>
         <button class="btn-secondary wf-canvas-btn">Canvas</button>
@@ -345,11 +345,11 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         controls += ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
       }
       if (r.status === 'awaiting_input') {
-        controls += ` <input type="text" class="provider-key-input wf-human-input" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Human input for blocked node" style="flex:1">`
+        controls += ` <input type="text" class="provider-key-input wf-human-input flex-1" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Human input for blocked node">`
           + ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
       }
       if (['paused', 'awaiting_input'].includes(r.status)) {
-        controls += ` <input type="text" class="provider-key-input wf-redirect-input" data-run="${escapeHtml(r.id)}" placeholder='Redirect input JSON, e.g. {"name": "Bo"}' aria-label="Redirect input JSON" style="flex:1">`
+        controls += ` <input type="text" class="provider-key-input wf-redirect-input flex-1" data-run="${escapeHtml(r.id)}" placeholder='Redirect input JSON, e.g. {"name": "Bo"}' aria-label="Redirect input JSON">`
           + ` <button class="btn-secondary wf-redirect-btn" data-run="${escapeHtml(r.id)}">Redirect</button>`;
       }
       return `<div class="kn-mem">
@@ -613,7 +613,7 @@ async function openCanvas(bodyEl, workflowId) {
         <button class="btn-secondary" id="wfEdDelete">Delete node</button>
       </div>
       <label for="wfEdConfig">Config (JSON)</label>
-      <textarea id="wfEdConfig" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input" rows="6" style="width:100%;font-family:monospace">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
+      <textarea id="wfEdConfig" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input w-full font-mono" rows="6">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
       <p id="wfConfigHint" class="settings-hint"${invalidConfigs.has(node.id) ? '' : ' hidden'}>Enter a valid JSON object to save this node.</p>
       ${last ? `<p class="settings-hint">Last run: ${escapeHtml(last.status)}${last.error ? ` — ${escapeHtml(last.error.slice(0, 200))}` : ''}</p>` : ''}
       <div class="kn-mem-controls">

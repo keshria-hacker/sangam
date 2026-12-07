@@ -22,6 +22,14 @@ Checks (``run_skill_checks``) are static only except the optional eval:
   * deterministic eval: if ``evals/*.json`` exists, each case runs its
     declared script (same interpreter allowlist as script execution)
     and its stdout must contain ``expected``; no evals/ dir -> "skipped".
+
+Dialect note (batch 11, D-STAB11-4 — agentskills.io spec audit):
+  the spec's ``name`` (slug matching the parent dir) lives in Sangam's
+  ``id``; ``name`` holds the human display title. The ``spec-identifier``
+  check enforces it: a present ``id`` must match the spec name rule
+  (``^[a-z0-9]+(-[a-z0-9]+)*$``, 1-64 chars) and the parent dir name;
+  an absent ``id`` is tolerated (the registry falls back to a slugified
+  name, registry.py:415).
 """
 from __future__ import annotations
 
@@ -42,6 +50,7 @@ USER_SKILLS_ROOT = SKILLS_CONFIG_ROOT
 
 MAX_NAME_LEN = 64
 MAX_DESC_LEN = 1024
+_SPEC_NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")  # agentskills.io spec name rule
 _EVAL_TIMEOUT_S = 15
 
 # ---------------------------------------------------------------------------
@@ -465,6 +474,46 @@ def run_skill_checks(skill_dir: Path) -> dict:
             "unknown frontmatter keys: " + ", ".join(unknown))
     else:
         add("frontmatter-keys", "passed")
+    # -- Batch 11: agentskills.io spec identifier (D-STAB11-4) --------
+    # Sangam dialect: the spec's `name` (slug matching the parent dir)
+    # lives in Sangam's `id`; `name` holds the human display title.
+    # A present `id` must satisfy the spec name rule and equal the
+    # parent dir name; an absent `id` is tolerated (registry falls back
+    # to a slugified name, registry.py:415).
+    spec_id = data.get("id")
+    if spec_id is None:
+        add("spec-identifier", "skipped",
+            "no id; registry falls back to slugified name")
+    elif not isinstance(spec_id, str):
+        add("spec-identifier", "failed", "id must be a string")
+    elif spec_id != skill_dir.name:
+        add("spec-identifier", "failed",
+            f"id {spec_id!r} != directory {skill_dir.name!r}")
+    elif not _SPEC_NAME_RE.match(spec_id) or len(spec_id) > MAX_NAME_LEN:
+        add("spec-identifier", "failed",
+            f"id {spec_id!r} violates the spec name rule "
+            "^[a-z0-9]+(-[a-z0-9]+)*$ (1-64 chars)")
+    else:
+        add("spec-identifier", "passed")
+    # compatibility: spec says a 1-500 char string when declared.
+    compat = data.get("compatibility")
+    if compat is None:
+        add("compatibility", "skipped", "not declared")
+    elif not isinstance(compat, str) or not 1 <= len(compat) <= 500:
+        add("compatibility", "failed",
+            "compatibility must be a 1-500 char string")
+    else:
+        add("compatibility", "passed")
+    # metadata: spec says a map of string -> string when declared.
+    meta = data.get("metadata")
+    if meta is None:
+        add("metadata", "skipped", "not declared")
+    elif (not isinstance(meta, dict)
+            or not all(isinstance(k, str) and isinstance(v, str)
+                       for k, v in meta.items())):
+        add("metadata", "failed", "metadata must be a map of string to string")
+    else:
+        add("metadata", "passed")
     # 500-line SKILL.md cap (total file lines, frontmatter included).
     try:
         total_lines = len(parsed["text"].splitlines())

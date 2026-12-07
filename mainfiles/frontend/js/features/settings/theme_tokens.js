@@ -61,7 +61,7 @@ export function renderThemeTokensSection(container) {
         <div class="sp-setting-right">
           <input type="text" data-token-input="${escapeHtml(token.name)}" value="${escapeHtml(isCustom ? stored[token.name] : '')}"
                  placeholder="${escapeHtml(current || token.name)}" aria-label="Override ${escapeHtml(token.name)}"
-                 spellcheck="false" autocomplete="off" style="width: 11em">
+                 spellcheck="false" autocomplete="off" class="theme-token-input">
           <button type="button" class="btn-secondary btn-sm" data-token-reset="${escapeHtml(token.name)}"
                   aria-label="Reset ${escapeHtml(token.name)}" ${isCustom ? '' : 'disabled'}>Reset</button>
         </div>

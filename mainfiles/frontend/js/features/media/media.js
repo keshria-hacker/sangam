@@ -28,7 +28,7 @@ export async function renderMediaTab(bodyEl) {
             <option value="transcribe">Transcribe audio</option>
             <option value="image">Generate image</option>
           </select>
-          <input type="text" id="mjText" class="provider-key-input" placeholder="Text, prompt, or audio media id…" aria-label="Media job input" style="flex:1">
+          <input type="text" id="mjText" class="provider-key-input flex-1" placeholder="Text, prompt, or audio media id…" aria-label="Media job input">
           <button class="btn-secondary" id="mjCreateBtn">Create job</button>
         </div>
         <div id="mjCreateStatus" class="settings-hint" role="status"></div>
@@ -213,7 +213,7 @@ async function loadJobs(bodyEl) {
       let resultHtml = '';
       if (j.status === 'succeeded' && r.text) resultHtml = `<br>${escapeHtml(r.text.slice(0, 300))}`;
       if (j.status === 'succeeded' && r.url) resultHtml = `<br><audio controls src="${escapeHtml(r.url)}"></audio>`;
-      if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" style="max-width:240px">`).join('');
+      if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
       return `<div class="kn-mem" data-job-id="${escapeHtml(j.id)}"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}${resultHtml}</span>

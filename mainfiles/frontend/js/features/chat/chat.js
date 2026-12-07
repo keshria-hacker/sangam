@@ -140,6 +140,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let syncModelPicker;
   let knownHistoryRevision;
   let knownProjectContext;
+  // Stabilisation batch 5 (D-STAB5-4): the history read is paged (latest
+  // 200 first). These track the page state for the "Load older messages"
+  // button; they reset on every openConversation.
+  let historyHasMore = false;
+  let historyTotalCount = 0;
+  let historyLoadingOlder = false;
+  let loadOlderButton;
   let instructionsDialog;
   let findDialog;
   let modelBranchDialog;
@@ -264,6 +271,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const { welcomeScreen, messages, errorState, skeletonWrap } = elements;
     knownHistoryRevision = undefined;
     knownProjectContext = undefined;
+    historyHasMore = false;
+    historyTotalCount = 0;
+    historyLoadingOlder = false;
+    renderLoadOlderButton();
     clearHistoryConflictAction();
     setSendButtonState(false);
     if (elements.modelPicker) elements.modelPicker.disabled = true;
@@ -303,7 +314,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!isPinned && !preserveModel && chat.model) setWorkspaceModelId(chat.model);
       setMessages(chat.messages);
       setLastUserText(chat.messages.findLast((message) => message.role === 'user')?.content || '');
+      // Stabilisation batch 5 (D-STAB5-4): the first page is the latest
+      // 200; older pages load on demand. Responses without pagination
+      // fields (stubs, older servers) are treated as the whole history.
+      historyTotalCount = Number.isInteger(chat.message_count) ? chat.message_count : chat.messages.length;
+      historyHasMore = chat.has_more === true;
       renderMessages();
+      renderLoadOlderButton();
       load.status = 'ready';
       // SG-0369: a snapshot for this chat restores its interrupted turn
       // (unsaved user prompt + partial reply) with a Continue button.
@@ -469,8 +486,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         item.append(jump);
         results.append(item);
       }
-      status.textContent = count > 50 ? `Showing 50 of ${count} matching messages.`
-        : `${count} matching message${count === 1 ? '' : 's'}.`;
+      // Stabilisation batch 5 (D-STAB5-4): Find searches the loaded
+      // messages only — on a long chat, older unloaded pages are not
+      // searched. Say so instead of silently narrowing the search.
+      const loadedNote = historyTotalCount > getMessages().length
+        ? ` Searching the ${getMessages().length} loaded messages — load older messages to search the rest.`
+        : '';
+      status.textContent = (count > 50 ? `Showing 50 of ${count} matching messages.`
+        : `${count} matching message${count === 1 ? '' : 's'}.`) + loadedNote;
     }
     dialog.addEventListener('close', () => {
       if (findDialog === dialog) findDialog = undefined;
@@ -924,12 +947,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     stopBtn.disabled = false;
 
     if (generating) {
-      sendBtn.style.display = 'none';
-      stopBtn.style.display = '';
+      sendBtn.classList.add('hidden');
+      stopBtn.classList.remove('hidden');
       if (isPinned) document.title = 'Generating… — Sangam';
     } else {
-      sendBtn.style.display = '';
-      stopBtn.style.display = 'none';
+      sendBtn.classList.remove('hidden');
+      stopBtn.classList.add('hidden');
       if (isPinned) document.title = 'Sangam — Universal AI Chat Platform';
     }
   }
@@ -945,6 +968,70 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    * Updates the assistant message node with the current response phase.
    * (Implementation lives in message_view.js: setThinkingPhase et al.)
    */
+  // Stabilisation batch 5 (D-STAB5-4): the history read is paged, so the
+  // chat opens on the latest 200 messages and older pages load only when
+  // the user asks. The button appears only when the server says older
+  // messages exist; stubbed responses without pagination fields never
+  // show it. No auto-paging: loading every page on open would re-fetch
+  // the whole history in 200-row slices and defeat the fix.
+  function renderLoadOlderButton() {
+    if (!elements.messages) return;
+    if (!historyHasMore || !getActiveChatId()) {
+      loadOlderButton?.remove();
+      loadOlderButton = undefined;
+      return;
+    }
+    if (!loadOlderButton) {
+      loadOlderButton = document.createElement('button');
+      loadOlderButton.type = 'button';
+      loadOlderButton.className = 'btn-secondary load-older-btn';
+      loadOlderButton.addEventListener('click', () => void loadOlderMessages());
+      elements.messages.before(loadOlderButton);
+    }
+    const loaded = getMessages().length;
+    const remaining = historyTotalCount > loaded ? historyTotalCount - loaded : null;
+    loadOlderButton.disabled = historyLoadingOlder;
+    loadOlderButton.textContent = historyLoadingOlder
+      ? 'Loading older messages…'
+      : remaining === null ? 'Load older messages' : `Load older messages (${remaining} more)`;
+  }
+
+  async function loadOlderMessages() {
+    const chatId = getActiveChatId();
+    const history = getChatHistoryLoad();
+    if (!chatId || history.status !== 'ready' || !historyHasMore || historyLoadingOlder) return;
+    const oldest = getMessages()[0];
+    if (!oldest?.id) return;
+    const scrollEl = elements.chatScroll;
+    const oldHeight = scrollEl?.scrollHeight || 0;
+    const oldTop = scrollEl?.scrollTop || 0;
+    historyLoadingOlder = true;
+    renderLoadOlderButton();
+    try {
+      const res = await apiFetch(
+        `/chats/${encodeURIComponent(chatId)}?limit=200&before=${encodeURIComponent(oldest.id)}`,
+      );
+      const page = await res.json();
+      if (getActiveChatId() !== chatId || getChatHistoryLoad() !== history) return;
+      const older = Array.isArray(page.messages) ? page.messages : [];
+      // The page's history_revision is the FULL-history revision, so it
+      // keeps the send guard fresh exactly as the first page does.
+      if (page.history_revision !== undefined) knownHistoryRevision = { chatId, revision: page.history_revision };
+      setMessages([...older, ...getMessages()]);
+      historyTotalCount = Number.isInteger(page.message_count) ? page.message_count : historyTotalCount;
+      historyHasMore = page.has_more === true;
+      renderMessages();
+      renderLoadOlderButton();
+      // Keep the previously-first message where it was on screen.
+      if (scrollEl) scrollEl.scrollTop = oldTop + (scrollEl.scrollHeight - oldHeight);
+    } catch (error) {
+      // Leave the button in place so the user can retry.
+    } finally {
+      historyLoadingOlder = false;
+      renderLoadOlderButton();
+    }
+  }
+
   function renderMessages() {
     releaseInlineChatAudio(findRoot());
     const messages = getMessages();
@@ -2046,9 +2133,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
     typingNode.style.setProperty('--provider-color', info.color);
     typingNode.innerHTML = `
-      <div class="msg-avatar" style="color:${info.color}" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
+      <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:${info.color}">${escapeHtml(info.label)}</span></div>
+        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span><span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span></div>
         <article class="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
@@ -2933,6 +3020,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     clearInterruptedReply(null, tabId);
     knownHistoryRevision = undefined;
     knownProjectContext = undefined;
+    historyHasMore = false;
+    historyTotalCount = 0;
+    historyLoadingOlder = false;
+    renderLoadOlderButton();
     clearHistoryConflictAction();
     if (!preserveDraft) {
       if (!leavingConversation || !restoreDraft) discardComposerDraft(null);

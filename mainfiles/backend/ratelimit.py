@@ -164,10 +164,3 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return response
 
 
-def get_rate_limit_middleware():
-    """Factory for the rate limit middleware (allows dependency injection in tests).
-
-    The middleware auto-detects its backing store: Redis when ``REDIS_URL``
-    is configured, in-memory otherwise.
-    """
-    return RateLimitMiddleware

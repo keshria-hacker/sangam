@@ -1,6 +1,6 @@
 """
 security.py — Field-level encryption for sensitive data at rest.
-Uses Fernet (AES-128-GCM) with a master key from settings.
+Uses Fernet (AES-128-CBC with HMAC-SHA256) with a master key from settings.
 """
 from functools import lru_cache
 

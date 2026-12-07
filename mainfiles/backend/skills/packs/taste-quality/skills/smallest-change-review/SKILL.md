@@ -3,7 +3,7 @@ id: smallest-change-review
 name: Smallest Change Review
 category: engineering
 invocation: both
-description: "Review a change by the smallest-change rule: reuse first, smallest fix that fully solves the task, every finding backed by a concrete failing case, and a footer stating what was not checked and the risks the user must know."
+description: "Review a change by the smallest-change rule: reuse first, smallest fix that fully solves the task, every finding backed by a concrete failing case, and a footer stating what was not checked and the risks the user must know. Use when reviewing a change for minimal scope and concrete evidence."
 tags: [review, smallest-change, reuse-first, concrete-case]
 triggers: ["review this change", "review the diff", "smallest change", "is this change minimal"]
 version: 1.0.0

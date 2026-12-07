@@ -267,6 +267,10 @@ class ResponseEventBuilder:
 #: Secret patterns redacted from error text, log lines and audit summaries
 #: (SG-0543/SG-0582/SG-0365). Keep in sync with ``contracts._SECRET_PATTERNS``:
 #: ``tests/test_security_redaction.py::test_redaction_parity`` fails on drift.
+#: This is the CANONICAL set (decision D-STAB3-1): ``llm.sanitize_error``
+#: and ``hooks.redact_sensitive_hook`` delegate to :func:`redact_secrets`
+#: instead of keeping private pattern lists, and ``memory/defense.py``
+#: mirrors the coverage with (name, severity) metadata of its own.
 _SECRET_PATTERNS = [
     re.compile(r"sk-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9-_]{20,}"),
@@ -561,22 +565,3 @@ def normalize_error(  # noqa: PLR0912
     )
 
 
-def model_capabilities_from_flags(  # noqa: PLR0913
-    *,
-    streaming: bool = True,
-    tools: bool = False,
-    reasoning: bool = False,
-    vision: bool = False,
-    documents: bool = False,
-    citations: bool = False,
-    structured_output: bool = False,
-) -> ModelCapabilities:
-    return ModelCapabilities(
-        streaming=streaming,
-        tools=tools,
-        reasoning=reasoning,
-        vision=vision,
-        documents=documents,
-        citations=citations,
-        structured_output=structured_output,
-    )

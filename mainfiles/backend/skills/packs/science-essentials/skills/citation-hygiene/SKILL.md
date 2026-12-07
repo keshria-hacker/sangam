@@ -3,7 +3,7 @@ id: citation-hygiene
 name: Citation Hygiene
 category: knowledge
 invocation: both
-description: Audit and fix citations — verify claims trace to sources, format references consistently, catch citation drift.
+description: "Audit and fix citations \u2014 verify claims trace to sources, format references consistently, catch citation drift. Use when auditing or fixing citations in a draft."
 parameters:
   - name: text
     type: string

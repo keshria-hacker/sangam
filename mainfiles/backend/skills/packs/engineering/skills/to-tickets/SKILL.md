@@ -3,7 +3,7 @@ id: to-tickets
 name: To Tickets
 category: engineering
 invocation: both
-description: Break an approved plan into small, independently verifiable tickets with blocking edges, each completable in one focused session with a stated done criterion.
+description: "Break an approved plan into small, independently verifiable tickets with blocking edges, each completable in one focused session with a stated done criterion. Use when an approved plan must be broken into verifiable tickets."
 tags: [tickets, planning, tasks, decomposition]
 triggers: ["break into tickets", "to tickets", "make tickets"]
 ---

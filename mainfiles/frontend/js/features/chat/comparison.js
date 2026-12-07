@@ -2,7 +2,29 @@ import { apiFetch } from '../../shared/http.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 
 function readChat(id, signal) {
-  return apiFetch(`/chats/${encodeURIComponent(id)}`, { signal }).then((response) => response.json());
+  // Stabilisation batch 5 (D-STAB5-4): GET /chats/{id} returns one page
+  // (latest 200). Comparison diffs whole conversations, so page through
+  // with `before` cursors until the server says nothing older remains.
+  // A response without pagination fields is a whole history (stubs and
+  // older servers), so one page is enough there; an empty page ends the
+  // walk even if has_more is stale.
+  return (async () => {
+    const messages = [];
+    let before;
+    let chat = null;
+    for (;;) {
+      const query = before ? `?limit=200&before=${encodeURIComponent(before)}` : '?limit=200';
+      const page = await apiFetch(`/chats/${encodeURIComponent(id)}${query}`, { signal })
+        .then((response) => response.json());
+      if (!chat) chat = page;
+      const pageMessages = Array.isArray(page.messages) ? page.messages : [];
+      messages.unshift(...pageMessages);
+      if (pageMessages.length === 0 || page.has_more !== true) break;
+      before = pageMessages[0].id;
+      if (!before) break;
+    }
+    return { ...chat, messages };
+  })();
 }
 
 function attachments(message) {

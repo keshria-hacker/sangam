@@ -125,7 +125,7 @@ export function renderRunsTab(bodyEl) {
       <div id="runsEmptyActions"></div>
       <div>
         <label for="pruneDays">Delete artifacts not updated in</label>
-        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Retention days for pruning artifacts" style="width:80px">
+        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Retention days for pruning artifacts" class="runs-prune-days">
         <span>days</span>
         <button type="button" class="btn" id="pruneArtifacts" aria-label="Delete stale artifacts">Prune stale artifacts</button>
       </div>

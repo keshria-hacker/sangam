@@ -13,15 +13,16 @@
 <link rel="stylesheet" href="assets/fontawesome/css-all.min.css">
 
 <!-- Highlight.js theme (base — swapped dynamically via data-code-theme) -->
-<link id="hljs-theme" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/github-dark.min.css">
+<!-- Vendored (stabilisation batch 8): highlight.js 11.11.0, no CDN dependency -->
+<link id="hljs-theme" rel="stylesheet" href="js/vendor/highlight/github-dark.min.css">
 
-<!-- KaTeX for math rendering -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" crossorigin="anonymous"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" integrity="sha384-+VBxd3r6XgURycqtZ117nYw44OOcIax56Z4dCRWbxyPt0Koah1uHoK0o4+/RRE05" crossorigin="anonymous"></script>
+<!-- KaTeX for math rendering (vendored 0.16.9 — no CDN dependency) -->
+<link rel="stylesheet" href="js/vendor/katex/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
+<script defer src="js/vendor/katex/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" crossorigin="anonymous"></script>
+<script defer src="js/vendor/katex/auto-render.min.js" integrity="sha384-+VBxd3r6XgURycqtZ117nYw44OOcIax56Z4dCRWbxyPt0Koah1uHoK0o4+/RRE05" crossorigin="anonymous"></script>
 
-<!-- Mermaid.js for diagram rendering -->
-<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
+<!-- Mermaid.js for diagram rendering (vendored 10.6.1 — no CDN dependency) -->
+<script defer src="js/vendor/mermaid.min.js"></script>
 
 <!-- App styles (cache-busting v3 for Paper/Ink design system) -->
 <link rel="stylesheet" href="css/style.css?v=8">
@@ -319,7 +320,7 @@ if (location.protocol === 'file:') {
           <button class="send-btn" id="sendBtn" title="Send message" aria-label="Send message">
             <i class="fa-solid fa-arrow-up" id="sendBtnIcon"></i>
           </button>
-          <button class="send-btn" id="stopBtn" title="Stop generating" aria-label="Stop generating" style="display:none"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+          <button class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
         </div>
 
         <div class="composer-controls">
@@ -423,8 +424,8 @@ if (location.protocol === 'file:') {
               <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message">
                 <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
               </button>
-              <button type="button" class="send-btn chat-stop-btn" data-chat-field="stopBtn"
-                      style="display:none" aria-label="Stop generating">
+              <button type="button" class="send-btn chat-stop-btn hidden" data-chat-field="stopBtn"
+                      aria-label="Stop generating">
                 <i class="fa-solid fa-stop" aria-hidden="true"></i>
               </button>
             </div>
@@ -612,10 +613,10 @@ if (location.protocol === 'file:') {
   </div>
 </div>
 
-<!-- Libraries -->
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/15.0.7/marked.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/highlight.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.4/purify.min.js"></script>
+<!-- Libraries (vendored — stabilisation batch 8, no CDN dependency) -->
+<script defer src="js/vendor/marked.min.js"></script>
+<script defer src="js/vendor/highlight.min.js"></script>
+<script src="js/vendor/purify.min.js"></script>
 
 <!-- Global DOM helpers (needed by all ES modules) -->
 <script>

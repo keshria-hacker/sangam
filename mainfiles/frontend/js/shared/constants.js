@@ -46,13 +46,17 @@ export const FILE_ICON_MAP = {
 
 export const SUPPORTED_FILE_EXTENSIONS = Object.keys(FILE_ICON_MAP);
 
-// Code highlighting themes
+// Code highlighting themes — vendored (stabilisation batch 8), same versions
+// the app used from CDN: github-dark/github at 11.11.0, atom-one-dark/nord
+// at 11.9.0. No 'dracula' entry: highlight.js ships no top-level
+// dracula.min.css at either version (only base16/dracula), so that URL
+// 404'd on both CDNs and the theme never worked; it is removed, not vendored.
+// The settings UI only offers auto/github/github-dark in any case.
 export const CODE_THEME_URLS = {
-  'github-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/github-dark.min.css',
-  'atom-one-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css',
-  'nord': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/nord.min.css',
-  'dracula': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/dracula.min.css',
-  'github': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/github.min.css',
+  'github-dark': 'js/vendor/highlight/github-dark.min.css',
+  'atom-one-dark': 'js/vendor/highlight/atom-one-dark.min.css',
+  'nord': 'js/vendor/highlight/nord.min.css',
+  'github': 'js/vendor/highlight/github.min.css',
 };
 
 // Toast types
