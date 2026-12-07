@@ -804,6 +804,31 @@ button:active, .model-option:active, .suggestion-card:active,
 }
 .sidebar-footer-btn:hover{background:var(--bg-hover); color:var(--text-primary);}
 a.sidebar-footer-btn{text-decoration:none; cursor:pointer;}
+/* OPT-7 (D-OPT7-6): unread-count badge on the notifications bell. The
+   bell buttons are position:relative so the badge pins to the corner. */
+button[data-notifications-bell]{position:relative;}
+.notif-badge{
+  position:absolute; top:2px; right:2px; min-width:16px; height:16px; padding:0 4px;
+  border-radius:999px; background:var(--danger, #c0392b); color:#fff;
+  font-size:10px; font-weight:700; line-height:16px; text-align:center; pointer-events:none;
+}
+/* OPT-7 (D-OPT7-6): notifications panel, on the profile-popup pattern. */
+.notifications-panel{position:fixed; z-index:20000; left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
+.notifications-panel-card{
+  background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
+  padding:var(--space-6); box-shadow:var(--shadow-2); max-height:min(480px, calc(100vh - 160px));
+  overflow-y:auto;
+}
+.notifications-panel-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5);}
+.notifications-panel-header strong{flex:1; font-size:var(--text-sm); color:var(--text-primary);}
+.notifications-panel [data-notifications-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notif-item{border-top:1px solid var(--border-soft); padding-top:var(--space-5);}
+.notif-item strong{display:block; font-size:var(--text-sm); color:var(--text-primary);}
+.notif-item p{margin:var(--space-1) 0 var(--space-5); font-size:var(--text-sm); color:var(--text-secondary); white-space:pre-wrap;}
+.notif-item.notif-unread strong::after{content:" • unread"; color:var(--accent); font-weight:600;}
+/* OPT-7 (D-OPT7-1): rendered file previews. */
+.file-preview-frame{width:100%; height:480px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-surface);}
+.file-preview-image{max-width:100%; height:auto; border:1px solid var(--border); border-radius:var(--radius-sm);}
 
 .profile-section{
   display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-4); border-radius:var(--radius-sm);

@@ -45,7 +45,9 @@ function initDOM() {
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
     chatHistory: $('#chatHistory'),
-    themeOptions: $('#themeOptions'),
+    // OPT-7 (D-OPT7-5): #themeOptions was a dead reference — no element
+    // with that id ever existed (the Settings appearance section is
+    // schema-driven). Removed; the theme toggle below is real again.
     fontSizeSegmented: $('#fontSizeSegmented'),
     chatWidthSegmented: $('#chatWidthSegmented'),
     codeThemeSelect: $('#codeThemeSelect'),
@@ -449,6 +451,8 @@ export async function startApplication() {
     import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => {});
     // Analytics: show the usage button only when the flag is on.
     import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => {});
+    // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).
+    import('./features/notifications/notifications.js').then((m) => m.initNotifications()).catch(() => {});
     // Command palette (Ctrl+P).
     import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => {});
     // Batch 1: guided first-run setup in Chat when no provider is ready.

@@ -107,8 +107,11 @@ def test_docs_table_matches_live_routes():
     # OPT-1 (D-OPT1-3/D-OPT1-1): +2 routes — GET /api/code-graph/files
     # and GET /api/code-graph/status — pin moves 582 -> 584; the table
     # rows were added in the same batch.
-    assert len(live) == 584, f"expected 584 live routes, found {len(live)}"
-    assert len(table) == 584, f"expected 584 §13.2 rows, found {len(table)}"
+    # OPT-7: +3 routes — GET /api/files/{id}/view, PATCH /api/files/{id},
+    # POST /api/files/{id}/move — pin moves 584 -> 587; the table rows
+    # were added in the same batch.
+    assert len(live) == 587, f"expected 587 live routes, found {len(live)}"
+    assert len(table) == 587, f"expected 587 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

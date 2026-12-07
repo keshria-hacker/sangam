@@ -11,7 +11,8 @@ from pathlib import Path
 from anyio import CancelScope
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import String, case, cast, delete, func, literal, select, text, update
+from pydantic import BaseModel, Field
+from sqlalchemy import String, case, cast, delete, func, literal, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -68,7 +69,14 @@ async def list_files(
             ProjectFile.project_id == project_id,
         )
     if name := q.strip():
-        query = query.where(UploadedFile.filename.icontains(name, autoescape=True))
+        # OPT-7 (D-OPT7-3): a search term matches the filename OR the
+        # extracted text (already stored on the row) — the same match
+        # project search already does. Filename-only search used to
+        # return an empty list with no hint that content was never tried.
+        query = query.where(or_(
+            UploadedFile.filename.icontains(name, autoescape=True),
+            UploadedFile.extracted_text.icontains(name, autoescape=True),
+        ))
     if cursor_created_at is not None:
         if cursor_created_at.tzinfo is not None:
             try:
@@ -103,6 +111,163 @@ async def read_file_preview(file_id: str, db: AsyncSession, user_id: str) -> Fil
         size_bytes=record.size_bytes, preview=truncate_preview(record.extracted_text) if record.extracted_text else None,
         original_download_available=record.owner_id == user_id and bool(record.stored_path),
     )
+
+
+# OPT-7 (D-OPT7-1): extensions with a rendered (non-text) view, and the
+# MIME type the bytes are served inline as. Deliberately PDF + images
+# only: an HTML/TXT file served inline same-origin would execute scripts
+# in the app origin (stored XSS via an uploaded file another account
+# previews); those types keep the extracted-text preview + download.
+_VIEWABLE_MIME_TYPES = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
+
+
+@router.get("/files/{file_id}/view", response_class=FileResponse)
+async def view_original_upload(
+    file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+) -> FileResponse:
+    """Serve the original bytes inline for a rendered preview.
+
+    Same visibility as the text preview (``visible_to`` — legacy files
+    are listable/previewable by every account by the single-owner
+    decision, and the rendered view shows the same content the preview
+    already exposes). Only PDF + image types are served inline; every
+    other type gets a 400 pointing at the text preview / download.
+    """
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.visible_to(user.id),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    media_type = _VIEWABLE_MIME_TYPES.get(record.extension)
+    if media_type is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No rendered view for .{record.extension} files. Use the text preview or download the original.",
+        )
+    path = await run_in_threadpool(_original_path, record)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Original file is unavailable")
+    # No `filename=` argument: Starlette would turn that into
+    # `Content-Disposition: attachment`. The header below keeps the
+    # inline disposition so the browser renders instead of downloading.
+    # The filename is sanitised to [a-zA-Z0-9._-] at upload/rename, so
+    # it is safe to quote here.
+    return FileResponse(
+        path, media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f'inline; filename="{record.filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+class RenameFileIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+
+
+@router.patch("/files/{file_id}", response_model=FileUploadOut)
+async def rename_owned_upload(
+    file_id: str, payload: RenameFileIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Rename an owned upload (OPT-7, D-OPT7-2).
+
+    The extension must stay the same: the stored bytes and their magic
+    validation belong to that type, and the on-disk file is named
+    ``{id}_{filename}``, which ``_original_path`` enforces — so a
+    rename renames the disk file too. Legacy rows with no stored bytes
+    (``stored_path=""``) just update the row. A wrong-owner id is
+    indistinguishable from a missing id (404), as in claim/delete.
+    """
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.owner_id == user.id,
+        UploadedFile.deletion_pending.is_(False),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    new_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(payload.filename or "").name)
+    if not new_name or new_name == ".":
+        raise HTTPException(status_code=400, detail="A valid filename is required")
+    new_ext = (new_name.rsplit(".", 1)[-1] if "." in new_name else "").lower()
+    if new_ext != record.extension:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Rename keeps the .{record.extension} extension; use a .{record.extension} name.",
+        )
+    if new_name == record.filename:
+        return FileUploadOut(
+            file_id=record.id, filename=record.filename, extension=record.extension,
+            size_bytes=record.size_bytes,
+            preview=truncate_preview(record.extracted_text) if record.extracted_text else None,
+            original_download_available=bool(record.stored_path),
+        )
+    if record.stored_path:
+        path = await run_in_threadpool(_original_path, record, allow_missing=True)
+        if path is None:
+            raise HTTPException(
+                status_code=503,
+                detail="The stored file is unavailable. Retry renaming this file.",
+            )
+        new_path = path.with_name(f"{record.id}_{new_name}")
+        # The bytes may already be gone (record says stored, disk says
+        # otherwise) — the row rename still goes through and downloads
+        # keep 404ing, as before; only rename the file when it exists.
+        if await run_in_threadpool(path.exists):
+            await run_in_threadpool(path.rename, new_path)
+        record.stored_path = str(new_path)
+    record.filename = new_name
+    await db.commit()
+    return FileUploadOut(
+        file_id=record.id, filename=record.filename, extension=record.extension,
+        size_bytes=record.size_bytes,
+        preview=truncate_preview(record.extracted_text) if record.extracted_text else None,
+        original_download_available=bool(record.stored_path),
+    )
+
+
+class MoveFileIn(BaseModel):
+    project_id: str | None = None
+
+
+@router.post("/files/{file_id}/move")
+async def move_owned_upload(
+    file_id: str, payload: MoveFileIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Move an owned upload to another project (OPT-7, D-OPT7-2).
+
+    One call replaces the add-to-new-project + remove-from-old-project
+    dance: the file is unlinked from the caller's own projects only
+    (another account's links to a shared legacy file are untouched)
+    and linked to the given project; ``project_id: null`` unlinks it
+    from all of the caller's projects. The existing link/unlink
+    endpoint is unchanged.
+    """
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.owner_id == user.id,
+        UploadedFile.deletion_pending.is_(False),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    if payload.project_id is not None:
+        await lock_owned_project(db, payload.project_id, user.id)
+    own_projects = select(Project.id).where(Project.user_id == user.id)
+    await db.execute(delete(ProjectFile).where(
+        ProjectFile.file_id == file_id, ProjectFile.project_id.in_(own_projects),
+    ))
+    if payload.project_id is not None:
+        db.add(ProjectFile(project_id=payload.project_id, file_id=file_id))
+    await db.commit()
+    return {"file_id": file_id, "project_id": payload.project_id}
+
 
 
 def _original_path(record: UploadedFile, *, allow_missing: bool = False) -> Path | None:
@@ -312,7 +477,15 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
 
     extension = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
     if extension not in settings.ALLOWED_UPLOAD_EXTENSIONS:
-        raise HTTPException(status_code=415, detail=f"Unsupported file type: .{extension}")
+        # OPT-7 (D-OPT7-1): a bare "Unsupported file type: .zip" tells the
+        # user nothing. Name what Files accepts; archives have no viewer
+        # and are not stored as files.
+        accepted = ", ".join(f".{ext}" for ext in sorted(settings.ALLOWED_UPLOAD_EXTENSIONS))
+        raise HTTPException(
+            status_code=415,
+            detail=(f"Unsupported file type: .{extension}. Files accepts {accepted}. "
+                    "Archives (.zip) are not supported as files."),
+        )
 
     # Early size check via Content-Length — reject before reading into memory
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -364,6 +537,15 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
     try:
         await run_in_threadpool(stored_path.write_bytes, contents)
         extracted = await run_in_threadpool(extract_text, stored_path, extension)
+        # OPT-7 (D-OPT7-1): image extraction without OCR (or a failed OCR
+        # attempt) yields a bracketed placeholder, not document text.
+        # Storing/indexing that placeholder would make every image
+        # "match" OCR-related searches and show a bogus preview; an
+        # image with no OCR simply has no extracted text. (Images are
+        # the viewable types other than PDF — see _VIEWABLE_MIME_TYPES.)
+        if (extension in _VIEWABLE_MIME_TYPES and extension != "pdf"
+                and extracted and extracted.startswith("[")):
+            extracted = None
         if extracted:
             # Index before exposing the row so a concurrent delete cannot race
             # a still-running index write. No database write lock is held here.

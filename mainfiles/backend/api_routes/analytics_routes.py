@@ -11,6 +11,7 @@ from typing import Annotated
 import json
 
 from fastapi import Depends, HTTPException, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,11 @@ from ..auth import get_current_user
 from ..feature_flags import is_enabled
 from ..database import get_db
 from .common import router
+
+# OPT-7 (D-OPT7-7): absolute imports (the OPT-4 precedent) so the new
+# names add no TID252 relative-import findings to this file.
+from backend.analytics.events import is_telemetry_opted_in
+from backend.models import UserPreference
 
 
 def _require_analytics() -> None:
@@ -49,15 +55,34 @@ class ChatStreamSample(BaseModel):
         return self
 
 
-@router.post("/analytics/chat-stream", status_code=204, response_class=Response)
+@router.post("/analytics/chat-stream")
 async def record_chat_stream(
     sample: ChatStreamSample,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Record bounded counts without reply text, identifiers or raw timings."""
+    """Record bounded counts without reply text, identifiers or raw timings.
+
+    OPT-7 (D-OPT7-7): a 204 means "recorded" to every caller, so it is
+    returned ONLY when the sample was actually stored. When the caller
+    is not opted in (or the store fails) the response is 200 with
+    ``{"recorded": false, "reason": ...}`` — honest, and still
+    non-breaking: analytics never throws into the product path.
+    """
     _require_analytics()
-    await record_event(db, current_user.id, events.CHAT_STREAM_SAMPLE, sample.model_dump())
+    pref = await db.get(UserPreference, current_user.id)
+    if not is_telemetry_opted_in(pref.settings_json if pref else None):
+        return JSONResponse(status_code=200, content={
+            "recorded": False, "reason": "not_opted_in",
+            "detail": "Usage analytics are not opted in for this account. "
+                      "Turn on Usage analytics in Settings to record stream samples.",
+        })
+    stored = await record_event(db, current_user.id, events.CHAT_STREAM_SAMPLE, sample.model_dump())
+    if not stored:
+        return JSONResponse(status_code=200, content={
+            "recorded": False, "reason": "record_failed",
+            "detail": "The stream sample could not be stored. Nothing was recorded.",
+        })
     return Response(status_code=204)
 
 

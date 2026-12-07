@@ -442,7 +442,7 @@ function renderLive(bodyEl, snapshot) {
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
   if (runs.length) html += listHtml(runs, '', renderRun);
-  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now.</p>';
+  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now. Security and browser runs also appear here while they are live; finished ones are listed under Security.</p>';
   else if (!snapshot.error) html += '<p class="settings-hint">Loading…</p>';
   if (html === snapshot.html) return;
   snapshot.html = html;

@@ -75,6 +75,14 @@ if (location.protocol === 'file:') {
   <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat">
     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
   </button>
+  <!-- OPT-7 (D-OPT7-5/D-OPT7-6): theme toggle + notifications bell, mobile header parity with the sidebar footer. -->
+  <button type="button" class="icon-btn" data-theme-toggle title="Toggle theme (Ctrl+Shift+T)" aria-label="Toggle theme">
+    <i class="fa-solid fa-moon" aria-hidden="true"></i>
+  </button>
+  <button type="button" class="icon-btn" data-notifications-bell title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notificationsPanel">
+    <i class="fa-solid fa-bell" aria-hidden="true"></i>
+    <span class="notif-badge" data-notifications-badge hidden>0</span>
+  </button>
 </header>
 
 <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
@@ -127,6 +135,17 @@ if (location.protocol === 'file:') {
                 title="Search saved content (Ctrl+Shift+F)">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search saved content</span>
         </button>
+        <!-- OPT-7 (D-OPT7-5): the theme toggle is a real button again; bound by appearance.js via [data-theme-toggle]. -->
+        <button class="sidebar-footer-btn" id="themeToggle" type="button" data-theme-toggle aria-label="Toggle theme"
+                title="Toggle theme (Ctrl+Shift+T)">
+          <i class="fa-solid fa-moon" aria-hidden="true"></i><span>Theme</span>
+        </button>
+        <!-- OPT-7 (D-OPT7-6): notifications entry point; panel is #notificationsPanel below. -->
+        <button class="sidebar-footer-btn" id="notificationsBell" type="button" data-notifications-bell aria-label="Notifications"
+                title="Notifications" aria-expanded="false" aria-controls="notificationsPanel">
+          <i class="fa-solid fa-bell" aria-hidden="true"></i><span>Notifications</span>
+          <span class="notif-badge" data-notifications-badge hidden>0</span>
+        </button>
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
@@ -164,6 +183,21 @@ if (location.protocol === 'file:') {
       <button class="profile-popup-item logout-btn" id="logoutBtn">
         <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Logout
       </button>
+    </div>
+  </div>
+
+  <!-- ============ NOTIFICATIONS PANEL (OPT-7, D-OPT7-6: entry point for the notifications API) ============ -->
+  <div class="notifications-panel" id="notificationsPanel" role="dialog" aria-label="Notifications" hidden>
+    <div class="notifications-panel-card">
+      <div class="notifications-panel-header">
+        <strong>Notifications</strong>
+        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile>Reconcile</button>
+        <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+      <p role="status" data-notifications-status>Loading…</p>
+      <ul data-notifications-list></ul>
     </div>
   </div>
 

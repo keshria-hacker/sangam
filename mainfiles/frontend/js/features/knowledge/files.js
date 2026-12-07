@@ -1,4 +1,4 @@
-import { apiDelete, apiFetch, apiPostForm, apiPut } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPatch, apiPost, apiPostForm, apiPut, getApiBaseUrl } from '../../shared/http.js';
 import { originalFileDownload } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -19,13 +19,15 @@ export async function renderFilesWorkspace(body) {
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
-        <label>Filename <input class="provider-key-input" type="search" maxlength="150"></label>
+        <label>Search files <input class="provider-key-input" type="search" maxlength="150"></label>
         <button class="btn-secondary">Search files</button>
       </form>
+      <p class="settings-hint">Searches filenames and file text.</p>
       <details>
         <summary>Upload a file</summary>
         <form class="artifact-pages" data-file-upload>
-          <label>Choose a document <input type="file" required></label>
+          <label>Choose a document <input type="file" required
+            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r,.md,.png,.jpg,.jpeg,.gif,.webp"></label>
           <label>Upload destination
             <select class="provider-key-input" data-upload-project aria-describedby="${destinationHintId}">
               <option value="">No project</option>
@@ -202,9 +204,17 @@ export async function renderFilesWorkspace(body) {
       return item;
     }
 
+    // OPT-7 (D-OPT7-1): rendered previews. PDFs render in the browser's
+    // native viewer (iframe to the inline /view endpoint) and images as
+    // <img>; every other type keeps the extracted-text <pre>.
+    const isPdf = file.extension === 'pdf';
+    const isImage = ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(file.extension);
+    const viewUrl = `${getApiBaseUrl()}/files/${encodeURIComponent(file.id)}/view`;
     const preview = document.createElement('pre');
     preview.className = 'lib-skill-md';
     preview.hidden = true;
+    const viewer = document.createElement('div');
+    viewer.hidden = true;
     const previewStatus = document.createElement('p');
     previewStatus.setAttribute('aria-live', 'polite');
     const retry = document.createElement('button');
@@ -212,24 +222,51 @@ export async function renderFilesWorkspace(body) {
     retry.type = 'button';
     retry.textContent = 'Retry preview';
     retry.hidden = true;
+    let downloadAdded = false;
+    function addDownload(fileInfo) {
+      if (downloadAdded || !fileInfo.original_download_available) return;
+      downloadAdded = true;
+      retry.after(originalFileDownload(fileInfo, { signal: accountSignal }));
+    }
     async function loadPreview() {
-      if (preview.dataset.loaded || preview.hasAttribute('aria-busy')) return;
+      if (preview.dataset.loaded || viewer.dataset.loaded || preview.hasAttribute('aria-busy')) return;
       preview.setAttribute('aria-busy', 'true');
-      previewStatus.textContent = 'Loading extracted text…';
+      previewStatus.textContent = isPdf ? 'Loading PDF…' : isImage ? 'Loading image…' : 'Loading extracted text…';
       retry.setAttribute('aria-disabled', 'true');
       try {
         const fileInfo = await (await apiFetch(`/files/${encodeURIComponent(file.id)}/preview`)).json();
         if (!details.isConnected || accountSignal?.aborted) return;
-        preview.textContent = fileInfo.preview || 'No extracted text is available.';
-        preview.hidden = false;
-        if (fileInfo.preview) {
-          preview.tabIndex = 0;
-          preview.setAttribute('aria-label', 'Extracted text');
+        if (isPdf) {
+          const frame = document.createElement('iframe');
+          frame.src = viewUrl;
+          frame.title = `PDF preview of ${file.filename}`;
+          frame.className = 'file-preview-frame';
+          viewer.replaceChildren(frame);
+          viewer.hidden = false;
+          viewer.dataset.loaded = 'true';
+        } else if (isImage) {
+          const img = document.createElement('img');
+          img.alt = file.filename;
+          img.className = 'file-preview-image';
+          await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = () => reject(new Error('Could not load the image.'));
+            img.src = viewUrl;
+          });
+          if (!details.isConnected || accountSignal?.aborted) return;
+          viewer.replaceChildren(img);
+          viewer.hidden = false;
+          viewer.dataset.loaded = 'true';
+        } else {
+          preview.textContent = fileInfo.preview || 'No extracted text is available.';
+          preview.hidden = false;
+          if (fileInfo.preview) {
+            preview.tabIndex = 0;
+            preview.setAttribute('aria-label', 'Extracted text');
+          }
+          preview.dataset.loaded = 'true';
         }
-        preview.dataset.loaded = 'true';
-        if (fileInfo.original_download_available) {
-          retry.after(originalFileDownload(fileInfo, { signal: accountSignal }));
-        }
+        addDownload(fileInfo);
         previewStatus.textContent = '';
         if (document.activeElement === retry) name.focus();
         retry.hidden = true;
@@ -301,7 +338,98 @@ export async function renderFilesWorkspace(body) {
         syncWorkspace();
       }
     });
-    details.append(name, previewStatus, preview, retry, link, result);
+    details.append(name, previewStatus, preview, viewer, retry, link, result);
+    // OPT-7 (D-OPT7-2): rename + move. Owner-only (same gate as the
+    // delete button): the APIs are owner-only and a legacy file shown
+    // to a non-owner has can_delete false.
+    if (file.can_delete) {
+      const pendingRenames = new Set();
+      const pendingMoves = new Set();
+      const renameForm = document.createElement('form');
+      renameForm.className = 'artifact-pages';
+      const renameInput = document.createElement('input');
+      renameInput.className = 'provider-key-input';
+      renameInput.value = file.filename;
+      renameInput.setAttribute('aria-label', `Rename ${file.filename}`);
+      renameInput.maxLength = 255;
+      const renameButton = document.createElement('button');
+      renameButton.className = 'btn-secondary';
+      renameButton.type = 'submit';
+      renameButton.textContent = 'Rename';
+      const renameStatus = document.createElement('p');
+      renameStatus.setAttribute('aria-live', 'polite');
+      renameForm.append(renameInput, renameButton);
+      renameForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const next = renameInput.value.trim();
+        if (!next || next === file.filename || pendingRenames.has(file.id)) return;
+        pendingRenames.add(file.id);
+        syncRowControls();
+        renameStatus.textContent = 'Renaming…';
+        try {
+          const updated = await (await apiPatch(`/files/${encodeURIComponent(file.id)}`, { filename: next })).json();
+          if (!section.isConnected || accountSignal?.aborted) return;
+          file.filename = updated.filename;
+          name.textContent = `${file.filename} (${Number(file.size_bytes).toLocaleString()} bytes)`;
+          renameInput.value = file.filename;
+          renameInput.setAttribute('aria-label', `Rename ${file.filename}`);
+          renameStatus.textContent = `Renamed to ${file.filename}.`;
+        } catch (error) {
+          if (section.isConnected && !accountSignal?.aborted) renameStatus.textContent = error.message;
+        } finally {
+          pendingRenames.delete(file.id);
+          syncRowControls();
+        }
+      });
+      const moveForm = document.createElement('form');
+      moveForm.className = 'artifact-pages';
+      const moveSelect = document.createElement('select');
+      moveSelect.className = 'provider-key-input';
+      moveSelect.setAttribute('aria-label', `Move ${file.filename} to project`);
+      const moveButton = document.createElement('button');
+      moveButton.className = 'btn-secondary';
+      moveButton.type = 'submit';
+      moveButton.textContent = 'Move';
+      const moveStatus = document.createElement('p');
+      moveStatus.setAttribute('aria-live', 'polite');
+      moveForm.append(moveSelect, moveButton);
+      function syncMoveOptions() {
+        fillProjectOptions(moveSelect, 'No project (unlink from all)');
+      }
+      syncMoveOptions();
+      moveForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (pendingMoves.has(file.id)) return;
+        pendingMoves.add(file.id);
+        syncRowControls();
+        const targetId = moveSelect.value || null;
+        moveStatus.textContent = targetId ? 'Moving…' : 'Unlinking from projects…';
+        try {
+          await apiPost(`/files/${encodeURIComponent(file.id)}/move`, { project_id: targetId });
+          if (!section.isConnected || accountSignal?.aborted) return;
+          moveStatus.textContent = targetId
+            ? `Moved to ${projectNames.get(targetId) || 'project'}.`
+            : 'Removed from all projects.';
+          if (projectId) showFiles();
+        } catch (error) {
+          if (section.isConnected && !accountSignal?.aborted) moveStatus.textContent = error.message;
+        } finally {
+          pendingMoves.delete(file.id);
+          syncRowControls();
+        }
+      });
+      function syncRowControls() {
+        const busy = pendingLinks.has(file.id) || pendingDeletions.has(file.id)
+          || pendingRenames.has(file.id) || pendingMoves.has(file.id);
+        renameButton.disabled = busy;
+        renameInput.disabled = busy;
+        moveButton.disabled = busy;
+        moveSelect.disabled = busy;
+        syncDeletionButton();
+      }
+      linkControls.set(`${file.id}:rename-move`, () => { syncMoveOptions(); syncRowControls(); });
+      details.append(renameForm, renameStatus, moveForm, moveStatus);
+    }
     if (file.can_delete) details.append(deleteButton);
     item.append(details);
     return item;
@@ -347,7 +475,9 @@ export async function renderFilesWorkspace(body) {
       list.replaceChildren(...data.files.map((file) => fileRow(file, projectId)));
       const count = data.files.length;
       status.textContent = count ? `Page ${page + 1} · ${count} ${count === 1 ? 'file' : 'files'}`
-        : activeQuery ? 'No matching files.' : projectId ? 'No files linked to this project.' : 'No uploaded files.';
+        // OPT-7 (D-OPT7-3): the empty state says what was searched, so a
+        // content search that finds nothing is never a silent empty.
+        : activeQuery ? 'No matching files. Searches filenames and file text.' : projectId ? 'No files linked to this project.' : 'No uploaded files.';
       previous.disabled = page === 0;
       next.disabled = !pageStarts[page + 1];
       if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
