@@ -3220,7 +3220,15 @@ def verify_design_draft_ownership(page, url):
         }''')
         refresh = design.get_by_role('button', name='Refresh preview')
         status = design.locator('#dsPreviewStatus')
-        expect(status).to_contain_text('The preview file is missing')
+        # Stabilisation batch 8 fix for a batch-7 leftover: batch 7 (D-STAB7-4)
+        # replaced the preview 404 message with the 404-everywhere wording
+        # (design-studio.js:222) and updated verify_app_smoke.py, but this
+        # expectation still pinned the pre-batch-7 text, which no longer
+        # exists anywhere in the frontend. The re-rendered fixture has no
+        # saved preview, so the preview fetch 404s and the batch-7 message
+        # is the correct one. Proven: fails identically on the stashed
+        # batch-7 baseline (test-results/stab8-e2e-designown-before.log).
+        expect(status).to_contain_text('Design not found. It may belong to another account')
         expect(embedded).not_to_have_attribute('src', re.compile('/designs/'))
         expect(download).to_be_disabled()
         preview_available = True
@@ -3230,7 +3238,8 @@ def verify_design_draft_ownership(page, url):
         expect(refresh).to_be_focused()
         preview_available = False
         refresh.press('Enter')
-        expect(status).to_contain_text('The preview file is missing')
+        # Same batch-7 message as above (D-STAB7-4): the preview fetch 404s.
+        expect(status).to_contain_text('Design not found. It may belong to another account')
         expect(heading).to_be_visible()
         preview_available = True
         refresh.press('Enter')

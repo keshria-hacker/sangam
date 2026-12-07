@@ -16,11 +16,28 @@ was deleted in the user-decided revert `5f20b62` (2026-10-25, "Revert: restore
 
 ## 1. Code copied from third parties
 
-**None.** No third-party source code, asset or template is copied into Sangam.
+**Vendored frontend libraries (stabilisation batch 8, 2026-12-07, D-STAB8-2/D-STAB8-4).**
+Before this batch the app loaded these libraries from cdnjs/jsdelivr at
+runtime; the exact same versions are now vendored verbatim under
+`mainfiles/frontend/js/vendor/` so first load works offline. No file is
+modified from its CDN bytes — every hash is pinned in
+`scripts/vendor_manifest.json` and verified by
+`scripts/vendor_frontend_libs.py --check` / `tests/test_stab8_vendor_libs.py`.
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
-(copied code paths: none; adapted ideas: three named reimplementations with
-source, license and notice location).
+(copied code paths: the vendored files below; adapted ideas: three named
+reimplementations with source, license and notice location).
+
+| Library | Version | Vendored as | License |
+| --- | --- | --- | --- |
+| marked | 15.0.7 | `js/vendor/marked.min.js` | MIT (banner in file) |
+| DOMPurify | 3.2.4 | `js/vendor/purify.min.js` | Apache-2.0 / MPL-2.0 (banner in file) |
+| highlight.js | 11.11.0 | `js/vendor/highlight.min.js`, `js/vendor/highlight/github-dark.min.css`, `js/vendor/highlight/github.min.css` | BSD-3-Clause (banner in file) |
+| highlight.js themes | 11.9.0 | `js/vendor/highlight/atom-one-dark.min.css`, `js/vendor/highlight/nord.min.css` | BSD-3-Clause |
+| KaTeX | 0.16.9 | `js/vendor/katex/katex.min.js`, `js/vendor/katex/auto-render.min.js`, `js/vendor/katex/katex.min.css`, `js/vendor/katex/fonts/*` (60 font files) | MIT — the minified KaTeX files carry no in-file banner; the notice is this file + `scripts/vendor_manifest.json` |
+| Mermaid | 10.6.1 | `js/vendor/mermaid.min.js` | MIT — the minified file carries no in-file banner; the notice is this file + `scripts/vendor_manifest.json` |
+
+No other third-party source code, asset or template is copied into Sangam.
 
 ## 2. Runtime dependencies (direct, pinned)
 

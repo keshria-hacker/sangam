@@ -279,15 +279,50 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 The frontend is a vanilla JS SPA served as static files. There is no build step, no framework — just HTML, CSS, and JS loaded directly.
 
-**Libraries (loaded from CDN, pinned with SRI hashes where supported):**
-| Library | Version | Purpose |
-|---------|---------|---------|
-| Font Awesome | 6.5.1 | Icons (free tier) |
-| Google Fonts | — | Sora (display), Inter (body), JetBrains Mono (code) |
-| Highlight.js | 11.11.0 | Code syntax highlighting |
-| Marked | 15.0.7 | Markdown → HTML rendering |
-| DOMPurify | 3.2.4 | HTML sanitization |
-| KaTeX | 0.16.9 | LaTeX math rendering (with SRI integrity hashes) |
+**Libraries (vendored — stabilisation batch 8, 2026-12-07, D-STAB8-2):** the app
+used to load its rendering libraries from cdnjs/jsdelivr at runtime, so an
+offline first load lost code highlighting, math, diagrams, and the DOMPurify
+sanitizer. The exact same versions are now vendored verbatim under
+`mainfiles/frontend/js/vendor/` and pinned by SHA-256 in
+`scripts/vendor_manifest.json` (verified by
+`scripts/vendor_frontend_libs.py --check` and
+`tests/test_stab8_vendor_libs.py`); there is no CDN dependency left in the
+shipped frontend. Fonts and icons were already self-hosted.
+
+| Library | Version | Purpose | Source |
+|---------|---------|---------|--------|
+| Font Awesome | 6.5.1 | Icons (free tier) | Self-hosted (`assets/fontawesome/`) |
+| Fonts (Sora / Inter / JetBrains Mono) | — | Display / body / code | Self-hosted (`assets/fonts/fonts.css`) |
+| Highlight.js | 11.11.0 | Code syntax highlighting | Vendored (`js/vendor/highlight.min.js` + `js/vendor/highlight/*.min.css`; themes github-dark/github at 11.11.0, atom-one-dark/nord at 11.9.0 — the versions the app used from CDN) |
+| Marked | 15.0.7 | Markdown → HTML rendering | Vendored (`js/vendor/marked.min.js`) |
+| DOMPurify | 3.2.4 | HTML sanitization | Vendored (`js/vendor/purify.min.js`) |
+| KaTeX | 0.16.9 | LaTeX math rendering (SRI integrity hashes kept on the tags) | Vendored (`js/vendor/katex/` — JS + CSS + 60 font files; the CSS's relative `fonts/...` URLs are preserved) |
+| Mermaid | 10.6.1 | Diagram rendering (on-demand Preview button) | Vendored (`js/vendor/mermaid.min.js`) |
+
+**Vendor update procedure** (D-STAB8-4): bump version + URL in
+`scripts/vendor_manifest.json`, run
+`scripts/vendor_frontend_libs.py --refresh` (downloads, writes the new hashes,
+prints them for review), commit manifest + files together; the test then pins
+the new hashes. `scripts/vendor_frontend_libs.py --download` restores the
+vendored tree from the pinned URLs — this is also the recovery path for the
+binary KaTeX fonts (`js/vendor/katex/fonts/*.woff2|*.woff|*.ttf`, 60 files,
+~1.0 MB), which the GitHub connector snapshot push cannot carry (UTF-8 only):
+a snapshot push must exclude them, like the e2e visual-baseline PNGs.
+**CSP:** the markdown pipeline CSP injected by `markdown.js`
+(`getMarkdownCSP`) is `script-src 'self' 'unsafe-inline'; style-src 'self'
+'unsafe-inline'; font-src 'self' data:` — no CDN origin remains. The server
+CSP in `main.py` still allows `cdnjs.cloudflare.com` deliberately (D-STAB8-5):
+that header also governs user-authored design previews served via
+`/api/designs`, which may legitimately load CDN libraries. **Service worker**
+(`sw.js`, cache `sangam-v3`): the old CDN URL patterns are gone — same-origin
+vendored files are cached by the origin branch like any other asset. Note the
+pre-batch-8 service worker never actually cached CDN responses (it only
+cached same-origin responses), so the CDN patterns bought no offline fallback
+at all. **Known dead theme:** highlight.js ships no top-level
+`dracula.min.css` at 11.9.0 or 11.11.0 (only `base16/dracula`), so the old
+`CODE_THEME_URLS['dracula']` URL 404'd on both CDNs and the theme never
+worked; the entry is removed, not vendored (the settings UI only offers
+auto/github/github-dark in any case).
 
 ### 4.2 Layout Structure
 

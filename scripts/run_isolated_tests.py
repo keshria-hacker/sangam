@@ -58,6 +58,18 @@ def copy_sources(snapshot: Path) -> None:
         "--others", "--exclude-standard", "--", "mainfiles/backend", "mainfiles/frontend/js", "tests",
     ) if Path(path).suffix in {
         ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"})
+    # Vendored frontend assets (stabilisation batch 8): the untracked-copy
+    # allowlist above covers code only, so the vendor tree's CSS and binary
+    # fonts plus the manifest in scripts/ would silently be missing from the
+    # snapshot — tests/test_stab8_vendor_libs.py then fails on files that
+    # exist in the working tree. The vendor tree is shipped product, not a
+    # fixture: copy it whole (same SG-0262 reasoning as the .ts fix above).
+    paths.extend(path for path in git_paths(
+        "--others", "--exclude-standard", "--", "mainfiles/frontend/js/vendor",
+    ))
+    paths.extend(path for path in git_paths(
+        "--others", "--exclude-standard", "--", "scripts/vendor_manifest.json",
+    ))
     for path in dict.fromkeys(paths):
         relative = Path(path)
         source = ROOT / relative

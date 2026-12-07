@@ -2347,7 +2347,9 @@ export function clearStreamCache() {
 export function setCodeTheme(theme) {
   const link = document.getElementById('hljs-theme');
   if (!link) return;
-  const base = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/';
+  // Vendored highlight.js themes (stabilisation batch 8) — same versions
+  // the app used from CDN: github-dark/github at 11.11.0.
+  const base = 'js/vendor/highlight/';
   link.href = theme === 'light' ? `${base}github.min.css` : `${base}github-dark.min.css`;
 }
 
@@ -2360,18 +2362,20 @@ export function areMarkdownLibsLoaded() {
 
 /**
  * Build a CSP directive string suitable for the markdown pipeline
- * (CDN scripts + inline styles used by highlight.js / KaTeX output).
+ * (vendored scripts + inline styles used by highlight.js / KaTeX output).
+ * Stabilisation batch 8: no CDN origin remains — all libraries are vendored
+ * under js/vendor/, so 'self' covers them.
  */
 export function getMarkdownCSP() {
   return [
-    "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
-    "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
-    "font-src 'self' data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
   ].join('; ');
 }
 
 /**
- * Relax the page CSP so CDN markdown libraries and their output can load.
+ * Relax the page CSP so vendored markdown libraries and their output can load.
  * Called once at app boot, before the first render.
  */
 export function injectMarkdownCSP() {
