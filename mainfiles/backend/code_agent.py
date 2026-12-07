@@ -331,12 +331,27 @@ class CostMeter:
 async def _llm_with_tools(model_id: str, messages: list[dict],
                           tools: list[dict], db: Any,
                           user_id: str | None = None):
-    """Call the model with tools via Sangam's provider stack (DB keys)."""
-    import litellm
-    from .providers.key_resolver import resolve_api_key
+    """Call the model with tools via Sangam's provider stack (DB keys).
+
+    OPT-2 (D-OPT2-1): when the model is the mock provider and the test
+    flags are on (``TEST_MODE=1`` + ``SANGAM_MOCK_PROVIDER=1`` — exactly
+    the guard the chat path uses), the mock answers the loop directly and
+    no key is ever consulted. ``_resolve_model`` still raises for the mock
+    when the flags are off, so the mock stays unreachable in production.
+    The live-provider path below is untouched.
+    """
     from .providers import _resolve_model
 
     provider_id, litellm_id = _resolve_model(model_id)
+    if provider_id == "mock":
+        from .providers.mock_provider import get_mock_provider, mock_enabled
+
+        if mock_enabled():
+            return await get_mock_provider().complete_with_tools(
+                model_id, messages, tools)
+    import litellm
+    from .providers.key_resolver import resolve_api_key
+
     api_key = await resolve_api_key(provider_id, db, user_id=user_id)
     if not api_key:
         raise RuntimeError(f"No API key configured for provider '{provider_id}'")
