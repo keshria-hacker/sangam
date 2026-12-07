@@ -16,8 +16,14 @@ config = context.config
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
+# disable_existing_loggers=False (OPT-10): fileConfig defaults to disabling
+# every already-created logger, which silently mutes the app's own loggers
+# (e.g. backend.skills.executor) for the rest of the process whenever an
+# in-process alembic run happens — the suite's test_alembic_chain upgrade
+# disabled them, so a later test's assertLogs saw no records. The migration
+# loggers themselves are configured by the ini file either way.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Import our models and Base for autogenerate support.
 #
