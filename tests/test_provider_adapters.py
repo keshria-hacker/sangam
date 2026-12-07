@@ -4,26 +4,13 @@ Unit tests for the providers module - Phase 4 Adaptive Response Intelligence.
 Tests for provider registry, base provider, and specific provider implementations.
 """
 
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
-from typing import AsyncGenerator, List, Dict, Any, Optional
-from abc import ABC, abstractmethod
 
-import sys
-import os
+import pytest
 
 from tests.conftest import (
-    ResponsePolicy,
-    ChatMessage,
     ChatRequest,
     ChatResponse,
-    StreamChunk,
-    LLMProvider,
-    mock_provider,
-    failing_provider,
-    sample_request,
 )
-
 
 # =============================================================================
 # Base Provider Tests
@@ -148,7 +135,7 @@ class TestOpenAIProvider:
     @pytest.mark.asyncio
     async def test_complete_with_reasoning(self, openai_provider, sample_messages, reasoning_policy):
         """Test completion with reasoning models (o1, o3-mini)."""
-        request = ChatRequest(
+        ChatRequest(
             messages=sample_messages,
             model="o1-preview",
             policy=reasoning_policy,

@@ -37,8 +37,8 @@ def test_build_knowledge_graph():
 
 
 def test_knowledge_endpoints_registered():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/knowledge/graph" in paths
     assert "/api/knowledge/search" in paths
@@ -135,8 +135,8 @@ async def test_approval_deny(monkeypatch):
 
 
 def test_approve_endpoint_registered():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/agent/approve/{approval_id}" in paths
 
@@ -165,7 +165,6 @@ def test_knowledge_graph_endpoint_returns_200_with_real_db(tmp_path, monkeypatch
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
-    import asyncio
 
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/t.db")
     reset_engine_for_testing()

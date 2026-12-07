@@ -30,6 +30,30 @@ def table_inventory() -> dict[str, str]:
     return tables
 
 
+def _norm_path(path: str) -> str:
+    """Same normalisation as tests/test_docs_routes_drift.py: drop any
+    query string and trailing slash, collapse ``{param}`` to ``{}``."""
+    path = path.split("?", maxsplit=1)[0].rstrip("/")
+    return re.sub(r"\{[^}]+\}", "{}", path) or "/"
+
+
+def count_endpoint_rows() -> int:
+    """D-OPT9-5: the ARCHITECTURE.md §13.2 data-row count, parsed the
+    same way the drift test parses it (unique (method, path) pairs),
+    so the pinned count (584 at OPT-9) is script-checkable and not
+    hand-counted. The drift test remains the enforcement; this is
+    the second pair of eyes."""
+    text = ARCH.read_text(encoding="utf-8")
+    start = text.index("### 13.2 API Endpoints Summary")
+    end = text.index("### 13.3", start)
+    rows: set[tuple[str, str]] = set()
+    for line in text[start:end].splitlines():
+        m = re.match(r"\|\s*([A-Z]+)\s*\|\s*`(/api[^`]*)`", line)
+        if m:
+            rows.add((m.group(1), _norm_path(m.group(2))))
+    return len(rows)
+
+
 def count() -> dict:
     route_modules = sorted(
         p.name
@@ -73,6 +97,7 @@ def count() -> dict:
         "alembic_revisions": len(revisions),
         "skill_md_files": len(skill_files),
         "feature_tabs": tabs,
+        "endpoint_rows": count_endpoint_rows(),
     }
 
 

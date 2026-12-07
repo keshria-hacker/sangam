@@ -136,8 +136,8 @@ def test_md5_dedup_key_ignores_case_and_whitespace():
 
 @pytest.mark.asyncio
 async def test_chat_extraction_omits_project_memories(chroma_tmp, monkeypatch):
-    from backend.memory import save_memory
     from backend.memory import extract_llm as extraction
+    from backend.memory import save_memory
 
     await save_memory("Release decision: restricted project date.", chat_id="project-chat", importance=0.9)
     await save_memory("Release decision: general process.", chat_id="general-chat", importance=0.8)

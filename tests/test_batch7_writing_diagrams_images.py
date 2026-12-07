@@ -13,8 +13,6 @@ labelled Pillow resize, describe with no vision model returns 503).
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
 import os
 import sys
 from pathlib import Path
@@ -27,8 +25,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.api_routes.image_routes as image_routes  # noqa: E402
-import backend.image_ops as image_ops  # noqa: E402
+from backend import image_ops  # noqa: E402
+from backend.api_routes import image_routes  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.image_gen.engines import GeneratedImage  # noqa: E402
@@ -144,7 +142,7 @@ def test_adhd_list_cap_7_to_5_plus_note():
 
 def test_adhd_schema_no_longer_claims_answer_first_or_numbered_steps():
     schema = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
-    line = next(l for l in schema.splitlines() if "adhdFriendly" in l)
+    line = next(line for line in schema.splitlines() if "adhdFriendly" in line)
     assert "Answer-first" not in line
     assert "numbered steps" not in line
     assert "caps lists at 5" in line

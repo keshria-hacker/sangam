@@ -23,35 +23,18 @@ Tests cover:
 
 
 import unittest
-
 from dataclasses import dataclass
 
-from unittest.mock import MagicMock, patch
-
-
-
 from backend.context_manager import (
-
-    ContextManager,
-
     ContextBudget,
-
+    ContextManager,
     TruncationResult,
-
     _get_encoding_for_model,
-
-    count_tokens,
-
     count_message_tokens,
-
+    count_tokens,
     create_context_manager,
-
 )
-
-from backend.providers.base import ModelInfo, ModelCapabilities
-
-
-
+from backend.providers.base import ModelCapabilities
 
 
 @dataclass
@@ -728,7 +711,7 @@ class TestContextManager(unittest.TestCase):
 
         ]
 
-        result = self.manager.truncate(messages, preserve_last_user=False)
+        self.manager.truncate(messages, preserve_last_user=False)
 
         # Last user might be removed if budget tight
 

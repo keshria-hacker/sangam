@@ -392,7 +392,7 @@ async def arena_vote(
         if (saved.prompt, saved.winner_model, saved.loser_model, saved.models_compared) != (
             prompt, payload.winner_model, payload.loser_model, compared,
         ):
-            raise HTTPException(status_code=409, detail="This comparison already has a saved vote.")
+            raise HTTPException(status_code=409, detail="This comparison already has a saved vote.") from None
     return {"id": f"arena-{vote_id}"}
 
 

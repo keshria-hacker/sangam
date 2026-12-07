@@ -63,9 +63,8 @@ import pytest
 @pytest.fixture()
 def api_client(monkeypatch, tmp_path):
     """Self-contained app client with fresh DB and isolated flag overrides."""
-    from fastapi.testclient import TestClient
-
     import backend.feature_flags as ff
+    from fastapi.testclient import TestClient
 
     monkeypatch.setattr(ff, "OVERRIDES_PATH", tmp_path / "feature_flags.json")
     ff.reset_for_testing()

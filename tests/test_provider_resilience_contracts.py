@@ -749,12 +749,11 @@ async def test_hung_ollama_stream_fails_within_table_bound(monkeypatch):
         provider = OllamaProvider(_make_ollama_config())
         started = time.monotonic()
         with patch("backend.providers.ollama._try_start_ollama",
-                   new_callable=AsyncMock):
-            with pytest.raises(RuntimeError) as exc_info:
-                async for _ in provider.stream_completion(
-                        "ollama/fixture", [{"role": "user", "content": "Hello"}],
-                        temperature=None):
-                    pass
+                   new_callable=AsyncMock), pytest.raises(RuntimeError) as exc_info:
+            async for _ in provider.stream_completion(
+                    "ollama/fixture", [{"role": "user", "content": "Hello"}],
+                    temperature=None):
+                pass
         elapsed = time.monotonic() - started
         # httpx.ReadTimeout carries an empty message in this httpx
         # version, so assert on the cause type, not the text.

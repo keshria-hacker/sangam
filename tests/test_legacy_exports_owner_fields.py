@@ -542,7 +542,7 @@ def test_project_v2_import_legacy_sources(client):
 def test_memory_export_excludes_legacy_rows_but_keeps_owned(client):
     h_alice = _auth_headers(client, "alice_exports")
     bob_client, h_bob = _second_client(client, "bob_exports")
-    alice_id = _user_id("alice_exports")
+    _user_id("alice_exports")
     bob_id = _user_id("bob_exports")
 
     owned = client.post("/api/memory", json={"content": "Alice owns this fact.", "kind": "semantic"},

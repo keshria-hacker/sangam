@@ -24,7 +24,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.voice.service as svc  # noqa: E402
 from backend.voice import reset_voice_for_testing  # noqa: E402
 from backend.voice.langdetect import detect_language  # noqa: E402
 from backend.voice.vad import detect_voice_activity  # noqa: E402

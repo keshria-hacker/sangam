@@ -326,7 +326,7 @@ def test_legacy_row_never_resolved_and_listed_legacy_only(client):
 
 
 def test_legacy_row_deletable_by_any_account(client):
-    alice = _auth_headers(client, "alice")
+    _auth_headers(client, "alice")
     bob_client, bob = _second_client(client, "bob")
     _seed_key("openai", None, LEGACY_KEY)
     r = bob_client.delete("/api/settings/providers/openai/key", headers=bob)
@@ -509,10 +509,9 @@ def test_startup_pk_rebuild_upgrades_old_single_column_table(tmp_path):
     """An existing DB with the old single-column PK gains the composite
     PK on startup (``init_db``), so a second account can store a key
     for the same provider. Rows copy verbatim."""
+    from backend.database import _rebuild_provider_keys_pk
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
-
-    from backend.database import _rebuild_provider_keys_pk
 
     db_path = tmp_path / "old.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")

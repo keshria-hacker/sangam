@@ -24,9 +24,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import pytest
-
 from backend.security_guardrails import check_scope, validate_download_url
-
 
 # ------------------------------------------------------------ Python side
 
@@ -140,5 +138,5 @@ def test_driver_is_url_in_scope_port_vectors():
         + "console.log('driver port-scope vectors OK');\n"
     )
     proc = subprocess.run(["node", "--input-type=module", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout

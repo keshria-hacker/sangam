@@ -21,6 +21,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from backend.ingest_url import IngestUrlError, html_to_text, slug_from_url, validate_url
@@ -159,8 +160,9 @@ def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
     # Seed: 2 semantic, 1 episodic. Memory service uses Chroma (real, temp
     # path via TEST_MODE? — it uses its own persistent dir; to keep this
     # test hermetic, mock the memory service functions instead.)
+    from datetime import datetime
+
     from backend.memory import models as _mm  # noqa: F401
-    from datetime import datetime, timezone
 
     def _rec(id_, kind, content):
         rec = MagicMock()
@@ -173,7 +175,7 @@ def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
         rec.drawer = "general"
         rec.chat_id = ""
         rec.access_count = 0
-        rec.created_at = datetime.now(timezone.utc)
+        rec.created_at = datetime.now(UTC)
         # Exports-owner-fields batch (SG-0094/SG-0147): the export row
         # now carries the opaque user_id, which must be JSON-serializable.
         rec.user_id = "owner-user"
@@ -190,7 +192,7 @@ def test_memory_export_and_bulk_forget(tmp_path, monkeypatch):
         # scopes to the caller's own memories only
         # (include_installation=False); forget/list keep the
         # installation scope. The export call is the one with strict=True.
-        assert scope["include_installation"] is (False if scope.get("strict") else True)
+        assert scope["include_installation"] is (not scope.get("strict"))
         return [r for r in seeded if kind is None or r.kind.value == kind.value]
 
     async def _delete(mid):

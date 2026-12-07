@@ -100,7 +100,7 @@ def test_agent_ownership(tmp_path, monkeypatch):
     # Insert an agent for a different user directly in the DB
     # (bypass FK by using SQLite; user_id just needs to differ)
     async def _seed():
-        from backend.database import AsyncSessionLocal, get_engine
+        from backend.database import AsyncSessionLocal
         from backend.models import CustomAgent
         from sqlalchemy import text
         async with AsyncSessionLocal() as db:

@@ -16,6 +16,7 @@ os.environ["TEST_MODE"] = "1"
 import sys
 
 import pytest
+from pydantic import ValidationError
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
@@ -36,7 +37,6 @@ from backend.contracts import (  # noqa: E402
     redact_error_message,
     run_event,
 )
-
 
 # ------------------------------------------------------------ errors
 
@@ -66,7 +66,7 @@ def test_pagination_clamps_and_has_more():
 
 
 def test_pagination_rejects_negative_offset():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         PaginationParams(limit=10, offset=-1)
 
 
@@ -137,9 +137,9 @@ def test_capability_manifest_validates():
         resource_limits={"max_seconds": 30}, approval_required=False,
     )
     assert manifest.name == "web_search"
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         CapabilityManifest(name="bad", version="1.0", kind=CapabilityKind.TOOL)
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         CapabilityManifest(name="bad", version="1.0.0", kind="not-a-kind")
 
 

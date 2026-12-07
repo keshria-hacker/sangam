@@ -30,7 +30,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import pytest
-
 from backend.browser_agent import (
     BrowserActionError,
     BrowserResult,

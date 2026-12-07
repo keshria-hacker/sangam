@@ -24,7 +24,6 @@ assertions are about routing, scoring, and stored state.
 """
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -48,7 +47,7 @@ from backend.database import (  # noqa: E402
     reset_engine_for_testing,
 )
 from backend.main import create_app  # noqa: E402
-from backend.models import EvalResult, EvalTask, User  # noqa: E402
+from backend.models import EvalResult, User  # noqa: E402
 
 PROD_DB_MARKER = "history/sangam.db"
 
@@ -175,9 +174,8 @@ _STATS = {
 
 
 def test_new_endpoints_registered():
-    from fastapi.testclient import TestClient
-
     from backend.main import app
+    from fastapi.testclient import TestClient
 
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     for path in (

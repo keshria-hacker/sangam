@@ -16,15 +16,13 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 from backend.contracts import redact_error_message  # noqa: E402
 from backend.log_redaction import RedactingFilter, install_redacting_filter  # noqa: E402
-from backend.response_events import redact_pii, redact_secrets, redact_secrets_and_pii  # noqa: E402
+from backend.response_events import redact_pii, redact_secrets  # noqa: E402
 
 FAKE_SECRETS = {
     "openai": "sk-" + "x" * 32,
@@ -154,6 +152,34 @@ def test_memory_defense_blocks_new_canonical_shapes():
         assert scan["action"] == "block", f"{name} not blocked: {scan}"
         assert scan["findings"], f"{name} has no findings: {scan}"
         assert secret not in str(scan), f"{name} value echoed: {scan}"
+
+
+def test_memory_defense_password_assignment_minimum_is_pinned():
+    """D-OPT9-10: the 16-char assignment minimum is a DECISION, not an
+    oversight — pin both sides of the boundary so it cannot drift
+    silently. A 14-char ``password:`` value is ALLOWED (short human
+    passwords in notes are a deliberate storage choice and Sangam
+    has no in-app password-manager alternative; lowering the floor
+    would block ordinary notes and false-positive on prose
+    fragments), while a 16-char value is BLOCKED (machine-credential
+    pastes, which is what the guard exists for, are >= 16 chars in
+    every pattern in the list). Revisit only if Sangam gains a
+    password-manager surface."""
+    from backend.memory.defense import scan_text
+
+    short = scan_text("note: password: hunter2hunter2")  # 14-char value
+    assert short["action"] == "allow", short
+    assert short["findings"] == [], short
+    assert short["redacted_text"] == "note: password: hunter2hunter2"
+
+    boundary = scan_text("note: password: hunter2hunter2hunt")  # 16-char value
+    assert boundary["action"] == "block", boundary
+    assert [f["pattern"] for f in boundary["findings"]] == ["api_key_assignment"]
+    assert "hunter2hunter2hunt" not in str(boundary)
+
+    # The same boundary holds for the other assignment keywords.
+    assert scan_text("my token: abcdefghijklmnop")["action"] == "block"
+    assert scan_text("my token: abcdefghijklmn")["action"] == "allow"
 
 
 def test_redact_pii_covers_machine_pattern_pii():

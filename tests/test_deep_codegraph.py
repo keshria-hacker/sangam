@@ -41,7 +41,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from backend.code_graph import (  # noqa: E402
     build_graph,
-    cached_graph,
     check_freshness,
     discover_files,
     ensure_fresh_graph,
@@ -481,7 +480,7 @@ def test_note_link_index_resolves_and_flags_dangling():
 
 def test_note_link_parsing_kinds():
     links = parse_note_links("[[A]] [[B|show]] [t](C.md) [x](https://e.com)")
-    assert [(l["target"], l["kind"]) for l in links] == [
+    assert [(link["target"], link["kind"]) for link in links] == [
         ("A", "wikilink"), ("B", "piped"), ("C", "markdown")]
 
 
@@ -522,13 +521,12 @@ def test_graph_expansion_retrieval_budget_trims_periphery():
 
 # ------------------------------------------------------------------ 9. routes (throwaway app)
 def test_graph_check_route_reports_drift_without_rebuilding(tmp_path):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
+    import backend.tools.builtin as bi
     from backend.api_routes import code_graph_routes  # noqa: F401  (registers routes)
     from backend.api_routes.common import router
     from backend.auth import get_current_user
-    import backend.tools.builtin as bi
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
 
     _py_tree(tmp_path)
     orig = bi._get_workspace_root

@@ -3,13 +3,14 @@
 Standalone test for enhanced provider routing system
 Tests the strategies module in isolation
 """
-import sys
-import os
 import random
-from dataclasses import dataclass
-from typing import List, Dict, Any, Optional
-from enum import Enum
+import sys
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
 
 # Define the core classes we need (copied from our strategies module)
 class TaskType(Enum):
@@ -27,9 +28,9 @@ class RoutingContext:
     estimated_tokens: int
     has_tools: bool = False
     has_vision: bool = False
-    session_id: Optional[str] = None
+    session_id: str | None = None
     priority: int = 0  # Higher priority gets better treatment
-    metadata: Dict[str, Any] = None
+    metadata: dict[str, Any] = None
 
     def __post_init__(self):
         if self.metadata is None:
@@ -77,7 +78,7 @@ class ProviderCandidate:
             
         return min(score, 1.0)
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for serialization"""
         return {
             "provider_name": self.provider_name,
@@ -106,29 +107,24 @@ class RoutingStrategy(ABC):
         self.description = description
     
     @abstractmethod
-    def select(self, candidates: List[ProviderCandidate], context: RoutingContext) -> ProviderCandidate:
+    def select(self, candidates: list[ProviderCandidate], context: RoutingContext) -> ProviderCandidate:
         """Select the best provider candidate based on the strategy"""
         pass
     
-    def filter_candidates(self, candidates: List[ProviderCandidate]) -> List[ProviderCandidate]:
+    def filter_candidates(self, candidates: list[ProviderCandidate]) -> list[ProviderCandidate]:
         """Filter out unavailable candidates"""
         return [c for c in candidates if c.is_available]
 
 # Import our actual strategies module - but we need to avoid the backend __init__.py
 # Let's directly test our strategies by importing just the strategies module
-import os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'mainfiles'))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mainfiles"))
 
 # Try to import just the strategies module directly
 try:
     # This should work if we avoid triggering the backend __init__.py
-    from backend.providers.enhanced.strategies import (
-        ProviderCandidate as EnhancedProviderCandidate,
-        RoutingContext as EnhancedRoutingContext,
-        TaskType as EnhancedTaskType,
-        EnhancedProviderManager,
-        StrategyFactory
-    )
+    from backend.providers.enhanced.strategies import EnhancedProviderManager
+    from backend.providers.enhanced.strategies import ProviderCandidate as EnhancedProviderCandidate
+    from backend.providers.enhanced.strategies import RoutingContext as EnhancedRoutingContext
     print("Successfully imported enhanced strategies module!")
     
     def test_strategies():

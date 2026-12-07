@@ -68,6 +68,25 @@ _OLLAMA_STATUS_TTL_SECONDS = 30.0
 _ollama_status_cache: dict[str, object] = {"value": "unknown", "probed_at": 0.0}
 
 
+# D-OPT9-7 (P2-6): extension registrations that fail at startup used
+# to vanish into a log line, leaving a silently-missing feature with
+# no user-visible signal. Each failure is recorded here (name +
+# truncated exception class/message only — no paths or secrets) and
+# surfaced in /health under ``extensions.skipped``. Cleared at the
+# start of lifespan, so the list describes THIS startup; a skipped
+# extension never flips /health to degraded — startup never failing
+# on a broken extension is deliberate, visibility is the fix.
+EXTENSION_REGISTRATION_SKIPPED: list[dict[str, str]] = []
+
+
+def _record_skipped_extension(name: str, exc: BaseException) -> None:
+    """Remember a failed extension registration for /health."""
+    EXTENSION_REGISTRATION_SKIPPED.append({
+        "name": name,
+        "error": f"{type(exc).__name__}: {exc}"[:200],
+    })
+
+
 async def _probe_ollama_status() -> str:
     """One Ollama reachability probe; returns the /health status string."""
     import httpx
@@ -203,6 +222,11 @@ def create_app() -> FastAPI:
     _csp_connect = " ".join(["'self'", "http://127.0.0.1:8001", "http://localhost:8001", "ws:", *_extra_origins])
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # D-OPT9-7: a fresh startup reports only its own skipped
+        # registrations (create_app can run more than once per process
+        # in tests; without this the list would accumulate across
+        # startups and blame this boot for an earlier boot's failure).
+        EXTENSION_REGISTRATION_SKIPPED.clear()
         # Ensure required directories exist
         settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         (BASE_DIR / "history").mkdir(parents=True, exist_ok=True)
@@ -239,6 +263,7 @@ def create_app() -> FastAPI:
             logger.info("Extensions initialized")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Extension init skipped: {exc}")
+            _record_skipped_extension("extensions", exc)
         # Memory++: project long-term memory into the extension registry.
         try:
             from .memory import register_memory_extension
@@ -246,6 +271,7 @@ def create_app() -> FastAPI:
                 logger.info("Memory extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Memory extension skipped: {exc}")
+            _record_skipped_extension("memory", exc)
         # Voice: project voice I/O into the extension registry.
         try:
             from .voice import register_voice_extension
@@ -253,6 +279,7 @@ def create_app() -> FastAPI:
                 logger.info("Voice extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Voice extension skipped: {exc}")
+            _record_skipped_extension("voice", exc)
         # Image generation: project into the extension registry.
         try:
             from .image_gen import register_image_gen_extension
@@ -260,6 +287,7 @@ def create_app() -> FastAPI:
                 logger.info("Image-gen extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Image-gen extension skipped: {exc}")
+            _record_skipped_extension("image-gen", exc)
         # Skill packs: project bundled packs into the extension registry.
         try:
             from .skills.packs import register_pack_extensions
@@ -268,6 +296,7 @@ def create_app() -> FastAPI:
                 logger.info("Registered %d skill packs", count)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Skill pack registration skipped: {exc}")
+            _record_skipped_extension("skill packs", exc)
         # Multi-agent teams: project into the extension registry.
         try:
             from .teams import register_teams_extension
@@ -275,6 +304,7 @@ def create_app() -> FastAPI:
                 logger.info("Teams extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Teams extension skipped: {exc}")
+            _record_skipped_extension("teams", exc)
         # Learning mode: project into the extension registry.
         try:
             from .learn import register_learn_extension
@@ -282,6 +312,7 @@ def create_app() -> FastAPI:
                 logger.info("Learn extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Learn extension skipped: {exc}")
+            _record_skipped_extension("learn", exc)
         # Response quality: project into the extension registry.
         try:
             from .response_quality import register_quality_extension
@@ -289,6 +320,7 @@ def create_app() -> FastAPI:
                 logger.info("Response-quality extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Response-quality extension skipped: {exc}")
+            _record_skipped_extension("response-quality", exc)
         # Analytics: project into the extension registry.
         try:
             from .analytics import register_analytics_extension
@@ -296,6 +328,7 @@ def create_app() -> FastAPI:
                 logger.info("Analytics extension registered")
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Analytics extension skipped: {exc}")
+            _record_skipped_extension("analytics", exc)
         # Foundation F3: connect configured MCP servers (best-effort).
         if settings.FEATURE_MCP:
             try:
@@ -582,6 +615,12 @@ def create_app() -> FastAPI:
             checks["extensions"] = {
                 "registered": len(_extensions.list_all()),
                 "enabled": len(_extensions.list_enabled()),
+                # D-OPT9-7 (P2-6): registrations that failed at startup
+                # are listed here (copied, never aliased) so a broken
+                # extension is visible instead of a silent log line.
+                # A skipped extension does NOT flip /health to
+                # degraded — startup never failing on them is deliberate.
+                "skipped": [dict(entry) for entry in EXTENSION_REGISTRATION_SKIPPED],
             }
         except Exception:
             checks["extensions"] = "unavailable"

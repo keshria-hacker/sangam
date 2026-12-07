@@ -25,7 +25,6 @@ for _p in (str(ROOT), str(ROOT / "mainfiles")):
 os.environ["TEST_MODE"] = "1"
 
 import httpx  # noqa: E402
-
 from backend.providers import _ensure_initialized  # noqa: E402
 from backend.providers.registry import registry  # noqa: E402
 

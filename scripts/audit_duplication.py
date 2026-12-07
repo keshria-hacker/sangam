@@ -59,7 +59,7 @@ CONFIG_SOURCES = [
 def _service_block(compose_path: Path, service: str) -> str:
     """The indented stanza for one compose service, normalised for comparison."""
     lines = compose_path.read_text(encoding="utf-8").splitlines()
-    start = next((i for i, l in enumerate(lines) if l == f"  {service}:"), None)
+    start = next((i for i, line in enumerate(lines) if line == f"  {service}:"), None)
     if start is None:
         return ""
     block = []
@@ -84,7 +84,7 @@ def check_compose_redis() -> dict:
 
 
 def _norm(path: str) -> str:
-    path = path.split("?")[0].rstrip("/")
+    path = path.split("?", maxsplit=1)[0].rstrip("/")
     return re.sub(r"\{[^}]+\}", "{}", path) or "/"
 
 

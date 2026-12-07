@@ -23,19 +23,13 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import asyncio
-
 import sys
-
 import unittest
-
 from pathlib import Path
-
-from backend import llm
-
 from unittest.mock import AsyncMock, patch
 
 import httpx
-
+from backend import llm
 
 # --- tests ---
 

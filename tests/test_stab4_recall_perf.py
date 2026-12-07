@@ -59,7 +59,7 @@ def test_prefilter_clause_drops_stopwords_and_dedupes():
     assert _keyword_where_document("what is the") is None
     clause = _keyword_where_document("dog dog DOG")
     assert clause is not None
-    ors = clause["$or"] if "$or" in clause else [clause]
+    ors = clause.get("$or", [clause])
     assert len({c["$contains"] for c in ors}) == 3  # dog/Dog/DOG once each
 
 
@@ -140,7 +140,7 @@ class _SpyCollection:
 
     def update(self, ids=None, metadatas=None, **kwargs):
         self.updates.append({"ids": ids, "metadatas": metadatas})
-        for rid, meta in zip(ids or [], metadatas or []):
+        for rid, meta in zip(ids or [], metadatas or [], strict=False):
             self.meta_by_id[rid] = dict(meta)
 
 
@@ -298,7 +298,7 @@ async def test_touch_throttle_first_touch_then_hourly(monkeypatch):
 
     now = datetime.now(UTC)
     fresh_meta = _meta(access_count=0, last_accessed=now.isoformat())
-    stale_meta = _meta(access_count=3,
+    _meta(access_count=3,
                        last_accessed=(now - timedelta(hours=2)).isoformat())
     spy = _SpyCollection([
         ("vec-a", "General chat about the weather lately", fresh_meta),

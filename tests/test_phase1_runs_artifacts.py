@@ -438,8 +438,8 @@ def test_concurrent_artifact_saves_reject_stale_editor(tmp_path, monkeypatch):
 
 
 def test_legacy_artifact_versions_with_same_number_remain_accessible(tmp_path, monkeypatch):
-    from contextlib import closing
     import sqlite3
+    from contextlib import closing
 
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth_headers(client)

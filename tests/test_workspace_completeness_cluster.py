@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import os
 import secrets
-from datetime import UTC, datetime
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -44,7 +43,7 @@ from backend.config import settings  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.goal_models import Task  # noqa: E402
 from backend.main import create_app  # noqa: E402
-from backend.models import AgentRun, Artifact, Project, UploadedFile, User  # noqa: E402
+from backend.models import AgentRun, Artifact, UploadedFile, User  # noqa: E402
 
 PROD_DB_MARKER = "history/sangam.db"
 

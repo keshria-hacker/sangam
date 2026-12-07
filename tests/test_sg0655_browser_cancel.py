@@ -39,12 +39,10 @@ from __future__ import annotations
 
 import asyncio
 import io
-import json
 import os
 import sys
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -53,7 +51,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import pytest
 
 from backend.browser_agent import (
     BrowserDriverUnavailable,

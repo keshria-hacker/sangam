@@ -175,7 +175,7 @@ async def test_corrupt_run_spec_fails_the_run_instead_of_hanging(auth_client):
 
 @pytest.mark.asyncio
 async def test_corrupt_last_failure_details_degrade_to_id_only(auth_client):
-    from backend.models import Chat, ChatReplyFailure, ChatTurnFailure, Message
+    from backend.models import ChatReplyFailure, ChatTurnFailure, Message
 
     user_id = await _user_id()
     created = await auth_client.post("/api/chats", json={"title": "t", "model": MODEL})
@@ -396,12 +396,11 @@ def test_malformed_content_length_is_400_not_fall_through():
 
     db = MagicMock()
     db.scalar = MagicMock(return_value=None)
-    with tempfile.TemporaryDirectory():
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
-            with pytest.raises(HTTPException) as exc:
-                asyncio.run(upload_file(_mock_upload_request("abc"),
-                                        _mock_upload_file(), db,
-                                        user=MagicMock(id="u1")))
+    with tempfile.TemporaryDirectory(), patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(upload_file(_mock_upload_request("abc"),
+                                    _mock_upload_file(), db,
+                                    user=MagicMock(id="u1")))
     assert exc.value.status_code == 400
 
 
@@ -452,7 +451,7 @@ def test_init_db_creates_hook_and_phone_tables(tmp_path):
     )
     proc = subprocess.run(
         [sys.executable, "-c", script, str(_MAINFILES / "mainfiles")],
-        capture_output=True, text=True, timeout=300,
+        capture_output=True, text=True, timeout=300, check=False,
         env={k: v for k, v in os.environ.items()
              if k.lower() not in ("http_proxy", "https_proxy", "no_proxy")
              and not k.lower().endswith("_proxy")},

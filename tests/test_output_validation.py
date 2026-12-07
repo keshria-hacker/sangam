@@ -27,7 +27,6 @@ from backend.output_validation import (  # noqa: E402
     validate_schema,
 )
 
-
 # ---------------------------------------------------------------------------
 # validate_schema (D-VC-1): the schema itself, checked first
 # ---------------------------------------------------------------------------

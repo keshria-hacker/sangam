@@ -22,35 +22,22 @@ from cryptography.fernet import Fernet  # noqa: E402
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
-import os
-
-import sys
-
-import unittest
 import json
-
-import httpx
-
+import os
+import sys
+import unittest
 from pathlib import Path
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cryptography.fernet import Fernet
-
+import httpx
+from backend.database import AsyncSessionLocal, reset_db
 from backend.providers.base import BaseProvider, ModelInfo, ProviderConfig
-
 from backend.providers.key_resolver import get_db_keys, get_static_env_key, resolve_api_key
-
 from backend.providers.model_discovery import fetch_models_from_provider, fetch_ollama_models
-
 from backend.providers.ollama import OllamaProvider
-
 from backend.providers.openai_compatible import OpenAICompatibleProvider
-
 from backend.providers.registry import ProviderRegistry
-
-from backend.database import reset_db, AsyncSessionLocal
-
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -302,9 +289,8 @@ class ProviderTemperatureTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_openai_filters_sampling_against_the_effective_reasoning_effort(self):
         from dataclasses import replace
 
-        from openai import AsyncOpenAI
-
         from backend.providers.openai_compatible import OpenAIProvider
+        from openai import AsyncOpenAI
 
         requests = []
 
@@ -470,8 +456,8 @@ class ClaudeAdaptiveStreamTests(unittest.IsolatedAsyncioTestCase):
 
 class GeminiThinkingTests(unittest.IsolatedAsyncioTestCase):
     async def test_auto_image_request_uses_google_compatibility_endpoint(self):
-        from openai import AsyncOpenAI
         from backend.providers.gemini import GeminiProvider
+        from openai import AsyncOpenAI
 
         model = 'gemini-2.5-flash'
         parts = [
@@ -499,8 +485,8 @@ class GeminiThinkingTests(unittest.IsolatedAsyncioTestCase):
             )], [])
 
     async def test_supported_effort_reaches_google_compatibility_endpoint(self):
-        from openai import AsyncOpenAI
         from backend.providers.gemini import GeminiProvider, gemini_reasoning_options
+        from openai import AsyncOpenAI
 
         cases = [
             ('gemini-2.5-flash', 'off', 'none'),
@@ -836,10 +822,9 @@ class TestModelDiscovery(unittest.IsolatedAsyncioTestCase):
 
 
 def test_mock_provider_requires_explicit_test_mode(monkeypatch):
-    from pytest import raises
-
     from backend import llm, providers
     from backend.providers.mock_provider import MOCK_MODEL_ID, mock_enabled
+    from pytest import raises
 
     monkeypatch.setenv("SANGAM_MOCK_PROVIDER", "1")
     monkeypatch.delenv("TEST_MODE", raising=False)
@@ -862,20 +847,6 @@ class TestProviderInit(unittest.TestCase):
 
     def test_imports_work(self):
         """All provider modules should import without error."""
-        from backend.providers.ollama import OllamaProvider
-        from backend.providers.openai_compatible import OpenAICompatibleProvider
-        from backend.providers.registry import ProviderRegistry
-        from backend.providers.model_discovery import (
-            fetch_models_from_provider,
-            fetch_ollama_models,
-        )
-        from backend.providers.key_resolver import (
-            resolve_api_key,
-            get_db_keys,
-            get_static_env_key,
-            list_linked_providers,
-        )
-        from backend.providers.base import BaseProvider
         self.assertTrue(True)
 
 
@@ -956,10 +927,9 @@ class ProviderAdapterLocalPathTests(unittest.IsolatedAsyncioTestCase):
     async def test_groq_gpt_oss_native_path(self):
         """SG-0435: GPT-OSS models use the native AsyncOpenAI path with the
         published controls; reasoning is suppressed and x_groq usage kept."""
-        from openai import AsyncOpenAI
-
         from backend.providers.groq_models import GROQ_GPT_OSS_OUTPUT_LIMIT
         from backend.providers.openai_compatible import GroqProvider
+        from openai import AsyncOpenAI
 
         requests = []
 
@@ -1243,6 +1213,7 @@ class ListModelsCoverageTests(unittest.TestCase):
     def test_list_models_resolve_api_key_returns_none(self):
         """When resolve_api_key returns None, provider is skipped (line 247)."""
         import asyncio
+
         from backend.providers import list_models
 
         mock_db = AsyncMock()
@@ -1266,6 +1237,7 @@ class ListModelsCoverageTests(unittest.TestCase):
     def test_list_models_ollama_exception_caught(self):
         """Exception in fetch_ollama_models is caught and ignored (lines 239-241)."""
         import asyncio
+
         from backend.providers import list_models
 
         mock_db = AsyncMock()
@@ -1297,6 +1269,7 @@ class ListModelsCoverageTests(unittest.TestCase):
     def test_list_models_registry_get_config_returns_none(self):
         """When registry.get_config returns None, provider is skipped (line 250)."""
         import asyncio
+
         from backend.providers import list_models
 
         mock_db = AsyncMock()
@@ -1323,6 +1296,7 @@ class ListModelsCoverageTests(unittest.TestCase):
     def test_list_models_fetch_models_from_provider_exception(self):
         """fetch_models_from_provider exception is caught and returns empty list (lines 253-254)."""
         import asyncio
+
         from backend.providers import list_models
 
         mock_db = AsyncMock()
@@ -1354,6 +1328,7 @@ class ListModelsCoverageTests(unittest.TestCase):
     def test_list_models_asyncio_gather_exception_handling(self):
         """asyncio.gather with return_exceptions=True handles exceptions (line 264)."""
         import asyncio
+
         from backend.providers import list_models
 
         mock_db = AsyncMock()
@@ -1428,6 +1403,7 @@ class ProviderReachableTests(unittest.TestCase):
     def test_provider_reachable_http_error(self, mock_client_class):
         """Provider reachable returns False on HTTP error (line 332-333)."""
         import asyncio
+
         import httpx
 
         mock_client_instance = AsyncMock()
@@ -1568,6 +1544,7 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
     def test_list_provider_status_cloud_provider_exception(self):
         """Exception in _provider_reachable is caught (lines 304-305)."""
         import asyncio
+
         from backend.providers import list_provider_status
 
         mock_db = AsyncMock()
@@ -1596,6 +1573,7 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
 
     def test_connection_checks_run_concurrently_and_keep_healthy_results(self):
         import asyncio
+
         from backend.providers import list_provider_status
 
         async def check():
@@ -1636,8 +1614,8 @@ class StreamCompletionCoverageTests(unittest.TestCase):
     def test_stream_completion_litellm_fallback(self):
         """Falls back to LiteLLM when provider class not found (lines 363-364)."""
         import asyncio
+
         from backend.providers import stream_completion
-        from backend.providers.base import ProviderConfig
 
         mock_db = AsyncMock()
 
@@ -1681,8 +1659,8 @@ class StreamCompletionCoverageTests(unittest.TestCase):
     def test_stream_completion_custom_provider_class(self):
         """Uses custom provider class when available (lines 370-374)."""
         import asyncio
+
         from backend.providers import stream_completion
-        from backend.providers.base import ProviderConfig
 
         mock_db = AsyncMock()
 
@@ -1728,6 +1706,7 @@ class StreamCompletionUnknownProviderTests(unittest.TestCase):
     def test_stream_completion_unknown_provider_with_class_but_no_config_raises(self):
         """Provider class exists but config missing raises ValueError (lines 370-372)."""
         import asyncio
+
         from backend.providers import stream_completion
 
         mock_db = AsyncMock()
@@ -1782,8 +1761,8 @@ class DefaultModelIdTests(unittest.TestCase):
     def test_default_model_id_with_models(self):
         """Returns first model ID when models exist."""
         import asyncio
+
         from backend.providers import default_model_id
-        from backend.providers.base import ModelInfo
 
         mock_db = AsyncMock()
 
@@ -1804,6 +1783,7 @@ class DefaultModelIdTests(unittest.TestCase):
     def test_default_model_id_no_models(self):
         """Returns None when no models available."""
         import asyncio
+
         from backend.providers import default_model_id
 
         mock_db = AsyncMock()

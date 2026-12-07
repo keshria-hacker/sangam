@@ -33,8 +33,8 @@ def test_spec_chain_build_spec():
 
 
 def test_spec_endpoints_registered():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/spec/build" in paths
     assert "/api/spec/to-task" in paths

@@ -5,25 +5,13 @@ Tests the integration between response_policy, chat request construction,
 and provider streaming/completion.
 """
 
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
-from typing import AsyncGenerator, List, Dict, Any
 
 from tests.conftest import (
-    ResponsePolicy,
-    ChatMessage,
     ChatRequest,
     ChatResponse,
-    StreamChunk,
-    LLMProvider,
-    mock_provider,
-    failing_provider,
-    sample_messages,
-    default_policy,
-    reasoning_policy,
-    sample_request,
 )
-
 
 # =============================================================================
 # Chat Request Construction Integration Tests
@@ -166,7 +154,7 @@ class TestProviderIntegration:
     @pytest.mark.asyncio
     async def test_reasoning_policy_passed_to_provider(self, sample_messages, reasoning_policy):
         """Test reasoning policy parameters are passed to provider."""
-        request = ChatRequest(
+        ChatRequest(
             messages=sample_messages,
             model="o1-preview",
             policy=reasoning_policy,

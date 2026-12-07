@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import wave
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -77,11 +77,9 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
     def copyfile(self, source, outputfile):
-        try:
+        # Reload and browser shutdown can cancel an in-flight static response.
+        with suppress(BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
             super().copyfile(source, outputfile)
-        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
-            # Reload and browser shutdown can cancel an in-flight static response.
-            pass
 
 
 class SmokeFrontendServer(ThreadingHTTPServer):
@@ -905,7 +903,9 @@ def verify_hosted_media_replies(page):
     expect(reply_format).to_have_value('')
     expect(generated_reply).to_contain_text('This is the spoken fixture.')
     inline_load = generated_reply.get_by_role('button', name='Load audio', exact=True)
-    rejected_audio = lambda route: route.fulfill(status=503, json={'detail': 'Fixture audio read failure'})
+    def rejected_audio(route):
+        return route.fulfill(status=503, json={'detail': 'Fixture audio read failure'})
+
     page.route(media_path, rejected_audio)
     inline_load.press('Enter')
     expect(generated_reply.locator('[data-audio-status]')).to_have_text('Could not load the audio player. Try again.')
@@ -3323,7 +3323,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-nav="settings"]').click()
             page.get_by_role('searchbox', name='Search settings').fill('Default composer mode')
             default_mode = page.get_by_role('combobox', name='Default composer mode')
-            settings_put = lambda res: res.url.endswith('/api/user/settings') and res.request.method == 'PUT'
+            def settings_put(res):
+                return res.url.endswith('/api/user/settings') and res.request.method == 'PUT'
+
             with page.expect_response(settings_put) as saved_mode:
                 default_mode.select_option('analyze')
             assert saved_mode.value.ok
@@ -6036,7 +6038,7 @@ def main():
                         # The Windows venv launcher owns a child Python process.
                         kill_result = subprocess.run(
                             ['taskkill', '/PID', str(backend.pid), '/T', '/F'],
-                            capture_output=True, timeout=10,
+                            capture_output=True, timeout=10, check=False,
                         )
                     else:
                         backend.terminate()

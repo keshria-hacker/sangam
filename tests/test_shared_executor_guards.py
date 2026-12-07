@@ -16,7 +16,6 @@ called.
 import asyncio
 
 import pytest
-
 from backend.tools import executor as shared_executor
 from backend.tools.registry import ToolRegistry
 from backend.tools.schemas import ToolCall, ToolDefinition

@@ -39,6 +39,7 @@ _MAINFILES = Path(__file__).resolve().parents[1]
 if str(_MAINFILES) not in sys.path:
     sys.path.insert(0, str(_MAINFILES))
 
+import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 from backend import ratelimit as _ratelimit  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
@@ -48,7 +49,6 @@ from backend.database import (  # noqa: E402
     reset_engine_for_testing,
 )
 from backend.main import create_app  # noqa: E402
-import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 
 _ratelimit.TEST_MODE = True
 

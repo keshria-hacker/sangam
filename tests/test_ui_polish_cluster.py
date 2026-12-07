@@ -181,8 +181,8 @@ def test_accent_text_on_accent_tints_uses_the_darker_step():
 def _blend(fg: str, bg: str, alpha: float) -> str:
     fh = [int(fg.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
     bh = [int(bg.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
-    mixed = [round(f * alpha + b * (1 - alpha)) for f, b in zip(fh, bh)]
-    return "#%02x%02x%02x" % tuple(mixed)
+    mixed = [round(f * alpha + b * (1 - alpha)) for f, b in zip(fh, bh, strict=False)]
+    return "#{:02x}{:02x}{:02x}".format(*tuple(mixed))
 
 
 def test_type_scale_is_declared():

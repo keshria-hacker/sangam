@@ -37,7 +37,6 @@ import backend.memory.graph  # noqa: E402,F401 — registers graph tables
 import backend.note_graph  # noqa: E402,F401 — registers note_link_index
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
-    AsyncSessionLocal,
     Base,
     get_engine,
     reset_engine_for_testing,
@@ -98,8 +97,8 @@ def _make_note(client, h, nb, title, content):
 
 def test_merge_columns_exist_on_fresh_db(client):
     """messages evidence columns + memory_relations hardening columns."""
-    from backend.models import Message
     from backend.memory.graph import MemoryRelation
+    from backend.models import Message
 
     msg_cols = {c.name for c in Message.__table__.columns}
     assert {"tool_calls_json", "citations_json", "artifacts_json"} <= msg_cols
@@ -109,8 +108,9 @@ def test_merge_columns_exist_on_fresh_db(client):
 
 def test_missing_columns_migration_covers_new_columns(client, tmp_path):
     """_add_missing_columns lists every new column on an old table."""
-    import backend.database as db_mod
     import inspect
+
+    import backend.database as db_mod
 
     src = inspect.getsource(db_mod._add_missing_columns)
     assert "tool_calls_json" in src and "citations_json" in src

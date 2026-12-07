@@ -4729,9 +4729,7 @@ def verify_browser_br2_controls(page, url):
             route.fulfill(json={'targets': []})
         elif request.url.endswith('/security/catalog'):
             route.fulfill(json={'tools': [], 'exclusions': []})
-        elif request.url.endswith('/security/runs/sec-1/findings'):
-            route.fulfill(json={'findings': []})
-        elif request.url.endswith('/security/runs/sec-2/findings'):
+        elif request.url.endswith('/security/runs/sec-1/findings') or request.url.endswith('/security/runs/sec-2/findings'):
             route.fulfill(json={'findings': []})
         elif request.url.endswith('/security/runs/sec-1/browser/barrier'):
             route.fulfill(json={'run_id': 'sec-1', 'barrier': {
@@ -6377,6 +6375,19 @@ def verify_analytics_activity_text_view(page, url):
     }''', days)
     bars = page.locator('#analytics-test .abar-row')
     expect(bars).to_have_count(14)
+    # D-OPT9-11: the bar chart is one labelled image for assistive
+    # tech (a summary, not 14 tab stops); the bars stay non-tabbable
+    # and the <details> table below stays the text alternative.
+    # Fixture: counts (i*3)%11+1 over 14 days total 78, peak 11 on
+    # 2026-11-25.
+    chart = page.locator('#analytics-test .abar-chart')
+    expect(chart).to_have_attribute('role', 'img')
+    label = chart.get_attribute('aria-label')
+    assert label, 'abar-chart has no aria-label'
+    assert '14 days' in label and '78 requests' in label, label
+    assert '2026-11-25' in label and 'with 11' in label, label
+    assert page.locator('#analytics-test .abar-row[tabindex]').count() == 0
+    assert page.locator('#analytics-test .abar-fill[tabindex]').count() == 0
     summary = page.get_by_text('Read activity', exact=True)
     expect(summary).to_be_visible()
     # Keyboard-reachable: Tab from the Refresh button lands on the summary.
@@ -8971,7 +8982,9 @@ def verify_knowledge_state(page, url):
     expect(bundle_button).to_be_enabled()
     print('PASS: Knowledge retains the first upload page and records a partial export after a later page fails')
     interrupted = []
-    open_download = lambda download: interrupted.append(download.suggested_filename)
+    def open_download(download):
+        interrupted.append(download.suggested_filename)
+
     page.on('download', open_download)
     export.press('Enter')
     page.evaluate("""memoryExports[3].resolve(new Response(new ReadableStream({
@@ -10025,9 +10038,9 @@ def verify_work_sections(page, url):
 
 
 def verify_saved_attachment_and_revision_tabs(page, url):
+    import wave
     from base64 import b64encode
     from io import BytesIO
-    import wave
 
     artifact = 'art-012345678904'
     revision = 'ver-fixture'
@@ -10319,7 +10332,7 @@ def verify_settings_portability(page, url):
     expect(dialog).to_contain_text('Skipped 3 unknown or invalid values.')
     expect(dialog.get_by_role('region', name='Preferences to change')).to_contain_text('Current Sangam. Imported Serif.')
     box = dialog.bounding_box()
-    assert box and 0 <= box['x'] and box['x'] + box['width'] <= 320
+    assert box and box['x'] >= 0 and box['x'] + box['width'] <= 320
     page.keyboard.press('Escape')
     expect(trigger).to_be_focused()
     assert page.evaluate("store.getSetting('fontFamily')") == 'default'
@@ -12305,8 +12318,8 @@ def verify_command_code_separation(page, url):
     # and prose are distinct elements with their own controls).
     _open_code_tab(page, url)
     agent = page.locator('.code-agent')
-    task = agent.locator('#caTask')
-    log = agent.locator('#caLog')
+    agent.locator('#caTask')
+    agent.locator('#caLog')
     terminal = agent.locator('.ca-terminal')
     assert page.evaluate('''() => {
         const els = [document.querySelector('#caTask'), document.querySelector('#caLog'),

@@ -530,8 +530,20 @@ async def test_phone_consume_failed_decide_does_not_burn_token(auth_client, stor
     queue = ApprovalQueue(str(queue_path))
     item = queue.enqueue(session_id="opt5-session", agent="opt5",
                          tool="shell", command_preview="echo hi")
-    item.id = "opt5-approval"
-    queue._persist()
+    # Merge note (OPT-5 + OPT-9): ApprovalQueue._persist() no longer
+    # exists — OPT-9 replaced it with the locked json_store path.
+    # Rename the queued id through the same locked read-modify-write
+    # the queue itself uses, so the race fix stays intact.
+    from backend.json_store import atomic_update
+
+    def _rename(raw):
+        items = [dict(q) for q in (raw or [])]
+        for q in items:
+            if q.get("id") == item.id:
+                q["id"] = "opt5-approval"
+        return items, None
+
+    atomic_update(str(queue_path), _rename, default=[])
     third = await auth_client.post("/api/teams/hooks/phone/consume", json=body)
     assert third.status_code == 200, third.text
     assert third.json().get("ok") is True

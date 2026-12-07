@@ -21,13 +21,11 @@ Proves the wiring for the batch, not just the pure modules:
 """
 from __future__ import annotations
 
-import json
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 os.environ["TEST_MODE"] = "1"
 
@@ -47,7 +45,13 @@ from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_f
 from backend.goal_models import Task  # noqa: E402
 from backend.main import create_app  # noqa: E402
 from backend.models import (  # noqa: E402
-    Chat, Message, Project, ProjectFile, UploadedFile, User, Workflow, WorkflowRun,
+    Chat,
+    Message,
+    ProjectFile,
+    UploadedFile,
+    User,
+    Workflow,
+    WorkflowRun,
 )
 
 PROD_DB_MARKER = "history/sangam.db"
@@ -274,7 +278,7 @@ async def test_agent_knowledge_context_scoped(auth_client, second_client):
     agent_id = await _make_agent(auth_client)
     attached = await _seed_file(uid, "attached.txt", "ALPHA attached knowledge")
     unattached = await _seed_file(uid, "other.txt", "BETA unattached knowledge")
-    other = await _second_user_headers(second_client)
+    await _second_user_headers(second_client)
     other_id = await _user_id("tester2")
     await _seed_file(other_id, "theirs.txt", "GAMMA foreign knowledge")
 
@@ -349,7 +353,7 @@ async def test_agent_run_includes_knowledge(auth_client, monkeypatch):
         yield SimpleNamespace(kind="answer", content="done", tool_name=None,
                               approval_id=None)
 
-    import backend.api_routes.agents_routes as agents_routes
+    from backend.api_routes import agents_routes
     monkeypatch.setattr(agents_routes, "run_agent", fake_run_agent)
     async with auth_client.stream(
             "POST", f"/api/agents/{agent_id}/run", json={"task": "Summarise the runbook"}) as resp:
@@ -487,10 +491,10 @@ async def test_briefing_run_delivers_digest(auth_client):
     uid = await _user_id()
     auto_id = await _make_briefing(auth_client)
     await _backdate_automation(auto_id)
-    task_id = await _seed_task(uid, "Finish the report", "in_progress")
+    await _seed_task(uid, "Finish the report", "in_progress")
     wf_id, run_id = await _seed_workflow_run(uid, "Nightly build", "failed",
                                              error="step 2 exploded")
-    file_id = await _seed_file(uid, "brief-notes.txt", "some text")
+    await _seed_file(uid, "brief-notes.txt", "some text")
     async with AsyncSessionLocal() as db:
         db.add(Chat(title="Planning chat", owner_id=uid))
         await db.commit()

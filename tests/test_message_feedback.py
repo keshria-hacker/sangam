@@ -31,6 +31,7 @@ _MAINFILES = Path(__file__).resolve().parents[1]
 if str(_MAINFILES) not in sys.path:
     sys.path.insert(0, str(_MAINFILES))
 
+from backend import ratelimit as _ratelimit  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
     AsyncSessionLocal,
@@ -39,7 +40,6 @@ from backend.database import (  # noqa: E402
     reset_engine_for_testing,
 )
 from backend.main import create_app  # noqa: E402
-from backend import ratelimit as _ratelimit  # noqa: E402
 from backend.models import Chat, Message  # noqa: E402
 
 # Import-order-proof: force-disable rate limiting regardless of who imported first.
