@@ -6371,6 +6371,19 @@ def verify_analytics_activity_text_view(page, url):
     }''', days)
     bars = page.locator('#analytics-test .abar-row')
     expect(bars).to_have_count(14)
+    # D-OPT9-11: the bar chart is one labelled image for assistive
+    # tech (a summary, not 14 tab stops); the bars stay non-tabbable
+    # and the <details> table below stays the text alternative.
+    # Fixture: counts (i*3)%11+1 over 14 days total 78, peak 11 on
+    # 2026-11-25.
+    chart = page.locator('#analytics-test .abar-chart')
+    expect(chart).to_have_attribute('role', 'img')
+    label = chart.get_attribute('aria-label')
+    assert label, 'abar-chart has no aria-label'
+    assert '14 days' in label and '78 requests' in label, label
+    assert '2026-11-25' in label and 'with 11' in label, label
+    assert page.locator('#analytics-test .abar-row[tabindex]').count() == 0
+    assert page.locator('#analytics-test .abar-fill[tabindex]').count() == 0
     summary = page.get_by_text('Read activity', exact=True)
     expect(summary).to_be_visible()
     # Keyboard-reachable: Tab from the Refresh button lands on the summary.
