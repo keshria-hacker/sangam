@@ -316,5 +316,7 @@ within third-party archives.
 | Open WebUI — https://github.com/open-webui/open-webui | Architecture research only (composer separation, knowledge-base integration, Svelte stores); no code or assets copied | LICENSE inspected 2026-10-31: includes branding restrictions and exceptions. Reuse deferred pending path/version assessment. Do not assume unrestricted MIT-style reuse. |
 | GitHub Spec Kit — https://github.com/github/spec-kit | Specification/acceptance workflow concept (independently testable stories with acceptance scenarios); no templates copied into the product | License obligations for future copying still require verification. |
 | W3C WAI-ARIA APG — https://www.w3.org/WAI/ARIA/apg/patterns/tabs/ | Keyboard/focus interaction guidance for tabs; original Sangam changes | No example source copied. |
+| pbakaus/impeccable — https://github.com/pbakaus/impeccable | Deterministic design-slop rule-catalogue shape, exit-code shape (0 clean / 2 findings / 1 unscannable), and stale-waiver idea for `scripts/design-slop-check.py`; reimplemented natively, no rule text or code copied | Apache License 2.0. |
+| Leonxlnx/taste-skill — https://github.com/Leonxlnx/taste-skill | Rendered multi-viewport consistency-checker pattern and finish-gate pattern for `tests/e2e/verify_responsive.py` + `docs/planning/UI_FINISH_GATE.md`; reimplemented natively in Sangam's Python Playwright stack, no script copied | MIT License. |
 
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.

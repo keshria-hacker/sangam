@@ -1169,6 +1169,25 @@ Representative modules:
 all 50 ES modules through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
+**UI gates (stabilisation batch 10):** a UI change counts as done only when it
+passes the seven-item finish gate in `docs/planning/UI_FINISH_GATE.md`. Two
+checkers enforce the checkable parts. `scripts/design-slop-check.py` is a
+deterministic static checker over the frontend (rules SLOP-01…SLOP-07:
+hardcoded colours/spacing/px, static inline styles, `.style.display`
+assignments, purple-to-blue gradients, the deliberate 10px/12px card-radius
+split as a WARN); it exits 0 clean, 2 on findings, 1 on an unscannable target
+or stale waiver, and waivers live in `scripts/design-slop-waivers.json`
+(max 15, each with a reason). `tests/e2e/verify_responsive.py` renders 29
+surfaces plus the project-delete dialog at 1280/768/390 in real Chromium
+(dark theme, plus a fresh light-theme render for contrast — a mid-page theme
+flip measures the CSS transition mid-flight, not a real page load) and fails
+on page-level overflow, elements sticking out of the viewport, tap targets
+under 24px at 390px, below-AA contrast, or content missing at the narrow
+width. Design tokens live in `mainfiles/frontend/css/style.css` (`--space-*`,
+`--radius-*`, `--text-*`); visibility toggles use the `.hidden` class, never
+inline `display` styles (the one exception is the `utils.js` show/hide helper,
+which must restore `table-row`/`table-cell`).
+
 ### 12.2 Running Tests
 
 ```bash

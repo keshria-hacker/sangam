@@ -66,9 +66,14 @@ def test_exactly_one_reduced_motion_block_and_attribute_rule():
     css = CSS.read_text()
     assert css.count("@media (prefers-reduced-motion: reduce)") == 1, \
         "the reduced-motion media block must be exactly one (merged, D-STAB9-2)"
-    lines = [line for line in css.splitlines() if "body[data-reduce-motion]" in line]
-    assert len(lines) == 1, "the body[data-reduce-motion] attribute rule must be exactly one"
-    assert ".001ms" in lines[0], "the attribute rule must use the .001ms duration"
+    lines = css.splitlines()
+    rule_lines = [line for line in lines if line.startswith("body[data-reduce-motion]")]
+    assert len(rule_lines) == 1, "the body[data-reduce-motion] attribute rule must be exactly one"
+    rule_idx = next(i for i, line in enumerate(lines)
+                    if line.startswith("body[data-reduce-motion]"))
+    rule_block = "\n".join(lines[rule_idx:rule_idx + 8])
+    assert ".001ms" in rule_block, "the attribute rule must use the .001ms duration"
+    assert "}" in rule_block, "the attribute rule block was not found"
     lines = css.splitlines()
     media_idx = next(i for i, line in enumerate(lines)
                      if "@media (prefers-reduced-motion: reduce)" in line)

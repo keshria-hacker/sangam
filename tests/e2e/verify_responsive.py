@@ -30,7 +30,8 @@ measures the CSS transition mid-flight, not a real page load, D-STAB10-10):
   CONTRAST   sampled computed contrast (WCAG AA: 4.5:1 normal text, 3:1
              large text). Text over a background image is skipped, not
              failed. The sample count is reported so a skipped-wholesale
-             run is visible.
+             run is visible. Contrast sampling is capped at the first 300
+             text elements per surface measurement (DOM order).
   CONTENT    a surface that renders empty at 390px while non-empty at
              1280px fails (missing content); text below 50% of the desktop
              text is a FAIL (catastrophic hiding, not responsive tweaks).

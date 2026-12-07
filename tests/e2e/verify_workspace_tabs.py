@@ -652,7 +652,7 @@ def verify_chat_history_ordering(page, url):
         <div id="errorState" class="hidden"><strong></strong><p></p></div>
         <textarea id="messageInput"></textarea><div id="fileChips"></div><button id="sendBtn">Send</button>
         <span id="chatProviderNotice" hidden></span><span id="tokenCounter"></span>
-        <button id="stopBtn" style="display:none">Stop</button>
+        <button id="stopBtn" class="hidden">Stop</button>
     ''')
     page.evaluate('''async () => {
         window.$ = selector => document.querySelector(selector);
@@ -11486,7 +11486,7 @@ def verify_ui_polish_response_actions(page, url):
         const cs = getComputedStyle(btn);
         return {fontSize: cs.fontSize, color: cs.color, background: cs.backgroundColor};
     }''')
-    assert style == {'fontSize': '12px', 'color': 'rgb(111, 105, 93)', 'background': 'rgba(0, 0, 0, 0)'}, style
+    assert style == {'fontSize': '12px', 'color': 'rgb(95, 89, 77)', 'background': 'rgba(0, 0, 0, 0)'}, style
     print('PASS: response actions are quiet, grouped behind More, and gated to the last message / not while generating')
 
 
