@@ -12,6 +12,7 @@ triggers: ["create a pptx", "make slides", "generate a pptx"]
 Create a .pptx file deterministically — do not hand-write presentation
 XML in chat. Use the skill script:
 
+Run from the skill directory (this file's folder):
 ```
 python3 scripts/generate.py --title "Deck" --out out.pptx \
   --sections '[{"heading": "Point", "body": "Detail"}]'

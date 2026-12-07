@@ -1,5 +1,7 @@
 # 🖼️ Image/Video/Vision: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of image generation, video processing, computer vision, multimedia handling, and visual AI capabilities from multiple open-source projects.
 
 > **Source Projects**: VoiceStudio, OpenMAIC, awesome-llm-apps, agency-agents (design division), archify, OpenMAIC (interactive mode)

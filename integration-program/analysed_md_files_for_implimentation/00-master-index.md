@@ -1,5 +1,7 @@
 # 📚 Sangam Project: Comprehensive AI/Technology Knowledge Base
 
+> **Superseded (2026-12-07, stabilisation batch 13).** Keep `00-master-index-V2.md` as the index. This original claims "50+ open-source projects" with no reconciliation against V2's 66 or the 94-entry `docs/planning/REFERENCE_INVENTORY.json` (17 reviewed / 47 mentioned-only / 30 not-reviewed). Research archive only — no Sangam current-state claims.
+
 > **Purpose**: This document serves as a master index and overview of all collected knowledge from various open-source projects, organized for building "Sangam" — an all-in-one integrated application.
 
 > **Created**: October 2026

@@ -1,5 +1,7 @@
 # 🔄 Automation/Workflow: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of automation tools, workflow systems, orchestration patterns, and business process automation from multiple open-source projects.
 
 > **Source Projects**: n8n, awesome-n8n-templates, agency-agents, OpenMAIC (agent runtime), LangFlow (workflows), Dify (workflows), claw-code, OmniRoute

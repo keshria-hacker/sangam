@@ -3,7 +3,8 @@
 > **Purpose**: Master index documenting ALL 66 project directories in D:/projects/cooking with 100% coverage
 > **Created**: October 2026
 > **Coverage**: 100% of all 66 project directories (65 with README.md + 1 without)
-> **Total Documentation**: 17,445+ lines across 13 detailed markdown files
+> **Reconciliation (2026-12-07):** the 66 here is the `D:/projects/cooking` clone set. The later, wider record is `docs/planning/REFERENCE_INVENTORY.json` with 94 entries (17 reviewed / 47 mentioned-only / 30 not-reviewed) — the two counts cover different sets and were never meant to agree; "100% coverage" means 100% of the 66 clone directories, not of all reference material.
+> **Total Documentation**: 17,445+ lines across 13 detailed markdown files (Oct-2026 count at write time; the directory now holds 16 files totalling 18,524 lines — recount 2026-12-07)
 
 ---
 

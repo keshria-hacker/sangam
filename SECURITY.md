@@ -6,7 +6,7 @@ Only the latest `1.x` release receives fixes.
 
 ## Reporting a vulnerability
 
-Do not open a public issue for a security concern. Contact the repository maintainer privately with reproduction steps and impact details.
+Do not open a public issue for a security concern. Report it privately via a GitHub Security Advisory on `keshria-hacker/sangam` (github.com/keshria-hacker/sangam/security/advisories) with reproduction steps and impact details. Until a fix ships, do not include the vulnerability details in any public issue, discussion, or commit message.
 
 ## Deployment note
 

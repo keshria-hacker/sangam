@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 6)](#15-recent-additions-phase-6-2026-10-09)
+15. [Recent Additions (Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -24,7 +24,7 @@
 
 **Sangam** is a privacy-first, universal AI chat platform that unifies multiple Large Language Models (LLMs) into a single interface. It connects to cloud provider APIs (OpenAI, Anthropic, Gemini, etc.) and local models (Ollama) simultaneously, allowing users to switch between providers mid-conversation.
 
-**Core Philosophy:** One interface, any model. No lock-in, no simulated responses — every chat is a real API call to a real provider.
+**Core Philosophy:** One interface, any model. No lock-in, no simulated responses — every chat is a real API call to a real provider. (Production chats, that is: the test suite runs against a mock/test provider — `mainfiles/backend/providers/mock_provider.py` — so "every chat" does not cover test runs.)
 
 ### Key Features
 - Multi-provider chat with live model discovery
@@ -69,7 +69,7 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 26 route modules
+│   │   ├── api_routes/         # 59 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
 │   │   │   ├── agents_routes.py        # /agents CRUD + run
@@ -147,8 +147,8 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 11 modules (http, markdown, settings_store, i18n, terminal, …)
-│   │   │   └── features/       # 26 feature modules (agents, knowledge, create, …)
+│   │   │   ├── shared/         # 18 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   └── features/       # 78 files in 31 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
 │   ├── config/
@@ -157,7 +157,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (71 source files: unit, integration/, e2e/, manual/)
+├── tests/                      # Unified test tree (224 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -247,27 +247,69 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
+**Completeness:** this table lists all 59 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+
 | Module | Endpoints |
 |--------|-----------|
-| `common.py` | SSE framing helpers, upload MIME validation, shared routers |
-| `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status |
-| `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
-| `chats_routes.py` | Chat CRUD, user preferences, rolling summary, message feedback |
-| `models_routes.py` | Model catalogue (`/models`, `/models/{provider}`) |
-| `chat_stream_routes.py` | The streaming pipeline (`/chat/stream`) |
-| `code_agent_routes.py` | Agent execution (`/agent/run` SSE, `/agent/approve`) + code agent (`/code-agent/*`) |
+| `agent_runtime_routes.py` | Agent runtime plans, contracts, compaction, branches (`/agent/runtime/*`) |
 | `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) + per-assistant knowledge sources (`/agents/{id}/knowledge-sources`, SG-0720: caller-owned files/projects/notebooks only, excerpts prepended to the run's system prompt) |
-| `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
-| `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`) |
+| `analytics_routes.py` | Opt-in analytics (`/analytics/stats`, `/analytics/summary`, `/analytics/my-events`, `/analytics/chat-stream`) |
 | `artifacts_routes.py` | Typed artifacts CRUD (`/artifacts`) + versions |
 | `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (`/automations/{id}/briefings`, SG-0724: deterministic monitored-updates digest delivered as a chat + delivery row, no model call) |
-| `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
-| `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
-| `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) + project tasks (`/projects/{id}/tasks`, SG-0093: owner-only create, members read; delete detaches tasks) |
-| `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) |
-| `voice_routes.py` | Voice TTS/STT (`/voice/*`) |
-| `image_routes.py` | Image generation (`/image/*`) |
+| `chat_audio.py` | Helpers for the chat-stream audio route (WAV validation, custom APIRoute) — no routes of its own |
+| `chat_media.py` | Helpers for generated tool images in chat (`generated_tool_image`, prune) — no routes of its own |
+| `chat_share_routes.py` | Chat sharing (`/chats/{chat_id}/share`, `/privacy/chat-shares`) |
+| `chat_stream_routes.py` | The streaming pipeline (`/chat/stream`) |
+| `chats_routes.py` | Chat CRUD, user preferences, rolling summary, message feedback |
+| `code_agent_routes.py` | Agent execution (`/agent/run` SSE, `/agent/approve`) + code agent (`/code-agent/*`) |
+| `code_graph_routes.py` | Code-graph queries (`/code-graph/*`, `/knowledge/graph/check`) |
+| `common.py` | SSE framing helpers, upload MIME validation, shared routers |
+| `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) + analysis (`/compare/analyze`) |
+| `connectors_routes.py` | Connector platform (`/connectors`, search/items/actions/permissions/health/audit) |
+| `data_analysis_routes.py` | Datasets + runs (`/data-analysis/*`) |
+| `deep_routes.py` | Council/debate/hive/hooks/worktrees/personas/lessons (`/teams/council/*`, `/teams/debate/*`) |
+| `devices_routes.py` | LAN pairing + devices (`/devices/*`) |
+| `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
+| `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) |
+| `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
+| `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
+| `eval_routes.py` | Eval tasks + results (`/evals/*`) |
+| `extensions_routes.py` | Extensions (`/extensions`, enable/disable) |
+| `features_routes.py` | Feature flags (`/features`, toggles) |
+| `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
+| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) |
+| `gateway_routes.py` | Smart gateway (`/gateway/status`, config, sync) |
+| `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
+| `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) |
+| `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`, crawl) |
 | `learn_routes.py` | Learning mode (`/learn/*`) |
+| `media_jobs_routes.py` | Media jobs (`/media-jobs`, approve/cancel/retry) |
+| `media_pipeline_routes.py` | Media pipeline: voice dub/chunked TTS/audiobook + diagram validate/verify/export (`/voice/dub`, `/voice/tts/chunked`, `/diagrams/*`) |
+| `media_routes.py` | Media upload/serve/claim (`/media/*`) |
+| `memory_access.py` | Memory visibility helpers (`visible_memory_filters`, `require_visible_memory`) — no routes of its own |
+| `memory_research_routes.py` | Memory observations (`/memory/observations*`) |
+| `memory_routes.py` | Typed memory CRUD + export/import/claim/forget (`/memory`) |
+| `memory_v2_routes.py` | Memory entities + transcripts (`/memory/entities*`, `/memory/transcripts`) |
+| `models_routes.py` | Model catalogue (`/models`, `/models/{provider}`) |
+| `notebooks_routes.py` | Notebooks + sources + timeline (`/notebooks/*`) |
+| `notifications_routes.py` | Notifications inbox (`/notifications`, read/reconcile) |
+| `output_validation_routes.py` | Output validation (`POST /output/validate`) |
+| `permissions_routes.py` | Tool permissions (`/permissions/tools`) |
+| `project_plan_routes.py` | Project plans (`/projects/{id}/plan`) |
+| `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) + project tasks (`/projects/{id}/tasks`, SG-0093: owner-only create, members read; delete detaches tasks) |
+| `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
+| `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status |
+| `quality_routes.py` | Quality checks (`/quality/preview`, check, humanize, report, lint, adhd-style) |
+| `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) |
+| `runs_routes.py` | Runs centre (`/runs`, `/runs/live`) |
+| `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) |
+| `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
+| `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) |
+| `spec_routes.py` | Spec builder (`/spec/build`, `/spec/to-task`) |
+| `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
+| `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
+| `voice_routes.py` | Voice TTS/STT/VAD/ask (`/voice/*`, incl. `/voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) |
+| `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume) |
 
 `api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before.
 
@@ -1136,9 +1178,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (60 test files: unit,
-`integration/`, `e2e/`, `manual/`). As of Phase 6 (2026-10-09): **1148 passed,
-1 flaky, 100 skipped**. The backend package is importable via the path setup in
+The test suite is a single unified tree at `tests/` (224 test files: unit,
+`integration/`, `e2e/`, `manual/`). As of stabilisation batch 13 (2026-12-07):
+**3,454 passed, 108 skipped, 4 failed** — full isolated suite reconciled in
+sixths + integration (`--cached-embeddings --timeout 1500
+--scratch-dir /dev/shm/sangam-suite`); the 4 failures are the known split-run
+artifacts, each re-proven standalone in this batch (`test_api.py` 56/56,
+`test_skill_discovery.py` 9/9, `test_db_hot_paths_query_profile` 1/1), so the
+reconciled standalone total is 3,458 = batch-12 standalone-pass 3,423 + 32
+batch-12 tests + 3 new SBOM tests. Skipped count is unchanged at 108. No
+single green run is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:
@@ -1167,7 +1216,8 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 50 ES modules through V8 (`node --experimental-vm-modules`). This catches
+all 107 frontend JS files (1 `app.js` + 3 `core/` + 78 `features/` + 18 `shared/` + 7
+`vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
 **UI gates (stabilisation batch 10):** a UI change counts as done only when it
@@ -1195,17 +1245,22 @@ which must restore `table-row`/`table-cell`).
 # pytest (the runner — asyncio_mode=auto via pyproject.toml; fixtures in tests/conftest.py)
 venv\Scripts\python.exe -m pytest tests -v
 
+# Linux: plain `pytest tests` fails at collection in this shell — use the isolated runner
+.venv-linux/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite
+
 # with coverage (what CI runs)
 PYTHONPATH=mainfiles TEST_MODE=1 python -m pytest tests -q --cov=backend --cov-report=term-missing
 ```
 
 ### 12.3 CI Pipeline (GitHub Actions)
 
-The `.github/workflows/ci.yml` has two jobs:
+The `.github/workflows/ci.yml` has three jobs (`verify`, `browser-release`, `security` — counted by `scripts/count_docs_numbers.py`):
 
 **verify** — checkout, Python 3.13, Node 22, install deps (root `requirements.txt` + `mainfiles/backend/requirements-dev.txt`), `compileall` on `mainfiles/backend`/`start.py`/`scripts`/`tests`, run the unified pytest suite with pytest-cov (`PYTHONPATH=mainfiles`, `TEST_MODE=1`), enforce the coverage gate (66%, see `pyproject.toml`), `node --check` every file under `mainfiles/frontend/js`, and validate the frontend module graph with `scripts/check_frontend_modules.mjs`.
 
-> **Note:** the coverage gate is the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-09, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%, because the response-intelligence and enhanced-provider subsystems still have limited coverage. Raise `fail_under` in `pyproject.toml` (and the workflow) as coverage grows.
+**browser-release** — installs Playwright 1.64.0 + Chromium and runs `scripts/verify_browser_release.py --download-fixtures` (two isolated Chromium suites for streaming, state restoration, tabs, attachments and provider switching; the gate fails if either suite fails or skips a check).
+
+> **Note:** the coverage gate is the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-09, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%, because the response-intelligence and enhanced-provider subsystems still have limited coverage. That baseline is a dated measurement, not a current suite claim — the current suite is §12.1. Raise `fail_under` in `pyproject.toml` (and the workflow) as coverage grows.
 
 **security** — Bandit static analysis and Safety dependency scan, uploaded as build artifacts (both non-blocking).
 
@@ -1866,8 +1921,6 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 
 ### 13.3 Database Schema
 
-### 13.3 Database Schema
-
 ┌───────────────────┐       ┌───────────────────┐
 │       users       │       │   auth_sessions   │
 ├───────────────────┤       ├───────────────────┤
@@ -1967,6 +2020,96 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
    ↑ Phase 5: Automations
 ```
 
+
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 82 tables.
+
+| Table | Defined in |
+| --- | --- |
+| `agent_approvals` | `mainfiles/backend/hooks.py` |
+| `agent_runs` | `mainfiles/backend/models.py` |
+| `analytics_events` | `mainfiles/backend/models.py` |
+| `arena_results` | `mainfiles/backend/models.py` |
+| `artifact_versions` | `mainfiles/backend/models.py` |
+| `artifacts` | `mainfiles/backend/models.py` |
+| `auth_sessions` | `mainfiles/backend/models.py` |
+| `automations` | `mainfiles/backend/models.py` |
+| `briefing_deliveries` | `mainfiles/backend/models.py` |
+| `chat_generated_media` | `mainfiles/backend/models.py` |
+| `chat_generated_media_ownership` | `mainfiles/backend/models.py` |
+| `chat_media_references` | `mainfiles/backend/models.py` |
+| `chat_message_shares` | `mainfiles/backend/models.py` |
+| `chat_reply_failures` | `mainfiles/backend/models.py` |
+| `chat_reply_origins` | `mainfiles/backend/models.py` |
+| `chat_shares` | `mainfiles/backend/models.py` |
+| `chat_turn_failures` | `mainfiles/backend/models.py` |
+| `chats` | `mainfiles/backend/models.py` |
+| `crawl_jobs` | `mainfiles/backend/crawl_job.py` |
+| `crawl_pages` | `mainfiles/backend/crawl_job.py` |
+| `custom_agent_knowledge_sources` | `mainfiles/backend/models.py` |
+| `custom_agents` | `mainfiles/backend/models.py` |
+| `data_analysis_datasets` | `mainfiles/backend/models.py` |
+| `data_analysis_runs` | `mainfiles/backend/models.py` |
+| `design_projects` | `mainfiles/backend/models.py` |
+| `diagram_brands` | `mainfiles/backend/diagrams.py` |
+| `engineering_pipelines` | `mainfiles/backend/engineering_pipeline.py` |
+| `engineering_stages` | `mainfiles/backend/engineering_pipeline.py` |
+| `eval_results` | `mainfiles/backend/models.py` |
+| `eval_tasks` | `mainfiles/backend/models.py` |
+| `goals` | `mainfiles/backend/goal_models.py` |
+| `hook_approvals` | `mainfiles/backend/hook_monitor.py` |
+| `media_jobs` | `mainfiles/backend/models.py` |
+| `memory_entities` | `mainfiles/backend/memory/graph.py` |
+| `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
+| `memory_relations` | `mainfiles/backend/memory/graph.py` |
+| `memory_transcripts` | `mainfiles/backend/memory/transcripts.py` |
+| `messages` | `mainfiles/backend/models.py` |
+| `model_benchmarks` | `mainfiles/backend/model_fit.py` |
+| `note_link_index` | `mainfiles/backend/note_graph.py` |
+| `notebook_insights` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebook_notes` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebook_saved_transforms` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebook_sources` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebook_transforms` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebooks` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notifications` | `mainfiles/backend/models.py` |
+| `observations` | `mainfiles/backend/memory/observations.py` |
+| `paired_devices` | `mainfiles/backend/lan_pairing.py` |
+| `password_reset_tokens` | `mainfiles/backend/models.py` |
+| `pending_pairings` | `mainfiles/backend/lan_pairing.py` |
+| `phone_approval_tokens` | `mainfiles/backend/phone_approval.py` |
+| `pipeline_chain_reviews` | `mainfiles/backend/spec_chain.py` |
+| `pipeline_review_packages` | `mainfiles/backend/spec_chain.py` |
+| `pipeline_task_runs` | `mainfiles/backend/spec_chain.py` |
+| `project_documents` | `mainfiles/backend/models.py` |
+| `project_files` | `mainfiles/backend/models.py` |
+| `project_members` | `mainfiles/backend/models.py` |
+| `project_notes` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `project_plan_items` | `mainfiles/backend/models.py` |
+| `project_saved_replies` | `mainfiles/backend/models.py` |
+| `project_webpages` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `projects` | `mainfiles/backend/models.py` |
+| `provider_keys` | `mainfiles/backend/models.py` |
+| `research_jobs` | `mainfiles/backend/research/deep_research.py` |
+| `saved_chat_artifacts` | `mainfiles/backend/models.py` |
+| `saved_chat_code` | `mainfiles/backend/models.py` |
+| `saved_prompts` | `mainfiles/backend/models.py` |
+| `security_allowlist_targets` | `mainfiles/backend/security_guardrails.py` |
+| `security_audit` | `mainfiles/backend/security_guardrails.py` |
+| `security_catalog_settings` | `mainfiles/backend/security_guardrails.py` |
+| `security_findings` | `mainfiles/backend/security_guardrails.py` |
+| `security_runs` | `mainfiles/backend/security_guardrails.py` |
+| `spec_chain_artifacts` | `mainfiles/backend/spec_chain.py` |
+| `tasks` | `mainfiles/backend/goal_models.py` |
+| `tool_permissions` | `mainfiles/backend/models.py` |
+| `uploaded_files` | `mainfiles/backend/models.py` |
+| `user_preferences` | `mainfiles/backend/models.py` |
+| `users` | `mainfiles/backend/models.py` |
+| `workflow_run_events` | `mainfiles/backend/models.py` |
+| `workflow_runs` | `mainfiles/backend/models.py` |
+| `workflows` | `mainfiles/backend/models.py` |
+
+<!-- 82 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+
 ### 13.4 Startup Sequence
 
 The `start.py` launcher:
@@ -2053,7 +2196,9 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 ```
 ---
 
-## 15. Recent Additions (Phase 6, 2026-10-09)
+## 15. Recent Additions (Phase 6 onwards — Dec 2026 programme and stabilisation)
+
+> The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
 ### Teams Streaming
 - `backend/teams/streaming.py`: `stream_team_run()` yields SSE events per specialist

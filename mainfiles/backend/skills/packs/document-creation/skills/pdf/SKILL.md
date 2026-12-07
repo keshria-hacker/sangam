@@ -12,6 +12,7 @@ triggers: ["create a pdf", "make a pdf", "generate a pdf"]
 Create a PDF deterministically — do not describe PDF bytes in chat.
 Use the skill script:
 
+Run from the skill directory (this file's folder):
 ```
 python3 scripts/generate.py --title "Doc" --out out.pdf \
   --sections '[{"heading": "Intro", "body": "Text here"}]'

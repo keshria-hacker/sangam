@@ -1,5 +1,7 @@
 # 🔒 Security/Privacy: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of security patterns, privacy engineering, authentication, authorization, compliance, and security tools from multiple open-source projects.
 
 > **Source Projects**: Agency Agents (security division), OpenMAIC, Coolify, Dify, Mem0, Crawl4AI, OmniRoute, Keploy, hindsight

@@ -1,5 +1,7 @@
 # Complete Analysis of All 66 Projects in D:/projects/cooking
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 **Generated:** October 11, 2026
 **Total Projects:** 66
 **Total .md Files:** ~70,000+ across all projects

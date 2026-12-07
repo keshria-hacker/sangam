@@ -1,5 +1,7 @@
 # 🧪 Testing/Evaluation: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of testing frameworks, evaluation methodologies, quality assurance patterns, benchmark systems, and testing tools from multiple open-source projects.
 
 > **Source Projects**: Keploy, awesome-llm-apps (evaluations), Agency Agents (testing division), OpenMAIC (evals), hindsight, graphify, mempalace

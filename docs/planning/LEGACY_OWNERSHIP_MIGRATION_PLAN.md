@@ -1,10 +1,6 @@
 # Legacy ownership / retention migration plan
 
-Status: **inventory + plan only (2026-12-03)**. No migration code, no
-schema change, no enforcement change was made in this batch. Nothing
-here changes a historic record. This plan is the precondition for any
-future migration that enforces ownership on legacy data
-(RESUME.md priority 2; SG-0094 / SG-0147).
+Status: **plan + implemented Phases 1–5 (2026-12-03 – 2026-12-06)**. The Dec-3 version of this file was inventory + plan only; the Dec 3–6 batches implemented the plan (claim / auto-adoption / quarantine paths, operator review dates, the orphan-chunk sweep, the uploads-disk leg, the design-dir leg — see §§5+ and `docs/planning/RESUME.md`). SG-0094 is Implemented; SG-0095 stays Partially implemented by re-decision (legacy data + deployment-level isolation are deliberate non-goals). This file is now the plan + implementation record for the single-owner-legacy end state: every legacy row ends up owned by exactly one account via the existing claim paths, and the enumerated ownerless-forever exceptions are listed in §5.
 
 ## 1. What the inventory found
 
@@ -15,14 +11,7 @@ per-category counts on a seeded fixture DB and a SHA-256 proof that
 running the inventory (module and CLI) does not mutate the database
 file. Log: `test-results/isolated-pytest-legacy-inventory-focused.log`.
 
-**Production data in this clone: none.** There is no `sangam.db`
-(`mainfiles/history/` does not exist; `*.db` is gitignored), no
-`designs/` directory, and `mainfiles/uploads/` contains only
-`.gitkeep`. Real legacy counts on a production installation are
-therefore 0 here by construction; the inventory must be run against a
-copy of the production database before any migration step. The fixture
-counts below are the proof that the counting logic is exact, not
-production numbers.
+**Production data in this clone (as of 2026-12-03): none.** At the time this section was written there was no `sangam.db` (`mainfiles/history/` did not exist; `*.db` is gitignored), no `designs/` directory, and `mainfiles/uploads/` contained only `.gitkeep`. That premise is dated, not current: in this checkout `mainfiles/history/sangam.db` EXISTS (gitignored, created by running the app) and `mainfiles/uploads/` holds files, so the inventory counts below are fixture proofs of exact counting logic, not production numbers — run the inventory against a copy of a production database before any migration step.
 
 Provenance classes: **known** = direct owner column non-NULL;
 **inferable** = no direct owner, but a foreign-key chain reaches an
@@ -31,12 +20,12 @@ owned project or chat; **unknown** = no owner and no inferable link
 
 | Category | Owner column | Timestamp | Provenance | Worst gap |
 |---|---|---|---|---|
-| `uploaded_files` (original files) | `owner_id` nullable (`models.py:252`) | `created_at` | Direct; or via `project_files` → project owner | Legacy rows are listable/previewable by everyone, downloadable/deletable by no one; no claim route |
+| `uploaded_files` (original files) | `owner_id` nullable (`models.py:280`) | `created_at` | Direct; or via `project_files` → project owner | Legacy rows are listable/previewable by everyone, downloadable/deletable by no one; no claim route |
 | `uploaded_files` URL-ingested rows | `owner_id` never set (`knowledge_routes.py:320-330, 447-452`; `notebooks_routes.py:394-400`), `stored_path=""` | `created_at` | None — indistinguishable from pre-ownership legacy rows | New ownerless rows are still created today |
-| `Message.file_ids` (chat doc attachments) | None (comma-separated string, `models.py:177`) | via `Message.created_at` | Via `UploadedFile` / chat scope | Three gates disagreed for legacy (preview yes / download no / RAG yes); the RAG leg is now closed (2026-12-04, owner-or-linked rule in `backend/rag_visibility.py`) — RAG returns chunks only to the owner or a linked account |
+| `Message.file_ids` (chat doc attachments) | None (comma-separated string, `models.py:175`) | via `Message.created_at` | Via `UploadedFile` / chat scope | Three gates disagreed for legacy (preview yes / download no / RAG yes); the RAG leg is now closed (2026-12-04, owner-or-linked rule in `backend/rag_visibility.py`) — RAG returns chunks only to the owner or a linked account |
 | `uploads/media/` sidecars | `owner_id` optional in sidecar JSON (`media_routes.py:86-89`) | `created_at` in sidecar | Sidecar, or `Message.media_json` → chat | No list/delete route; a lost sidecar makes bytes unservable |
 | `chat_generated_media` | **None** | **None** | Only via `chat_media_references` → `Message` → `Chat` | Unattributable and undatable from the row alone; binary blob in SQLite; referenced by multiple chats after branching it is ambiguous |
-| `media_jobs` | `user_id` non-nullable (`models.py:555`) | `created_at`/`updated_at` | Direct | No legacy rows possible by schema; no DELETE route |
+| `media_jobs` | `user_id` non-nullable (`models.py:773`) | `created_at`/`updated_at` | Direct | No legacy rows possible by schema; no DELETE route |
 | `design_projects` | `owner_id` nullable (`models.py:144`) | `created_at` | Direct; disk dirs with no row are ownerless with no record | Solved pattern — see §2 |
 | `chats` / `messages` | `Chat.owner_id` nullable (`models.py:89`); `Message` has none | `created_at` | Chat owner, or project owner | Legacy chats are deletable only by their effective owner — `DELETE /api/chats/{id}` is gated on effective owner since the 2026-12-04 delete split (`chats_routes.py:1036-1093`; see Phase 5 follow-up below) |
 | `project_files` / `project_documents` / `project_saved_replies` | None | None | Via `project_id` → `Project.user_id` | Link rows only; no timestamp for retention-by-age |

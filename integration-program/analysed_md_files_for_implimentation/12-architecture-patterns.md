@@ -1,5 +1,7 @@
 # 🏗️ Architecture Patterns: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of system architecture patterns, design principles, scalability approaches, and structural patterns from multiple open-source projects.
 
 > **Source Projects**: OpenMAIC, Coolify, Dify, LangFlow, Mem0, Crawl4AI, agency-agents, n8n, OmniRoute, Hindsight, Keploy

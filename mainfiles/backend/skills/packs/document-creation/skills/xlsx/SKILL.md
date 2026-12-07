@@ -12,6 +12,7 @@ triggers: ["create an xlsx", "make a spreadsheet", "generate an xlsx"]
 Create a .xlsx file deterministically — do not hand-write spreadsheet
 XML in chat. Use the skill script:
 
+Run from the skill directory (this file's folder):
 ```
 python3 scripts/generate.py --title "Report" --out out.xlsx \
   --rows '[["Name", "Score"], ["Ada", 10]]'

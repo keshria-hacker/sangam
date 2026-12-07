@@ -12,6 +12,7 @@ triggers: ["create a docx", "make a word document", "generate a docx"]
 Create a .docx file deterministically — do not hand-write Office XML in
 chat. Use the skill script:
 
+Run from the skill directory (this file's folder):
 ```
 python3 scripts/generate.py --title "My Doc" --out out.docx \
   --sections '[{"heading": "Intro", "body": "Text here"}]'

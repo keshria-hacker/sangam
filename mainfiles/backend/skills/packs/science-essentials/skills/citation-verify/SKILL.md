@@ -14,6 +14,7 @@ triggers: ["verify citations", "check references", "check the bibliography"]
 Check a draft's citations deterministically — do not hand-verify
 reference lists in chat. Use the skill script:
 
+Run from the skill directory (this file's folder):
 ```
 python3 scripts/verify_citations.py --text draft.txt
 ```

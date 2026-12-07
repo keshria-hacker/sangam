@@ -1,5 +1,7 @@
 # 🤖 AI/LLM/Agents: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of AI agent frameworks, LLM applications, RAG systems, and multi-agent orchestration patterns extracted from multiple open-source projects.
 
 > **Source Projects**: awesome-llm-apps, Dify, LangFlow, OpenMAIC, Mem0, Agency Agents, OpenHands, claw-code, OmniRoute, Hindsight, mempalace, graphify

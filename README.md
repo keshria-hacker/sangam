@@ -17,7 +17,7 @@ creation, voice, images, diagrams, workflows and QA — all in one polished inte
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.141+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/Status-Active%20Development-orange)]()
-[![Version](https://img.shields.io/badge/Version-v1.2-3A342B)]()
+[![Version](https://img.shields.io/badge/Version-v1.0.0-3A342B)]()
 
 </div>
 
@@ -79,6 +79,45 @@ the same approval gate as the code agent. Installable via Library; packs can be 
 Hardware-aware model recommendations: VRAM detection, quantization math, fit scoring,
 real benchmarking via the provider stream, Ollama pull/delete management.
 
+### 🆕 New in December 2026 (API-first platform surfaces)
+
+These arrived in the December 2026 programme batches. They are real, tested API
+surfaces; several have no dedicated frontend yet — the table says so in one place.
+
+| Surface | Routes | Frontend? |
+|---|---|---|
+| Voice activity detection | `POST /voice/vad` (20 ms frames, adaptive threshold; non-WAV is a 422) | No — API only |
+| Recording summarization | `POST /voice/summarize`, `POST /voice/summarize-text` (staged STT + deterministic extractive summary; live-model narrative stays blocked) | No — API only |
+| Audio-language detection | `POST /voice/detect-language` (engine language first, else local stopword detector over en/fr/de/es/it/pt/nl) | No — API only |
+| Voice-to-tool answers | `POST /voice/ask` (transcribe → read-only tool via the shared guarded `ToolExecutor` → spoken answer; other tools are a 422) | No — API only |
+| Image analysis | `POST /image/analyze` (Pillow structural facts: format, dimensions, brightness, contrast, dominant colours, EXIF subset; unreadable bytes are a 422) | No — API only |
+| Local image editing | `POST /image/edit` (engine-free Pillow ops: rotate/flip/grayscale/crop/resize for a small mapped instruction vocabulary; anything else is a 422) | No — API only |
+| Connector platform | `POST /connectors`, `GET /connectors/search`, per-connector search/items/actions/permissions/health/audit (`docs/connectors/CUSTOM_CONNECTOR.md`); OAuth proven against a local mock server; live external-service acceptance stays blocked | Yes — Settings lists connectors (`GET /connectors`); no per-connector management UI |
+| Notifications inbox | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/reconcile` | No — API only |
+| Skills discovery & provenance | `GET /skills/discover` (every `SKILL.md` with load status + license), `GET /skills/provenance` (per-skill review) | Discover: yes — Library Skills tab. Provenance: no |
+| Compare analysis | `POST /api/compare/analyze` | Yes — Compare tab |
+| Structured-output repair | `POST /api/chat/repair-structured-output` (transport failures are a 502, never a stitched fallback) | No — API only |
+| Output validation | `POST /api/output/validate` | No — API only |
+
+Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
+live real-time voice engine is installed or reachable here. The full endpoint list
+is `ARCHITECTURE.md` §13.2.
+
+### 🎯 Goals, tasks & project plans
+
+Goals are durable outcomes with tasks under them: `POST /goals`, `GET /goals`,
+`GET /goals/{id}`, `PATCH /goals/{id}`, `POST /goals/{id}/tasks`,
+`GET /goals/{id}/tasks`, plus a cross-goal `GET /tasks` list and per-task
+`GET /tasks/{id}` / `PATCH /tasks/{id}` (status advance). Project plans are the
+per-project equivalent: `GET /projects/{id}/plan`, `POST /projects/{id}/plan`,
+`PUT /projects/{id}/plan/{item_id}`, `DELETE /projects/{id}/plan/{item_id}` —
+and project tasks live at `POST /projects/{id}/tasks` (owner-only create,
+members read; delete detaches the task). In the UI, the Agents page has a Tasks
+sub-view (tasks across goals and projects, with per-row status advance — changing
+a status never starts a run), and project plans render in the Knowledge project
+view. See `docs/planning/RESUME.md` for the goal model; the API contract is
+`ARCHITECTURE.md` §13.2.
+
 ---
 
 ## ⚡ Quick Start
@@ -101,7 +140,12 @@ python start.py        # creates .env, venv, installs deps, launches both server
 docker compose -f docker-compose.all.yml up -d
 ```
 
-Settings → General shows the running version. A self-hosted deployment can set
+Settings → General shows the running version. The version is `APP_VERSION` in
+`mainfiles/backend/config.py` (currently `1.0.0` — the same value `GET /api/about`
+reports). **Version story:** v1.0.0 is the shipped version now that the
+implementation programme is complete (729 of 733 requirements Implemented, 4
+honestly Partially implemented — see the changelog) and Phase 2 stabilisation is
+under way. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.
 
@@ -169,7 +213,8 @@ To restore a conversation, open the command palette with Ctrl+P or Cmd+P and cho
 
 ```bash
 # from the repo root
-venv/Scripts/python.exe -m pytest tests -v          # full suite
+venv/Scripts/python.exe -m pytest tests -v          # full suite (Windows)
+.venv-linux/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite   # full suite (Linux; plain `pytest tests` fails at collection in this shell — use the isolated runner)
 node --experimental-vm-modules scripts/check_frontend_modules.mjs   # frontend parse+link
 ```
 

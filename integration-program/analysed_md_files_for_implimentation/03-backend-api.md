@@ -1,5 +1,7 @@
 # 🔌 Backend/API: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of backend architectures, API design patterns, database systems, and server-side implementations from multiple open-source projects.
 
 > **Source Projects**: Coolify, Dify, LangFlow, OpenMAIC, Mem0, Crawl4AI, MemPalace, Hindsight, Keploy, OmniRoute, Overmind, OpenWebUI
