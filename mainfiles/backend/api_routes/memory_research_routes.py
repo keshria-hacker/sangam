@@ -50,6 +50,7 @@ Honest limits:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
@@ -547,7 +548,10 @@ async def refresh_code_map(payload: CodeMapIn, user=Depends(get_current_user)):
         target = root / target
     if not _is_path_allowed(target.resolve()):
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
-    return code_memory.refresh_if_stale(target)
+    # OPT-1 (D-OPT1-1): a manual refresh keeps its synchronous-refresh
+    # semantics (the caller waits for the fresh graph) but the build
+    # runs in a threadpool, never on the event loop.
+    return await asyncio.to_thread(code_memory.refresh_if_stale, target)
 
 
 class ChangeImpactIn(BaseModel):
@@ -566,7 +570,9 @@ async def code_change_impact(payload: ChangeImpactIn, user=Depends(get_current_u
         target = root / target
     if not _is_path_allowed(target.resolve()):
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
-    graph, _warning = code_graph.ensure_fresh_graph(target)
+    # OPT-1 (D-OPT1-1): the build never runs on the event loop — a
+    # stale graph is served at once while the rebuild runs behind it.
+    graph, _warning = await code_graph.ensure_fresh_graph_async(target)
     if graph is None:
         raise HTTPException(status_code=422, detail="Code graph could not be built.")
     return code_memory.change_impact(payload.symbol, graph)
@@ -583,7 +589,8 @@ async def code_map_analysis(payload: CodeMapIn, user=Depends(get_current_user)):
         target = root / target
     if not _is_path_allowed(target.resolve()):
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
-    graph, _warning = code_graph.ensure_fresh_graph(target)
+    # OPT-1 (D-OPT1-1): off the event loop, stale served meanwhile.
+    graph, _warning = await code_graph.ensure_fresh_graph_async(target)
     if graph is None:
         raise HTTPException(status_code=422, detail="Code graph could not be built.")
     return {"hubs": code_memory.detect_hubs(graph),

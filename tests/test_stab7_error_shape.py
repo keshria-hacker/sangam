@@ -419,7 +419,11 @@ def test_graph_root_escape_is_400_envelope(graph_client):
 
 def test_graph_export_unavailable_is_503_envelope(client, monkeypatch):
     import backend.api_routes.code_graph_routes as routes
+    from backend.code_graph import invalidate_cache
 
+    # OPT-1: a stale cached graph is served meanwhile, so the
+    # "unbuildable graph" scenario needs no usable cached graph.
+    invalidate_cache()
     monkeypatch.setattr(routes, "ensure_fresh_graph",
                         lambda _base, _max_files=500: (None, "fixture build failed"))
     h = _auth_headers(client, "stab7_graph3")

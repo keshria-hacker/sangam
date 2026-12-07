@@ -381,7 +381,10 @@ class ToolExecutor:
                         format_edit_context,
                         gather_edit_context_for_root,
                     )
-                    pending_context = gather_edit_context_for_root(None, targets)
+                    # OPT-1 (D-OPT1-1): gathering can build the graph;
+                    # never run that on the event loop.
+                    pending_context = await asyncio.to_thread(
+                        gather_edit_context_for_root, None, targets)
                     pending_context_text = format_edit_context(pending_context)
                 except Exception as exc:  # noqa: BLE001 — never fatal
                     logger.warning("edit-context gathering failed: %s", exc)

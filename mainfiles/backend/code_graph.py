@@ -40,20 +40,42 @@ of silently collapsing when a name is ambiguous.
 from __future__ import annotations
 
 import ast
+import asyncio
 import hashlib
 import os
+import threading
+import time
 from pathlib import Path
 
 from .code_extract_js import JS_EXTRACTOR_ID, extract_js_file
 
 SCHEMA_VERSION = 1
-EXTRACTOR_VERSION = "codegraph-v2"
+# OPT-1 (D-OPT1-2): v3 — the skip rules below changed what the graph
+# contains (vendored/minified files are no longer indexed), so the
+# cache namespace changes and a vendor-polluted graph can never be
+# served as fresh.
+EXTRACTOR_VERSION = "codegraph-v3"
 CACHE_NAMESPACE = f"v{SCHEMA_VERSION}-{EXTRACTOR_VERSION}-js:{JS_EXTRACTOR_ID}"
 VALID_CONFIDENCES = {"EXTRACTED", "INFERRED", "AMBIGUOUS"}
 
 JS_SUFFIXES = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
 PY_SUFFIXES = {".py"}
-SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".git", "dist", "build", ".next"}
+# OPT-1 (D-OPT1-2): the graph maps Sangam's own code. Any directory
+# named ``vendor`` is third-party code (batch 8 vendored the CDN
+# rendering libs under ``mainfiles/frontend/js/vendor/``) and is
+# pruned wholesale, like ``node_modules``.
+SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".git", "dist", "build", ".next", "vendor"}
+# OPT-1 (D-OPT1-2): minified/generated-file guards. Grounded in the
+# repo itself: the largest first-party source file is 160 KB
+# (``chat.js``) and the longest first-party line is 1,024 chars, so a
+# 1 MiB file cap is ~6x and a 100,000-char line cap is ~100x above
+# any hand-written source; the 2.9 MB single-line ``mermaid.min.js``
+# that cost ~78-97 s in the extractor is orders of magnitude beyond
+# both. Files skipped by these rules are counted in ``stats``, never
+# silently dropped.
+MINIFIED_STEM_SUFFIX = ".min"
+MAX_INDEXED_FILE_BYTES = 1_048_576  # 1 MiB
+MAX_INDEXED_LINE_CHARS = 100_000
 
 MODULE_CALLER = "<module>"
 
@@ -187,18 +209,29 @@ def _extract_python(rel: str, text: str) -> dict:
 
 
 # ------------------------------------------------------------------ discovery
-def discover_files(root: Path) -> list[Path]:
-    """Find source files in deterministic order, pruning excluded trees."""
+def discover_files_with_skips(root: Path) -> tuple[list[Path], dict]:  # noqa: PLR0912
+    """Like :func:`discover_files` but also reports what was skipped
+    (OPT-1, D-OPT1-2): pruned ``SKIP_DIRS`` trees, ``*.min.*`` files,
+    and files over :data:`MAX_INDEXED_FILE_BYTES`. Returns
+    ``(files, {"dirs": [...], "files": [...], "minified": n,
+    "oversize": n})`` with relative POSIX paths, capped lists
+    downstream in ``build_graph`` stats."""
     if any(part in SKIP_DIRS for part in root.parts):
-        return []
+        return [], {"dirs": [root.as_posix()], "files": [],
+                    "minified": 0, "oversize": 0}
     resolved_root = root.resolve()
     found: list[Path] = []
+    skipped_files: list[str] = []
+    skipped_dirs: list[str] = []
+    minified = 0
+    oversize = 0
     for folder, dirs, names in os.walk(root):
         current = Path(folder)
         descend = []
         for name in dirs:
             child = current / name
             if name in SKIP_DIRS:
+                skipped_dirs.append(child.relative_to(root).as_posix())
                 continue
             try:
                 # Skip aliases (including junctions) before entering the tree.
@@ -216,24 +249,57 @@ def discover_files(root: Path) -> list[Path]:
             if path.suffix not in PY_SUFFIXES and path.suffix not in JS_SUFFIXES:
                 continue
             try:
-                if path.is_file() and path.resolve().is_relative_to(resolved_root):
-                    found.append(path)
+                if not (path.is_file() and path.resolve().is_relative_to(resolved_root)):
+                    continue
             except (OSError, RuntimeError):
                 continue
-    return sorted(found)
+            rel = path.relative_to(root).as_posix()
+            # OPT-1: minified files are third-party/generated code, never
+            # Sangam's own; the JS scanner's cost explodes on them.
+            if path.stem.endswith(MINIFIED_STEM_SUFFIX):
+                minified += 1
+                skipped_files.append(rel)
+                continue
+            try:
+                if path.stat().st_size > MAX_INDEXED_FILE_BYTES:
+                    oversize += 1
+                    skipped_files.append(rel)
+                    continue
+            except OSError:
+                continue
+            found.append(path)
+    return sorted(found), {"dirs": sorted(skipped_dirs),
+                           "files": sorted(skipped_files),
+                           "minified": minified, "oversize": oversize}
 
 
-def _extract_file(path: Path, rel: str) -> dict | None:
+def discover_files(root: Path) -> list[Path]:
+    """Find source files in deterministic order, pruning excluded trees."""
+    return discover_files_with_skips(root)[0]
+
+
+def _extract_file_with_reason(path: Path, rel: str) -> tuple[dict | None, str | None]:
+    """(extraction, skip_reason). ``skip_reason`` is ``"long-line"``
+    when a file whose longest line exceeds
+    :data:`MAX_INDEXED_LINE_CHARS` is skipped (OPT-1, D-OPT1-2:
+    catches minified files not named ``*.min.*``); ``None`` otherwise.
+    Unreadable/unparseable files return ``(None, None)`` as before."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return None
+        return None, None
+    if max((len(line) for line in text.split("\n")), default=0) > MAX_INDEXED_LINE_CHARS:
+        return None, "long-line"
     try:
         if path.suffix in PY_SUFFIXES:
-            return _extract_python(rel, text)
-        return extract_js_file(rel, text)
+            return _extract_python(rel, text), None
+        return extract_js_file(rel, text), None
     except (SyntaxError, ValueError, RecursionError):
-        return None
+        return None, None
+
+
+def _extract_file(path: Path, rel: str) -> dict | None:
+    return _extract_file_with_reason(path, rel)[0]
 
 
 # ------------------------------------------------------------------ resolution
@@ -315,28 +381,38 @@ def _resolve_import(module: str, importer_file: str, file_index: dict) -> str | 
 
 
 # ------------------------------------------------------------------ build
-def build_graph(root: Path | str | None = None, max_files: int = 500) -> dict:
+def build_graph(root: Path | str | None = None, max_files: int = 500,  # noqa: PLR0912, PLR0915
+                progress: object = None) -> dict:
     """Build the symbol graph for Python + JS/TS files under root.
 
     Extract -> validate -> build. Raises ValueError only if the
     finished graph fails the schema gate (a bug, not a data problem:
-    unparseable files are skipped, never fatal).
+    unparseable files are skipped, never fatal). ``progress``, when
+    given, is called as ``progress(done, total)`` after each file is
+    extracted (OPT-1: background builds report progress).
     """
     root = Path(root) if root is not None else _workspace()
-    all_files = discover_files(root)
+    all_files, skips = discover_files_with_skips(root)
     capped = len(all_files) > max_files
     files = all_files[:max_files]
     fingerprint = fingerprint_for(root, files)
 
     raw: dict[str, dict] = {}  # rel -> extraction
-    for p in files:
+    skipped_long_line = 0
+    skipped_long_line_files: list[str] = []
+    for i, p in enumerate(files):
         # POSIX separators: graph ids, fingerprints, and layer prefixes
         # (e.g. "app/") are compared as forward-slash strings, so the
         # rel path must be identical on every OS.
         rel = p.relative_to(root).as_posix()
-        ext = _extract_file(p, rel)
-        if ext is not None:
+        ext, skip_reason = _extract_file_with_reason(p, rel)
+        if skip_reason == "long-line":
+            skipped_long_line += 1
+            skipped_long_line_files.append(rel)
+        elif ext is not None:
             raw[rel] = ext
+        if progress is not None:
+            progress(i + 1, len(files))
 
     symbols: dict[str, dict] = {}
     file_nodes: list[dict] = []
@@ -431,6 +507,16 @@ def build_graph(root: Path | str | None = None, max_files: int = 500) -> dict:
             "dropped_unresolved": dropped_unresolved,
             "dropped_extends": dropped_extends,
             "dropped": dropped,
+            # OPT-1 (D-OPT1-2): skipped files are counted, never silent.
+            # ``skipped_minified`` covers ``*.min.*`` names;
+            # ``skipped_long_line`` covers minified files not named so;
+            # ``skipped_oversize`` covers files over 1 MiB;
+            # ``skipped_dirs`` lists pruned ``SKIP_DIRS`` trees.
+            "skipped_minified": skips["minified"],
+            "skipped_long_line": skipped_long_line,
+            "skipped_oversize": skips["oversize"],
+            "skipped_dirs": skips["dirs"][:200],
+            "skipped_files": (skips["files"] + skipped_long_line_files)[:200],
             "languages": languages,
         },
     }
@@ -588,6 +674,147 @@ def cached_graph(root: Path | str | None = None) -> dict | None:
     or rebuilding. This is what graph/check diffs against."""
     root = Path(root) if root is not None else _workspace()
     return _CACHE.get(_cache_key(root))
+
+
+# ------------------------------------------------------------------ background builds (OPT-1, D-OPT1-1)
+# A cold build must never run on the event loop, and a stale graph
+# must be served immediately while the rebuild runs behind it.
+# Background builds run in plain daemon threads (no event-loop
+# coupling, so sync callers can trigger them too) and are
+# single-flight per cache key. ``_BUILD_STATE`` is the progress
+# surface ``GET /code-graph/status`` reads.
+_BUILD_STATE: dict[str, dict] = {}
+_BUILD_THREADS: dict[str, threading.Thread] = {}
+# RLock, not Lock: request_background_build() reads the status (which
+# takes this lock) while holding it — a plain Lock self-deadlocks
+# there (caught by test_background_build_is_single_flight).
+_BUILD_LOCK = threading.RLock()
+_ASYNC_BUILD_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def graph_build_status(root: Path | str | None = None) -> dict:
+    """Build state for this root, without starting anything:
+    ``status`` is ``idle`` (never built), ``building``, ``ready`` or
+    ``failed``; ``files_done``/``files_total`` track an in-flight
+    build; ``files``/``symbols`` describe the cached graph when ready."""
+    root = Path(root) if root is not None else _workspace()
+    key = _cache_key(root)
+    with _BUILD_LOCK:
+        state = dict(_BUILD_STATE.get(key) or {})
+    cached = _CACHE.get(key)
+    if state.get("status") == "building":
+        state["elapsed_s"] = round(time.time() - state.get("started_at", time.time()), 2)
+        return state
+    if cached is not None:
+        state.setdefault("status", "ready")
+        state["files"] = cached.get("files", 0)
+        state["symbols"] = len(cached.get("symbols") or {})
+        return state
+    if not state:
+        return {"status": "idle", "files_done": 0, "files_total": 0}
+    return state
+
+
+def request_background_build(root: Path | str | None = None,
+                             max_files: int = 500) -> dict:
+    """Start a background (daemon-thread) rebuild for this root unless
+    one is already running, and return its status. Never raises, never
+    blocks: a failed build is recorded in the status, and the previous
+    cached graph (if any) stays served. Safe to call from sync code
+    and from async handlers alike."""
+    root = Path(root) if root is not None else _workspace()
+    key = _cache_key(root)
+    with _BUILD_LOCK:
+        thread = _BUILD_THREADS.get(key)
+        if thread is not None and thread.is_alive():
+            return graph_build_status(root)
+        state: dict = {"status": "building", "started_at": time.time(),
+                       "files_done": 0, "files_total": 0, "error": None}
+        _BUILD_STATE[key] = state
+
+        def _run() -> None:
+            def _progress(done: int, total: int) -> None:
+                with _BUILD_LOCK:
+                    _BUILD_STATE[key]["files_done"] = done
+                    _BUILD_STATE[key]["files_total"] = total
+            try:
+                graph = build_graph(root, max_files=max_files, progress=_progress)
+            except Exception as exc:  # noqa: BLE001 — a failed background
+                # build must never take the server down with it.
+                with _BUILD_LOCK:
+                    _BUILD_STATE[key].update(
+                        {"status": "failed", "finished_at": time.time(),
+                         "error": str(exc)})
+                return
+            _CACHE[key] = graph
+            with _BUILD_LOCK:
+                _BUILD_STATE[key].update(
+                    {"status": "ready", "finished_at": time.time(),
+                     "files_done": _BUILD_STATE[key].get("files_total", 0),
+                     "files": graph.get("files", 0),
+                     "symbols": len(graph.get("symbols") or {})})
+
+        thread = threading.Thread(target=_run, name=f"code-graph-build:{key}",
+                                  daemon=True)
+        _BUILD_THREADS[key] = thread
+        thread.start()
+        return dict(state)
+
+
+async def ensure_fresh_graph_async(root: Path | str | None = None,
+                                   max_files: int = 500,
+                                   build_fn=None):
+    """Async twin of :func:`ensure_fresh_graph` (OPT-1, D-OPT1-1).
+
+    Same ``(graph, warning|None)`` contract, but a build never runs
+    on the event loop: cached + fresh returns at once; cached + stale
+    returns the stale graph at once and rebuilds in the background;
+    no cached graph builds in ``asyncio.to_thread`` (the caller waits
+    for the seconds-scale build, the loop stays free) with a per-root
+    lock so concurrent cold callers share one build. ``build_fn``
+    (default: the sync :func:`ensure_fresh_graph`) is the cold-path
+    builder, resolved by the caller — route modules pass their own
+    module-level name so test monkeypatching of it keeps working."""
+    root = Path(root) if root is not None else _workspace()
+    key = _cache_key(root)
+    cached = _CACHE.get(key)
+    if cached is not None and (cached.get("stats") or {}).get("max_files") == max_files:
+        drift = await asyncio.to_thread(check_freshness, root, cached)
+        if drift.get("fresh"):
+            return cached, None
+        request_background_build(root, max_files=max_files)
+        return cached, ("code graph is stale; a rebuild is running in "
+                        "the background")
+    lock = _ASYNC_BUILD_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        cached = _CACHE.get(key)
+        if cached is not None and (cached.get("stats") or {}).get("max_files") == max_files:
+            drift = await asyncio.to_thread(check_freshness, root, cached)
+            if drift.get("fresh"):
+                return cached, None
+            request_background_build(root, max_files=max_files)
+            return cached, ("code graph is stale; a rebuild is running in "
+                            "the background")
+        # A background build (startup warm-up, /code-graph/files, or
+        # another stale caller) may already be running for this root:
+        # wait for that one build instead of starting a second build
+        # on the same contended CPU — the loop stays free while
+        # polling, and the caller gets the fresh graph as soon as the
+        # running build lands.
+        thread = _BUILD_THREADS.get(key)
+        if thread is not None and thread.is_alive():
+            while thread.is_alive():
+                await asyncio.sleep(0.05)
+            cached = _CACHE.get(key)
+            if cached is not None and (cached.get("stats") or {}).get("max_files") == max_files:
+                return cached, None
+            # The background build failed; fall through to the builder
+            # below so the caller still gets an honest error.
+        builder = build_fn or ensure_fresh_graph
+        # Positional: a monkeypatched builder may name the parameter
+        # differently (the stab7 503 test uses ``_max_files``).
+        graph, warning = await asyncio.to_thread(builder, root, max_files)
+        return graph, warning
 
 
 # ------------------------------------------------------------------ queries

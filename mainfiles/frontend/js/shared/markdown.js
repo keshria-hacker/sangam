@@ -612,13 +612,19 @@ export function ensureKnownWorkspaceFiles() {
   knownWorkspaceFilesPromise = (async () => {
     try {
       const { apiFetch } = await import('./http.js');
-      const data = await (await apiFetch('/code-graph/export?format=json')).json();
-      const files = new Set();
-      for (const node of data.nodes || []) {
-        if (node.type === 'file' && node.label) files.add(node.label);
-        if (node.type === 'symbol' && node.file) files.add(node.file);
+      // OPT-1 (D-OPT1-3): the file list is a lightweight endpoint
+      // (~25 KB). The old call fetched the whole 7.3 MB graph export
+      // on every chat render just for these names — and a cold build
+      // wedged the backend for ~100 s behind it.
+      const data = await (await apiFetch('/code-graph/files')).json();
+      if (data.status === 'building') {
+        // No graph yet: the server is building it in the background.
+        // Best-effort as before — reset so a later render retries and
+        // picks the links up then, never a broken render now.
+        knownWorkspaceFilesPromise = null;
+        return knownWorkspaceFiles;
       }
-      setKnownWorkspaceFiles(files);
+      setKnownWorkspaceFiles(data.files || []);
     } catch {
       // The graph is best-effort for linking: an unavailable graph
       // means no links, never a broken render.

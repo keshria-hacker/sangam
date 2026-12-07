@@ -259,6 +259,19 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
+        # OPT-1 (D-OPT1-4): warm the code graph in the background so
+        # the first user request after a restart usually finds a ready
+        # graph. Best-effort daemon thread — never delays or fails
+        # startup. Off in tests (TEST_MODE=1) so the suite pays no
+        # background-build CPU.
+        try:
+            import os as _os
+            if _os.environ.get("TEST_MODE") != "1":
+                from .code_graph import request_background_build
+                request_background_build()
+                logger.info("Code-graph background build started")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Code-graph warm-up skipped: {exc}")
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()
