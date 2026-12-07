@@ -1338,7 +1338,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/models/inaccessible/clear` | Yes | Reset inaccessible-model markers |
 | GET | `/api/analytics/stats` | Yes | Opt-in activity, Chat usage by provider and aggregate stream health for the signed-in account |
 | GET | `/api/analytics/summary` | Yes | Opt-in completed Chat requests, reported tokens, reply time and estimated cost in one date range |
-| POST | `/api/analytics/chat-stream` | Yes | Record opt-in counts of observed sequence gaps and slow visible reply updates without saving reply data |
+| POST | `/api/analytics/chat-stream` | Yes | Record opt-in counts of observed sequence gaps and slow visible reply updates without saving reply data. Stored → 204; not opted in (or a record failure) → 200 `{"recorded": false, "reason": "not_opted_in" | "record_failed"}` — the route never implies "recorded" when nothing was stored (Phase 2B batch OPT-7) |
 | GET | `/api/analytics/my-events` | Yes | Inspect the caller's own recorded telemetry events (newest first, `?limit=` 1–100); owner-scoped, flag-gated (SG-0174) |
 | GET | `/api/providers` | Yes | Provider status |
 | GET | `/api/providers/status` | Yes | Circuit breaker + quota states (Phase 6.4d) |
@@ -1384,9 +1384,12 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/messages/{id}/labels` | Yes | Update an individual message's pin, favorite and tags |
 | POST | `/api/messages/{id}/feedback` | Yes | Message quality feedback (up/down + note) |
 | POST | `/api/files` | Yes | Upload a document and optionally link it to a project |
-| GET | `/api/files` | Yes | Search upload metadata with an optional owned project filter. Paginate by offset or pass both `cursor_created_at` and `cursor_id` from the last row. |
+| GET | `/api/files` | Yes | Search upload metadata with an optional owned project filter. `q` matches the filename OR the extracted file text (Phase 2B batch OPT-7). Paginate by offset or pass both `cursor_created_at` and `cursor_id` from the last row. |
 | GET | `/api/files/{id}/preview` | Yes | Read a bounded extracted-text preview |
+| GET | `/api/files/{id}/view` | Yes | Serve a rendered preview inline — PDF and images only (Phase 2B batch OPT-7); other types answer 400, never served inline |
 | GET | `/api/files/{id}/download` | Yes | Download the original bytes of an owned upload |
+| PATCH | `/api/files/{id}` | Yes | Rename an owned upload (Phase 2B batch OPT-7): the extension must stay the same, the disk file is renamed too, a no-op returns the current row; wrong owner or missing row answers 404 |
+| POST | `/api/files/{id}/move` | Yes | Move an owned upload between the caller's own projects (Phase 2B batch OPT-7): `project_id` null unlinks it from all of the caller's projects; a target project owned by another account answers 404 |
 | DELETE | `/api/files/{id}` | Yes | Delete an owned upload and its search chunks. Incomplete cleanup after a deletion commits returns `file_cleanup_pending`. The delete also detaches the deleter's own notebook sources backed by the file: `kind="file"` sources (`ref` is the file id) and, since the Phase 1 follow-up, `kind="url"` sources (`file_id` is the file id); a second account's sources are never touched. |
 | POST | `/api/files/{id}/claim` | Yes | Claim a legacy (ownerless) upload for the signed-in account. Returns the owner and whether the row was legacy. A row already owned by another account returns 404 "Uploaded file not found" — indistinguishable from a missing row (stabilisation batch 7, D-STAB7-4) — and its owner is never changed; the claim is recorded in the audit log (`file.claim`) as well as on the row. After the claim the row is visible, previewable, downloadable (when original bytes exist) and deletable only by the claimer. |
 | GET | `/api/projects` | Yes | List active or archived projects for the signed-in account, or projects shared with them (`?shared=true`, P1 workspace-features, SG-0732) |

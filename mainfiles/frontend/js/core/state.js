@@ -187,11 +187,18 @@ export const [getProviderMeta, setProviderMeta] = createSignal({});
 
 /**
  * Get provider metadata (label, state, color) for a provider ID.
+ *
+ * OPT-7 (D-OPT7-4): same mock truth as features/models getProviderInfo —
+ * the built-in test provider is a local model, not an offline one, and
+ * its label is "Mock", not the bare id.
  */
 export function getProviderInfo(providerId) {
   const meta = getProviderMeta()[providerId];
   if (meta) return meta;
 
+  if (providerId === 'mock') {
+    return { label: 'Mock', state: 'local', color: PROVIDER_COLORS[providerId] || '#9AA1AC' };
+  }
   return {
     label: providerId,
     state: 'offline',

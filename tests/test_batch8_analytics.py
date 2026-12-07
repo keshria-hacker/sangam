@@ -84,7 +84,13 @@ def test_stream_health_records_only_opted_in_counts(client, monkeypatch):
     path = "/api/analytics/chat-stream"
     sample = {"missing_events": 2, "render_updates": 3, "slow_render_updates": 1}
     assert TestClient(client.app).post(path, json=sample).status_code == 401
-    assert client.post(path, headers=headers, json=sample).status_code == 204
+    # OPT-7 (D-OPT7-7): not opted in means NOT recorded, and the response
+    # says so (200 + recorded:false) instead of implying "recorded" with
+    # a 204 while storing nothing.
+    not_opted = client.post(path, headers=headers, json=sample)
+    assert not_opted.status_code == 200, not_opted.text
+    assert not_opted.json()["recorded"] is False
+    assert not_opted.json()["reason"] == "not_opted_in"
     empty = client.get("/api/analytics/stats", headers=headers).json()["stream_health"]
     assert empty == {"numbered_streams": 0, "streams_with_gaps": None, "missing_events": None,
                      "render_updates": 0, "slow_render_updates": None,
@@ -113,7 +119,12 @@ def test_stream_health_records_only_opted_in_counts(client, monkeypatch):
     assert client.put("/api/user/settings", headers=headers, json={
         "settings": {"analyticsOptIn": False},
     }).status_code == 200
-    assert client.post(path, headers=headers, json=sample).status_code == 204
+    # OPT-7 (D-OPT7-7): opted out again — the sample is NOT stored and the
+    # response says so (200 + recorded:false), instead of the old 204.
+    opted_out = client.post(path, headers=headers, json=sample)
+    assert opted_out.status_code == 200, opted_out.text
+    assert opted_out.json()["recorded"] is False
+    assert opted_out.json()["reason"] == "not_opted_in"
     stats = client.get("/api/analytics/stats", headers=headers).json()
     assert stats["total_events"] == 0
     assert stats["by_type"] == []

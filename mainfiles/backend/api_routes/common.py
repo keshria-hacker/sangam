@@ -163,6 +163,14 @@ ALLOWED_MIME_TYPES = {
     "php": ["application/x-php", "text/plain"],
     "sql": ["application/sql", "text/plain"],
     "r": ["text/plain"],
+    # OPT-7 (D-OPT7-1): images are accepted as Files, with a rendered
+    # viewer (GET /files/{id}/view). libmagic reports these MIME types
+    # for the corresponding bytes.
+    "png": ["image/png"],
+    "jpg": ["image/jpeg"],
+    "jpeg": ["image/jpeg"],
+    "gif": ["image/gif"],
+    "webp": ["image/webp"],
 }
 
 # Optional dependency: python-magic requires the system libmagic shared
