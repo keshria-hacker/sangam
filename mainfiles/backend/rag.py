@@ -259,9 +259,16 @@ def index_document(file_id: str, text: str, filename: str) -> int:
         # replaced upload).  Remove stale chunks first so the existing
         # collection API can safely add the replacement IDs.
         collection.delete(where={"file_id": file_id})
-        collection.add(
-            documents=chunks,
+        # OPT-4 (D-OPT4-1): precomputed embeddings — the collection's
+        # default EF would rebuild the ONNX session per add. Falls
+        # back to a plain add (collection's own EF embeds) when the
+        # tuned embedding fails.
+        from backend.embeddings import add_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+
+        add_embedded(
+            collection,
             ids=ids,
+            documents=chunks,
             metadatas=metadatas,
         )
 
@@ -306,11 +313,14 @@ def retrieve_relevant_chunks(
         return []
 
     try:
+        from backend.embeddings import query_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+
         collection = _get_collection()
-        results = collection.query(
-            query_texts=[query],
+        results = query_embedded(
+            collection, query,
             n_results=min(top_k, 50),  # cap to avoid excessive I/O
             where={"file_id": {"$in": file_ids}},
+            include=["documents", "metadatas", "distances"],
         )
 
         chunks: list[dict[str, Any]] = []
@@ -373,13 +383,16 @@ def retrieve_hybrid_chunks(
     if not query or not file_ids or top_k <= 0:
         return []
     try:
+        from backend.embeddings import query_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+
         from .hybrid_retrieval import hybrid_rank, keyword_where_document
 
         collection = _get_collection()
-        results = collection.query(
-            query_texts=[query],
+        results = query_embedded(
+            collection, query,
             n_results=min(top_k * 3, 50),
             where={"file_id": {"$in": file_ids}},
+            include=["documents", "metadatas", "distances"],
         )
         docs = (results or {}).get("documents", [[]])[0]
         metas = (results or {}).get("metadatas", [[]])[0]

@@ -58,14 +58,41 @@ async def _visible_memories(db: AsyncSession, user_id: str, limit: int, query: s
 
 # ---------------------------------------------------------- corrective RAG
 
-def grade_results(results: list[dict], threshold: float = 0.35) -> tuple[str, float]:
+def grade_results(results: list[dict], threshold: float = 0.35,
+                  query: str | None = None) -> tuple[str, float]:
     """Deterministic evidence grade: the top hybrid score against
-    the threshold. Empty results grade "weak" with score 0.0 —
-    absence of evidence is weak evidence, not an error."""
+    the threshold, PLUS (OPT-4, D-OPT4-5) a keyword-overlap floor
+    when *query* is given. Empty results grade "weak" with score
+    0.0 — absence of evidence is weak evidence, not an error.
+
+    The floor: "strong" additionally requires the top-scored result
+    to cover a strict majority (> 0.5) of the query's content terms
+    (``hybrid_retrieval.query_term_coverage``). The hybrid score's
+    keyword component is BM25 max-normalised per call, so any
+    single-term match maxes it — without the floor, a query sharing
+    one generic term with an unrelated document ("zebra-striped
+    quantum widgets" vs teal widgets: only "widgets" matches) scores
+    ~0.64 and grades "strong". With the floor it grades "weak"
+    (coverage 0.25) while on-topic queries (coverage 1.0) still grade
+    "strong". The floor changes only the grade label: ranking and
+    returned results are untouched. When *query* is None (or has no
+    content terms) the floor is skipped and the grade is by score
+    alone, as before.
+    """
     if not results:
         return "weak", 0.0
-    top = max((float(r.get("score") or 0.0) for r in results), default=0.0)
-    return ("strong" if top >= threshold else "weak"), top
+    top_result = max(results, key=lambda r: float(r.get("score") or 0.0))
+    top = float(top_result.get("score") or 0.0)
+    if top < threshold:
+        return "weak", top
+    if query is not None:
+        from backend.hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage  # noqa: PLC0415 — function-level import (file convention)
+
+        text = top_result.get("text") or (
+            top_result.get("citation") or {}).get("excerpt") or ""
+        if query_term_coverage(query, text) <= GRADE_MIN_COVERAGE:
+            return "weak", top
+    return "strong", top
 
 
 def rewrite_query(query: str) -> str:
@@ -227,7 +254,7 @@ async def retrieve_knowledge(
     ids = list(await rag_visible_file_ids(
         db, user.id, ids or None, limit=None if ids else 200))
     results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
-    grade, top_score = grade_results(results, threshold=grade_threshold)
+    grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
         if llm_score is not None:
@@ -243,7 +270,8 @@ async def retrieve_knowledge(
                 results = retried
                 used_query = rewritten
                 fallback_used = "query-rewrite"
-                grade, top_score = grade_results(results, threshold=grade_threshold)
+                grade, top_score = grade_results(
+                    results, threshold=grade_threshold, query=rewritten)
     web_results: list[dict] = []
     if grade == "weak" and web_fallback:
         try:

@@ -576,8 +576,18 @@ class RetrieveRelevantChunksTests(unittest.TestCase):
         self.assertEqual(result, [])
 
     @patch("backend.rag._get_collection")
-    def test_retrieve_chunks_success(self, mock_get_collection):
-        """Successful retrieval returns formatted chunks."""
+    @patch("backend.embeddings.embed_texts", return_value=[[0.0] * 384])
+    def test_retrieve_chunks_success(self, mock_embed, mock_get_collection):
+        """Successful retrieval returns formatted chunks.
+
+        OPT-4 (D-OPT4-1): the query embedding is computed once by
+        the tuned function and passed precomputed
+        (``query_embeddings=``), not via ``query_texts`` — the
+        collection's default EF would rebuild the ONNX session per
+        query. The embedding itself is stubbed here (a fixed 384-dim
+        vector); the real tuned embedding is covered by the bench
+        and `tests/test_opt4_recall_rag.py`.
+        """
         mock_collection = MagicMock()
         mock_get_collection.return_value = mock_collection
 
@@ -598,10 +608,12 @@ class RetrieveRelevantChunksTests(unittest.TestCase):
         self.assertEqual(result[1]["text"], "Chunk 2 text")
         self.assertEqual(result[1]["score"], 0.2)
 
+        mock_embed.assert_called_once_with(["test query"])
         mock_collection.query.assert_called_once_with(
-            query_texts=["test query"],
+            query_embeddings=[[0.0] * 384],
             n_results=5,
-            where={"file_id": {"$in": ["file1"]}}
+            where={"file_id": {"$in": ["file1"]}},
+            include=["documents", "metadatas", "distances"],
         )
 
     @patch("backend.rag._get_collection")

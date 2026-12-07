@@ -284,7 +284,13 @@ async def test_recall_still_queries_when_account_has_memories(monkeypatch):
 async def test_touch_throttle_first_touch_then_hourly(monkeypatch):
     """A fresh record is touched on first recall; a second recall
     within the hour issues no Chroma write; a stale record is
-    touched again exactly once."""
+    touched again exactly once.
+
+    OPT-4 (D-OPT4-4): touches are DEFERRED — `recall()` stages the
+    write and returns before any Chroma write happens; one batched
+    `update` lands when the staged touches are flushed
+    (`flush_pending_touches()`). The throttle rule itself is
+    unchanged (first touch, then at most once an hour)."""
     import backend.memory.retrieval as retrieval_mod
     import backend.memory.store as store_mod
     from backend.memory import recall
@@ -303,10 +309,13 @@ async def test_touch_throttle_first_touch_then_hourly(monkeypatch):
     monkeypatch.setattr(retrieval_mod, "_get_collection", lambda: spy)
     monkeypatch.setattr(store_mod, "_get_collection", lambda: spy)
     await recall("weather lately", user_id="alice", top_k=1)
-    first_writes = len(spy.updates)
-    assert first_writes == 1, f"first recall must touch once, got {first_writes}"
+    assert len(spy.updates) == 0, "recall must return before any Chroma write"
+    flushed = await store_mod.flush_pending_touches()
+    assert flushed == 1, f"flush must write exactly one batched update, got {flushed}"
+    assert len(spy.updates) == 1, f"first recall must touch once, got {len(spy.updates)}"
     await recall("weather lately", user_id="alice", top_k=1)
     assert len(spy.updates) == 1, "second recall within the hour must not write"
+    assert await store_mod.flush_pending_touches() == 0
     # Stale record: direct touch writes exactly once.
     stale = MemoryRecord(id="vec-a", content="General chat about the weather lately",
                          last_accessed=now - timedelta(hours=2), access_count=3)

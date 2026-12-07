@@ -162,8 +162,17 @@ async def test_recall_kind_filter(chroma_tmp):
 
 @pytest.mark.asyncio
 async def test_recall_touches_access_stats(chroma_tmp):
+    # OPT-4 (D-OPT4-4): touches are DEFERRED, not written on the
+    # recall read path — right after recall the stored count is still
+    # 0; the access signal lands with the batched flush 5 s later
+    # (awaitable here via flush_pending_touches).
+    from backend.memory.store import flush_pending_touches
+
     record = await save_memory("My favorite editor is vim.", kind=MemoryKind.SEMANTIC, importance=0.7)
     await recall("favorite editor", top_k=1)
+    fetched = await get_memory(record.id)
+    assert fetched.access_count == 0
+    assert await flush_pending_touches() >= 1
     fetched = await get_memory(record.id)
     assert fetched.access_count >= 1
 

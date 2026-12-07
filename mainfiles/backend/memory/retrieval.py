@@ -22,7 +22,11 @@ from typing import Any
 
 from .models import MemoryKind, MemoryRecord
 from .scoring import access_boost, rank, recency_factor
-from .store import _get_collection, memory_scope_filters, touch_memory
+from .store import (
+    _get_collection,
+    memory_scope_filters,
+    queue_touch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,9 +108,14 @@ async def recall(
     DB session the hybrid rerank still runs; without either, the
     vector-only ranking is the fallback. The embedding is skipped
     entirely when the calling account has no in-scope memories
-    (D-STAB4-2), and recalled records are touched at most once an
-    hour after their first touch (D-STAB4-4), so a steady-state
-    recall performs no Chroma writes.
+    (D-STAB4-2), and the query embedding is computed once by the
+    tuned function and passed precomputed (D-OPT4-1/2 — the
+    collection's default EF would rebuild the ONNX session per
+    query). Recalled records are touched at most once an hour after
+    their first touch (D-STAB4-4), and since OPT-4 (D-OPT4-4) the
+    touch is DEFERRED: `queue_touch` stages due records for one
+    batched Chroma write 5 s after the turn, so a recall performs no
+    Chroma writes at all.
     """
     try:
         query = (query or "").strip()
@@ -150,10 +159,17 @@ async def recall(
             pass
         if where:
             kwargs["where"] = where
-        results = col.query(
-            query_texts=[query],
+        # OPT-4 (D-OPT4-1/2): the query embedding is computed once
+        # by the tuned function and passed precomputed — the
+        # collection's default EF would rebuild the ONNX session per
+        # query (~290 ms) and run a 256-token padded forward. Falls
+        # back to the stock `query_texts` path on failure.
+        from backend.embeddings import query_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+
+        results = query_embedded(
+            col, query, n_results=kwargs["n_results"],
+            where=kwargs.get("where"),
             include=["documents", "metadatas", "distances"],
-            **kwargs,
         )
         ids = (results.get("ids") or [[]])[0]
         docs = (results.get("documents") or [[]])[0]
@@ -185,8 +201,13 @@ async def recall(
         except Exception as exc:  # noqa: BLE001 — degrade, don't crash chat
             logger.warning("hybrid memory recall failed, vector-only: %s", exc)
         if touch:
+            # OPT-4 (D-OPT4-4): touches are DEFERRED, not awaited —
+            # the write leaves the recall read path. `queue_touch`
+            # stages due records for one batched flush 5 s later;
+            # the access signal (and the `should_prune` guard) is
+            # preserved, just not written on this turn.
             for record in ranked:
-                await touch_memory(record)
+                queue_touch(record)
         return ranked
     except Exception as exc:  # noqa: BLE001 — memory must never break chat
         logger.warning("recall failed: %s", exc)
