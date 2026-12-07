@@ -464,3 +464,29 @@ async def test_compare_non_streaming_still_requires_two_models(auth_client):
     response = await auth_client.post("/api/compare", json={
         "prompt": "Compare the same prompt.", "models": ["mock::first"]})
     assert response.status_code == 422, response.text
+
+
+@pytest.mark.asyncio
+async def test_oversized_resume_prefix_streams_error_and_leaves_no_orphan_chat(auth_client):
+    # D-STAB14-12: an oversized resume_prefix must fail LOUDLY on the
+    # stream — an `error` event naming the fit problem — and must not
+    # leave the auto-created chat behind. Before the fix the error path
+    # itself crashed (NameError on the unbound `refusal_kind` free
+    # variable in generation_details), so the SSE stream ended silently
+    # after `context_budget` with no error event and the orphan chat
+    # survived. Uses ollama::test-model, not the mock model: the bug is
+    # provider-independent (the raise happens during context build, the
+    # provider is never reached), and the mock needs
+    # SANGAM_MOCK_PROVIDER=1 at import time.
+    response = await auth_client.post("/api/chat/stream", json={
+        "model": "ollama::test-model",
+        "messages": [{"role": "user", "content": "Oversized continuation"}],
+        "resume_prefix": "partial text " * 7000,
+    })
+    assert response.status_code == 200, response.text
+    frames = dict(_sse_frames(response.text))
+    assert "partial reply do not fit" in response.text
+    assert "error" in frames
+    chat_id = frames.get("chat_id")
+    assert chat_id, response.text
+    assert (await auth_client.get(f"/api/chats/{chat_id}")).status_code == 404

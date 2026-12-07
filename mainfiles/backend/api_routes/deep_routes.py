@@ -45,8 +45,8 @@ from ..feature_flags import is_enabled
 # backend.api is imported — startup create_all then creates
 # hook_approvals / phone_approval_tokens. Both modules import only
 # database/token_hash + stdlib, so there is no import cycle.
-from ..hook_monitor import ApprovalQueue
-from ..phone_approval import PhoneApprovalStore
+from ..hook_monitor import ApprovalQueue, default_queue_path
+from ..phone_approval import PhoneApprovalStore, default_phone_store_path
 from .common import router
 
 
@@ -122,12 +122,36 @@ def _hive():
     return Hive(_hive_root())
 
 
+def _hook_queue_path() -> str | Path | None:
+    """Shared hook-queue store path (D-STAB14-1).
+
+    The hook-monitor CLI enqueues into ``ApprovalQueue(SANGAM_HOOK_QUEUE_PATH)``
+    while these HTTP routes decide — both sides must read the SAME file, or the
+    queue is split across the process boundary. That was the batch-6 D-STAB6-7
+    bug: a fresh in-memory store per call, so a token issued by one HTTP call
+    was unknown to the next call's store. Default is the shared helper
+    (``hook_monitor.default_queue_path`` — the server data dir next to
+    ``sangam.db``; ``mainfiles/history/`` is gitignored). Both sides call the
+    one helper: a second copy of the path computation drifted once already
+    (D-STAB14-9 — ``api_routes`` is one level deeper than ``backend/``).
+    """
+    return os.environ.get("SANGAM_HOOK_QUEUE_PATH") or default_queue_path()
+
+
+def _phone_store_path() -> str | Path | None:
+    """Shared phone-token store path (D-STAB14-1). Same sharing rule as the
+    queue: issue and consume are separate HTTP calls, so they must reload one
+    file. Env var is new (no CLI writer exists for phone tokens). Default is
+    the shared helper (``phone_approval.default_phone_store_path``)."""
+    return os.environ.get("SANGAM_PHONE_APPROVAL_PATH") or default_phone_store_path()
+
+
 def _queue():
-    return ApprovalQueue()
+    return ApprovalQueue(_hook_queue_path())
 
 
 def _phone_store():
-    return PhoneApprovalStore()
+    return PhoneApprovalStore(_phone_store_path())
 
 
 def _breaker_state_path() -> Path:

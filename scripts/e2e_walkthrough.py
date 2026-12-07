@@ -79,13 +79,20 @@ def main() -> int:
     r = c.delete("/settings/providers/openai/key", headers=MUT)
     check("DELETE provider key", r.status_code == 204)
 
-    # 6. response-style preferences
-    r = c.put("/user/preferences", headers=MUT, json={
-        "response_style": "concise", "formality": "casual", "expertise_level": "expert",
+    # 6. response-style preferences (Phase 8 B3: /user/preferences was
+    # removed; response-style prefs live in the typed settings schema
+    # via /user/settings — outputStyle/formality/expertise).
+    r = c.put("/user/settings", headers=MUT, json={
+        "settings": {"outputStyle": "concise", "formality": "casual",
+                     "expertise": "expert"},
     })
-    check("PUT preferences", r.status_code == 200, r.json().get("response_style", ""))
-    r = c.get("/user/preferences", headers=H)
-    check("GET preferences", r.status_code == 200, r.json().get("response_style", ""))
+    check("PUT /user/settings", r.status_code == 200)
+    r = c.get("/user/settings", headers=H)
+    got = r.json().get("settings", {}) if r.status_code == 200 else {}
+    check("GET /user/settings", r.status_code == 200
+          and got.get("outputStyle") == "concise"
+          and got.get("formality") == "casual"
+          and got.get("expertise") == "expert", str(got)[:120])
 
     # 7. chat streaming
     stream_req = {
@@ -140,15 +147,15 @@ def main() -> int:
         r = c.get(f"/skills/{skills[0]['id']}", headers=H)
         check("GET /skills/{id}", r.status_code == 200)
 
-    # 11. agentic reasoning (tool use)
+    # 11. agentic reasoning — endpoint deliberately removed (pinned by
+    # test_agentic_reasoning_endpoint_gone); the removal must be live.
     r = c.post("/agentic-reasoning", headers=MUT, json={
         "message": "search for the latest fastapi release news",
         "model": models[0]["id"] if models else "",
         "max_iterations": 2, "tools": ["web_search"],
     })
-    ok = r.status_code == 200 and "enhanced_message" in r.json()
-    check("POST /agentic-reasoning", ok,
-          f"reasoning_used={r.json().get('reasoning_used') if r.status_code == 200 else r.status_code}")
+    check("POST /agentic-reasoning removed", r.status_code == 404,
+          f"status={r.status_code}")
 
     # 12. inaccessible-model cache
     r = c.post("/models/inaccessible/clear", headers=MUT)

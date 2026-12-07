@@ -28,7 +28,12 @@ for v in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PR
 done
 export SANGAM_MOCK_PROVIDER=1
 export TEST_MODE=1
-export MASTER_KEY=testkey123456789012345678901234567890
+# D-STAB14-8: MASTER_KEY must be a valid Fernet key (32 url-safe base64
+# bytes) — the old placeholder ("testkey...") is not one, so any
+# provider-key write against the smoke backend answered 500. Generate a
+# fresh one per run; the smoke DB is fresh per run too, so no stored
+# ciphertext depends on it.
+export MASTER_KEY="$("$VENV" -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")"
 export DATABASE_URL="sqlite+aiosqlite:///$DB_PATH"
 
 cd "$REPO/mainfiles"

@@ -50,6 +50,13 @@ from .token_hash import hash_token
 TOKEN_TTL_S = 900  # 15 minutes
 
 
+def default_phone_store_path() -> str:
+    """Shared default phone-token file (D-STAB14-9): the server data dir,
+    next to the queue file. Single helper, shared with the HTTP routes —
+    see hook_monitor.default_queue_path for why the path is computed once."""
+    return str(Path(__file__).resolve().parent.parent / "history" / "phone_approval_tokens.json")
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 

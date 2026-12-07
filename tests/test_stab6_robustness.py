@@ -521,7 +521,11 @@ def test_alembic_upgrade_creates_hook_and_phone_tables(tmp_path):
 # ---------------------------------------------------------------- deep-routes handlers
 
 @pytest.mark.asyncio
-async def test_deep_hook_handlers_return_real_responses(auth_client):
+async def test_deep_hook_handlers_return_real_responses(auth_client, monkeypatch, tmp_path):
+    # D-STAB14-1: the stores are shared files now, so point them at tmp
+    # paths (never mainfiles/history/) for this test.
+    monkeypatch.setenv("SANGAM_HOOK_QUEUE_PATH", str(tmp_path / "hook_queue.json"))
+    monkeypatch.setenv("SANGAM_PHONE_APPROVAL_PATH", str(tmp_path / "phone_tokens.json"))
     queue = await auth_client.get("/api/teams/hooks/queue")
     assert queue.status_code == 200, queue.text
     assert queue.json() == {"pending": [], "head": None}
@@ -531,14 +535,13 @@ async def test_deep_hook_handlers_return_real_responses(auth_client):
     assert issued.status_code == 200, issued.text
     assert issued.json()["token"]
 
-    # Pre-existing limitation (D-STAB6-7): _queue()/_phone_store()
-    # build a FRESH in-memory store per call, so a token issued by one
-    # call is unknown to the next call's store. The consume therefore
-    # answers 400 "unknown token" — a real, named response, not a 500
-    # and not "no such table". Backing the stores with the (now
-    # existing) DB tables is a separate batch, not this one.
+    # D-STAB14-1 (was D-STAB6-7): the token issued by one call is now known
+    # to the next call's store — the consume gets PAST the token check and
+    # fails at the queue step instead ("hq-none" was never queued, so the
+    # queue is empty). The full issue -> consume round-trip is proven in
+    # tests/test_stab14_phone_roundtrip.py.
     consumed = await auth_client.post("/api/teams/hooks/phone/consume", json={
         "token": issued.json()["token"], "approval_id": "hq-none",
         "tool": "Bash", "command_preview": "ls", "decision": "allow"})
     assert consumed.status_code == 400, consumed.text
-    assert "unknown token" in consumed.text
+    assert "queue empty" in consumed.text

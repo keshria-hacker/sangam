@@ -35,6 +35,16 @@ find "$FRONTEND/js" -name "*.js" -print0 | xargs -0 -n1 node --check
 # ─── Tests ───────────────────────────────────────────
 echo ""
 echo "▶ Backend tests"
+# Clear the proxy env vars that poison httpx at collection: NO_PROXY carries
+# bracketed IPv6 literals ([::1]) and httpx raises
+# `InvalidURL: Invalid port: ':1]'` — 84 collection errors with them set,
+# clean collection without (D-STAB14-3; same precedent as run_smoke.sh).
+# The isolated runner (scripts/run_isolated_tests.py) is still the
+# release-verification path (snapshot + audit hook + scratch DB); this
+# plain run is the fast pre-commit gate.
+for v in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy; do
+  unset "$v" 2>/dev/null || true
+done
 python -m pytest tests/ -q
 
 echo ""

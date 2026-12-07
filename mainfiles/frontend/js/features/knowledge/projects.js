@@ -523,14 +523,21 @@ export async function renderProjectsWorkspace(body) {
     dialog.showModal();
   }
 
-  function memberList(selector, rows, kind, labelKey, open) {
+  // D-STAB14-10 (corrected): NO Open or Remove action here. Both live
+  // in the unified Knowledge list (renderKnowledge below) — the single
+  // place to open and remove linked sources. Rendering either action
+  // here too gave every linked source two identically-named buttons in
+  // the same tab (the full app-smoke failed on it twice, and the
+  // SG-0093 workspace-tabs check pins the titled buttons in the
+  // unified list). Per-kind rows keep the title as text plus Source
+  // settings and the add forms below them.
+  function memberList(selector, rows, kind, labelKey) {
     const list = members.querySelector(selector);
     const configured = sourceSettings[kind] || {};
     list.replaceChildren();
     for (const row of orderedProjectSources(rows, ({ id }) => configured[id])) {
       const item = document.createElement('li');
-      item.append(action(row[labelKey], (event) => open(row.id, row, event.currentTarget)), ' ',
-        action(`Remove ${row[labelKey]}`, () => changeMembership(kind, row.id, false)));
+      item.append(row[labelKey]);
       if (kind !== 'chats') {
         const settings = action(`Source settings for ${row[labelKey]}`, (event) =>
           editSourceSettings(kind, row, row[labelKey], event.currentTarget));
@@ -551,7 +558,11 @@ export async function renderProjectsWorkspace(body) {
   // SG-0093 (D-WS2-7): one unified Knowledge list — every linked
   // source kind in a single place, rendered from the GET /projects/{id}
   // payload the workspace already loads (no new endpoint, no RAG
-  // widening). Open/Remove reuse the per-kind handlers above.
+  // widening). D-STAB14-10 (corrected): this list is the SINGLE place
+  // with the Open and Remove actions — rendering either action in the
+  // per-kind lists too gave every source two identically-named buttons
+  // in the same tab (the full app-smoke failed on it twice). Per-kind
+  // rows keep the title as text plus Source settings and the add forms.
   function renderKnowledge(project) {
     const entries = [
       ...project.chats.map((row) => ({ kind: 'chat', id: row.id, title: row.title,
@@ -691,11 +702,11 @@ export async function renderProjectsWorkspace(body) {
       sourceSettings = project.source_settings || {};
       archive.textContent = project.archived_at ? 'Restore project' : 'Archive project';
       newChat.hidden = Boolean(project.archived_at);
-      memberList('[data-chats]', project.chats, 'chats', 'title', openConversation);
-      memberList('[data-files]', project.files, 'files', 'filename', previewFile);
-      memberList('[data-documents]', project.documents, 'documents', 'title', openDocument);
-      memberList('[data-notes]', project.notes, 'notes', 'title', (_id, note, trigger) => previewNote(note, trigger));
-      memberList('[data-webpages]', project.webpages, 'webpages', 'url', (_id, page) => previewFile(page.file_id));
+      memberList('[data-chats]', project.chats, 'chats', 'title');
+      memberList('[data-files]', project.files, 'files', 'filename');
+      memberList('[data-documents]', project.documents, 'documents', 'title');
+      memberList('[data-notes]', project.notes, 'notes', 'title');
+      memberList('[data-webpages]', project.webpages, 'webpages', 'url');
       // SG-0093: the unified Knowledge list and the project Tasks
       // section refresh with the project.
       renderKnowledge(project);
@@ -765,7 +776,11 @@ export async function renderProjectsWorkspace(body) {
       const project = await (await apiGet(`/projects/${encodeURIComponent(projectId)}`)).json();
       if (current !== request || !members.isConnected) return;
       sourceSettings.documents = project.source_settings?.documents || {};
-      memberList('[data-documents]', project.documents, 'documents', 'title', openDocument);
+      memberList('[data-documents]', project.documents, 'documents', 'title');
+      // D-STAB14-10: the unified Knowledge list holds the Remove action,
+      // so it must refresh here too — otherwise a just-saved document is
+      // listed (and removable) in the per-kind list but missing above.
+      renderKnowledge(project);
       linkedDocumentIds = new Set(project.documents.map(({ id }) => id));
       for (const option of [...documentOptions.options]) {
         if (linkedDocumentIds.has(option.value)) option.remove();

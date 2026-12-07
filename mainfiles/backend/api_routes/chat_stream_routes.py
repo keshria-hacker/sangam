@@ -1153,6 +1153,18 @@ async def chat_stream(  # noqa: PLR0912
             # (None when the turn used no web search, so no check ran).
             citation_grounding: dict | None = None
             output_validation: dict | None = None
+            # D-STAB14-12: refusal kind for this turn (None when the
+            # reply is not a refusal). Initialised here — not only at
+            # the provider loop below — because generation_details()
+            # reads it when ANY stream failure is recorded, including
+            # failures raised before the loop (e.g. the oversized
+            # resume_prefix ValueError); an unbound cell crashed the
+            # error path with NameError and truncated the SSE stream.
+            refusal_kind: str | None = None
+            # D-STAB14-12 addendum: finish_reason is the same defect
+            # (first assigned at the provider loop; generation_details
+            # reads it for the `truncated` flag) — same treatment.
+            finish_reason: str | None = None
             # SG-0305 (D-RQ3-6): uncertainty-communication verdict for
             # this turn (None when the request did not express
             # uncertainty, so no check ran).

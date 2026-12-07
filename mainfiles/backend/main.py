@@ -26,6 +26,7 @@ from .config import APP_VERSION, BASE_DIR, settings
 from .database import init_db
 from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
+from .security import EncryptionError
 from .skills.api_skills import router as skills_router
 
 # Configure loguru for production-ready structured logs
@@ -385,6 +386,27 @@ def create_app() -> FastAPI:
                 422, "Request validation failed",
                 correlation_id=correlation_id,
                 details={"errors": errors}),
+        )
+
+    # D-STAB14-8: a bad/missing MASTER_KEY is a server misconfiguration,
+    # not a per-request failure — it must surface as a named 503, not a
+    # generic 500. EncryptionError's messages name the misconfiguration
+    # ("MASTER_KEY not set. Generate one with: ..." /
+    # "Invalid MASTER_KEY: Fernet key must be 32 url-safe
+    # base64-encoded bytes.") and carry no key material, so they are
+    # safe to return. Without this handler the RequestLoggingMiddleware
+    # 500 path swallows the cause (verified live: PUT provider key with
+    # run_smoke.sh's placeholder key answered 500 "Internal server
+    # error"). The handler runs inside call_next, so it fires before
+    # the middleware's catch-all.
+    @app.exception_handler(EncryptionError)
+    async def encryption_exception_handler(request: Request, exc: EncryptionError):
+        from .contracts import correlation_id_for, http_error_body
+
+        return JSONResponse(
+            status_code=503,
+            content=http_error_body(503, str(exc),
+                                    correlation_id=correlation_id_for(request)),
         )
 
     # Add CSRF validation middleware (after CORS, before protected routes)

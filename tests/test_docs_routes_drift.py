@@ -96,6 +96,16 @@ def test_docs_table_matches_live_routes():
     app = create_app()
     live = _live_routes(app)
     table = _table_routes()
+    # D-STAB14-4: the §13.2 row count is pinned at 582 data rows. The
+    # survey's "584" counted every `|` line in the section (582 data
+    # rows + the header row + the separator row); batch 13's "581" was a
+    # miscount on its side (all 582 data rows are uniformly formatted —
+    # re-verified this session). 582 live routes == 582 table rows, zero
+    # drift. A legitimate route addition updates the table AND this pin
+    # together; the set-equality assertion below is what catches drift,
+    # the pin is what catches a miscount.
+    assert len(live) == 582, f"expected 582 live routes, found {len(live)}"
+    assert len(table) == 582, f"expected 582 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

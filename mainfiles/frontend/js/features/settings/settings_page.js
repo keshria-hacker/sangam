@@ -347,7 +347,6 @@ document.addEventListener('sangam:settings-save-state', renderSaveStatus);
 export function renderSettingsPage(bodyEl) {
   let activeCategory = 'general';
   let query = '';
-  let versionRequest;
   let connectorSearch;
   const sectionReady = new WeakMap();
   let listRevision = 0;
@@ -537,23 +536,10 @@ export function renderSettingsPage(bodyEl) {
     }
     // Phase 8 B2: custom sections migrated from the legacy modal.
     renderCustomSections(customEl, activeCategory, targetSectionId);
-    if (activeCategory === 'general') {
-      const version = document.createElement('p');
-      version.className = 'settings-hint';
-      version.hidden = true;
-      rowsEl.append(version);
-      versionRequest ??= apiFetch('/version').then((response) => response.json()).catch(() => {
-        versionRequest = undefined;
-        return null;
-      });
-      versionRequest.then((data) => {
-        if (!version.isConnected || typeof data?.version !== 'string') return;
-        version.textContent = data.update_available
-          ? `Sangam ${data.version}. Version ${data.latest_version} is available.`
-          : `Sangam ${data.version}`;
-        version.hidden = false;
-      });
-    }
+    // D-STAB14-13: no version line here — the About section
+    // (renderAboutSection, SG-0173) is the single home for version
+    // info. Rendering it here too duplicated the exact text whenever
+    // an update was available (the full app-smoke failed on it).
   }
 
   /**
