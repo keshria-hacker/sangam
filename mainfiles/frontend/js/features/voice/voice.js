@@ -7,6 +7,7 @@
  * don't change.
  */
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
@@ -30,12 +31,8 @@ export async function initVoice() {
     micBtn.dataset.wired = '1';
     micBtn.addEventListener('click', toggleRecording);
   }
-  try {
-    const data = await (await apiFetch('/features')).json();
-    voiceEnabled = !!(data && data.features && data.features.voice);
-  } catch {
-    voiceEnabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  voiceEnabled = !!(await getFeatures()).voice;
   if (!voiceEnabled) return false;
   window.__sangamVoice = true;
   try {

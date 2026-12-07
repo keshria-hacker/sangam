@@ -103,7 +103,6 @@ export function showToolSection(dest, section) {
 const openTabs = []; // [{ id, tool, title, icon, mounted }]
 let activeTabId = 'main';
 let renderers = {};
-let featureCache = null;
 let sessionKey = null;
 let rememberWorkspaces = false;
 let restoring = false;
@@ -426,19 +425,10 @@ function openTabPicker(fromEnd = false) {
   (fromEnd ? buttons.at(-1) : buttons[0])?.focus();
 }
 
-async function getFeatures() {
-  if (featureCache) return featureCache;
-  try {
-    const data = await (await apiFetch('/features')).json();
-    featureCache = data.features || {};
-  } catch {
-    featureCache = {};
-  }
-  return featureCache;
-}
-
-/** Refresh the cached flags (call after a toggle in Settings). */
-export function invalidateFeatureCache() { featureCache = null; }
+// OPT-8: the feature-flag cache lives in shared/features.js now — the old
+// local getFeatures() had no callers and its cache was never invalidated.
+// Re-exported so existing importers keep working.
+export { getFeatures, invalidateFeatureCache } from '../../shared/features.js';
 
 let draggedTabId = null;
 let closeTabActions = null;

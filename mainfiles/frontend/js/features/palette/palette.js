@@ -7,6 +7,7 @@
  */
 
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
@@ -34,12 +35,8 @@ function app() {
 }
 
 async function loadFlags() {
-  try {
-    const data = await (await apiFetch('/features')).json();
-    flags = (data && data.features) || {};
-  } catch {
-    flags = {};
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  flags = await getFeatures();
 }
 
 function buildActions() {

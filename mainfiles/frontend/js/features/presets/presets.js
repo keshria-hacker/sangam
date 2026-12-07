@@ -4,6 +4,7 @@
 import { getSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
+import { updateFeaturesCache } from '../../shared/features.js';
 
 console.log('[Module] presets.js loaded');
 
@@ -67,6 +68,8 @@ export async function applyPreset(presetId, { reportError } = {}) {
     return false;
   } finally {
     if (features && !account.signal.aborted) {
+      // OPT-8: seed the shared cache from the toggle responses.
+      updateFeaturesCache(features);
       document.dispatchEvent(new CustomEvent('sangam:features-changed', { detail: { features } }));
     }
   }

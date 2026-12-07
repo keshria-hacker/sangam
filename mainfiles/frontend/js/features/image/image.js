@@ -7,6 +7,7 @@
  */
 
 import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -27,12 +28,8 @@ export async function initImage() {
     studioBtn.dataset.wired = '1';
     studioBtn.addEventListener('click', openImageDialog);
   }
-  try {
-    const data = await (await apiFetch('/features')).json();
-    imageGenEnabled = !!(data && data.features && data.features.image_gen);
-  } catch {
-    imageGenEnabled = false;
-  }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  imageGenEnabled = !!(await getFeatures()).image_gen;
   window.__sangamImageGen = imageGenEnabled;
   studioBtn?.classList.toggle('hidden', !imageGenEnabled);
   return imageGenEnabled;

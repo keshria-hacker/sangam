@@ -1,4 +1,5 @@
 import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 
 const MAX_RENDER_UPDATES = 100_000;
@@ -23,8 +24,11 @@ export async function refreshAnalyticsAvailability() {
   const apiBase = getApiBaseUrl();
   const revision = ++availabilityRevision;
   try {
-    const data = await (await apiFetch('/features', { signal: account?.signal })).json();
-    const enabled = data.features?.analytics === true;
+    // OPT-8: shared getter (one /features request for the whole startup);
+    // the account signal still aborts this caller via the race, without
+    // cancelling the shared fetch for everyone else.
+    const features = await getFeatures(account?.signal);
+    const enabled = features?.analytics === true;
     if (revision === availabilityRevision && account && !account.signal.aborted && apiBase === getApiBaseUrl()) {
       enabledSession = enabled ? { signal: account.signal, apiBase } : null;
     }

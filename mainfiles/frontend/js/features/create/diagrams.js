@@ -55,10 +55,9 @@ async function renderPreview(root) {
   // missing and when the source fails to render.
   const textEl = root.querySelector('[data-diag-text]');
   if (textEl) textEl.innerHTML = mermaidDiagramText(code);
-  if (!window.mermaid) {
-    preview.innerHTML = '<p class="settings-hint">Mermaid is not loaded yet (CDN) — the source below is still editable and lint still runs.</p>';
-    return;
-  }
+  // OPT-8: renderMermaidSvg loads Mermaid on first use, so there is no
+  // "not loaded yet" state anymore — the text view above stays available
+  // while the lib loads, and a failed load lands in the catch below.
   try {
     const svg = await renderMermaidSvg(code);
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;

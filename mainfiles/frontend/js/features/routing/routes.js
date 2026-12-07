@@ -9,6 +9,7 @@
  */
 import { getSetting, getSettingsAccount, getSettingsSaveState, setSetting } from '../../shared/settings_store.js';
 import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -601,8 +602,9 @@ function showEvalTaskForm(bodyEl) {
 async function loadQuota(bodyEl) {
   const view = bodyEl.querySelector('#quotaView');
   try {
-    const availability = await (await apiFetch('/features')).json();
-    if (!availability.features?.analytics) {
+    // OPT-8: shared getter — one /features request for the whole startup.
+    const features = await getFeatures();
+    if (!features?.analytics) {
       view.textContent = 'Turn on Analytics in Settings to see usage.';
       return;
     }

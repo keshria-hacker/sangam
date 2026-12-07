@@ -8,6 +8,7 @@
  * - 'workspace' → feature toggles
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
+import { getFeatures, updateFeaturesCache } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -485,10 +486,8 @@ export async function renderFeatureTogglesSection(container) {
   container.appendChild(wrap);
   const list = wrap.querySelector('[data-ft-list]');
 
-  let features = {};
-  try {
-    features = (await (await apiFetch('/features')).json()).features || {};
-  } catch { /* offline */ }
+  // OPT-8: shared getter — one /features request for the whole startup.
+  const features = await getFeatures();
 
   list.innerHTML = FEATURE_TOGGLES.map(([name, label, desc]) => `
     <div class="sp-setting-row">
@@ -511,6 +510,9 @@ export async function renderFeatureTogglesSection(container) {
       try {
         const res = await apiPost(`/features/${encodeURIComponent(name)}`, { enabled: want });
         const data = await res.json();
+        // OPT-8: the toggle response carries the fresh map — seed the
+        // shared cache from it instead of refetching.
+        updateFeaturesCache(data.features);
         const on = !!data.enabled;
         btn.setAttribute('aria-pressed', String(on));
         btn.textContent = on ? 'On' : 'Off';

@@ -1571,11 +1571,17 @@ def verify_rich_chat_replies(page, url):
     expect(page.get_by_role('group', name='Citations').locator('.citation-item')).to_have_count(2)
     preview_button = page.get_by_role('button', name='Preview diagram', exact=True)
     page.evaluate('window.savedMermaid = window.mermaid; window.mermaid = null')
+    # OPT-8: mermaid loads lazily on first use now, so nulling the global
+    # alone no longer fails the preview — the loader re-fetches the lib.
+    # "Mermaid unavailable" is simulated the way it really happens now: the
+    # fetch itself fails (offline / blocked). Block the re-fetch as well.
+    page.route('**/js/vendor/mermaid.min.js', lambda route: route.abort())
     preview_button.press('Enter')
     diagram_group = page.locator('.mermaid-diagram')
     expect(diagram_group.get_by_role('status')).to_contain_text('Could not preview this diagram')
     expect(preview_button).to_be_focused()
     expect(preview_button).to_be_enabled()
+    page.unroute('**/js/vendor/mermaid.min.js')
     page.evaluate('window.mermaid = window.savedMermaid')
     preview_button.press('Enter')
     expect(page.locator('.mermaid-diagram svg')).to_be_visible()

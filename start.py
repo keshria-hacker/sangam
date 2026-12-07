@@ -171,7 +171,10 @@ def ensure_env_file() -> None:
 
 def build_commands(python_exe: str):
     backend_cmd = [python_exe, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(BACKEND_PORT)]
-    frontend_cmd = [python_exe, "-m", "http.server", str(FRONTEND_PORT)]
+    # OPT-8: the frontend is served by scripts/serve_frontend.py (stdlib-only,
+    # gzip/brotli + no-store index.html) instead of plain `python -m
+    # http.server`, which served the 6.37 MB first load uncompressed.
+    frontend_cmd = [python_exe, str(ROOT / "scripts" / "serve_frontend.py"), "--port", str(FRONTEND_PORT)]
     return backend_cmd, frontend_cmd
 
 
