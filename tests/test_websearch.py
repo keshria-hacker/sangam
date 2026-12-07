@@ -794,6 +794,13 @@ class SearchBraveTests(unittest.IsolatedAsyncioTestCase):
 class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
     """Tests for _search_duckduckgo function (mocked HTTP)."""
 
+    def setUp(self):
+        # The Lite cooldown is process-wide; a failure in one test
+        # must not make the next test skip Lite (D-OPT6-1).
+        import backend.websearch as _ws
+
+        _ws._DDG_LITE_STATE["cooldown_until"] = 0.0
+
     @patch("backend.websearch._parse_duckduckgo")
     @patch("httpx.AsyncClient")
     async def test_successful_request(self, mock_client_class, mock_parse):
@@ -825,13 +832,18 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
 
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
+        # Both DuckDuckGo endpoints fail (D-OPT6-1 fallback): Lite
+        # first, then the HTML endpoint — the error must name both.
         mock_client.post.side_effect = httpx.HTTPError("Connection failed")
+        mock_client.get.side_effect = httpx.HTTPError("Connection failed")
         mock_client_class.return_value = mock_client
 
         from backend.websearch import _search_duckduckgo
         with self.assertRaises(RuntimeError) as cm:
             await _search_duckduckgo("query", 5)
         self.assertIn("web search request failed", str(cm.exception).lower())
+        self.assertIn("lite.duckduckgo.com", str(cm.exception))
+        self.assertIn("html.duckduckgo.com", str(cm.exception))
 
 
 if __name__ == "__main__":

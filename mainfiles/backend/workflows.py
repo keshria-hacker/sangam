@@ -652,6 +652,14 @@ async def _run_node(
         for i, item in enumerate(items):
             out.append(render_template(config["item_template"], run_input, node_outputs,
                                        extra={"item": item, "item_index": i}))
+            if i % 1000 == 999:
+                # D-OPT6-9: yield to the event loop so control endpoints
+                # (pause/cancel) and other requests stay responsive
+                # during a long loop. Without this a CPU-bound loop
+                # (200k items ≈ 1.5 s) starved the loop and pause
+                # requests could only be processed after the run had
+                # effectively finished — the pause lost the race.
+                await asyncio.sleep(0)
         return out
     if ntype == "crawl":
         import httpx

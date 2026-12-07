@@ -22,9 +22,13 @@ recorded as a WorkflowRunEvent row (audit trail, SG-0640).
 import json
 import secrets
 import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
+# D-OPT6-4: absolute import (OPT-4 precedent) so the new name adds no
+# TID252 to the relative-import block below.
+from backend.workflows import clear_workflow_run_controls
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -355,13 +359,57 @@ async def list_run_events(workflow_id: str, run_id: str,
     ]}
 
 
+@router.get("/workflows/{workflow_id}/runs/{run_id}/export")
+async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Export one run as a single JSON document (D-OPT6-7): the run
+    row, its definition, inputs/outputs, per-node results, derived
+    summary and the full audit-trail events — everything needed to
+    hand the run to someone else or keep it as evidence. JSON only
+    (no CSV/PDF: no traceability row requires export, and JSON covers
+    the audit/debug use). The file is generated on demand; nothing is
+    stored."""
+    wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    out = _run_out(run, _definition_of(wf))
+    rows = (await db.execute(
+        select(WorkflowRunEvent).where(WorkflowRunEvent.run_id == run.id)
+        .order_by(WorkflowRunEvent.created_at, WorkflowRunEvent.id)
+    )).scalars().all()
+    document = {
+        "exported_at": datetime.now(UTC).isoformat(),
+        "format": "sangam-workflow-run/1",
+        "workflow": {"id": wf.id, "name": wf.name, "version": wf.version},
+        "run": out,
+        "definition": _definition_of(wf),
+        "events": [
+            {"id": r.id, "event": r.event, "detail": r.detail,
+             "created_at": r.created_at.isoformat() if r.created_at else None}
+            for r in rows
+        ],
+    }
+    filename = f"workflow-run-{run.id}.json"
+    return JSONResponse(content=document, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+    })
+
+
 @router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)
 async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Pause a running run (D-WF-4, SG-0635). The pause takes effect
     at the next node boundary — a node already executing finishes
     first — and the checkpoint is kept, so the run resumes from
-    there. Returns 202; poll the run until status is ``paused``."""
+    there. Returns 202; poll the run until status is ``paused``.
+
+    D-OPT6-4: the run is re-read after the request is recorded. If it
+    finished in the meantime, the pause arrived too late and this
+    returns 409 ``run already finished (<status>)`` instead of a 202
+    that looks like success; the ``run.pause_requested`` event stays
+    in the audit trail (a pause WAS requested). The executor itself is
+    unchanged: a pause that arrives while the last node executes
+    legitimately loses, and converting a fully-completed run to
+    ``paused`` would be a lie in the other direction.
+    """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
     if run.status != "running":
         raise HTTPException(status_code=409, detail=f"run is {run.status}, not running")
@@ -370,6 +418,12 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
         db, run, "run.pause_requested",
         "Pause requested; takes effect at the next node boundary.")
     await db.commit()
+    await db.refresh(run)
+    if run.status in ("succeeded", "failed", "cancelled", "interrupted"):
+        clear_workflow_run_controls(run.id)
+        raise HTTPException(
+            status_code=409,
+            detail=f"run already finished ({run.status}) — the pause arrived too late")
     return _run_out(run, _definition_of(wf))
 
 
@@ -378,7 +432,13 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
                      user=Depends(get_current_user)):
     """Cancel a running or paused run (D-WF-4, SG-0635). Takes effect
     at the next node boundary; completed node outputs are kept and
-    the run ends ``cancelled``. Returns 202; poll until terminal."""
+    the run ends ``cancelled``. Returns 202; poll until terminal.
+
+    D-OPT6-4: same late-arrival check as pause — if the run finished
+    between the status check and the recorded request, this returns
+    409 ``run already finished (<status>)`` instead of a 202 that
+    looks like success.
+    """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
     if run.status not in ("running", "paused"):
         raise HTTPException(status_code=409, detail=f"run is {run.status}, not cancellable")
@@ -387,6 +447,12 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
         db, run, "run.cancel_requested",
         "Cancel requested; takes effect at the next node boundary.")
     await db.commit()
+    await db.refresh(run)
+    if run.status in ("succeeded", "failed", "cancelled", "interrupted"):
+        clear_workflow_run_controls(run.id)
+        raise HTTPException(
+            status_code=409,
+            detail=f"run already finished ({run.status}) — the cancel arrived too late")
     return _run_out(run, _definition_of(wf))
 
 
