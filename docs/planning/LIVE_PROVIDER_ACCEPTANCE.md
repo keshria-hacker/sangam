@@ -10,8 +10,11 @@ step) records an `accepted` / `rejected` outcome in
 ## Method
 
 1. Read the SG-0040–SG-0054 rows in `FEATURE_TRACEABILITY.json` (statuses:
-   SG-0040/0041/0042/0043/0045/0054 Partially implemented; SG-0044 and
-   SG-0046–SG-0053 Implemented).
+   SG-0040/0041/0042/0043/0045/0054 Implemented; SG-0044 and
+   SG-0046–SG-0053 Implemented — all fourteen rows are Implemented as of
+   2026-12-06 (SG-0045 flipped in the Dec-6 P0-leftovers batch; the per-row
+   table below already said so — this line was the stale one). The live
+   runs themselves stay BLOCKED (no live provider account exists here).
 2. For each row, identified what a live check would have to observe that
    fixtures cannot: a real provider answering, and accepting or rejecting
    a real parameter value.
