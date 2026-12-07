@@ -14,7 +14,6 @@ Tests cover:
 - Provider registry and model discovery functions
 - __getattr__ lazy loading
 """
-import asyncio
 import os
 import sys
 import unittest
@@ -27,23 +26,22 @@ sys.path.insert(0, str(ROOT))
 # Enable test mode
 os.environ["TEST_MODE"] = "1"
 from cryptography.fernet import Fernet
+
 _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
 # Use a temporary directory for ChromaDB in tests
 import tempfile
+
 test_chroma_dir = Path(tempfile.gettempdir()) / "test_chromadb_llm"
 os.environ["CHROMA_DB_PATH"] = str(test_chroma_dir)
 
-import backend.llm as llm
+from backend import llm
 from backend.providers import (
     CURATED_MODELS,
-    MODELS,
-    PROVIDERS,
     ModelInfo,
     ProviderConfig,
 )
-from backend.providers.base import ProviderConfig as BaseProviderConfig
 
 
 class ResolveModelTests(unittest.TestCase):
@@ -547,7 +545,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             yield "chunk1"
             yield "chunk2"
 
-        with patch("backend.providers.stream_completion", return_value=mock_generator()) as mock_stream:
+        with patch("backend.providers.stream_completion", return_value=mock_generator()):
             mock_db = MagicMock()
 
             chunks = []

@@ -15,7 +15,6 @@ reply-in-that-language prompt line.
 from __future__ import annotations
 
 import pytest
-
 from backend.response_intelligence.classification import analyze_request
 from backend.response_intelligence.language import detect_user_language
 from backend.response_intelligence.language_eval import (

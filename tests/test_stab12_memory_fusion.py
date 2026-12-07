@@ -203,7 +203,7 @@ async def test_hybrid_recall_wiring_applies_temporal():
     col = FakeCol(docs)
     vector_records = [
         MemoryRecord.from_chroma(i, d, m, dist)
-        for (i, d, m), dist in zip(docs, [0.10, 0.28, 0.45])
+        for (i, d, m), dist in zip(docs, [0.10, 0.28, 0.45], strict=False)
     ]
     out = await _hybrid_recall("Where do I live now?", vector_records,
                                {"live-berlin": 0.10, "live-paris": 0.28,

@@ -6,8 +6,8 @@ from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
 
-import sys
 import asyncio
+import sys
 
 import pytest
 
@@ -17,8 +17,8 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def test_compare_endpoints_registered():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/compare" in paths
     assert "/api/arena/vote" in paths
@@ -36,12 +36,11 @@ def test_arena_result_model():
 async def test_arena_vote_retries_count_once_and_keep_the_original_winner(tmp_path):
     from types import SimpleNamespace
 
-    from fastapi import HTTPException
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
     from backend.api_routes.compare_routes import ArenaVoteIn, arena_leaderboard, arena_vote
     from backend.database import Base
     from backend.models import User
+    from fastapi import HTTPException
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'arena.db').as_posix()}")
     session = async_sessionmaker(engine)

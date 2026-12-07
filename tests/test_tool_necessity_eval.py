@@ -63,7 +63,7 @@ def test_guidance_builders_agree():
 
     production = evaluate_tool_necessity(guidance_builder=_production_guidance)
     direct = evaluate_tool_necessity(guidance_builder=_direct_guidance)
-    for p_row, d_row in zip(production["rows"], direct["rows"]):
+    for p_row, d_row in zip(production["rows"], direct["rows"], strict=False):
         assert p_row["prompt"] == d_row["prompt"]
         assert p_row["decided_need"] == d_row["decided_need"], p_row["prompt"]
         assert p_row["offered"] == d_row["offered"], p_row["prompt"]

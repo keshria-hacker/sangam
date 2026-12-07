@@ -50,7 +50,6 @@ to canned empty responses, exactly like verify_workspace_tabs.py. A surface
 that throws during render fails (render errors are evidence, not noise).
 """
 import functools
-import json
 import sys
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer

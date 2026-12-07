@@ -84,9 +84,9 @@ import json
 import os
 import sys
 import unittest
-from unittest import mock
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 # --- Test environment (must run before backend imports) ---------------------
 ROOT = Path(__file__).resolve().parents[1]
@@ -336,10 +336,9 @@ def live_providers() -> list[str]:
     """
     wanted = {p.strip().lower() for p in os.environ.get("SANGAM_LIVE_PROVIDERS", "").split(",") if p.strip()}
     enabled = []
-    for provider_id in LIVE_MATRIX:
+    for provider_id, entry in LIVE_MATRIX.items():
         if provider_id not in wanted:
             continue
-        entry = LIVE_MATRIX[provider_id]
         env_key = entry["env_key"]
         if env_key is None:
             enabled.append(provider_id)  # local provider with no key (Ollama)
@@ -359,7 +358,7 @@ def probe_model(provider_id: str, kind: str) -> str | None:
 def _results_path() -> Path:
     base = Path(os.environ.get("SANGAM_LIVE_RESULTS_DIR", str(ROOT / "test-results")))
     base.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     return base / f"live-provider-acceptance-{stamp}.jsonl"
 
 
@@ -367,7 +366,7 @@ def record_live_result(provider_id: str, check: str, model: str | None,
                        outcome: str, detail: str = "") -> None:
     """Append one outcome record. Never receives key material."""
     record = {
-        "date": datetime.now(timezone.utc).isoformat(),
+        "date": datetime.now(UTC).isoformat(),
         "provider": provider_id,
         "check": check,
         "model": model,
@@ -1046,7 +1045,6 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
 
     def test_record_writes_jsonl_without_key_material(self):
         import tempfile
-        import unittest.mock
 
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):

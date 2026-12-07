@@ -138,11 +138,10 @@ def test_append_ignores_non_list_evidence(client):
 
 def test_message_out_maps_columns_and_tolerates_bad_json():
     import json as _json
+    from datetime import UTC, datetime
 
     from backend.models import Message
     from backend.schemas import MessageOut
-
-    from datetime import UTC, datetime
 
     # id/created_at defaults only apply on flush; set them explicitly
     # for this unflushed, pure-serialization check.

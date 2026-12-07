@@ -47,9 +47,12 @@ def _backend_imports(path: Path) -> set[str]:
             for alias in node.names:
                 if alias.name.startswith("backend."):
                     modules.add(alias.name)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            if node.module.startswith("backend."):
-                modules.add(node.module)
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and node.module.startswith("backend.")
+        ):
+            modules.add(node.module)
     return modules
 
 

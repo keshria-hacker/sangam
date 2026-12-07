@@ -130,11 +130,20 @@ def _seed_chat_with_messages(owner_id, project_id, title, pairs):
 def _read_project_contents(project_id):
     """Content snapshot of a project (ids excluded — import mints fresh ones)."""
     from backend.api_routes.notebooks_routes import (
-        NotebookNote, NotebookSource, ProjectNote, ProjectWebpage,
+        NotebookNote,
+        NotebookSource,
+        ProjectNote,
+        ProjectWebpage,
     )
     from backend.models import (
-        ArtifactVersion, Chat, Message, Project, ProjectDocument, ProjectFile,
-        ProjectPlanItem, UploadedFile,
+        ArtifactVersion,
+        Chat,
+        Message,
+        Project,
+        ProjectDocument,
+        ProjectFile,
+        ProjectPlanItem,
+        UploadedFile,
     )
     from sqlalchemy import select
 
@@ -399,7 +408,11 @@ def test_project_import_creates_new_project(tmp_path, monkeypatch):
 def _seed_portable_project(client, h, uid):
     """Seed a project with config + chats + every v2 source kind + plan. Returns the project id."""
     from backend.api_routes.notebooks_routes import (
-        Notebook, NotebookNote, NotebookSource, ProjectNote, ProjectWebpage,
+        Notebook,
+        NotebookNote,
+        NotebookSource,
+        ProjectNote,
+        ProjectWebpage,
     )
     from backend.models import ProjectPlanItem, UploadedFile
 
@@ -781,7 +794,7 @@ def test_settings_put_rejects_invalid_config(tmp_path, monkeypatch):
     """SG-0171: PUT rejects invalid config with 422 and stores nothing."""
     client, _, _ = _make_instance(tmp_path, monkeypatch)
     h = _auth_headers(client, "upgrade-alice")
-    uid = _user_id("upgrade-alice")
+    _user_id("upgrade-alice")
     good = client.put("/api/user/settings",
                       json={"settings": {"theme": "light", "fontSize": 16}}, headers=h)
     assert good.status_code == 200, good.text

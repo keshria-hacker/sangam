@@ -329,11 +329,10 @@ async def test_scheduler_exception_records_slot_notification(tmp_path, monkeypat
     The 30s tick is fast-forwarded by patching asyncio.sleep; the
     loop is cancelled in a finally block so it never outlives the test.
     """
-    from httpx import ASGITransport, AsyncClient
-
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/sn-scheduler.db")
     monkeypatch.setenv("SANGAM_WORKFLOW_SCHEDULER", "1")

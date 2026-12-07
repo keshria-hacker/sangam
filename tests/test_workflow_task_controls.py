@@ -65,11 +65,10 @@ def _auth_other(client, username="wf_other"):
     — sharing one client's cookie jar would rotate the first
     account's session and invalidate its CSRF token.
     Returns (other_client, headers)."""
-    from fastapi.testclient import TestClient
-
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from fastapi.testclient import TestClient
 
     async def _seed():
         async with AsyncSessionLocal() as db:
@@ -247,11 +246,10 @@ def test_replay_runs_in_background_and_links(tmp_path, monkeypatch):
 
 @pytest.fixture
 async def aclient(tmp_path, monkeypatch):
-    from httpx import ASGITransport, AsyncClient
-
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setattr(settings, "DATABASE_URL",
                         f"sqlite+aiosqlite:///{tmp_path}/wf-controls-async.db")
@@ -287,7 +285,7 @@ async def _auser_id(username):
 async def _seed_running_run(wid, user_id, run_input):
     """Insert a run row in 'running' state (as the /run route does
     before queueing background execution) and return its id."""
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
 
     from backend.database import AsyncSessionLocal
     from backend.models import WorkflowRun
@@ -602,7 +600,7 @@ def test_interrupted_runs_reconciled_and_resumable(tmp_path, monkeypatch):
         {"id": "greet", "type": "text", "config": {"template": "Hi {{input.name}}"}}]})
 
     async def _seed():
-        from datetime import datetime, UTC
+        from datetime import UTC, datetime
 
         from backend.models import User
 

@@ -29,15 +29,14 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import pytest
 
 from backend.browser_agent import (
     BrowserResult,
     browser_progress_path,
+    clear_browser_live,
     clear_browser_progress,
     read_browser_progress,
     set_browser_live,
-    clear_browser_live,
 )
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32

@@ -11,7 +11,6 @@ import asyncio
 import os
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 os.environ["TEST_MODE"] = "1"
 
@@ -23,19 +22,23 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from backend.code_graph import build_graph  # noqa: E402
 from backend.code_graph_queries import (  # noqa: E402
-    evidence_block,
     explain_change,
     find_code,
     find_orphans,
     impact_analysis,
     layering_check,
 )
+
+# ------------------------------------------------------------- client (Batch 7 pattern)
+from backend.config import settings  # noqa: E402
 from backend.council_mode import (  # noqa: E402
     deliberate,
     lock_domain_seat,
     restate_gate,
     select_panel,
 )
+from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
+from backend.main import create_app  # noqa: E402
 from backend.model_fit import (  # noqa: E402
     USE_CASE_WEIGHTS,
     estimate_speed_tok_s,
@@ -46,6 +49,7 @@ from backend.providers.fallback_chain import (  # noqa: E402
     FallbackChain,
     choose_provider,
 )
+from backend.ratelimit_redis import reset_rate_limit_store_for_testing  # noqa: E402
 from backend.response_quality import (  # noqa: E402
     detect_structure,
     natural_rewrite,
@@ -57,12 +61,6 @@ from backend.response_quality import (  # noqa: E402
 from backend.response_quality.humanizer import HONEST_NOTE  # noqa: E402
 from backend.teams import debate as debate_mod  # noqa: E402
 from backend.teams.definitions import COUNCIL_LENSES  # noqa: E402
-
-# ------------------------------------------------------------- client (Batch 7 pattern)
-from backend.config import settings  # noqa: E402
-from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
-from backend.main import create_app  # noqa: E402
-from backend.ratelimit_redis import reset_rate_limit_store_for_testing  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 

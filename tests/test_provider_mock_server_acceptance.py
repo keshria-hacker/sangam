@@ -28,7 +28,6 @@ decision text).
 """
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 import sys
@@ -865,10 +864,9 @@ def _bind_test_engine(tmp_path) -> None:
 
 @pytest.fixture
 async def app_client(tmp_path):
-    from httpx import ASGITransport, AsyncClient
-
     from backend.database import Base, get_engine
     from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
 
     _bind_test_engine(tmp_path)
     engine = get_engine()

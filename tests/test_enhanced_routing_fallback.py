@@ -41,7 +41,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import pytest
 
 from backend.providers.base import ProviderConfig, ProviderStreamChunk
 from backend.providers.enhanced import integration
@@ -143,7 +142,7 @@ class _FakeLiteLLMProvider:
     no litellm import or network is involved.
     """
 
-    instances: list["_FakeLiteLLMProvider"] = []
+    instances: list[_FakeLiteLLMProvider] = []
 
     def __init__(self, config, api_key=None):
         self.config = config

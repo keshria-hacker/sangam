@@ -59,7 +59,8 @@ _MAINFILES = Path(__file__).resolve().parents[1]
 if str(_MAINFILES) not in sys.path:
     sys.path.insert(0, str(_MAINFILES))
 
-from backend import llm, ratelimit as _ratelimit  # noqa: E402
+from backend import llm  # noqa: E402
+from backend import ratelimit as _ratelimit
 from backend.concurrency import (  # noqa: E402
     ConcurrencyLimiter,
     acquire_or_raise,
@@ -277,9 +278,8 @@ def test_tts_over_cap_is_rejected_before_any_engine():
 
 
 def test_chat_request_oversize_payloads_are_422():
-    from pydantic import ValidationError
-
     from backend.schemas import ChatStreamRequest
+    from pydantic import ValidationError
 
     base = {"model": "ollama::test-model",
             "messages": [{"role": "user", "content": "hi"}]}
@@ -368,10 +368,9 @@ def _profile_extract(path: Path, extension: str) -> tuple[float, int]:
 
 def test_file_processing_profile(tmp_path):
     """Representative files: wall time < 2000 ms, RSS delta < 100 MB each."""
-    from openpyxl import Workbook
     from docx import Document as DocxDocument
+    from openpyxl import Workbook
     from pptx import Presentation
-    from pptx.util import Inches
 
     fixtures: list[tuple[Path, str, str]] = []
     for size_kib, label in ((1, "1KB"), (100, "100KB"), (1024, "1MB")):
@@ -625,10 +624,9 @@ async def test_db_hot_paths_query_profile(auth_client, tmp_path):
     and EXPLAIN QUERY PLAN proof that the history query uses its index."""
     import secrets
 
-    from sqlalchemy import event, select, text
-
     from backend.auth import _hash_password
     from backend.models import Chat, Message, User
+    from sqlalchemy import event, select, text
 
     engine = get_engine()
     counts = {"n": 0}

@@ -25,7 +25,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from backend.tools.executor import ToolExecutor
 from backend.tools.registry import registry
 from backend.tools.schemas import ToolCall, ToolDefinition
@@ -310,7 +309,10 @@ def test_skill_execution_propagates_cancellation():
     or converted into a result."""
     from backend.skills.executor import SkillExecutor
     from backend.skills.registry import (
-        InvocationType, SkillCategory, SkillDefinition, get_registry,
+        InvocationType,
+        SkillCategory,
+        SkillDefinition,
+        get_registry,
     )
 
     skills_registry = get_registry()
@@ -389,7 +391,10 @@ def test_skills_chain_passes_results_forward_in_order():
     receiving the accumulated results of the earlier steps."""
     from backend.skills.executor import SkillExecutor
     from backend.skills.registry import (
-        InvocationType, SkillCategory, SkillDefinition, get_registry,
+        InvocationType,
+        SkillCategory,
+        SkillDefinition,
+        get_registry,
     )
 
     skills_registry = get_registry()

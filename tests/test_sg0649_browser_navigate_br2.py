@@ -106,7 +106,6 @@ def test_wrapper_rejects_unknown_interaction_action(tmp_path):
     validation before anything runs — the wrapper never forwards an
     unknown interaction to the driver."""
     import pytest
-
     from backend.browser_agent import BrowserActionError
 
     with pytest.raises(BrowserActionError):

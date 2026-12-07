@@ -19,15 +19,14 @@ from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
 
-import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import backend.api_routes.knowledge_routes  # noqa: E402,F401 — registers routes
-import backend.api_routes.media_jobs_routes as media_jobs_routes  # noqa: E402
 import backend.crawl_job  # noqa: E402,F401 — registers crawl tables
+from backend.api_routes import media_jobs_routes  # noqa: E402
 from backend.contracts import RunState, run_store  # noqa: E402
 from backend.crawl_job import CrawlJob, run_crawl  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402

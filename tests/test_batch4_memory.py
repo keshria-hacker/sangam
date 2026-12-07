@@ -164,7 +164,7 @@ def test_transcript_stores_full_text_beyond_2000_chars(client):
                         json={"chat_id": "chat1", "role": "user", "text": long_text},
                         headers=h)
         assert r.status_code == 201, r.text
-        transcript_id = r.json()["id"]
+        r.json()["id"]
         r = client.get("/api/memory/transcripts?chat_id=chat1", headers=h)
         assert r.status_code == 200, r.text
         rows = r.json()["transcripts"]

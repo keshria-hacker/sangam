@@ -25,7 +25,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import pytest
-
 from backend.browser_agent import (
     BrowserActionError,
     BrowserResult,
@@ -44,7 +43,7 @@ def test_validate_actions_extract_fields_schema():
     assert validate_actions([{"action": "extract", "selector": "#main"}])[0] == {
         "action": "extract", "selector": "#main"}
     assert validate_actions([{"action": "extract"}])[0] == {"action": "extract"}
-    for bad_fields, why in (
+    for bad_fields, _why in (
             ({}, "empty"),
             ({"1bad": "h1"}, "name starts with a digit"),
             ({"has space": "h1"}, "name has a space"),

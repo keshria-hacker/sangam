@@ -444,7 +444,7 @@ def test_unauthenticated_claim_rejected_and_blob_stays_unclaimed(client):
     message_id = "b8c9d0e1f2c1"
     _seed_blob(media_id)
     with client:
-        h_alice = _auth_headers(client, "alice_phase2_gen")
+        _auth_headers(client, "alice_phase2_gen")
         alice_id = _user_id("alice_phase2_gen")
         _seed_chat(chat_id, owner_id=alice_id)
         _seed_reference(message_id, chat_id, media_id)

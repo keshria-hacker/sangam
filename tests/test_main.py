@@ -22,28 +22,17 @@ from cryptography.fernet import Fernet  # noqa: E402
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
-import os
-
-import sys
-
-import unittest
-
-import json
-
 import asyncio
-
+import importlib
+import json
+import os
+import sys
+import unittest
 from pathlib import Path
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import base64
-
 from cryptography.fernet import Fernet
-
-import importlib
-
 from fastapi.testclient import TestClient
-
 
 # --- tests ---
 
@@ -70,7 +59,7 @@ class LifespanTests(unittest.TestCase):
                     mock_settings.API_PREFIX = "/api"
                     mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
 
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -103,7 +92,7 @@ class LifespanTests(unittest.TestCase):
                             mock_settings.API_PREFIX = "/api"
                             mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
 
-                            import backend.main as main
+                            from backend import main
                             importlib.reload(main)
                             from backend.main import create_app
 
@@ -140,7 +129,7 @@ class HealthCheckTests(unittest.TestCase):
         mock_client_instance.get.return_value = mock_resp
         mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -165,7 +154,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.return_value = mock_resp
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -190,7 +179,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.return_value = mock_resp
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -214,7 +203,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.return_value = mock_resp
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -236,7 +225,7 @@ class HealthCheckTests(unittest.TestCase):
             mock_client_instance.get.side_effect = Exception("Connection refused")
             mock_client_class.return_value.__aenter__.return_value = mock_client_instance
 
-            import backend.main as main
+            from backend import main
             importlib.reload(main)
             from backend.main import create_app
 
@@ -268,7 +257,7 @@ class SecurityHeadersTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -293,7 +282,7 @@ class SecurityHeadersTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -317,7 +306,7 @@ class SecurityHeadersTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -343,7 +332,7 @@ class CSRFMiddlewareTests(unittest.TestCase):
         """Test CSRF middleware passes when valid."""
         mock_verify_csrf.return_value = None
 
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -355,9 +344,8 @@ class CSRFMiddlewareTests(unittest.TestCase):
     def test_csrf_middleware_invalid(self):
         """Test CSRF middleware returns JSONResponse on failure (lines 186-189)."""
         # Test verify_csrf function directly since it's imported from backend.auth
+        from backend import main
         from fastapi import HTTPException
-
-        import backend.main as main
         importlib.reload(main)
 
         # Test verify_csrf function directly
@@ -432,7 +420,7 @@ class RootEndpointTests(unittest.TestCase):
 
     def test_root_endpoint(self):
         """Test root endpoint returns basic info."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -491,8 +479,8 @@ class RequestLoggingMiddlewareTests(unittest.TestCase):
     def test_request_logging_middleware_exception(self, mock_logger):
         """RequestLoggingMiddleware handles exceptions (lines 67-76)."""
         from backend.main import RequestLoggingMiddleware
-        from starlette.requests import Request
         from fastapi.responses import JSONResponse
+        from starlette.requests import Request
 
         mock_request = MagicMock(spec=Request)
         mock_request.method = "GET"
@@ -546,7 +534,7 @@ class LifespanTestsNew(unittest.TestCase):
                     mock_base_dir.__truediv__.side_effect = lambda x: mock_history_dir if x == "history" else mock_logs_dir
 
                     with patch("backend.main.logger"):
-                        import backend.main as main
+                        from backend import main
                         importlib.reload(main)
                         from backend.main import create_app
 
@@ -582,7 +570,7 @@ class LifespanTestsNew(unittest.TestCase):
                         with patch("backend.ratelimit_redis.close_rate_limit_store", new_callable=AsyncMock) as mock_close_redis:
 
                             with patch("backend.main.logger"):
-                                import backend.main as main
+                                from backend import main
                                 importlib.reload(main)
                                 from backend.main import create_app
 
@@ -613,7 +601,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -642,7 +630,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -667,7 +655,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -694,7 +682,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
                     from backend.main import create_app
 
@@ -718,7 +706,7 @@ class CSRFMiddlewareTestsNew(unittest.TestCase):
         """CSRF middleware passes when valid."""
         mock_verify_csrf.return_value = None
 
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -731,13 +719,11 @@ class CSRFMiddlewareTestsNew(unittest.TestCase):
     @patch("backend.main.verify_csrf")
     def test_csrf_middleware_invalid_returns_json_response(self, mock_verify_csrf):
         """CSRF middleware returns JSONResponse on HTTPException (lines 185-186)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
-        from backend.main import create_app
-        from fastapi import HTTPException
-
         # Can't easily test the inline middleware - test verify_csrf directly
         from backend.auth import verify_csrf
+        from fastapi import HTTPException
         from starlette.requests import Request
 
         mock_request = MagicMock(spec=Request)
@@ -767,7 +753,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_database_connected(self, mock_client_class, mock_engine):
         """Database connected returns healthy status (line 221)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -795,7 +781,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_database_error(self, mock_client_class, mock_engine):
         """Database error returns degraded status (lines 222-224)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -822,7 +808,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_ollama_http_error(self, mock_client_class, mock_engine):
         """Ollama HTTP error status (lines 232-233)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -848,7 +834,7 @@ class HealthCheckTestsNew(unittest.TestCase):
     @patch("httpx.AsyncClient")
     def test_health_check_ollama_unreachable(self, mock_client_class, mock_engine):
         """Ollama unreachable (lines 234-235)."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -873,7 +859,7 @@ class RootEndpointTestsNew(unittest.TestCase):
 
     def test_root_endpoint(self):
         """Root endpoint returns app info."""
-        import backend.main as main
+        from backend import main
         importlib.reload(main)
         from backend.main import create_app
 
@@ -907,10 +893,9 @@ class MiddlewareOrderTests(unittest.TestCase):
         with patch("backend.config.settings", mock_settings):
             with patch("backend.database.init_db", new_callable=AsyncMock):
                 with patch("backend.main.logger"):
-                    import backend.main as main
+                    from backend import main
                     importlib.reload(main)
-                    from backend.main import create_app
-                    from backend.main import RequestLoggingMiddleware
+                    from backend.main import RequestLoggingMiddleware, create_app
                     from backend.middleware.request_id import RequestIDMiddleware
                     from backend.ratelimit import RateLimitMiddleware
                     from fastapi.middleware.cors import CORSMiddleware

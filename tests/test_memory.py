@@ -99,6 +99,7 @@ async def test_memory_roundtrip(tmp_path):
     # teardown, which leaves any later same-path client with a dead
     # SQLite handle.  Bind this test to its own ChromaDB dir instead.
     import importlib
+
     import backend.rag as rag_mod
     from backend import memory as memory_mod
 
@@ -123,6 +124,7 @@ async def test_memory_roundtrip(tmp_path):
 async def test_memory_isolated_per_chroma_path(tmp_path):
     """A fresh ChromaDB path starts with no memories (isolation between stores)."""
     import importlib
+
     import backend.rag as rag_mod
     from backend import memory as memory_mod
 
@@ -147,11 +149,10 @@ async def test_knowledge_search_and_preview_read_visible_stored_memories(auth_cl
     import json
 
     import chromadb
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.memory import MemoryRecord, extract_llm, store
     from backend.models import Chat, Project, UploadedFile, User
+    from sqlalchemy import select
 
     async with AsyncSessionLocal() as db:
         owner_id = await db.scalar(select(User.id).where(User.username == "tester"))
@@ -302,13 +303,12 @@ async def test_should_summarize_threshold(client, tmp_path):
 
 async def test_summarize_chat_persists_summary_and_memory(client, tmp_path, monkeypatch):
     """Mock the LLM stream; verify DB + vector-store persistence."""
+    from backend import summarizer as sum_mod
     from backend.database import AsyncSessionLocal
     from backend.models import Chat
-    from backend import summarizer as sum_mod
 
     async def fake_stream_completion(*args, **kwargs):
         yield "User asked about FastAPI streaming; assistant explained SSE patterns."
-        return
 
     monkeypatch.setattr(sum_mod, "stream_completion", fake_stream_completion)
 

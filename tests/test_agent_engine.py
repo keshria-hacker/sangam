@@ -44,7 +44,7 @@ def test_instincts_record_and_reinforce(tmp_path, monkeypatch):
 # --- code graph -----------------------------------------------------------
 
 def test_code_graph_build_and_explain(tmp_path):
-    from backend.code_graph import build_graph, explain, find_path
+    from backend.code_graph import build_graph, explain
     (tmp_path / "a.py").write_text("def foo():\n    bar()\n\ndef bar():\n    pass\n")
     (tmp_path / "b.py").write_text("from a import foo\ndef baz():\n    foo()\n")
     g = build_graph(tmp_path)
@@ -154,8 +154,8 @@ async def test_run_agent_max_iterations(monkeypatch):
 # --- new endpoints ----------------------------------------------------------
 
 def _openapi_paths():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     c = TestClient(app)
     return list(c.get("/openapi.json").json()["paths"].keys())
 

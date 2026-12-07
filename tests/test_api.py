@@ -21,45 +21,24 @@ from cryptography.fernet import Fernet
 
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
-import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
-
 # --- imports ---
 import os
-
 import sys
-
 import tempfile
-
 import unittest
-
 from pathlib import Path
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from uuid import uuid4
-
-from cryptography.fernet import Fernet
-
-from backend.config import reset_settings, settings as config_settings
-
-from backend.database import reset_engine_for_testing, reset_db, AsyncSessionLocal
-
+import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 from backend import api, llm
-
-from backend.api import sse_event, MAGIC_AVAILABLE
-
+from backend.api import sse_event
+from backend.config import reset_settings
+from backend.database import AsyncSessionLocal, reset_db, reset_engine_for_testing
 from backend.prompt_injection import validate_messages
-
-from backend.ratelimit import EXEMPT_PATHS, ENDPOINT_LIMITS
-
-from backend.schemas import ChatStreamRequest
-
 from backend.providers.base import ProviderConfig
-
-from tempfile import NamedTemporaryFile
-
-from backend.config import settings
-
+from backend.ratelimit import ENDPOINT_LIMITS, EXEMPT_PATHS
+from backend.schemas import ChatStreamRequest
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -98,7 +77,7 @@ class SseEventTests(unittest.TestCase):
         """Multi-line data is split into multiple data: lines."""
         result = sse_event("line1\nline2\nline3")
         lines = result.strip().split("\n")
-        data_lines = [l for l in lines if l.startswith("data: ")]
+        data_lines = [line for line in lines if line.startswith("data: ")]
         self.assertEqual(len(data_lines), 3)
         self.assertEqual(data_lines[0], "data: line1")
         self.assertEqual(data_lines[1], "data: line2")
@@ -226,7 +205,7 @@ class FileUploadTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("py", api.ALLOWED_MIME_TYPES)
         self.assertIn("json", api.ALLOWED_MIME_TYPES)
         # Verify structure: extension -> list of mime types
-        for ext, mimes in api.ALLOWED_MIME_TYPES.items():
+        for _ext, mimes in api.ALLOWED_MIME_TYPES.items():
             self.assertIsInstance(mimes, list)
             self.assertTrue(len(mimes) > 0)
 
@@ -274,10 +253,11 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
 
     def test_validate_model_exists(self):
         """Chat stream should validate model exists before streaming."""
-        from backend.api import chat_stream
-        from backend.schemas import ChatStreamRequest as BackendChatStreamRequest
         # Function exists and accepts correct parameters
         import inspect
+
+        from backend.api import chat_stream
+        from backend.schemas import ChatStreamRequest as BackendChatStreamRequest
         sig = inspect.signature(chat_stream)
         self.assertIn("payload", sig.parameters)
         self.assertIn("db", sig.parameters)
@@ -310,10 +290,11 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
         mock_resolve.return_value = MagicMock(provider_id="test", model_id="test-model")
         mock_web_search.return_value = [MagicMock(title="Test", url="http://test.com", snippet="Test snippet")]
 
-        from backend.api import chat_stream
         import inspect
 
-        payload = ChatStreamRequest(
+        from backend.api import chat_stream
+
+        ChatStreamRequest(
             model="test-model",
             messages=[{"role": "user", "content": "what is AI?"}],
             web_search=True
@@ -411,9 +392,10 @@ class RefreshModelsTests(unittest.IsolatedAsyncioTestCase):
 
         mock_resolve_key.return_value = None
 
+        from types import SimpleNamespace
+
         from backend.api import refresh_provider_models
         from fastapi import HTTPException
-        from types import SimpleNamespace
 
         with self.assertRaises(HTTPException) as cm:
             await refresh_provider_models(
@@ -441,7 +423,6 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         ]
 
         from backend.api import get_websearch
-
         from fastapi import HTTPException
 
         with self.assertRaises(HTTPException) as stale:
@@ -607,10 +588,11 @@ class ProviderKeyDeletionTests(unittest.IsolatedAsyncioTestCase):
         """Deleting linked key removes from DB."""
         mock_list_providers.return_value = {"openai": {"local": False}}
 
+        from types import SimpleNamespace
+
         from backend.api import delete_provider_key
         from backend.models import ProviderKey
         from backend.provider_keys import get_owned_provider_key_row
-        from types import SimpleNamespace
 
         # Add a key to DB (legacy row: no owner yet, as seeded here)
         db_key = ProviderKey(provider_id="openai", api_key="sk-test")
@@ -681,7 +663,8 @@ class MagicAvailabilityTests(unittest.TestCase):
     def test_magic_unavailable_graceful_degradation(self):
         """When python-magic fails to import, MAGIC_AVAILABLE is False."""
         import importlib
-        import backend.api as api
+
+        from backend import api
 
         # Reload api module to trigger the import logic
         importlib.reload(api)
@@ -706,6 +689,7 @@ class ProviderKeyManagementTestsCoverage(unittest.TestCase):
     def test_delete_provider_key_unknown_provider(self):
         """Delete unknown provider returns 404 (line 205)."""
         import asyncio
+
         from backend.api import delete_provider_key
         from fastapi import HTTPException
 
@@ -732,10 +716,10 @@ class ProviderKeyManagementTestsCoverage(unittest.TestCase):
         async def test():
             await reset_db()
             async with AsyncSessionLocal() as db:
+                import secrets
+
                 from backend.auth import _hash_password
                 from backend.models import User
-
-                import secrets
 
                 salt = secrets.token_hex(16)
                 db.add(User(id="aaaaaaaaaaaa", username="alice",
@@ -778,6 +762,7 @@ class ChatManagementTests(unittest.TestCase):
     def test_get_chat_not_found(self):
         """Get chat returns 404 when not found (line 282)."""
         import asyncio
+
         from backend.api import get_chat
         from fastapi import HTTPException
 
@@ -797,6 +782,7 @@ class ChatManagementTests(unittest.TestCase):
     def test_delete_chat_not_found(self):
         """Delete chat returns 404 when not found (lines 292-293)."""
         import asyncio
+
         from backend.api import delete_chat
         from fastapi import HTTPException
 
@@ -820,6 +806,7 @@ class ChatManagementTests(unittest.TestCase):
     def test_delete_chat_exists(self):
         """Delete existing chat (lines 294-295)."""
         import asyncio
+
         from backend.api import delete_chat
 
         mock_chat = MagicMock()
@@ -849,8 +836,9 @@ class FileUploadTestsCoverage(unittest.TestCase):
 
     def test_upload_file_caps_read_without_content_length(self):
         import asyncio
-        from fastapi import HTTPException
+
         from backend.api import upload_file
+        from fastapi import HTTPException
 
         request = MagicMock(headers={})
         file = MagicMock()
@@ -872,8 +860,9 @@ class FileUploadTestsCoverage(unittest.TestCase):
         with its body is now rejected up front, before any bytes are read.
         """
         import asyncio
-        from fastapi import HTTPException
+
         from backend.api import upload_file
+        from fastapi import HTTPException
 
         mock_request = MagicMock()
         mock_request.headers = {"content-length": "not-a-number"}
@@ -898,8 +887,9 @@ class FileUploadTestsCoverage(unittest.TestCase):
     def test_upload_file_negative_content_length_header(self):
         """A negative Content-Length is malformed too — 400 (D-STAB6-4)."""
         import asyncio
-        from fastapi import HTTPException
+
         from backend.api import upload_file
+        from fastapi import HTTPException
 
         mock_request = MagicMock()
         mock_request.headers = {"content-length": "-5"}
@@ -915,8 +905,9 @@ class FileUploadTestsCoverage(unittest.TestCase):
     def test_upload_file_oversize_content_length_header(self):
         """A declared Content-Length over the limit is 413 before reading (D-STAB6-4)."""
         import asyncio
-        from fastapi import HTTPException
+
         from backend.api import upload_file
+        from fastapi import HTTPException
 
         mock_request = MagicMock()
         mock_request.headers = {"content-length": str(2 * 1024 * 1024)}
@@ -933,6 +924,7 @@ class FileUploadTestsCoverage(unittest.TestCase):
     def test_upload_file_index_document_failure(self):
         """File indexing failure doesn't break upload - returns -1 (lines 364-365)."""
         import asyncio
+
         from backend.api import upload_file
 
         mock_request = MagicMock()
@@ -964,9 +956,10 @@ class RefreshModelsTestsCoverage(unittest.TestCase):
     def test_refresh_models_fetch_failure_returns_success_false(self):
         """Fetch error returns success=False with count=0 (lines 247-253)."""
         import asyncio
+
         from backend.api import refresh_provider_models
-        from backend.schemas import RefreshModelsOut
         from backend.providers.base import ProviderConfig
+        from backend.schemas import RefreshModelsOut
 
         mock_db = _make_mock_db()
 

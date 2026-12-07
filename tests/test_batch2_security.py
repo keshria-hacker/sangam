@@ -22,6 +22,11 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+from backend.browser_agent import (  # noqa: E402
+    BrowserActionError,
+    run_browser_actions,
+    validate_actions,
+)
 from backend.security_catalog import CATALOG, EXCLUSIONS, catalog_entry, list_catalog  # noqa: E402
 from backend.security_guardrails import (  # noqa: E402
     WORKSPACE_FALLBACK_WARNING,
@@ -32,12 +37,6 @@ from backend.security_guardrails import (  # noqa: E402
     run_passive_recon,
     severity_from_cvss,
 )
-from backend.browser_agent import (  # noqa: E402
-    BrowserActionError,
-    run_browser_actions,
-    validate_actions,
-)
-
 
 # ------------------------------------------------------------------ scope
 

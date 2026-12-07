@@ -16,8 +16,6 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))

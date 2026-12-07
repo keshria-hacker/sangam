@@ -44,7 +44,7 @@ REQUIRED_GROUPS = {
 
 def test_slop_checker_runs_clean():
     proc = subprocess.run([sys.executable, "scripts/design-slop-check.py"],
-                          cwd=ROOT, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 

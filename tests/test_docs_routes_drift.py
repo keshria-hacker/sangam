@@ -23,7 +23,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _norm(path: str) -> str:
-    path = path.split("?")[0].rstrip("/")
+    path = path.split("?", maxsplit=1)[0].rstrip("/")
     return re.sub(r"\{[^}]+\}", "{}", path) or "/"
 
 

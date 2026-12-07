@@ -19,7 +19,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 import pytest  # noqa: E402
-
 from backend.tools.result_schemas import (  # noqa: E402
     TOOL_RESULT_SCHEMAS,
     validate_tool_result_shape,

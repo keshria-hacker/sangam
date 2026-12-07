@@ -16,15 +16,13 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 from backend.contracts import redact_error_message  # noqa: E402
 from backend.log_redaction import RedactingFilter, install_redacting_filter  # noqa: E402
-from backend.response_events import redact_pii, redact_secrets, redact_secrets_and_pii  # noqa: E402
+from backend.response_events import redact_pii, redact_secrets  # noqa: E402
 
 FAKE_SECRETS = {
     "openai": "sk-" + "x" * 32,

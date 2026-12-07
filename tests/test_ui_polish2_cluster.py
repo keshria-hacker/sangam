@@ -25,8 +25,10 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.api_routes.deep_routes as deep_routes  # noqa: E402
-import backend.api_routes.fit_routes as fit_routes  # noqa: E402
+from backend.api_routes import (
+    deep_routes,  # noqa: E402
+    fit_routes,  # noqa: E402
+)
 from backend.auth import _hash_password  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402

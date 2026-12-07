@@ -369,7 +369,7 @@ def test_resolve_media_json_legacy_allowance(client, tmp_path):
     legacy_id = "f6a7b8c9d0e1"
     _seed_sidecar(legacy_id, "legacy.png", tmp_path=tmp_path)
     with client:
-        h_alice = _auth_headers(client, "alice_phase5_resolve")
+        _auth_headers(client, "alice_phase5_resolve")
         bob_client, h_bob = _second_client(client, "bob_phase5_resolve")
         bob_id = _user_id("bob_phase5_resolve")
         alice_id = _user_id("alice_phase5_resolve")
@@ -390,7 +390,7 @@ def test_media_content_parts_legacy_allowance(client, tmp_path):
     legacy_id = "b8c9d0e1f2a3"
     _seed_sidecar(legacy_id, "legacy.png", tmp_path=tmp_path)
     with client:
-        h_alice = _auth_headers(client, "alice_phase5_parts")
+        _auth_headers(client, "alice_phase5_parts")
         bob_client, h_bob = _second_client(client, "bob_phase5_parts")
         bob_id = _user_id("bob_phase5_parts")
         alice_id = _user_id("alice_phase5_parts")

@@ -43,9 +43,8 @@ def test_extra_origins_reject_wildcard(monkeypatch):
     Builds a real app with a hostile env var and inspects the CORS
     middleware's allow_origins.
     """
-    from fastapi.middleware.cors import CORSMiddleware
-
     from backend.main import create_app
+    from fastapi.middleware.cors import CORSMiddleware
 
     monkeypatch.setenv("SANGAM_EXTRA_ORIGINS",
                        "http://192.168.1.42:8001,*,http://evil.invalid")

@@ -18,7 +18,6 @@ its own signals and fixture replies, never about live-model quality:
 from __future__ import annotations
 
 import pytest
-
 from backend.response_intelligence.classification import (
     analyze_request,
     detect_intent_signals,
@@ -28,7 +27,6 @@ from backend.response_intelligence.output_eval import (
     check_terminology_preservation,
 )
 from backend.response_intelligence.terminology import extract_user_terms
-
 
 # ---------------------------------------------------------------------------
 # SG-0186/SG-0362 — terminology extraction

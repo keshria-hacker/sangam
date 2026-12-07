@@ -18,8 +18,6 @@ os.environ["TEST_MODE"] = "1"
 
 import sys
 
-import pytest
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
@@ -68,10 +66,9 @@ def _auth(client):
 def test_connectors_api_and_oauth_callback_mocked(tmp_path, monkeypatch):
     # Token storage encrypts with MASTER_KEY; set it for this test
     # (it is unset when this file runs alone).
-    from cryptography.fernet import Fernet
-
     from backend.config import settings as _settings
     from backend.security import _get_fernet
+    from cryptography.fernet import Fernet
 
     monkeypatch.setattr(_settings, "MASTER_KEY", Fernet.generate_key().decode())
     _get_fernet.cache_clear()
@@ -131,8 +128,8 @@ def test_signed_workflow_webhook(tmp_path, monkeypatch):
     assert secret
     body = json.dumps({"name": "Ada"}).encode()
     sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    from fastapi.testclient import TestClient as _TC
     from backend.main import create_app
+    from fastapi.testclient import TestClient as _TC
 
     wc = _TC(create_app())
     # Signed, no token: works.

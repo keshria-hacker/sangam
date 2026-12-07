@@ -14,7 +14,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def test_automation_validation():
-    from backend.automations import validate_automation, parse_schedule
+    from backend.automations import validate_automation
     assert validate_automation("daily", "agent") is None
     assert validate_automation("hourly", "chat") is None
     assert validate_automation("0 9 * * *", "agent") is None
@@ -23,8 +23,9 @@ def test_automation_validation():
 
 
 def test_parse_schedule():
+    from datetime import UTC, datetime
+
     from backend.automations import parse_schedule
-    from datetime import datetime, UTC
     now = datetime.now(UTC)
     nxt = parse_schedule("daily")
     assert nxt > now
@@ -32,7 +33,7 @@ def test_parse_schedule():
 
 
 def test_automation_endpoints_registered():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     paths = TestClient(app).get("/openapi.json").json()["paths"].keys()
     assert "/api/automations" in paths

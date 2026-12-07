@@ -688,7 +688,6 @@ def _sse_frames(text):
 
 @pytest.mark.asyncio
 async def test_follow_up_reuses_attached_file_across_providers(tmp_path, monkeypatch):
-    import secrets
 
     from backend import llm
     from backend.config import settings

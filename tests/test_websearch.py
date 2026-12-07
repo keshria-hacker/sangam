@@ -23,33 +23,23 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import asyncio
-
-import sys
-
-import unittest
-
-from pathlib import Path
-
-from unittest.mock import patch
-
-import backend.websearch
-
 import os
-
+import sys
+import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cryptography.fernet import Fernet
-
+import backend.websearch
 from backend.websearch import (
     SearchResult,
+    _normalize_url,
     _parse_duckduckgo,
     _snippet_after,
-    _normalize_url,
     _strip_tags,
     format_context,
     web_search,
 )
-
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -483,7 +473,7 @@ class WebSearchTestsNew(unittest.IsolatedAsyncioTestCase):
             with patch("backend.websearch._search_tavily", new_callable=AsyncMock) as mock_tavily:
                 mock_tavily.return_value = [SearchResult("T", "https://e.com", "S")]
 
-                results = await web_search("query", 3)
+                await web_search("query", 3)
 
                 mock_tavily.assert_called_once_with("query", 3)
 
@@ -497,7 +487,7 @@ class WebSearchTestsNew(unittest.IsolatedAsyncioTestCase):
             with patch("backend.websearch._search_brave", new_callable=AsyncMock) as mock_brave:
                 mock_brave.return_value = [SearchResult("T", "https://e.com", "S")]
 
-                results = await web_search("query", 3)
+                await web_search("query", 3)
 
                 mock_brave.assert_called_once_with("query", 3)
 

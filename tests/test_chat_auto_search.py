@@ -32,12 +32,13 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 from unittest.mock import AsyncMock  # noqa: E402
 
-from backend import llm  # noqa: E402
+from backend import (
+    llm,  # noqa: E402
+    websearch,  # noqa: E402
+)
 from backend import ratelimit as _ratelimit  # noqa: E402
-from backend import websearch  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import (  # noqa: E402
-    AsyncSessionLocal,
     Base,
     get_engine,
     reset_engine_for_testing,

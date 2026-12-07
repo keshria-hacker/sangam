@@ -21,7 +21,6 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import shutil
 import sys
 import zipfile
 from io import BytesIO
@@ -497,7 +496,7 @@ def test_docx_skill_script_generates_zip(tmp_path):
     r = subprocess.run([sys.executable, str(script), "--title", "Script Doc",
                         "--out", str(out), "--sections",
                         '[{"heading": "H", "body": "B"}]'],
-                       capture_output=True, text=True, timeout=30)
+                       capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 0, r.stderr
     assert zipfile.is_zipfile(out)
 

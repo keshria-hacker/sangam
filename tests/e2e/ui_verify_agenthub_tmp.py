@@ -2,15 +2,16 @@
 Create Hub 8th template are visible in the real UI. Run with the app on
 127.0.0.1:5500 (frontend) / 127.0.0.1:8001 (backend, temp DATABASE_URL).
 """
-import glob
+import contextlib
 import os
 import sys
+from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 FRONTEND = "http://127.0.0.1:5500"
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screenshots")
-os.makedirs(OUT, exist_ok=True)
+OUT = Path(__file__).resolve().parent / "screenshots"
+OUT.mkdir(parents=True, exist_ok=True)
 
 results = []
 
@@ -25,11 +26,11 @@ def launch(pw):
         return pw.chromium.launch(headless=True)
     except Exception:
         candidates = sorted(
-            glob.glob(os.path.expandvars(
-                r"%LOCALAPPDATA%\ms-playwright\chromium-*\chrome-win\chrome.exe")),
+            Path(os.path.expandvars(r"%LOCALAPPDATA%\ms-playwright")).glob(
+                r"chromium-*\chrome-win\chrome.exe"),
             reverse=True)
         if candidates:
-            return pw.chromium.launch(headless=True, executable_path=candidates[0])
+            return pw.chromium.launch(headless=True, executable_path=str(candidates[0]))
         raise
 
 
@@ -60,10 +61,8 @@ def main():
 
         # Register a throwaway user on the temp DB
         page.wait_for_timeout(2500)
-        try:
+        with contextlib.suppress(Exception):
             page.wait_for_selector("#authForm:not(.hidden)", timeout=8000)
-        except Exception:
-            pass
         if page.locator("#authForm:not(.hidden)").count():
             page.fill("#authUsername", "ui_verify")
             page.fill("#authPassword", "UiVerifyPass1")
@@ -80,7 +79,7 @@ def main():
             check("auth completed", False,
                   page.locator("#authOverlay").get_attribute("class") or "no-overlay")
         page.wait_for_timeout(1500)
-        page.screenshot(path=os.path.join(OUT, "01-after-auth.png"))
+        page.screenshot(path=OUT / "01-after-auth.png")
 
         # --- Agent Hub: approval policy + cost budget ---
         open_tool(page, "agents")
@@ -88,10 +87,8 @@ def main():
         check("agent hub 'New agent' visible", btn.count() > 0 and btn.is_visible())
         if btn.count():
             btn.click()
-            try:
+            with contextlib.suppress(Exception):
                 page.wait_for_selector("select[name='approval_policy']", timeout=10000)
-            except Exception:
-                pass
             sel = page.locator("select[name='approval_policy']")
             bud = page.locator("input[name='cost_budget']")
             check("approval policy select visible", sel.count() > 0 and sel.is_visible())
@@ -99,7 +96,7 @@ def main():
                 opts = sel.locator("option").all_inner_texts()
                 check("policy has 3 options", len(opts) == 3, str(opts))
             check("cost budget input visible", bud.count() > 0 and bud.is_visible())
-            page.screenshot(path=os.path.join(OUT, "02-agent-form-policy-budget.png"))
+            page.screenshot(path=OUT / "02-agent-form-policy-budget.png")
 
             if sel.count() and bud.count():
                 page.fill("input[name='name']", "Test Agent")
@@ -110,7 +107,7 @@ def main():
                 card_hint = page.locator(".hub-card .settings-hint").last.inner_text()
                 check("card shows policy+budget",
                       "always_ask" in card_hint and "0.50" in card_hint, card_hint)
-                page.screenshot(path=os.path.join(OUT, "03-agent-card-policy.png"))
+                page.screenshot(path=OUT / "03-agent-card-policy.png")
 
         # --- Create Hub: 8 templates incl. Spec doc ---
         open_tool(page, "create")
@@ -122,7 +119,7 @@ def main():
         spec = page.locator("#createTemplates", has_text="Spec doc").count()
         check("8 starter templates", tpl_count >= 8, f"count={tpl_count}")
         check("Spec doc template present", spec > 0)
-        page.screenshot(path=os.path.join(OUT, "04-create-hub-8-templates.png"))
+        page.screenshot(path=OUT / "04-create-hub-8-templates.png")
 
         browser.close()
 

@@ -14,8 +14,8 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _client():
-    from fastapi.testclient import TestClient
     from backend.main import app
+    from fastapi.testclient import TestClient
     return TestClient(app)
 
 

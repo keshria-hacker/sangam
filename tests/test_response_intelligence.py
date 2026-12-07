@@ -7,7 +7,6 @@ Tests are pure unit tests - no external dependencies, no database needed.
 from __future__ import annotations
 
 import pytest
-
 from backend.response_intelligence import (
     analyze_request,
     build_conversation_profile,
@@ -22,7 +21,6 @@ from backend.response_intelligence.schema import (
     QueryMode,
     ResponseGuidance,
 )
-
 
 # ============================================================================
 # Test Fixtures

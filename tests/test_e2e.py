@@ -6,14 +6,13 @@ Tests cover:
 - Tool result formatting and streaming.
 - Error handling for unknown tools.
 """
-import asyncio
 import json
 import os
 import sys
-import base64
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
+
 from cryptography.fernet import Fernet
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,19 +25,14 @@ _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
 from backend.providers import stream_response_events
-from backend.providers.base import ModelInfo, ProviderConfig, ProviderStreamChunk
-from backend.tools import ToolCall, ToolResult
+from backend.providers.base import ModelInfo, ProviderStreamChunk
+from backend.response_events import (
+    FinishReason,
+    ResponseEventType,
+)
 from backend.tools.calculator import arithmetic_tool
 from backend.tools.registry import registry
 from backend.tools.schemas import ToolDefinition
-from backend.response_events import (
-    ResponseEventType,
-    FinishReason,
-    UsageInfo,
-    normalize_finish_reason,
-    normalize_usage,
-)
-import litellm
 
 
 class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):

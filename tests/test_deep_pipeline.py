@@ -29,8 +29,8 @@ from backend.config import settings  # noqa: E402
 from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
 from backend.spec_chain import (  # noqa: E402
-    apply_clarifications,
     analyze_coverage,
+    apply_clarifications,
     render_plan,
     render_spec,
     render_tasks,

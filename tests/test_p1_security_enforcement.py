@@ -86,7 +86,7 @@ def test_approval_channel_exactly_once_and_owner_scoped():
 
 def test_code_agent_gate_owner_scoped():
     """SG-0276: an approval gate resolves only for its owning account."""
-    gate = create_approval_gate("appr-test-1", owner_id="user-a")
+    create_approval_gate("appr-test-1", owner_id="user-a")
     assert resolve_approval("appr-test-1", True, owner_id="user-b") is False
     assert resolve_approval("appr-test-1", True, owner_id="user-a") is True
     assert resolve_approval("appr-test-1", True, owner_id="user-a") is False

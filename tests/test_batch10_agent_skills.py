@@ -330,7 +330,7 @@ def test_persona_roster_valid_and_coordinator_present():
 
 # ------------------------------------------------------------ skill system
 def test_registry_parses_batch10_frontmatter(tmp_path):
-    d = _skill_md(tmp_path, extra=(
+    _skill_md(tmp_path, extra=(
         "allowed_tools: [read_file, list_files]\n"
         "compatibility: sangam>=1.0\n"
         "version: 2.4.1\n"

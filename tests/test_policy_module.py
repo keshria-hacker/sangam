@@ -4,27 +4,13 @@ Unit tests for the ResponsePolicy module - Phase 4 Adaptive Response Intelligenc
 Tests for policy selection, adaptation, and management logic.
 """
 
-import pytest
-from unittest.mock import MagicMock, AsyncMock
-from typing import Dict, List, Optional
 
-# Import from conftest
-from tests.conftest import (
-    ChatMessage,
-    ChatRequest,
-    ChatResponse,
-    StreamChunk,
-    LLMProvider,
-    mock_provider,
-    failing_provider,
-    sample_messages,
-    default_policy,
-    reasoning_policy,
-)
+import pytest
 
 # Import ResponsePolicy from the backend module being tested
 from backend.response_policy import ResponsePolicy
 
+# Import from conftest
 
 # =============================================================================
 # Policy Selector Tests (to be implemented)
@@ -56,7 +42,7 @@ class TestPolicySelector:
         )
         # Should have increased max_tokens and enabled reasoning for complex query
         assert policy.max_tokens > 2048  # Increased from base
-        assert policy.enable_reasoning == True
+        assert policy.enable_reasoning
 
     def test_select_policy_for_creative_writing(self):
         """Test policy selection for creative tasks."""
@@ -201,7 +187,7 @@ class TestPolicyPresets:
         policy = manager.get_policy_by_name("thorough")
         assert policy is not None
         assert policy.max_tokens == 4096
-        assert policy.enable_reasoning == True
+        assert policy.enable_reasoning
 
     def test_creative_preset_exists(self):
         """Test creative preset exists."""
@@ -228,7 +214,7 @@ class TestPolicyPresets:
         policy = manager.get_policy_by_name("reasoning")
         assert policy is not None
         assert policy.max_tokens == 4096
-        assert policy.enable_reasoning == True
+        assert policy.enable_reasoning
         assert policy.reasoning_budget == 2048
 
 

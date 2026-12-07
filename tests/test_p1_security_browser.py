@@ -169,7 +169,7 @@ def test_driver_scope_function_matches_python_check_scope():
         + "console.log('driver scope vectors OK');\n"
     )
     proc = subprocess.run(["node", "--input-type=module", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
@@ -177,5 +177,5 @@ def test_driver_syntax_valid():
     """SG-0659: the edited driver still parses (node --check)."""
     proc = subprocess.run(["node", "--check",
                            str(_ROOT / "mainfiles" / "backend" / "browser_driver.mjs")],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
