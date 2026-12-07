@@ -55,6 +55,15 @@ CONFIDENCE_WEIGHTS = {"high": 1.0, "med": 0.75, "low": 0.5}
 DOMAIN_BASE = 1.5
 BASE_WEIGHT = 1.0
 
+# D-STAB12-7: deliberation modes (council-of-high-intelligence mode
+# shapes, reimplemented on Sangam's council protocol). "full" is the
+# 3-lens council; "duo" is a two-lens dialectic (one polarity defines
+# the decision); "triad" is three lenses with the synthesis rule
+# below. The 2/3 bar can never be cleared by a 1-1 duo split (even
+# the 1.5x domain seat reaches only 1.5/2.5 < 2/3), so duo needs its
+# own tie rule — see deliberate().
+COUNCIL_MODES = ("full", "duo", "triad")
+
 STANCE_RE = re.compile(
     r"STANCE:\s*(?P<stance>[^|]+?)\s*\|\s*CONFIDENCE:\s*(?P<confidence>high|med|low)"
     r"\s*\|\s*DEALBREAKER:\s*(?P<dealbreaker>yes|no)",
@@ -183,6 +192,32 @@ def tally(votes: list[CouncilVote], domain_seat: str | None = None,
     return TallyResult(totals=totals, denominator=denominator, winner=winner,
                        consensus=consensus, dealbreakers=dealbreakers,
                        votes=votes, domain_seat=domain_seat)
+
+
+def strongest_per_option(round2: dict[str, str],
+                         votes: list[CouncilVote]) -> dict[str, str]:
+    """D-STAB12-7: triad/duo synthesis rule, deterministic.
+
+    Each member's Round-2 cross-examination must name an insight
+    that strengthens its position (``check_cross_examination``);
+    the first sentence containing "strengthen" in that member's
+    Round-2 text is that option's strongest argument, attributed
+    to the option the member voted for. No LLM call, no inference
+    from prose beyond the sentence the member itself wrote — a
+    member with no "strengthen" sentence contributes nothing for
+    its option, and an abstainer contributes nothing at all.
+    """
+    out: dict[str, str] = {}
+    for vote in votes:
+        if vote.stance is None or vote.stance in out:
+            continue
+        text = round2.get(vote.member) or ""
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+            sentence = sentence.strip()
+            if "strengthen" in sentence.lower():
+                out[vote.stance] = sentence
+                break
+    return out
 
 
 def enforcement_scan(round1: dict[str, str], round2: dict[str, str],
@@ -346,13 +381,15 @@ def restate_gate(question: str, restatement: str) -> dict[str, Any]:
 
 def session_metadata(panel: list[Any], profile: str,
                      domain_seat: str | None,
-                     enforcement_log: list[dict]) -> dict[str, Any]:
+                     enforcement_log: list[dict],
+                     mode: str = "full") -> dict[str, Any]:
     """Fixed-schema session metadata block (council STEP 8 shape).
 
     The domain seat is recorded as locked-before-analysis because
     callers lock it before calling deliberate(); this function only
     reports what it was given, it never re-derives it after votes."""
     return {"panel": [lens.id for lens in panel], "profile": profile,
+            "mode": mode,
             "domain_seat": domain_seat,
             "domain_seat_locked_before_analysis": True,
             "rounds": 3, "enforcement_calls": enforcement_log,
@@ -466,6 +503,12 @@ class DeliberationResult:
     panel: list[str] = field(default_factory=list)
     profile: str = "classic"
     session: dict[str, Any] = field(default_factory=dict)
+    mode: str = "full"
+    # D-STAB12-7: duo tie-break record, or None when no tie-break
+    # was applied. {"by": "domain_seat", "seat": <lens id>,
+    # "winner": <stance>} — the winner is a decision-rule outcome,
+    # never a consensus claim (see deliberate()).
+    tiebreak: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"question": self.question, "round1": self.round1, "round2": self.round2,
@@ -473,22 +516,49 @@ class DeliberationResult:
                 "verdict": self.verdict, "member_to_label": self.member_to_label,
                 "chairman_synthesis": self.chairman_synthesis,
                 "panel": self.panel, "profile": self.profile,
-                "session_metadata": self.session}
+                "session_metadata": self.session,
+                "mode": self.mode, "tiebreak": self.tiebreak}
 
 
 async def deliberate(question: str, lenses: list[Any], completer: Completer,
                      domain_seat: str | None = None,
                      label_aliases: dict[str, str] | None = None,
                      chairman: bool = False, profile: str = "classic",
-                     reprompt: bool = True) -> DeliberationResult:
+                     reprompt: bool = True, mode: str = "full") -> DeliberationResult:
     """Run one council deliberation. Lenses are AgentSpec-like objects
     with ``id``, ``role`` and ``system_prompt`` (method is metadata,
     not a separate call). The domain seat must be chosen BEFORE any
     analysis — passing it after the fact is a caller bug, not a
-    feature, so it is an argument, not something inferred here."""
+    feature, so it is an argument, not something inferred here.
+
+    ``mode`` (D-STAB12-7): "full" is the 3-lens council (any panel
+    of >= 2 lenses, as before); "duo" requires exactly 2 lenses;
+    "triad" requires exactly 3. DUO TIE-BREAK: a 1-1 split by
+    headcount is a tie (neither side can clear the 2/3 bar); when a
+    domain seat was locked before analysis and its holder voted
+    for one of the two options, that option is the tie-break
+    winner — recorded in ``tiebreak`` and in the verdict as "No
+    consensus reached — tie broken by domain seat", with the other
+    stance preserved as a minority report. Without a domain seat
+    the tie stands and the split is handed back, exactly like a
+    full-council non-consensus. The chairman's free text never
+    decides a tie (stances are never inferred from prose).
+    TRIAD SYNTHESIS: the verdict carries "Strongest argument per
+    option", extracted deterministically from Round 2 by
+    ``strongest_per_option`` (duo gets it too); full-council
+    verdicts are unchanged.
+    """
     question = (question or "").strip()
     if not question:
         raise ValueError("Empty question.")
+    mode = (mode or "full").lower()
+    if mode not in COUNCIL_MODES:
+        raise ValueError(f"Unknown council mode: {mode!r} "
+                         f"(known: {', '.join(COUNCIL_MODES)})")
+    if mode == "duo" and len(lenses) != 2:
+        raise ValueError("Duo mode needs exactly 2 lenses.")
+    if mode == "triad" and len(lenses) != 3:
+        raise ValueError("Triad mode needs exactly 3 lenses.")
     if len(lenses) < 2:
         raise ValueError("A council needs at least 2 lenses.")
     # Round 1 — blind-parallel: each lens sees ONLY the problem.
@@ -585,7 +655,36 @@ async def deliberate(question: str, lenses: list[Any], completer: Completer,
                                         "member": lens.id, "reprompted": True})
     tally_result = tally(votes, domain_seat=domain_seat, label_aliases=label_aliases)
     enforcement = enforcement_scan(round1, round2, votes)
-    verdict = build_verdict(question, tally_result)
+    # D-STAB12-7: duo tie-break + triad/duo synthesis. A duo tie is
+    # 1-1 by headcount (two distinct stances, no consensus): the
+    # pre-locked domain seat decides, or the tie stands. The
+    # minority report preserves the losing stance either way.
+    tiebreak: dict[str, Any] | None = None
+    minority_report = ""
+    if mode == "duo" and not tally_result.consensus:
+        stances = {v.stance for v in votes if v.stance is not None}
+        if len(stances) == 2 and len([v for v in votes if v.stance is not None]) == 2:
+            seat_vote = next((v for v in votes if v.member == domain_seat
+                              and v.stance is not None), None)
+            if seat_vote is not None:
+                loser = next(v for v in votes
+                             if v.stance is not None and v.stance != seat_vote.stance)
+                tiebreak = {"by": "domain_seat", "seat": domain_seat,
+                            "winner": seat_vote.stance}
+                minority_report = (
+                    f"Tie-break dissent: {loser.member} for "
+                    f"{loser.stance} — preserved; the tie-break is a "
+                    f"decision rule, not agreement.")
+    strongest = (strongest_per_option(round2, votes)
+                 if mode in ("duo", "triad") else None)
+    verdict = build_verdict(question, tally_result,
+                            minority_report=minority_report,
+                            strongest_per_option=strongest)
+    if tiebreak is not None:
+        verdict += (
+            f"\n\nTie-break: No consensus reached — tie broken by domain "
+            f"seat ({tiebreak['seat']}), deciding for "
+            f"{tiebreak['winner']}. The dissent above is preserved.")
     # Chairman step (Batch 13 — council STEP 1.7): a synthesiser
     # distinct from the deliberators. Only when chairman=True, so
     # existing callers' call counts and verdicts are unchanged.
@@ -604,10 +703,11 @@ async def deliberate(question: str, lenses: list[Any], completer: Completer,
                 "(at most 150 words).")},
         ])
         verdict = f"Chairman's synthesis:\n{chairman_synthesis}\n\n{verdict}"
-    session = session_metadata(lenses, profile, domain_seat, enforcement_log)
+    session = session_metadata(lenses, profile, domain_seat, enforcement_log,
+                               mode=mode)
     return DeliberationResult(question=question, round1=round1, round2=round2,
                               votes=votes, tally=tally_result, enforcement=enforcement,
                               verdict=verdict, member_to_label=member_to_label,
                               chairman_synthesis=chairman_synthesis,
                               panel=[lens.id for lens in lenses], profile=profile,
-                              session=session)
+                              session=session, mode=mode, tiebreak=tiebreak)

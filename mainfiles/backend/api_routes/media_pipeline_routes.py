@@ -173,12 +173,21 @@ class DiagramVerifyIn(BaseModel):
     nodes: list[dict]
     accent: str | None = None
     accents_used: list[str] | None = None
+    # D-STAB12-5: canvas (w, h; null skips the clipping check) and
+    # background for the contrast check; defaults match verify_layout.
+    canvas: list[int] | None = None
+    background: str | None = None
 
 
 @router.post("/diagrams/verify")
 async def diagrams_verify(payload: DiagramVerifyIn, user=Depends(get_current_user)):
+    kwargs = {}
+    if payload.canvas is not None:
+        kwargs["canvas"] = tuple(payload.canvas) if len(payload.canvas) == 2 else None
+    if payload.background is not None:
+        kwargs["background"] = payload.background
     findings = verify_layout(payload.nodes, accent=payload.accent,
-                             accents_used=payload.accents_used)
+                             accents_used=payload.accents_used, **kwargs)
     return {"valid": findings == [], "findings": findings,
             "note": "Overlap is checked on the supplied computed geometry. "
                     "Mermaid text has no geometry, so its lint stays "

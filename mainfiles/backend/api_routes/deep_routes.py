@@ -166,17 +166,30 @@ class DeliberateIn(BaseModel):
     profile: str = "classic"  # Batch 13: classic / exploration-orthogonal / execution-lean / duo-*
     members: list[str] | None = None  # manual panel selection (wins over profile)
     chairman: bool = False  # distinct Chairman synthesis step
+    mode: str = "full"  # D-STAB12-7: full / duo / triad
 
 
 @router.post("/teams/council/deliberate")
 async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), user: Any = Depends(get_current_user)):
-    from ..council_mode import OutcomeLedger, deliberate, lock_domain_seat, select_panel
+    from ..council_mode import COUNCIL_MODES, OutcomeLedger, deliberate, lock_domain_seat, select_panel
     from ..teams.definitions import get_council_lenses
 
     try:
+        mode = (payload.mode or "full").lower()
+        if mode not in COUNCIL_MODES:
+            raise ValueError(f"Unknown council mode: {payload.mode!r} "
+                             f"(known: {', '.join(COUNCIL_MODES)})")
         all_lenses = get_council_lenses()
         lenses, panel_name = select_panel(all_lenses, profile=payload.profile,
                                           members=payload.members)
+        # D-STAB12-7: the mode constrains the panel size (duo = 2,
+        # triad = 3); a mismatch is a 422, never a silent trim.
+        if mode == "duo" and len(lenses) != 2:
+            raise ValueError("Duo mode needs a 2-lens panel "
+                             "(use a duo-* profile or members=[...2...]).")
+        if mode == "triad" and len(lenses) != 3:
+            raise ValueError("Triad mode needs a 3-lens panel "
+                             "(use the classic profile or members=[...3...]).")
         # Domain seat locked BEFORE any analysis (council STEP 0); an
         # explicit domain_seat wins, otherwise lock from the question.
         domain_seat = payload.domain_seat or lock_domain_seat(payload.question, lenses)
@@ -185,7 +198,7 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
         model_id = await _resolve_model_id(db, payload.model, user_id=user.id)
         result = await deliberate(payload.question, lenses, await _completer(db, model_id, user_id=user.id),
                                   domain_seat=domain_seat, chairman=payload.chairman,
-                                  profile=panel_name)
+                                  profile=panel_name, mode=mode)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     # Persist the verdict + an outcome-ledger entry. Kill criteria are

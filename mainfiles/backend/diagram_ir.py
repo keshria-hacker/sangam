@@ -92,12 +92,25 @@ def validate_diagram(doc: dict) -> list[dict]:
                              "/meta/evidence",
                              "Set evidence to 'measured' (verified against code) or 'illustrative'."))
         repo = meta.get("repository")
-        if repo is not None:
+        if meta.get("evidence") == "measured":
+            # D-STAB12-5: parity with the typed path — a measured
+            # architecture diagram without a pinned revision failed
+            # silently before (only the typed types flagged it).
+            if not (isinstance(repo, dict)
+                    and _HEX40_RE.match(str(repo.get("revision", "")))):
+                errs.append(_err("unpinned-measured",
+                                 "measured evidence requires a pinned 40-hex "
+                                 "repository.revision",
+                                 "/meta/repository/revision",
+                                 "Pin revision to `git rev-parse HEAD`, or set "
+                                 "evidence to 'illustrative'."))
+        elif repo is not None:
             if not isinstance(repo, dict) or not _HEX40_RE.match(str(repo.get("revision", ""))):
                 errs.append(_err("bad-revision",
                                  "repository.revision must be a 40-hex git revision",
                                  "/meta/repository/revision",
                                  "Set revision to the 40-hex output of `git rev-parse HEAD`, or drop repository."))
+        _check_evidence_refs(meta, errs)
     components = doc.get("components")
     if not isinstance(components, list):
         errs.append(_err("bad-components", "components must be a list", "/components",
@@ -175,6 +188,14 @@ def validate_diagram(doc: dict) -> list[dict]:
                                  f"connection {conn.get('id')!r} references unknown component {ref!r}",
                                  f"{path}/{end}",
                                  f"Add a component with id {ref!r}, or change {end} to an existing component id."))
+        # D-STAB12-5: a connection from a component to itself is
+        # meaningless in an architecture diagram (diagram_from_code_
+        # graph already skips src == tgt when generating).
+        if conn.get("from") is not None and conn.get("from") == conn.get("to"):
+            errs.append(_err("self-loop",
+                             f"connection {conn.get('id')!r} links {conn.get('from')!r} to itself",
+                             f"{path}/to",
+                             "Point 'to' at a different component, or drop the connection."))
         if conn.get("variant") is not None and conn.get("variant") not in _VARIANTS:
             errs.append(_err("bad-variant",
                              f"connection variant must be one of {sorted(_VARIANTS)}",
@@ -406,6 +427,39 @@ def _validate_typed_meta(doc: dict, errs: list[dict]) -> None:
                              "/meta/repository/revision",
                              "Pin revision to `git rev-parse HEAD`, or set "
                              "evidence to 'illustrative'."))
+    _check_evidence_refs(meta, errs)
+
+
+def _check_evidence_refs(meta: dict, errs: list[dict]) -> None:
+    """D-STAB12-5: evidence_refs shape. A ref without a path, or
+    with a non-integer/non-positive line, passed validation before
+    and only failed later inside verify_evidence (downgrade);
+    malformed refs are a validation error, not a verification
+    outcome."""
+    refs = meta.get("evidence_refs")
+    if refs is None:
+        return
+    if not isinstance(refs, list):
+        errs.append(_err("bad-evidence-ref", "evidence_refs must be a list",
+                         "/meta/evidence_refs",
+                         "Set evidence_refs to a list of {path, line}."))
+        return
+    for i, ref in enumerate(refs):
+        path = f"/meta/evidence_refs/{i}"
+        if not isinstance(ref, dict):
+            errs.append(_err("bad-evidence-ref", "evidence ref must be an object",
+                             path, "Use {path, line}."))
+            continue
+        if not isinstance(ref.get("path"), str) or not ref.get("path"):
+            errs.append(_err("bad-evidence-ref",
+                             "evidence ref needs a non-empty string path",
+                             f"{path}/path", "Set path to the file, e.g. 'mainfiles/backend/api.py'."))
+        line = ref.get("line")
+        if line is not None and (isinstance(line, bool)
+                                 or not isinstance(line, int) or line < 1):
+            errs.append(_err("bad-evidence-ref",
+                             "evidence ref line must be a positive integer",
+                             f"{path}/line", "Set line to the 1-based line number, or drop it."))
 
 
 def _check_ids(items: list, path: str, errs: list[dict]) -> set[str]:
@@ -417,6 +471,13 @@ def _check_ids(items: list, path: str, errs: list[dict]) -> set[str]:
             continue
         cid = item.get("id") or item.get("name")
         if isinstance(cid, str):
+            # D-STAB12-5: typed ids follow the same id rule as
+            # architecture ids (the format was unchecked before).
+            if not _ID_RE.match(cid) or len(cid) > 100:
+                errs.append(_err("bad-id",
+                                 f"id {cid!r} must match ^[A-Za-z][A-Za-z0-9_-]*$ and be <=100 chars",
+                                 f"{path}/{i}",
+                                 "Rename the id to start with a letter, using only letters, digits, _ and -."))
             if cid in seen:
                 errs.append(_err("duplicate-id", f"duplicate id: {cid!r}",
                                  f"{path}/{i}", "Rename it to a unique id."))
@@ -521,6 +582,8 @@ def _validate_typed(doc: dict) -> list[dict]:
                              "/messages", "Add at least one message."))
             msgs = []
         ids = _check_ids(parts, "/participants", errs)
+        # D-STAB12-5: message ids were never duplicate-checked.
+        _check_ids(msgs, "/messages", errs)
         for i, msg in enumerate(msgs):
             path = f"/messages/{i}"
             if not isinstance(msg, dict):
@@ -546,6 +609,8 @@ def _validate_typed(doc: dict) -> list[dict]:
                              "/transitions", "Set transitions to a list."))
             trans = []
         ids = _check_ids(steps, "/steps", errs)
+        # D-STAB12-5: transition ids were never duplicate-checked.
+        _check_ids(trans, "/transitions", errs)
         for i, tr in enumerate(trans):
             path = f"/transitions/{i}"
             if not isinstance(tr, dict):
@@ -596,9 +661,51 @@ MAX_NODES = 60
 MAX_LABEL_CHARS = 60
 
 
+def _luminance(hex_color: str) -> float | None:
+    """WCAG relative luminance of a #rgb/#rrggbb colour, or None
+    when the value is not a hex colour."""
+    if not isinstance(hex_color, str):
+        return None
+    text = hex_color.strip().lstrip("#")
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    if len(text) != 6 or any(c not in "0123456789abcdefABCDEF" for c in text):
+        return None
+    channels = []
+    for i in (0, 2, 4):
+        c = int(text[i:i + 2], 16) / 255.0
+        channels.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _contrast_ratio(fg: str, bg: str) -> float | None:
+    """WCAG contrast ratio (L1 + 0.05) / (L2 + 0.05), or None when
+    either side is not a hex colour."""
+    l1, l2 = _luminance(fg), _luminance(bg)
+    if l1 is None or l2 is None:
+        return None
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def verify_layout(nodes: list[dict], accent: str | None = None,
-                  accents_used: list[str] | None = None) -> list[dict]:
-    """Verify a computed layout. Returns diagnostics (empty = pass)."""
+                  accents_used: list[str] | None = None,
+                  canvas: tuple[int, int] | None = (800, 600),
+                  background: str = "#FFFFFF") -> list[dict]:
+    """Verify a computed layout. Returns diagnostics (empty = pass).
+
+    Checks: node budget, 4px grid, label budget, rectangle overlap
+    (with the measured overlap in px and a suggested move, after
+    diagram-design's verify_geometry.py), clipping against the
+    canvas (default 800x600, the export_html_svg viewBox; None
+    skips it), a single accent colour, and accent-vs-background
+    contrast (WCAG >= 3.0, the non-text/UI-component minimum —
+    the accent draws strokes, not body text).
+    """
     findings: list[dict] = []
 
     def f(code: str, message: str, fix: str) -> dict:
@@ -613,31 +720,77 @@ def verify_layout(nodes: list[dict], accent: str | None = None,
         nid = node.get("id", "?")
         for coord in ("x", "y", "w", "h"):
             value = node.get(coord)
-            if not isinstance(value, (int, float)) or value % GRID != 0:
+            if not _is_number(value):
+                # D-STAB12-5: a non-numeric coordinate used to crash
+                # this verifier (str % int raises) instead of
+                # reporting a diagnostic.
+                findings.append(f("off-grid",
+                                  f"node {nid!r} {coord}={value!r} is not "
+                                  f"a number",
+                                  f"Set {coord} to a number divisible by {GRID}."))
+            elif value % GRID != 0:
                 findings.append(f("off-grid",
                                   f"node {nid!r} {coord}={value!r} is not "
                                   f"divisible by {GRID}",
                                   f"Snap {coord} to a multiple of {GRID}."))
+        for dim in ("w", "h"):
+            value = node.get(dim)
+            if _is_number(value) and value <= 0:
+                findings.append(f("bad-size",
+                                  f"node {nid!r} {dim}={value!r} is not positive",
+                                  f"Give the node a positive {dim}."))
         if len(str(node.get("label", ""))) > MAX_LABEL_CHARS:
             findings.append(f("label-budget",
                               f"node {nid!r} label exceeds {MAX_LABEL_CHARS} chars",
                               "Shorten the label; move detail to a sublabel."))
+        # Clipping (D-STAB12-5): a node extending past the canvas
+        # edge is cut in the render — diagram-design's render-and-
+        # look step checks "content cut at the viewBox edge".
+        if canvas is not None and all(_is_number(node.get(c)) for c in ("x", "y", "w", "h")):
+            x, y, w, h = node["x"], node["y"], node["w"], node["h"]
+            edges = []
+            if x < 0:
+                edges.append(f"left (x={x})")
+            if y < 0:
+                edges.append(f"top (y={y})")
+            if x + w > canvas[0]:
+                edges.append(f"right (x+w={x + w} > {canvas[0]})")
+            if y + h > canvas[1]:
+                edges.append(f"bottom (y+h={y + h} > {canvas[1]})")
+            if edges:
+                findings.append(f("clipped",
+                                  f"node {nid!r} extends past the canvas "
+                                  f"{' and '.join(edges)}",
+                                  "Move the node inside the canvas or enlarge the canvas."))
         rects.append(node)
     for i in range(len(rects)):
         for j in range(i + 1, len(rects)):
             a, b = rects[i], rects[j]
-            if a.get("x", 0) < b.get("x", 0) + b.get("w", 0) \
-                    and b.get("x", 0) < a.get("x", 0) + a.get("w", 0) \
-                    and a.get("y", 0) < b.get("y", 0) + b.get("h", 0) \
-                    and b.get("y", 0) < a.get("y", 0) + a.get("h", 0):
+            if not all(_is_number(n.get(c)) for n in (a, b) for c in ("x", "y", "w", "h")):
+                continue
+            ox = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+            oy = min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"])
+            if ox > 0 and oy > 0:
+                # D-STAB12-5: report the measured overlap and say
+                # where to move (12px is the parallel-route offset
+                # in the diagram-design connector rules).
                 findings.append(f("overlap",
-                                  f"nodes {a.get('id')!r} and {b.get('id')!r} overlap",
-                                  "Move one node so their rectangles no longer intersect."))
+                                  f"nodes {a.get('id')!r} and {b.get('id')!r} overlap "
+                                  f"by {ox}x{oy}px",
+                                  f"Move {b.get('id')!r} right {ox + 12}px "
+                                  f"(to x={b['x'] + ox + 12})."))
     used = {c.lower() for c in (accents_used or []) if isinstance(c, str)}
     if accent and len(used - {accent.lower()}) > 0:
         findings.append(f("multi-accent",
                           f"more than one accent colour used: {sorted(used)}",
                           f"Use only the single accent {accent}."))
+    if accent:
+        ratio = _contrast_ratio(accent, background)
+        if ratio is not None and ratio < 3.0:
+            findings.append(f("low-contrast",
+                              f"accent {accent} on {background} has contrast "
+                              f"{ratio:.2f}:1 (minimum 3.0 for strokes)",
+                              "Pick a darker accent, or a darker background."))
     return findings
 
 
