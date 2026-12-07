@@ -9,36 +9,39 @@ every pin and byte-identical regeneration.
 
 | Package | Pinned | Installed | License | Note |
 | --- | --- | --- | --- | --- |
-| aiosqlite | 0.20.0 | 0.20.0 | MIT License |  |
-| alembic | 1.18.5 | 1.18.5 | MIT |  |
-| cryptography | 42.0.8 | 42.0.8 | Apache Software License; BSD License |  |
-| fastapi | 0.141.1 | 0.141.1 | MIT |  |
-| httpx | 0.27.2 | 0.27.2 | BSD-3-Clause |  |
-| litellm | 1.56.4 | 1.56.4 | MIT License |  |
-| loguru | 0.7.3 | 0.7.3 | MIT License |  |
-| markdown | 3.7 | 3.7 | BSD License |  |
-| openai | 1.58.1 | 1.58.1 | Apache-2.0 |  |
-| openpyxl | 3.1.5 | 3.1.5 | MIT License |  |
-| pandas | 2.2.3 | 2.2.3 | BSD License |  |
-| pdf2image | 1.17.0 | 1.17.0 | MIT License |  |
-| pillow | 11.3.0 | 11.3.0 | MIT-CMU |  |
-| psutil | 6.1.1 | 6.1.1 | BSD License |  |
-| pydantic | 2.12.0 | 2.12.0 | MIT |  |
-| pydantic-settings | 2.12.0 | 2.12.0 | MIT |  |
-| pypdf | 5.1.0 | 5.1.0 | BSD License |  |
-| pytesseract | 0.3.13 | 0.3.13 | Apache Software License |  |
-| python-docx | 1.1.2 | 1.1.2 | MIT License |  |
-| python-dotenv | 1.0.1 | 1.0.1 | BSD License |  |
-| python-magic | 0.4.27 | 0.4.27 | MIT License |  |
-| python-magic-bin | 0.4.14 | — | not installed on this platform | Platform-gated: sys_platform == 'win32' (Windows-only; correctly absent on Linux) |
-| python-multipart | 0.0.20 | 0.0.20 | Apache-2.0 |  |
-| python-pptx | 1.0.2 | 1.0.2 | MIT License |  |
-| pyyaml | 6.0.1 | 6.0.1 | MIT License |  |
-| tenacity | 9.0.0 | 9.0.0 | Apache Software License |  |
+| aiosqlite | ==0.20.0 | 0.20.0 | MIT License |  |
+| alembic | ==1.18.5 | 1.18.5 | MIT |  |
+| chromadb | >=1.5.0,<2.0.0 | 1.5.9 | Apache Software License | Range-pinned (not an exact == pin) |
+| cryptography | ==42.0.8 | 42.0.8 | Apache Software License; BSD License |  |
+| fastapi | ==0.141.1 | 0.141.1 | MIT |  |
+| httpx | ==0.27.2 | 0.27.2 | BSD-3-Clause |  |
+| litellm | ==1.56.4 | 1.56.4 | MIT License |  |
+| loguru | ==0.7.3 | 0.7.3 | MIT License |  |
+| markdown | ==3.7 | 3.7 | BSD License |  |
+| openai | ==1.58.1 | 1.58.1 | Apache-2.0 |  |
+| openpyxl | ==3.1.5 | 3.1.5 | MIT License |  |
+| pandas | ==2.2.3 | 2.2.3 | BSD License |  |
+| pdf2image | ==1.17.0 | 1.17.0 | MIT License |  |
+| pillow | ==11.3.0 | 11.3.0 | MIT-CMU |  |
+| psutil | ==6.1.1 | 6.1.1 | BSD License |  |
+| pydantic | ==2.12.0 | 2.12.0 | MIT |  |
+| pydantic-settings | ==2.12.0 | 2.12.0 | MIT |  |
+| pypdf | ==5.1.0 | 5.1.0 | BSD License |  |
+| pytesseract | ==0.3.13 | 0.3.13 | Apache Software License |  |
+| python-docx | ==1.1.2 | 1.1.2 | MIT License |  |
+| python-dotenv | ==1.0.1 | 1.0.1 | BSD License |  |
+| python-magic | ==0.4.27 | 0.4.27 | MIT License |  |
+| python-magic-bin | ==0.4.14 | — | not installed on this platform | Platform-gated: sys_platform == 'win32' (Windows-only; correctly absent on Linux) |
+| python-multipart | ==0.0.20 | 0.0.20 | Apache-2.0 |  |
+| python-pptx | ==1.0.2 | 1.0.2 | MIT License |  |
+| pyyaml | ==6.0.1 | 6.0.1 | MIT License |  |
+| sqlalchemy | ==2.0.51 | 2.0.51 | MIT |  |
+| tenacity | ==9.0.0 | 9.0.0 | Apache Software License |  |
+| uvicorn | ==0.34.0 | 0.34.0 | BSD License |  |
 
 ## Checks
 
-- Pinned direct dependencies: 26.
+- Pinned direct dependencies: 29 (28 exact == pins + 1 range-pinned: chromadb).
 - Missing from venv: none.
 - GPL-family licenses among direct dependencies: none.
 - GPL-family licenses among all installed distributions: none.

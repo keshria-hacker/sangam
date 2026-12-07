@@ -78,4 +78,9 @@ def test_batch6_coverage_table_accounts_for_85_repos():
     native = sum(1 for r in rows if "| native-equivalent |" in r)
     excluded = sum(1 for r in rows if "| excluded |" in r)
     assert shipped + native + excluded == 85
-    assert shipped == 58 and native == 24 and excluded == 3
+    # Stabilisation batch 13 (D-STAB13-5): row 25 (crawl-helpers) flipped
+    # native-equivalent -> shipped — the live crawl job is threaded through
+    # the helpers (knowledge_routes imports run_crawl from crawl_job.py,
+    # which calls score_url / url_allowed_by_filters / parse_links /
+    # robots_allowed). Counts were 58/24/3 at the Oct-26 write time.
+    assert shipped == 59 and native == 23 and excluded == 3

@@ -35,16 +35,28 @@ COMPOSITION_MD = ROOT / "docs" / "planning" / "SOFTWARE_COMPOSITION.md"
 PLATFORM_GATED = {"python-magic-bin": "sys_platform == 'win32' (Windows-only; correctly absent on Linux)"}
 
 GPL_RE = re.compile(r"\b(GPL|AGPL|LGPL)\b", re.IGNORECASE)
-PIN_RE = re.compile(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)")
+# A direct pin is ``name[extras] <op> <spec>`` where <op> is ``==`` for an
+# exact pin or a range operator (``>=``, ``<``, ...). The pre-2026-12-07
+# regex required ``name==version`` with no extras group, so it missed
+# ``uvicorn[standard]==0.34.0`` and ``sqlalchemy[asyncio]==2.0.51`` and
+# excluded the range-pinned ``chromadb>=1.5.0,<2.0.0`` entirely (26 counted
+# instead of 29 direct dependencies). The extras group is accepted and
+# dropped (the package name is what the SBOM keys on); the operator and the
+# full spec are kept so the record can say which pins are exact and which
+# are ranges. Markers (``; sys_platform == ...``) still terminate the spec.
+PIN_RE = re.compile(
+    r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?\s*(==|>=|<=|~=|>|<|!=)\s*([^\s;]+)"
+)
 
 
 def parse_pins(requirements: Path) -> dict[str, str]:
+    """Name (lower) -> version spec (``==x.y`` or a range like ``>=a,<b``)."""
     pins: dict[str, str] = {}
     for line in requirements.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         m = PIN_RE.match(line)
         if m:
-            pins[m.group(1).lower()] = m.group(2)
+            pins[m.group(1).lower()] = m.group(2) + m.group(3)
     return pins
 
 
@@ -96,6 +108,7 @@ def generate(venv_python: str) -> dict:
     direct = []
     missing = []
     gpl_family = []
+    range_pinned = []
     for name in sorted(pins):
         dist = dists.get(name)
         if dist is None:
@@ -113,13 +126,15 @@ def generate(venv_python: str) -> dict:
             continue
         if GPL_RE.search(dist["license"]):
             gpl_family.append(name)
+        if not pins[name].startswith("=="):
+            range_pinned.append(name)
         direct.append({
             "name": name,
             "pinned_version": pins[name],
             "installed_version": dist["version"],
             "license": dist["license"],
             "homepage": dist["homepage"],
-            "note": "",
+            "note": "Range-pinned (not an exact == pin)" if name in range_pinned else "",
         })
     installed = [
         {"name": name, "version": d["version"], "license": d["license"]}
@@ -133,6 +148,8 @@ def generate(venv_python: str) -> dict:
         "installed_distributions": installed,
         "checks": {
             "pinned_count": len(pins),
+            "exact_pinned_count": len(pins) - len(range_pinned),
+            "range_pinned": range_pinned,
             "missing_from_venv": missing,
             "gpl_family_among_direct": gpl_family,
             "gpl_family_among_installed": gpl_installed,
@@ -160,11 +177,18 @@ def render_md(sbom: dict) -> str:
             f"{dep['installed_version'] or '—'} | {dep['license']} | {dep['note']} |"
         )
     checks = sbom["checks"]
+    range_note = (
+        f" ({checks['exact_pinned_count']} exact == pins + "
+        f"{len(checks['range_pinned'])} range-pinned: "
+        f"{', '.join(checks['range_pinned'])})"
+        if checks.get("range_pinned")
+        else ""
+    )
     lines += [
         "",
         "## Checks",
         "",
-        f"- Pinned direct dependencies: {checks['pinned_count']}.",
+        f"- Pinned direct dependencies: {checks['pinned_count']}{range_note}.",
         f"- Missing from venv: {checks['missing_from_venv'] or 'none'}.",
         f"- GPL-family licenses among direct dependencies: {checks['gpl_family_among_direct'] or 'none'}.",
         f"- GPL-family licenses among all installed distributions: {checks['gpl_family_among_installed'] or 'none'}.",

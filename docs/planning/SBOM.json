@@ -4,7 +4,7 @@
  "direct_dependencies": [
   {
    "name": "aiosqlite",
-   "pinned_version": "0.20.0",
+   "pinned_version": "==0.20.0",
    "installed_version": "0.20.0",
    "license": "MIT License",
    "homepage": "",
@@ -12,15 +12,23 @@
   },
   {
    "name": "alembic",
-   "pinned_version": "1.18.5",
+   "pinned_version": "==1.18.5",
    "installed_version": "1.18.5",
    "license": "MIT",
    "homepage": "",
    "note": ""
   },
   {
+   "name": "chromadb",
+   "pinned_version": ">=1.5.0,<2.0.0",
+   "installed_version": "1.5.9",
+   "license": "Apache Software License",
+   "homepage": "",
+   "note": "Range-pinned (not an exact == pin)"
+  },
+  {
    "name": "cryptography",
-   "pinned_version": "42.0.8",
+   "pinned_version": "==42.0.8",
    "installed_version": "42.0.8",
    "license": "Apache Software License; BSD License",
    "homepage": "",
@@ -28,7 +36,7 @@
   },
   {
    "name": "fastapi",
-   "pinned_version": "0.141.1",
+   "pinned_version": "==0.141.1",
    "installed_version": "0.141.1",
    "license": "MIT",
    "homepage": "",
@@ -36,7 +44,7 @@
   },
   {
    "name": "httpx",
-   "pinned_version": "0.27.2",
+   "pinned_version": "==0.27.2",
    "installed_version": "0.27.2",
    "license": "BSD-3-Clause",
    "homepage": "",
@@ -44,7 +52,7 @@
   },
   {
    "name": "litellm",
-   "pinned_version": "1.56.4",
+   "pinned_version": "==1.56.4",
    "installed_version": "1.56.4",
    "license": "MIT License",
    "homepage": "",
@@ -52,7 +60,7 @@
   },
   {
    "name": "loguru",
-   "pinned_version": "0.7.3",
+   "pinned_version": "==0.7.3",
    "installed_version": "0.7.3",
    "license": "MIT License",
    "homepage": "",
@@ -60,7 +68,7 @@
   },
   {
    "name": "markdown",
-   "pinned_version": "3.7",
+   "pinned_version": "==3.7",
    "installed_version": "3.7",
    "license": "BSD License",
    "homepage": "",
@@ -68,7 +76,7 @@
   },
   {
    "name": "openai",
-   "pinned_version": "1.58.1",
+   "pinned_version": "==1.58.1",
    "installed_version": "1.58.1",
    "license": "Apache-2.0",
    "homepage": "",
@@ -76,7 +84,7 @@
   },
   {
    "name": "openpyxl",
-   "pinned_version": "3.1.5",
+   "pinned_version": "==3.1.5",
    "installed_version": "3.1.5",
    "license": "MIT License",
    "homepage": "https://openpyxl.readthedocs.io",
@@ -84,7 +92,7 @@
   },
   {
    "name": "pandas",
-   "pinned_version": "2.2.3",
+   "pinned_version": "==2.2.3",
    "installed_version": "2.2.3",
    "license": "BSD License",
    "homepage": "https://pandas.pydata.org",
@@ -92,7 +100,7 @@
   },
   {
    "name": "pdf2image",
-   "pinned_version": "1.17.0",
+   "pinned_version": "==1.17.0",
    "installed_version": "1.17.0",
    "license": "MIT License",
    "homepage": "https://github.com/Belval/pdf2image",
@@ -100,7 +108,7 @@
   },
   {
    "name": "pillow",
-   "pinned_version": "11.3.0",
+   "pinned_version": "==11.3.0",
    "installed_version": "11.3.0",
    "license": "MIT-CMU",
    "homepage": "",
@@ -108,7 +116,7 @@
   },
   {
    "name": "psutil",
-   "pinned_version": "6.1.1",
+   "pinned_version": "==6.1.1",
    "installed_version": "6.1.1",
    "license": "BSD License",
    "homepage": "https://github.com/giampaolo/psutil",
@@ -116,7 +124,7 @@
   },
   {
    "name": "pydantic",
-   "pinned_version": "2.12.0",
+   "pinned_version": "==2.12.0",
    "installed_version": "2.12.0",
    "license": "MIT",
    "homepage": "",
@@ -124,7 +132,7 @@
   },
   {
    "name": "pydantic-settings",
-   "pinned_version": "2.12.0",
+   "pinned_version": "==2.12.0",
    "installed_version": "2.12.0",
    "license": "MIT",
    "homepage": "",
@@ -132,7 +140,7 @@
   },
   {
    "name": "pypdf",
-   "pinned_version": "5.1.0",
+   "pinned_version": "==5.1.0",
    "installed_version": "5.1.0",
    "license": "BSD License",
    "homepage": "",
@@ -140,7 +148,7 @@
   },
   {
    "name": "pytesseract",
-   "pinned_version": "0.3.13",
+   "pinned_version": "==0.3.13",
    "installed_version": "0.3.13",
    "license": "Apache Software License",
    "homepage": "https://github.com/madmaze/pytesseract",
@@ -148,7 +156,7 @@
   },
   {
    "name": "python-docx",
-   "pinned_version": "1.1.2",
+   "pinned_version": "==1.1.2",
    "installed_version": "1.1.2",
    "license": "MIT License",
    "homepage": "",
@@ -156,7 +164,7 @@
   },
   {
    "name": "python-dotenv",
-   "pinned_version": "1.0.1",
+   "pinned_version": "==1.0.1",
    "installed_version": "1.0.1",
    "license": "BSD License",
    "homepage": "https://github.com/theskumar/python-dotenv",
@@ -164,7 +172,7 @@
   },
   {
    "name": "python-magic",
-   "pinned_version": "0.4.27",
+   "pinned_version": "==0.4.27",
    "installed_version": "0.4.27",
    "license": "MIT License",
    "homepage": "http://github.com/ahupp/python-magic",
@@ -172,7 +180,7 @@
   },
   {
    "name": "python-magic-bin",
-   "pinned_version": "0.4.14",
+   "pinned_version": "==0.4.14",
    "installed_version": null,
    "license": "not installed on this platform",
    "homepage": "",
@@ -180,7 +188,7 @@
   },
   {
    "name": "python-multipart",
-   "pinned_version": "0.0.20",
+   "pinned_version": "==0.0.20",
    "installed_version": "0.0.20",
    "license": "Apache-2.0",
    "homepage": "",
@@ -188,7 +196,7 @@
   },
   {
    "name": "python-pptx",
-   "pinned_version": "1.0.2",
+   "pinned_version": "==1.0.2",
    "installed_version": "1.0.2",
    "license": "MIT License",
    "homepage": "",
@@ -196,18 +204,34 @@
   },
   {
    "name": "pyyaml",
-   "pinned_version": "6.0.1",
+   "pinned_version": "==6.0.1",
    "installed_version": "6.0.1",
    "license": "MIT License",
    "homepage": "https://pyyaml.org/",
    "note": ""
   },
   {
+   "name": "sqlalchemy",
+   "pinned_version": "==2.0.51",
+   "installed_version": "2.0.51",
+   "license": "MIT",
+   "homepage": "https://www.sqlalchemy.org",
+   "note": ""
+  },
+  {
    "name": "tenacity",
-   "pinned_version": "9.0.0",
+   "pinned_version": "==9.0.0",
    "installed_version": "9.0.0",
    "license": "Apache Software License",
    "homepage": "https://github.com/jd/tenacity",
+   "note": ""
+  },
+  {
+   "name": "uvicorn",
+   "pinned_version": "==0.34.0",
+   "installed_version": "0.34.0",
+   "license": "BSD License",
+   "homepage": "",
    "note": ""
   }
  ],
@@ -954,7 +978,11 @@
   }
  ],
  "checks": {
-  "pinned_count": 26,
+  "pinned_count": 29,
+  "exact_pinned_count": 28,
+  "range_pinned": [
+   "chromadb"
+  ],
   "missing_from_venv": [],
   "gpl_family_among_direct": [],
   "gpl_family_among_installed": []
