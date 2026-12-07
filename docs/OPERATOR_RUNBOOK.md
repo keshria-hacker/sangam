@@ -1,0 +1,189 @@
+# Operator runbook — running Sangam
+
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). Every command below
+was verified against the code this session (`--help` output, module docstrings,
+and the route/handler code cited). This is the single "operating Sangam" doc:
+backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
+and the provider-keys rollback rehearsal. The full design record is
+`docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`; the architecture context is
+`ARCHITECTURE.md` §6.6/§3.2.
+
+Sangam is a single-user, self-hosted app (SQLite + ChromaDB, no admin role).
+There is no admin UI for any of this: operator work happens on the host, against
+a **copy** of the database where the tool says so, and with the app stopped where
+a tool says so. Nothing here guesses an owner, silently re-owns a row, or deletes
+without an explicit `--confirm`.
+
+## 0. Where things live
+
+| Thing | Path |
+| --- | --- |
+| SQLite database | `mainfiles/history/sangam.db` (gitignored) |
+| Uploads | `mainfiles/uploads/` (plain uploads at the root; `media/` sidecars; `design-systems/` contracts) |
+| Vector index | ChromaDB dir (`CHROMA_DB_PATH`, default under the data dir) |
+| Logs | `mainfiles/logs/app.log` (loguru, rotating) |
+| CLI | `mainfiles/cli.py` — run as `python -m cli …` from `mainfiles/` |
+| Legacy tools | `mainfiles/backend/legacy_quarantine.py`, `mainfiles/backend/legacy_adoption.py` — run as `python mainfiles/backend/<tool>.py …` from the repo root |
+| Sweep / rehearsal | `scripts/prune_orphan_chunks.py`, `scripts/rehearse_provider_keys_rollback.py` — run from the repo root |
+
+## 1. Backup and restore
+
+Backup is CLI-only: the whole-database export endpoint (`GET /system/backup`)
+was removed in the Dec-4 Phase 5 batch because it exported the whole DB to any
+authenticated user and no admin role exists to gate it.
+
+```bash
+cd mainfiles
+python -m cli backup <output.zip>            # SQLite (consistent copy via sqlite3 backup API) + uploads tree
+python -m cli restore <backup.zip> --data-dir <dir> [--confirm]
+```
+
+- Restore replaces the data directory's database + uploads **while the server is
+  stopped**. It refuses to run against a live database directory without
+  `--confirm`, and it never touches a running server's open handles itself.
+- Before any significant change, copy the live SQLite file and record its SHA-256
+  (the inventory/quarantine precedent: a read-only review proves nothing changed
+  by hash). See `docs/planning/ROLLBACK_PLAN.md` for the full rollback procedure.
+- Auth for the CLI's server commands: `SANGAM_TOKEN` env (Bearer);
+  `SANGAM_URL` env (default `http://127.0.0.1:8001`).
+
+## 2. Retention review (quarantine) — legacy rows
+
+The quarantine tool reviews ownerless ("legacy") rows and disk artefacts and
+removes them only when eligible. It runs against a database **copy**, never the
+live file, and never learns `CHROMA_DB_PATH` — so it cannot delete vector chunks
+itself (see §4).
+
+```bash
+python mainfiles/backend/legacy_quarantine.py review <copy.db> --retention-days <N> [--uploads-dir <dir>] [--designs-dir <dir>] [--review-dates <dates.json>] [--output report.json]
+python mainfiles/backend/legacy_quarantine.py remove <copy.db> --report report.json --category <cat> --row-id <id> --retention-days <N> --confirm
+python mainfiles/backend/legacy_quarantine.py set-review-date <copy.db> --review-dates <dates.json> --category <cat> --row-id <id> --effective-created-at <YYYY-MM-DD> --retention-days <N>
+python mainfiles/backend/legacy_quarantine.py clear-review-date <copy.db> --review-dates <dates.json> --category <cat> --row-id <id>
+```
+
+Rules that matter:
+
+- **Review is read-only.** It lists rows by category with a retention clock; it
+  never deletes, never claims, never re-owns.
+- **Clocks:** a row is eligible only when its clock (record `created_at`, or an
+  operator-set review date for timestamp-less rows) is older than
+  `--retention-days`. No clock is ever invented from file mtime.
+- **Timestamp-less rows** (`media_disk`, `uploads_disk`, `design_projects` orphan
+  dirs) have no clock until an operator sets one with `set-review-date`. The
+  dates live in a JSON file (`{"version": 1, "dates": [...]}`) passed as
+  `--review-dates`; setting a date is non-destructive (it only makes the row
+  eligible for a later `--confirm`ed removal). A record timestamp always wins
+  over an operator date.
+- **Remove discipline:** exactly one reviewed, eligible row per call; audit-first
+  (one transaction, audit row committed before the unlink); `--confirm` required;
+  `--uploads-dir` / `--designs-dir` must match the review's; removal refuses when
+  the report applied dates but no `--review-dates` was given, or when the reviewed
+  operator date differs from a fresh recompute.
+- **Categories:** `uploaded_files`, `uploads_disk`, `chats`, `messages`,
+  `chat_generated_media`, `media_disk`, `design_projects`. Removable, one row at
+  a time: `uploaded_files`, `uploads_disk`, `chats`, `media_disk`,
+  `design_projects` (the rest are listed, not removable through this tool).
+  Orphan design dirs are listed under `design_projects` and were historically
+  never eligible/removable; the Dec-4 decision extends the operator-date
+  mechanism to them (see the migration plan §5).
+- **Asymmetry to know:** removing an `uploaded_files` / `uploads_disk` row reports
+  `chunks_removed: False` plus a note naming the sweep (§4). The CLI cannot
+  delete Chroma chunks; chunk removal is a separate, later operator step.
+
+## 3. Adoption — giving inferable legacy rows an owner
+
+Adoption is for rows whose owner is **inferable** (a foreign-key chain reaches an
+owned project or chat). It never guesses: only rows in a reviewed dry-run report
+are adopted, exactly as listed.
+
+```bash
+python mainfiles/backend/legacy_adoption.py dry-run <db> [--output report.json]
+python mainfiles/backend/legacy_adoption.py adopt <db> --report report.json --confirm [--output result.json]
+python mainfiles/backend/legacy_adoption.py rollback <db> --adoption result.json --confirm [--output rollback.json]
+```
+
+- `dry-run` opens the database read-only and reports inferable rows.
+- `adopt` adopts exactly the rows in the report; `--confirm` required.
+- `rollback` restores exactly the rows one adoption adopted.
+- Unknown rows (no owner, no inferable link) are never adopted — they go through
+  the quarantine review (§2) or stay legacy-readable indefinitely.
+
+## 4. Orphan Chroma chunks — the sweep
+
+Retrieval can never return a chunk whose `file_id` has no `uploaded_files` row
+(every retrieval path selects file ids from SQL first), so orphan chunks are
+inert garbage — but they are garbage worth removing.
+
+```bash
+python scripts/prune_orphan_chunks.py <db> [--chroma-dir <dir>] [--confirm]
+```
+
+- Without `--confirm` it is a dry run: it reports what it would delete and
+  deletes nothing.
+- It reads live `uploaded_files` ids read-only, lists chunk `file_id`s from the
+  `document_chunks` collection, re-checks each candidate against the DB
+  immediately before deleting it, and reports a JSON summary (live files, chunk
+  file ids, orphans, deleted, skipped-live, failed).
+- It refuses a missing DB file or a DB without the `uploaded_files` table
+  (exit 2, never "no live files") and exits 1 when a chunk delete fails.
+- Run it when no upload is in flight (ideally with the app stopped): upload
+  indexes chunks *before* the row commit, so a sweep running mid-upload could
+  delete a just-indexed file's chunks. The consequence is bounded (the row keeps
+  its `extracted_text`; retrieval falls back to full-text stuffing), but the
+  practice is to avoid the window entirely.
+- The HTTP owner-delete path is the opposite of the operator path: it deletes
+  chunks and fails closed with 503 `file_cleanup_pending` (file stays
+  `deletion_pending`, delete is retryable) rather than orphaning chunks.
+
+## 5. Provider-keys rollback rehearsal
+
+The `provider_keys` table was rebuilt once (composite `(provider_id, user_id)`
+PK); the reverse rebuild is rehearsed, not improvised:
+
+```bash
+python scripts/rehearse_provider_keys_rollback.py [--db /tmp/sangam-rollback-rehearsal.db] [--keep]
+```
+
+It builds a scratch database, runs the reverse rebuild, and verifies the result.
+`--keep` keeps the scratch DB for inspection. The full procedure (forward shape,
+reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
+
+## 6. Schema: what the operator needs to know
+
+- The live schema path is startup migration: `init_db` runs
+  `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
+  `_rebuild_provider_keys_pk`. Startup never runs Alembic.
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 14 revisions,
+  single head `668a2ccbe121`) is a verified mirror of the same schema (82 tables).
+  `alembic upgrade head` on an empty database must produce exactly the
+  `create_all` schema; `alembic stamp head` is the documented way to adopt
+  Alembic tracking for a database built by `create_all`.
+- Never hand-edit the live database. Copy it, run the tool against the copy, and
+  verify by hash before and after.
+
+## 7. Hook queue + phone approval — the shared files
+
+External-agent approvals flow through two processes that must share one file
+each (stabilisation batch 14, D-STAB14-1/D-STAB14-9 — before that fix the HTTP
+routes built a fresh in-memory store per call and a token issued by one call
+was unknown to the next):
+
+- **Hook queue:** the agent-side hook monitor (`python -m backend.hook_monitor`,
+  reads stdin hook lines) enqueues into `mainfiles/history/hook_queue.json`
+  by default; the HTTP routes (`GET /teams/hooks/queue`,
+  `POST /teams/hooks/queue/decide`) read the same file. Override with
+  `SANGAM_HOOK_QUEUE_PATH` (same value for both sides).
+- **Phone tokens:** the HTTP routes (`POST /teams/hooks/phone/issue`,
+  `POST /teams/hooks/phone/consume`) share
+  `mainfiles/history/phone_approval_tokens.json` by default; override with
+  `SANGAM_PHONE_APPROVAL_PATH`. The file holds token *hashes* only, never raw
+  tokens. A token is single-use and bound to one approval + request
+  fingerprint; a consume that passes the token check but fails the queue
+  decide (stale head) burns the token — the phone re-issues for the new head.
+- Both files live in `mainfiles/history/` (gitignored, next to `sangam.db`).
+  Two concurrent writers can interleave read-modify-write on the JSON file
+  (same class as `hive/breaker.json`); the writes are atomic replaces, so the
+  file is never torn — worst case one approval/token is lost and the agent or
+  phone re-issues.
+- The `hook_approvals` / `phone_approval_tokens` DB tables exist as the
+  durable-row fallback (batch 6); the live path is the shared files above.

@@ -1,6 +1,6 @@
 # Third-party provenance
 
-Existing license and attribution notices remain in [NOTICE](NOTICE) and [LICENSE](LICENSE). The canonical notices file is [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (2026-12-05, P0 cluster D); the machine-readable composition record is [docs/planning/SBOM.json](docs/planning/SBOM.json). This file records the new research cycle; it is not a completed dependency/license audit.
+Existing license and attribution notices remain in [NOTICE](NOTICE) and [LICENSE](LICENSE). The canonical notices file is [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (2026-12-05, P0 cluster D); the machine-readable composition record is [docs/planning/SBOM.json](docs/planning/SBOM.json). This file records the research cycle (Oct 2026) plus the complete per-skill provenance review (SG-0109, 2026-12-06, §"Per-skill provenance review" below); the completed dependency/license audit itself is `THIRD_PARTY_NOTICES.md` + `docs/planning/SBOM.json`.
 
 | Reference | Source | Use in this cycle | License / obligation |
 | --- | --- | --- | --- |
