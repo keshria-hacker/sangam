@@ -110,8 +110,12 @@ def test_docs_table_matches_live_routes():
     # OPT-7: +3 routes — GET /api/files/{id}/view, PATCH /api/files/{id},
     # POST /api/files/{id}/move — pin moves 584 -> 587; the table rows
     # were added in the same batch.
-    assert len(live) == 587, f"expected 587 live routes, found {len(live)}"
-    assert len(table) == 587, f"expected 587 §13.2 rows, found {len(table)}"
+    # OPT-6 (merge-time fix, 2026-12-08): +1 route — GET
+    # /api/workflows/{id}/runs/{run_id}/export — the route landed in
+    # OPT-6 but its §13.2 row was missing until the merge; pin moves
+    # 587 -> 588, table row added with the pin.
+    assert len(live) == 588, f"expected 588 live routes, found {len(live)}"
+    assert len(table) == 588, f"expected 588 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

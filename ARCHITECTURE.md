@@ -1506,6 +1506,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/workflows/{id}/runs` | Yes | List workflow runs (Phase 3) |
 | GET | `/api/workflows/{id}/runs/{run_id}` | Yes | Single-run live status incl. derived summary + blocked node (SG-0634/0645) |
 | GET | `/api/workflows/{id}/runs/{run_id}/events` | Yes | Audit trail for one run — lifecycle transitions + human decisions, in order (SG-0640) |
+| GET | `/api/workflows/{id}/runs/{run_id}/export` | Yes | Export one run as minimal JSON (`sangam-workflow-run/1`) attachment (OPT-6, 2026-12-08) |
 | POST | `/api/workflows/{id}/runs/{run_id}/pause` | Yes | Pause a running run; takes effect at the next node boundary, checkpoint kept (202; SG-0635) |
 | POST | `/api/workflows/{id}/runs/{run_id}/cancel` | Yes | Cancel a running/paused run; completed outputs kept, status `cancelled` (202; SG-0635) |
 | POST | `/api/workflows/{id}/runs/{run_id}/resume` | Yes | Resume a paused/awaiting/failed/interrupted run from its checkpoint, succeeded nodes reused (202; SG-0635/0636/0641/0643) |
