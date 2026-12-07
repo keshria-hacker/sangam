@@ -378,10 +378,17 @@ def test_phone_token_single_use_exact_match_and_expiry(tmp_path):
     assert store.consume(issued2["token"], "appr-9", "Bash", "ls /tmp", "allow", "sess-1")["ok"] is False
     # Stored file holds hashes only — never the raw token.
     assert raw not in (tmp_path / "tokens.json").read_text(encoding="utf-8")
-    # Expired token fails.
+    # Expired token fails. D-OPT9-3: expiry is persisted state — the
+    # store file is the source of truth and consume re-reads it, so
+    # expiring means rewriting the file, not poking the private
+    # in-memory list (which consume no longer trusts over the file).
     import time as _time
-    token = store._tokens[-1]
-    token.expires_at = _time.time() - 1
+
+    rows = json.loads((tmp_path / "tokens.json").read_text(encoding="utf-8"))
+    for row in rows:
+        if row["approval_id"] == "appr-2":
+            row["expires_at"] = _time.time() - 1
+    (tmp_path / "tokens.json").write_text(json.dumps(rows), encoding="utf-8")
     assert store.consume(issued2["token"], "appr-2", "Bash", "ls /tmp", "allow", "sess-1")["ok"] is False
     assert request_fingerprint("a", "Bash", "x") != request_fingerprint("a", "Bash", "y")
 

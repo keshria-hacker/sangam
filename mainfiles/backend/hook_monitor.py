@@ -28,8 +28,13 @@ Hard rules, copied from the reference behaviour:
   the queue.
 - Persistence: when a ``store_path`` is given, the queue is written
   atomically (tmp + rename) on every mutation and reloaded on init,
-  so a restart does not drop in-flight approvals. Stored requests
-  carry no secrets: only the tool, a capped command/input preview,
+  so a restart does not drop in-flight approvals. Every mutation is
+  a locked read-modify-write (``json_store.atomic_update``: per-path
+  thread lock + file lock, re-read fresh, tmp + fsync + rename), so
+  concurrent writers — the HTTP routes build a fresh store per
+  request, and the hook-monitor CLI is a second process — cannot lose
+  each other's approvals (D-OPT9-3). Stored requests carry no
+  secrets: only the tool, a capped command/input preview,
   session/project labels — never credentials. The raw token/phone
   path is separate (see ``phone_approval.py``).
 - Event normalization: every agent's event names map onto the
@@ -55,6 +60,7 @@ from sqlalchemy import DateTime, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .json_store import atomic_update, read_json_locked
 
 MAX_PENDING = 5
 FIELD_CAP = 2000
@@ -153,6 +159,19 @@ class QueuedApproval:
                    created_at=float(data.get("created_at", time.time())))
 
 
+def _items_from_raw(raw: Any) -> list[QueuedApproval]:
+    """Parse a stored queue list; corrupt content starts empty (D-OPT9-3).
+
+    The pre-fix ``__init__`` emptied the whole queue on ANY bad entry;
+    that behaviour is preserved — a store file is all-or-nothing, and
+    a half-parsed queue would silently drop approvals either way.
+    """
+    try:
+        return [QueuedApproval.from_dict(item) for item in (raw or [])]
+    except (KeyError, TypeError, AttributeError):
+        return []
+
+
 class ApprovalQueue:
     """FIFO queue with max-pending fallback + stale-click guard.
 
@@ -168,49 +187,64 @@ class ApprovalQueue:
         if self.store_path and self.store_path.exists():
             try:
                 raw = json.loads(self.store_path.read_text(encoding="utf-8"))
-                self._queue = [QueuedApproval.from_dict(item) for item in raw]
+                self._queue = _items_from_raw(raw)
             except (json.JSONDecodeError, OSError, KeyError, TypeError):
                 self._queue = []
 
-    def _persist(self) -> None:
+    def _reload(self) -> None:
+        """Refresh in-memory state from disk (D-OPT9-3).
+
+        A long-lived queue (the hook-monitor CLI relays many lines
+        through one instance) must never serve a stale head after
+        another writer — the server — decided an approval. Reads are
+        taken under the path lock so they order against an in-process
+        writer; the atomic rename already protects against torn
+        reads. Memory-only queues (no store path) have nothing to
+        refresh.
+        """
         if not self.store_path:
             return
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
-        tmp.write_text(json.dumps([q.to_dict() for q in self._queue], indent=2),
-                       encoding="utf-8")
-        tmp.replace(self.store_path)
+        self._queue = _items_from_raw(read_json_locked(self.store_path, []))
 
     def pending(self) -> list[QueuedApproval]:
+        self._reload()
         return [q for q in self._queue if q.status == "pending"]
 
     def head(self) -> QueuedApproval | None:
         pending = self.pending()
         return pending[0] if pending else None
 
-    def enqueue(self, session_id: str, agent: str, tool: str,
-                command_preview: str) -> QueuedApproval:
-        if len(self.pending()) >= MAX_PENDING:
+    @staticmethod
+    def _enqueue_into(items: list[QueuedApproval], session_id: str, agent: str,
+                      tool: str, command_preview: str) -> QueuedApproval:
+        """Pure enqueue against an explicit list (D-OPT9-3).
+
+        The list is the freshly-read store state when file-backed, or
+        ``self._queue`` when memory-only — one code path for both, so
+        the overflow rule and the cap cannot drift between them.
+        """
+        if len([q for q in items if q.status == "pending"]) >= MAX_PENDING:
             overflow = QueuedApproval(
                 id=f"hq-{uuid.uuid4().hex[:12]}", session_id=session_id, agent=agent,
                 tool=tool, command_preview=(command_preview or "")[:FIELD_CAP],
                 status="fallback")
-            self._queue.append(overflow)
-            self._persist()
+            items.append(overflow)
             return overflow
         item = QueuedApproval(
             id=f"hq-{uuid.uuid4().hex[:12]}", session_id=session_id, agent=agent,
             tool=tool, command_preview=(command_preview or "")[:FIELD_CAP])
-        self._queue.append(item)
-        self._persist()
+        items.append(item)
         return item
 
-    def decide(self, approval_id: str, decision: str) -> dict[str, Any]:
-        """Decide the HEAD request only. Stale clicks are refused and
-        change nothing. ``decision`` must be 'allow' or 'deny'."""
-        if decision not in ("allow", "deny"):
-            return {"ok": False, "error": "decision must be 'allow' or 'deny'"}
-        head = self.head()
+    @staticmethod
+    def _decide_into(items: list[QueuedApproval], approval_id: str,
+                     decision: str) -> dict[str, Any]:
+        """Pure decide against an explicit list (D-OPT9-3). Decides
+        the HEAD request only; stale clicks are refused and change
+        nothing. ``decision`` is validated by the caller before this
+        runs, so a bad decision never reaches the store file."""
+        pending = [q for q in items if q.status == "pending"]
+        head = pending[0] if pending else None
         if head is None:
             return {"ok": False, "error": "queue empty"}
         if head.id != approval_id:
@@ -219,10 +253,51 @@ class ApprovalQueue:
                               "the decision was not applied."}
         head.status = "decided"
         head.decision = decision
-        self._persist()
         return {"ok": True, "id": head.id, "decision": decision}
 
+    def enqueue(self, session_id: str, agent: str, tool: str,
+                command_preview: str) -> QueuedApproval:
+        if not self.store_path:
+            return self._enqueue_into(self._queue, session_id, agent, tool,
+                                      command_preview)
+        # D-OPT9-3: read-modify-write inside the store lock — a fresh
+        # store per HTTP request (deep_routes._queue) plus the CLI
+        # process used to load once, mutate a private copy, and
+        # persist last-writer-wins, silently dropping the other's
+        # approval. The mutation runs against the freshly-read file
+        # and the result is the item from THAT state.
+        def _mutate(raw: Any) -> tuple[list[dict[str, Any]], QueuedApproval]:
+            items = _items_from_raw(raw)
+            item = self._enqueue_into(items, session_id, agent, tool,
+                                      command_preview)
+            return [q.to_dict() for q in items], item
+
+        new_raw, item = atomic_update(self.store_path, _mutate, default=[])
+        self._queue = _items_from_raw(new_raw)
+        return item
+
+    def decide(self, approval_id: str, decision: str) -> dict[str, Any]:
+        """Decide the HEAD request only. Stale clicks are refused and
+        change nothing. ``decision`` must be 'allow' or 'deny'."""
+        if decision not in ("allow", "deny"):
+            return {"ok": False, "error": "decision must be 'allow' or 'deny'"}
+        if not self.store_path:
+            return self._decide_into(self._queue, approval_id, decision)
+        # D-OPT9-3: same locked read-modify-write as enqueue — two
+        # concurrent decides on one head now serialise: the first
+        # wins, the second re-reads a decided head and gets "stale"
+        # (or "queue empty") instead of both persisting over each other.
+        def _mutate(raw: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            items = _items_from_raw(raw)
+            result = self._decide_into(items, approval_id, decision)
+            return [q.to_dict() for q in items], result
+
+        new_raw, result = atomic_update(self.store_path, _mutate, default=[])
+        self._queue = _items_from_raw(new_raw)
+        return result
+
     def get(self, approval_id: str) -> QueuedApproval | None:
+        self._reload()
         for item in self._queue:
             if item.id == approval_id:
                 return item
