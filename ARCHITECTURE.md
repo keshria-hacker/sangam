@@ -204,8 +204,12 @@ async def lifespan(app: FastAPI):
 The lifespan handler runs on startup:
 1. Creates the `uploads/`, `history/`, and `logs/` directories if missing
 2. Runs `Base.metadata.create_all` to create all database tables, then applies the idempotent startup migrations (`_add_missing_columns`, `_rebuild_provider_keys_pk`) that bring existing databases up to the current schema
+3. Warms the FastAPI route materialisation (Phase 2B batch OPT-3, D-OPT3-2): iterates `app.router.routes` and calls `effective_candidates()` (+ `effective_low_priority_routes()`) on each `_IncludedRouter`, so the first request after startup no longer pays the ~1.8 s lazy materialisation of ~580 routes (FastAPI 0.141.1). Best-effort, guarded by `hasattr` checks so a future FastAPI version degrades to the old first-request behaviour instead of failing startup. Lifespan grows by the warm-up (~0.2 s → ~2.1 s); the work moves, it is not removed.
+4. Starts the Ollama status refresher (OPT-3, D-OPT3-3): a background task probes Ollama immediately and every 30 s, caching the status string; `/health` serves only the last-known cached value (initial `"unknown"`), never blocks on a probe — this also removes the blackhole tail-risk of a firewall that stalls the probe for the full 2 s timeout on every uncached call. The task is cancelled on shutdown.
 
 On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
+
+Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms).
 
 #### Robustness: corrupt database-stored JSON (stabilisation batch 6, 2026-12-06)
 
@@ -1180,14 +1184,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (228 test files: unit,
-`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-2 (2026-12-07):
-**3,491 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
+The test suite is a single unified tree at `tests/` (229 test files: unit,
+`integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-3 (2026-12-07):
+**3,494 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 1500
---scratch-dir /dev/shm/sangam-suite`); 3,602 tests collected. The 3 in-split
-failures are the known split-run artifacts (the same 3 as batch 14/OPT-1: `test_api.py`
-provider-key deletions 2/2, `test_skill_discovery.py` 9/9, each re-proven standalone) —
-so the reconciled total is 3,491 in-split + integration, all failures accounted for. Skipped count is unchanged at 108. No
+--scratch-dir /dev/shm/sangam-suite`); 3,607 tests collected. The 5 in-split
+failures were all re-proven standalone in the batch (the workflow pause/resume
+test 3/3, the S4 code-graph drift test 1/1, and the same 3 known split-run
+artifacts as batch 14/OPT-1/OPT-2: `test_api.py` provider-key deletions ×2 and
+`test_skill_discovery.py` ×1, 3/3 in one standalone run) — so the reconciled total is 3,494 in-split
++ integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
