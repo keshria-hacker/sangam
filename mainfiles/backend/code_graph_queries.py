@@ -126,24 +126,6 @@ def _bm25_scores(graph: dict, query: str) -> dict[str, float]:
     return scores
 
 
-def _lexical_score(query: str, sym: dict) -> float:
-    """Back-compat wrapper: plain token overlap for a single symbol
-    (used by older callers/tests); find_code uses _bm25_scores."""
-    qtok = set(re.findall(r"[a-z0-9_]+", query.lower()))
-    if not qtok:
-        return 0.0
-    htok = set(_symbol_tokens(sym))
-    overlap = len(qtok & htok)
-    if overlap == 0:
-        return 0.0
-    score = overlap / len(qtok)
-    if sym.get("name", "").lower() in qtok:
-        score += 0.5
-    if sym.get("qualname", "").lower() == query.lower().strip():
-        score += 1.0
-    return score
-
-
 def evidence_block(graph: dict, results: list[dict] | None = None) -> dict:
     """REA evidence discipline for code answers: sources with
     file:line + body_hash, what was NOT searched (skipped dirs,

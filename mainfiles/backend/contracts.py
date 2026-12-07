@@ -100,11 +100,14 @@ def redact_error_message(message: str) -> str:
 
 def error_envelope(code: str, message: str, correlation_id: str | None = None,
                    details: dict[str, Any] | None = None) -> dict[str, Any]:
-    """One error shape for the whole API.
+    """One error shape for the whole API (D-STAB7-2).
 
-    Kept separate from FastAPI's ``{"detail": ...}`` body so existing
-    routes can adopt it without breaking clients that read ``detail``:
-    adopters return both (see main.py's 500 handler).
+    The envelope (``error.{code, message, details}`` +
+    ``correlation_id``) travels alongside the legacy ``detail`` key so
+    existing clients keep working; ``http_error_body`` is the single
+    constructor for the full body (``detail`` + ``request_id`` +
+    envelope). ``request_id`` and ``correlation_id`` are documented
+    aliases for the same value, not two ids.
     """
     return {
         "error": {
@@ -151,22 +154,47 @@ def http_error_code(status_code: int) -> str:
 
 
 def http_error_body(status_code: int, detail: Any,
-                    correlation_id: str | None = None) -> dict[str, Any]:
+                    correlation_id: str | None = None,
+                    details: dict[str, Any] | None = None) -> dict[str, Any]:
     """Full error body for an HTTP failure: the legacy ``detail`` key
     (existing clients keep working) plus the pinned error envelope.
 
-    A dict ``detail`` is passed through as ``details`` verbatim and its
-    string form becomes the message; a string ``detail`` is the message.
+    One error shape for the whole API (D-STAB7-2): ``detail`` is a
+    string for every unified error, ``request_id`` and
+    ``correlation_id`` are documented aliases carrying the same value
+    (``request_id`` is the legacy top-level key existing clients read,
+    ``correlation_id`` is the envelope key new clients use), and
+    ``error`` is always ``{code, message, details}``.
+
+    A dict ``detail`` is the deliberate exception, kept only where a
+    reader needs the structured value (file-delete 503
+    ``{"code": "file_cleanup_pending", ...}`` read by the Files UI as
+    ``detail.code``; security-report 422 ``{"error": ...,
+    "unvalidated": [...]}`` read by the Security UI as
+    ``detail.unvalidated``): its conventional keys are honoured —
+    ``message`` (or ``error``) becomes the envelope message, a string
+    ``code`` becomes the envelope code — and the whole dict stays in
+    both ``detail`` and ``error.details``. A dict with neither key
+    keeps the status-mapped code and ``str(detail)`` as the message.
+    An explicit ``details`` argument (the validation handler's
+    ``{"errors": [...]}``) overrides the dict-derived details.
     """
     if isinstance(detail, dict):
-        message, details = str(detail), detail
+        message = detail.get("message") or detail.get("error") or str(detail)
+        if not isinstance(message, str):
+            message = str(message)
+        code = detail.get("code")
+        code = code if isinstance(code, str) and code else http_error_code(status_code)
+        derived_details: dict[str, Any] = detail
     else:
-        message, details = ("" if detail is None else str(detail)), {}
+        message, code = ("" if detail is None else str(detail)), http_error_code(status_code)
+        derived_details = {}
     return {
         "detail": detail,
         "request_id": correlation_id,
-        **error_envelope(http_error_code(status_code), message,
-                         correlation_id=correlation_id, details=details),
+        **error_envelope(code, message,
+                         correlation_id=correlation_id,
+                         details=details if details is not None else derived_details),
     }
 
 
@@ -522,10 +550,6 @@ class LocalArtifactStore(ArtifactStore):
         if not path.exists():
             return None
         return {"artifact_id": artifact_id, "size_bytes": path.stat().st_size}
-
-
-def utcnow_iso() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 # --------------------------------------------- signed artifact downloads

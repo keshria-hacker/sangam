@@ -1,3 +1,5 @@
+> **Superseded (2026-12-07, stabilisation batch 13).** This report states the programme at the start of P0 cluster D (449 Implemented, 284 Partially, HEAD `a1f423b`). The programme is complete: see `docs/planning/FINAL_IMPLEMENTATION_REPORT.md` (729 Implemented / 4 Partially / 0 Not implemented of 733). Kept as the Dec-5 historical record.
+
 # Sangam integration-program report — 2026-12-05 (fresh)
 
 Fresh integration-program report (SG-0129). It supersedes the Oct 2026

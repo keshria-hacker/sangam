@@ -31,6 +31,7 @@ from ..data_analysis import (
     run_steps,
 )
 from ..database import AsyncSessionLocal, get_db
+from ..jsonutil import loads_or
 from ..models import DataAnalysisDataset, DataAnalysisRun, new_id
 from .common import router
 
@@ -67,17 +68,22 @@ class RunIn(BaseModel):
 
 
 def _dataset_out(row: DataAnalysisDataset, dataset_preview: dict) -> dict:
+    # D-STAB6-3: a corrupt columns_json degrades to [] — the dataset
+    # stays listed with its other fields intact.
     return {"id": row.id, "name": row.name, "row_count": row.row_count,
-            "columns": json.loads(row.columns_json),
+            "columns": loads_or(row.columns_json, []),
             "source_sha256": row.source_sha256,
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "preview": dataset_preview}
 
 
 def _run_out(row: DataAnalysisRun) -> dict:
-    steps = json.loads(row.steps_json) if row.steps_json else {}
-    method = json.loads(row.method_json) if row.method_json else {}
-    result = json.loads(row.result_json) if row.result_json else None
+    # D-STAB6-3: corrupt steps/method/result degrade to the empty
+    # default — the run stays listed/pollable; the content endpoints
+    # below fail that one read with a named 422 instead.
+    steps = loads_or(row.steps_json, {})
+    method = loads_or(row.method_json, {})
+    result = loads_or(row.result_json, None)
     return {"id": row.id, "dataset_id": row.dataset_id, "status": row.status,
             "steps": steps, "method": method, "result": result,
             "result_sha256": row.result_sha256, "error": row.error,
@@ -148,7 +154,23 @@ async def _execute_run(run_id: str) -> None:
             run.updated_at = datetime.now(UTC)
             await db.commit()
             return
-        spec = json.loads(run.spec_json)
+        # D-STAB6-3: a corrupt spec_json fails the run with a named
+        # error instead of crashing the background task outside the
+        # try below (which left the run stuck "running" forever).
+        try:
+            spec = json.loads(run.spec_json)
+        except (ValueError, TypeError):
+            run.status = "failed"
+            run.error = f"Run {run.id}: stored run spec is corrupt."
+            run.updated_at = datetime.now(UTC)
+            await db.commit()
+            return
+        if not isinstance(spec, dict):
+            run.status = "failed"
+            run.error = f"Run {run.id}: stored run spec is corrupt."
+            run.updated_at = datetime.now(UTC)
+            await db.commit()
+            return
         steps: dict[str, dict] = {name: {"status": "pending"} for name in STEP_NAMES}
         try:
             dataset = parse_csv(dataset_row.csv_text)
@@ -303,7 +325,14 @@ async def create_run_artifact(run_id: str, db: AsyncSession = Depends(get_db),
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:
         raise HTTPException(status_code=409, detail="Run is not finished yet")
-    result = json.loads(run.result_json)
+    # D-STAB6-3: the corrupt blob IS the content here — no honest
+    # degraded value exists (an empty artifact would fabricate an
+    # analysis), so this one read fails with a named 422, not a 500.
+    result = loads_or(run.result_json, None)
+    if result is None or not isinstance(result, dict):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Run {run.id}: stored result is corrupt and cannot be turned into an artifact")
     dataset = await db.get(DataAnalysisDataset, run.dataset_id)
     name = dataset.name if dataset else "Analysis"
     chart = result.get("chart") or {}
@@ -333,7 +362,12 @@ async def download_report(run_id: str, db: AsyncSession = Depends(get_db),
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:
         raise HTTPException(status_code=409, detail="Run is not finished yet")
-    result = json.loads(run.result_json)
+    # D-STAB6-3: the corrupt blob IS the report — named 422, not a 500.
+    result = loads_or(run.result_json, None)
+    if result is None or not isinstance(result, dict) or "report" not in result:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Run {run.id}: stored result is corrupt and has no report to download")
     return PlainTextResponse(result["report"], media_type="text/markdown",
                              headers={"Content-Disposition":
                                       f"attachment; filename=analysis-{run.id}.md"})
@@ -346,7 +380,12 @@ async def download_dataset(run_id: str, db: AsyncSession = Depends(get_db),
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:
         raise HTTPException(status_code=409, detail="Run is not finished yet")
-    result = json.loads(run.result_json)
+    # D-STAB6-3: the corrupt blob IS the dataset — named 422, not a 500.
+    result = loads_or(run.result_json, None)
+    if result is None or not isinstance(result, dict) or "transformed_csv" not in result:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Run {run.id}: stored result is corrupt and has no dataset to download")
     return PlainTextResponse(result["transformed_csv"], media_type="text/csv",
                              headers={"Content-Disposition":
                                       f"attachment; filename=analysis-{run.id}.csv"})

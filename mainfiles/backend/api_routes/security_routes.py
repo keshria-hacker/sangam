@@ -91,6 +91,7 @@ from ..browser_agent import (
     validate_actions,
 )
 from ..database import get_db
+from ..jsonutil import loads_or
 from ..security_catalog import (
     catalog_entry,
     execution_command,
@@ -208,7 +209,9 @@ def _run_out(row: SecurityRun) -> dict:
         "browser_automation_approved": row.browser_automation_approved,
         "browser_security_approved": row.browser_security_approved,
         "browser_cancelled": row.browser_cancelled,
-        "result": json.loads(row.result_json or "{}"),
+        # D-STAB6-3: corrupt result degrades to {} — the run
+        # stays listed with its other fields intact.
+        "result": loads_or(row.result_json, {}),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }

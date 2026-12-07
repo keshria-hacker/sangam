@@ -17,6 +17,7 @@ back to the previous vector-only ranking instead of failing chat.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 from .models import MemoryKind, MemoryRecord
@@ -101,34 +102,52 @@ async def recall(
     ``db`` and ``graph_user_id`` feed the entity boost. Memory visibility
     is controlled by the owner and conversation arguments. Without a
     DB session the hybrid rerank still runs; without either, the
-    vector-only ranking is the fallback.
+    vector-only ranking is the fallback. The embedding is skipped
+    entirely when the calling account has no in-scope memories
+    (D-STAB4-2), and recalled records are touched at most once an
+    hour after their first touch (D-STAB4-4), so a steady-state
+    recall performs no Chroma writes.
     """
     try:
         query = (query or "").strip()
         if not query:
             return []
         col = _get_collection()
-        # SG-0210 (D-PERF-1): the query below embeds the prompt through
-        # the ONNX model (~350 ms per call, ~720 ms per turn measured
-        # 2026-12-05) even when the collection holds nothing to recall.
-        # Skip the embedding entirely when the collection is empty — an
-        # empty collection has no records for any scope, so the result is
-        # [] either way. When the collection is non-empty but this
-        # account has no memories, the embedding still runs (correct,
-        # just not skipped); only the provably-empty case is skipped.
-        # A count() failure falls through to the query: recall never
-        # raises, and a failed count must not lose real memories.
-        try:
-            if col.count() == 0:
-                return []
-        except Exception:  # noqa: BLE001 — fall through to the query
-            pass
+        # Scope first: the `where` below is exactly the filter the
+        # vector query will use, so the emptiness probes can reuse it.
         kwargs: dict[str, Any] = {"n_results": max(top_k * 3, 10)}
         filters = memory_scope_filters(user_id, include_installation=include_installation, exclude_chat_ids=exclude_chat_ids)
         if kinds:
             kind_values = [k.value if isinstance(k, MemoryKind) else str(k) for k in kinds]
             filters.append({"kind": {"$in": kind_values}})
         where = {"$and": filters} if len(filters) > 1 else filters[0] if filters else {}
+        # SG-0210 (D-PERF-1): the query below embeds the prompt through
+        # the ONNX model (~350 ms per call, ~720 ms per turn measured
+        # 2026-12-05) even when there is nothing to recall. Skip the
+        # embedding entirely when the collection is empty — an empty
+        # collection has no records for any scope, so the result is
+        # [] either way.
+        # D-STAB4-2: the whole-collection check is not enough — when
+        # the collection is non-empty but THIS account has no in-scope
+        # memories, the embedding still ran and returned nothing. A
+        # cheap scoped existence probe (`get`, ids only, limit 1) now
+        # skips the embedding in that case too. The probe uses the
+        # same `where` as the query, so an empty probe means the query
+        # would return nothing. A probe failure falls through to the
+        # query: recall never raises, and a failed probe must not lose
+        # real memories. (`count(where=...)` does not exist in
+        # ChromaDB 1.5.9 — `count()` takes no filter.)
+        try:
+            if col.count() == 0:
+                return []
+        except Exception:  # noqa: BLE001 — fall through to the probe/query
+            pass
+        try:
+            probe = col.get(where=where or None, include=[], limit=1) or {}
+            if not (probe.get("ids") or []):
+                return []
+        except Exception:  # noqa: BLE001 — fall through to the query
+            pass
         if where:
             kwargs["where"] = where
         results = col.query(
@@ -192,27 +211,63 @@ async def _hybrid_recall(
     vector baseline). Raises only on unexpected errors, which the
     caller converts into the vector-only fallback.
     """
-    from ..hybrid_retrieval import hybrid_rank
+    from ..hybrid_retrieval import keyword_where_document
 
     if not vector_records:
         return []
-    vector_candidates = [
-        {"id": r.id, "text": r.content, "vector_score": dist_by_id.get(r.id)}
-        for r in vector_records
-    ]
-    # Keyword pool: the full memory pool for this filter (cap 500),
-    # fetched keyword-side only — a keyword-only hit that vector
-    # search missed is exactly what this path rescues.
-    pool = col.get(
-        where=where or None,
-        limit=KEYWORD_POOL_LIMIT,
-        include=["documents", "metadatas"],
-    ) or {}
+    # Keyword pool (D-STAB4-3): bounded by term relevance, not by an
+    # insertion-ordered cap — a small-multiple cap would keep the
+    # oldest rows and silently drop keyword-only hits in newer rows.
+    # The prefilter fetches full documents only for records whose text
+    # contains a query term (the exact set BM25 can score > 0, modulo
+    # the mixed-case gap documented on keyword_where_document). The
+    # 500 cap stays as the degenerate-case bound. A stopwords-only
+    # query has no prefilter clause and skips the fetch entirely
+    # (BM25 would score everything 0). When the prefilter matches
+    # nothing, fall back to the unfiltered scoped pool: that is either
+    # a genuinely term-less pool (same result, one extra fetch) or a
+    # pool whose terms exist only in non-covered casing (rescued).
+    pool: dict[str, Any] = {}
+    clause = keyword_where_document(query)
+    if clause is not None:
+        unfiltered_fetched = False
+        try:
+            pool = col.get(
+                where=where or None,
+                where_document=clause,
+                limit=KEYWORD_POOL_LIMIT,
+                include=["documents", "metadatas"],
+            ) or {}
+        except Exception:
+            # Prefilter unsupported/failed: fall back to the
+            # unfiltered pool. If THAT fails too, the exception
+            # propagates and the caller keeps the vector-only
+            # ranking (the pre-existing degradation contract).
+            pool = col.get(
+                where=where or None,
+                limit=KEYWORD_POOL_LIMIT,
+                include=["documents", "metadatas"],
+            ) or {}
+            unfiltered_fetched = True
+        if not (pool.get("ids") or []) and not unfiltered_fetched:
+            # Prefilter matched nothing: either the terms are
+            # genuinely absent (same result, one extra fetch) or they
+            # exist only in non-covered casing (rescued by the full
+            # pool). A failure here just yields an empty keyword
+            # side — the prefilter itself succeeded, so this is a
+            # transient read, not a backend limitation.
+            try:
+                pool = col.get(
+                    where=where or None,
+                    limit=KEYWORD_POOL_LIMIT,
+                    include=["documents", "metadatas"],
+                ) or {}
+            except Exception:
+                pool = {}
     pool_ids = pool.get("ids") or []
     pool_docs = pool.get("documents") or []
     pool_metas = pool.get("metadatas") or []
     pool_records: dict[str, MemoryRecord] = {}
-    keyword_candidates: list[dict[str, Any]] = []
     for pid, doc, meta in zip(pool_ids, pool_docs, pool_metas):
         if not doc:
             continue
@@ -220,24 +275,176 @@ async def _hybrid_recall(
         if excluded_chat_ids and rec.chat_id in excluded_chat_ids:
             continue
         pool_records[pid] = rec
-        keyword_candidates.append({"id": pid, "text": doc})
     # Pool records fill in keyword-only ids; vector records MUST win
     # for shared ids — they carry the similarity/distance that
     # near-duplicate detection (1 - similarity) depends on. Overwriting
     # them with distance-less pool rows silently broke dedup.
     by_id: dict[str, MemoryRecord] = dict(pool_records)
     by_id.update({r.id: r for r in vector_records})
+    return score_memory_candidates(
+        query,
+        list(by_id.values()),
+        vector_ranked_ids=[r.id for r in vector_records],
+        vector_distances=dist_by_id,
+        entity_names=await graph_entity_names(db, graph_user_id),
+        temporal=True,
+    )[:top_k]
+
+
+# Temporal reasoning (D-STAB12-2): rank the right dated instance.
+# Two memories are "the same fact, restated" when their content-word
+# sets overlap enough (Jaccard >= 0.25 — the Berlin/Paris pair scores
+# exactly 0.25: {live, berlin} vs {live, paris, now}) and share at
+# least one content word of length >= 4, so a single short shared
+# word ("gym") cannot group unrelated memories. Within a group the
+# newest created_at is the current instance; older members are
+# demoted x0.5 for current/neutral queries, never for past-intent
+# queries (the old instance IS the answer there). The demotion must
+# exceed the plausible combined advantage of a stale-but-frequently-
+# accessed memory (access boost up to 1.5x, recency up to ~1.25x —
+# about 1.9x combined), so 0.5 (2x) is the smallest round value
+# that lets the current instance win a same-fact contest on
+# otherwise comparable signals; the current instance itself gets
+# no boost (x1.0). Demotion never removes a memory — it can still
+# rank on strong vector/keyword/entity signals, so "what did I
+# live in before?" stays answerable.
+# A supersession is a restatement made LATER in time: a group member
+# is demoted only when it is at least TEMPORAL_MIN_GAP older than
+# the group's newest member. Records created within the same minute
+# are effectively simultaneous (same import / batch / turn), and
+# picking a "current" instance among them by microsecond ordering
+# is arbitrary — without this guard the batch-4 recall fixture
+# (three distinct "quasiflobber" documents sharing two topic words,
+# all created microseconds apart) grouped and demoted its two best
+# keyword matches out of top-2 (test_stab4_recall_perf failure
+# caught by the batch-12 full suite; see the VERIFIED section).
+# A 60 s gap is conservative: genuine restatements are minutes to
+# months apart (the batch-12 fixture pairs are months apart).
+TEMPORAL_MIN_GAP = timedelta(seconds=60)
+TEMPORAL_GROUP_JACCARD = 0.25
+SUPERSEDED_DEMOTION = 0.5
+PAST_INTENT_MARKERS = (
+    "before", "previously", "used to", "earlier", "in the past",
+    "former", "history", "what was", "did i", "was my", "was the",
+)
+
+
+def temporal_factors(query: str, records: list[MemoryRecord]) -> dict[str, float]:
+    """Per-record temporal multipliers (pure function).
+
+    Groups near-duplicate fact candidates, demotes the older members
+    of each group for current/neutral queries, returns 1.0 for every
+    record for past-intent queries (and for ungrouped records).
+    """
+    from ..hybrid_retrieval import tokenize
+
+    if not records:
+        return {}
+    query_l = (query or "").lower()
+    if any(m in query_l for m in PAST_INTENT_MARKERS):
+        return {}
+    words = {r.id: set(tokenize(r.content or "")) for r in records}
+    # Union-find over pairs that read as the same fact restated.
+    parent = {r.id: r.id for r in records}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    ids = [r.id for r in records]
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            a, b = words[ids[i]], words[ids[j]]
+            if not a or not b:
+                continue
+            shared = a & b
+            if not shared or not any(len(w) >= 4 for w in shared):
+                continue
+            if len(shared) / len(a | b) >= TEMPORAL_GROUP_JACCARD:
+                ra, rb = find(ids[i]), find(ids[j])
+                if ra != rb:
+                    parent[rb] = ra
+    groups: dict[str, list[MemoryRecord]] = {}
+    for record in records:
+        groups.setdefault(find(record.id), []).append(record)
+    factors: dict[str, float] = {}
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        newest = max(members, key=lambda r: (r.created_at, r.id))
+        for record in members:
+            if record.id != newest.id and (
+                newest.created_at - record.created_at
+            ) >= TEMPORAL_MIN_GAP:
+                factors[record.id] = SUPERSEDED_DEMOTION
+    return factors
+
+
+def score_memory_candidates(
+    query: str,
+    records: list[MemoryRecord],
+    *,
+    vector_ranked_ids: list[str],
+    vector_distances: dict[str, float | None],
+    entity_names: list[str] | tuple[str, ...] = (),
+    now=None,
+    temporal: bool = True,
+) -> list[MemoryRecord]:
+    """Pure multi-signal scoring of memory candidates (D-STAB12-1/2).
+
+    No DB, no Chroma, no I/O: ``records`` are the fused candidate
+    pool (vector pool ∪ keyword pool), ``vector_ranked_ids`` is the
+    vector ranking (best-first) and ``vector_distances`` maps id →
+    L2 distance (None = keyword-only). Returns records best-first
+    with ``score`` set (``similarity`` stays the vector similarity:
+    near-duplicate detection depends on it).
+
+    Signals, in order: (1) RRF fusion of the vector ranking and the
+    BM25 keyword ranking (``hybrid_rank``, 0.6 vector / 0.4 keyword
+    rerank); (2) the entity signal as the pre-existing additive
+    boost (``entity_boosts``, capped 0.5, computed over the fused
+    candidates) — the batch-12 experiment also tried the entity
+    signal as a third parallel blend component (0.5/0.3/0.2) and as
+    a third RRF rank; both regressed or tied on the fixtures
+    (MRR 0.762 vs 0.786 baseline for the blend alone; identical
+    to temporal-only when combined), so the additive boost stays
+    and the blend/RRF variants were removed, not left behind a
+    flag (see the batch-12 VERIFIED section for the numbers);
+    (3) the recency × importance × access multipliers shared with
+    ``rank_score``; (4) the temporal factors from
+    ``temporal_factors`` (superseded instances of a fact demoted
+    for current/neutral queries, never for past-intent queries),
+    on by default — the fixture eval proves it (MRR 0.786 →
+    0.929, top-1 4/7 → 6/7, no recall regression).
+    """
+    from ..hybrid_retrieval import hybrid_rank
+
+    if not records:
+        return []
+    by_id: dict[str, MemoryRecord] = {r.id: r for r in records}
+    vector_candidates = [
+        {"id": rid, "text": by_id[rid].content,
+         "vector_score": vector_distances.get(rid)}
+        for rid in vector_ranked_ids if rid in by_id
+    ]
+    keyword_candidates = [{"id": r.id, "text": r.content} for r in records]
+    blend_boosts: dict[str, float] | None = None
+    boosts: dict[str, float] = {}
     fused = hybrid_rank(
         query, vector_candidates, keyword_candidates,
         top_k=len(vector_candidates) + len(keyword_candidates),
     )
     if not fused:
         return []
+    # Additive entity boost (pre-batch-12 behaviour), computed over
+    # the FUSED candidates exactly as before: the damping counts
+    # how many fused candidates mention the entity.
     boosts = entity_boosts(
         query, [by_id[c["id"]] for c in fused if c["id"] in by_id],
-        await graph_entity_names(db, graph_user_id),
-    )
-    now = None  # rank helpers default to now
+        list(entity_names))
+    factors = temporal_factors(query, records) if temporal else {}
     scored: list[MemoryRecord] = []
     for cand in fused:
         record = by_id.get(cand["id"])
@@ -251,12 +458,13 @@ async def _hybrid_recall(
             * (0.5 + 0.5 * recency_factor(record.last_accessed, now))
             * (0.6 + 0.4 * max(0.0, min(1.0, record.importance)))
             * access_boost(record.access_count)
+            * factors.get(record.id, 1.0)
         )
         # Keep `similarity` as the vector similarity: near-duplicate
         # detection (1 - similarity as L2 distance) depends on it.
         scored.append(record)
     scored.sort(key=lambda r: r.score, reverse=True)
-    return scored[:top_k]
+    return scored
 
 
 async def find_near_duplicate(

@@ -1,5 +1,7 @@
 # 📊 Data Science/ML: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of data pipelines, machine learning systems, vector databases, embeddings, analytics, and data science patterns from multiple open-source projects.
 
 > **Source Projects**: Mem0, Crawl4AI, awesome-llm-apps, agency-agents, graphify, keploy, hindsight, OpenMAIC, Dify, LangFlow

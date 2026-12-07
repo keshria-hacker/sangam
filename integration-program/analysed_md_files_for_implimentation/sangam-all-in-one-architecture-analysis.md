@@ -1,5 +1,7 @@
 # Sangam All-in-One Architecture Analysis
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 ## Scope
 
 This is an analysis-only deliverable. It uses the 15 planning documents in `analysed_md_files_for_implimentation` and the 66 reference projects under `D:\projects\cooking`. No source code, dependencies, deployment files, or Git history were changed.

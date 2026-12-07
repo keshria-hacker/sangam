@@ -20,8 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import llm
+from ..contracts import PaginationParams
 from ..auth import get_current_user
 from ..database import get_db
+from ..jsonutil import loads_or
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
@@ -119,8 +121,33 @@ def _generated_artifact_payload(item: dict) -> ArtifactIn:
     return ArtifactIn(title=title or "Generated artifact", type=kind, language=language, content=content)
 
 
+async def read_chat_history_summary(db: AsyncSession, chat_id: str) -> tuple[int, str | None]:
+    """Total message count + history revision from ONE aggregate query.
+
+    Stabilisation batch 5 (D-STAB5-3): the old revision read loaded every
+    message id into a Python list (`db.scalars(select(Message.id)...)`) and
+    hashed it — a full scan materialised per stream turn (up to 3× per turn).
+    This query returns a single row: the count and the ids concatenated in
+    id order, hashed exactly the way ``chat_history_revision`` hashes the
+    sorted id list, so the digest is byte-identical to the old one for the
+    same history (SQLite BINARY collation orders lowercase-hex ids the same
+    way Python ``sorted()`` does) and still changes exactly when the id set
+    changes — add/delete only, never on in-place edits (there is no
+    ``Message.updated_at``; the old revision never saw those either).
+    """
+    row = (await db.execute(
+        text("SELECT COUNT(*), group_concat(id, char(0) ORDER BY id) "
+             "FROM messages WHERE chat_id = :chat_id"),
+        {"chat_id": chat_id},
+    )).one()
+    count, concatenated = row[0], row[1]
+    if concatenated is None:
+        return 0, None
+    return count, sha256(concatenated.encode("utf-8")).hexdigest()
+
+
 async def read_chat_history_revision(db: AsyncSession, chat_id: str) -> str | None:
-    return chat_history_revision(await db.scalars(select(Message.id).where(Message.chat_id == chat_id)))
+    return (await read_chat_history_summary(db, chat_id))[1]
 
 
 async def record_reply_failure(db: AsyncSession, chat_id: str, message_id: str, user_id: str, details: dict) -> None:
@@ -770,8 +797,29 @@ async def retry_failed_tool_call(
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)
-async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
-    """Get a chat by ID."""
+async def get_chat(
+    chat_id: str,
+    db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+    limit: int = Query(default=200),
+    before: str | None = Query(default=None, max_length=12),
+):
+    """Get a chat by ID, one page of its history at a time.
+
+    Stabilisation batch 5 (D-STAB5-2): the history read is paged. ``limit``
+    defaults to 200 and clamps to 1–200 (the ``PaginationParams`` rule —
+    clamp, never 422); ``before`` is an exclusive cursor, the id of a
+    message of this chat, and the page holds the messages strictly older
+    than it in ``(created_at, id)`` order. With no ``before`` the page is
+    the LATEST ``limit`` messages — the tail the chat view needs — in
+    chronological order within the page. ``message_count`` is the TOTAL
+    count and ``history_revision`` the FULL-history revision (never the
+    page's); ``has_more`` says whether older messages exist beyond this
+    page. A chat with at most 200 messages behaves exactly as before: one
+    request, the whole history, same JSON shape plus the additive
+    ``has_more``. There is no ``limit=all`` escape — a whole-history read
+    pages with ``before`` cursors, or uses the streaming JSON export.
+    """
+    page = PaginationParams(limit=limit)
     result = await db.execute(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     chat = result.scalar_one_or_none()
     if not chat:
@@ -783,11 +831,35 @@ async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_use
     linked = {(link.message_id, link.position): {"id": link.artifact_id, "revision_id": link.revision_id}
               for link in await _chat_artifact_links(db, chat_id, current_user.id)}
 
-    # Keep one database cursor and send bounded chunks of the existing JSON contract.
-    messages = await db.stream_scalars(
-        select(Message).where(Message.chat_id == chat.id).order_by(Message.created_at)
-        .execution_options(yield_per=200)
-    )
+    anchor = None
+    if before is not None:
+        anchor = (await db.execute(
+            select(Message.created_at, Message.id)
+            .where(Message.id == before, Message.chat_id == chat.id)
+        )).one_or_none()
+        if anchor is None:
+            raise HTTPException(status_code=422, detail="Invalid chat history cursor.")
+
+    # One aggregate query serves both the total count and the
+    # full-history revision (D-STAB5-3); the page itself is bounded.
+    message_count, history_revision = await read_chat_history_summary(db, chat.id)
+
+    query = select(Message).where(Message.chat_id == chat.id)
+    if anchor is not None:
+        stamp, anchor_id = anchor
+        query = query.where(or_(
+            Message.created_at < stamp,
+            and_(Message.created_at == stamp, Message.id < anchor_id),
+        ))
+    # Newest-first with limit+1 (same shape as list_chats), then reversed
+    # so the page reads chronologically; has_more needs no extra query.
+    rows = list(await db.scalars(
+        query.order_by(Message.created_at.desc(), Message.id.desc()).limit(page.limit + 1)
+    ))
+    has_more = len(rows) > page.limit
+    messages = rows[:page.limit]
+    messages.reverse()
+
     details = ChatDetailOut(
         id=chat.id,
         title=chat.title,
@@ -802,30 +874,27 @@ async def get_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_use
         project_allows_model_tools=project.allow_model_tools if project else True,
         project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
         project_context_revision=project_context_revision(project),
+        message_count=message_count,
+        history_revision=history_revision,
+        has_more=has_more,
     )
 
     async def stream_history():
+        # The page is bounded (at most 200 messages), but the response
+        # still streams in 64 KiB chunks like the old whole-history read.
         chunk = bytearray(b'{"messages":[')
-        message_ids: list[str] = []
-        try:
-            async for message in messages:
-                if message_ids:
-                    chunk.extend(b",")
-                entry = MessageOut.model_validate(message)
-                for position, artifact in enumerate(entry.artifacts):
-                    artifact.pop("saved_artifact", None)
-                    if reference := linked.get((message.id, position)):
-                        artifact["saved_artifact"] = reference
-                chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
-                message_ids.append(message.id)
-                if len(chunk) >= 64 * 1024:
-                    yield bytes(chunk)
-                    chunk.clear()
-        finally:
-            with CancelScope(shield=True):
-                await messages.close()
-        details.message_count = len(message_ids)
-        details.history_revision = chat_history_revision(message_ids)
+        for index, message in enumerate(messages):
+            if index:
+                chunk.extend(b",")
+            entry = MessageOut.model_validate(message)
+            for position, artifact in enumerate(entry.artifacts):
+                artifact.pop("saved_artifact", None)
+                if reference := linked.get((message.id, position)):
+                    artifact["saved_artifact"] = reference
+            chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
+            if len(chunk) >= 64 * 1024:
+                yield bytes(chunk)
+                chunk.clear()
         chunk.extend(b"],")
         chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
         yield bytes(chunk)
@@ -850,7 +919,11 @@ async def get_last_failed_turn(
             raise HTTPException(status_code=404, detail="Conversation not found")
     else:
         row = await db.get(ChatTurnFailure, (current_user.id, "new"))
-    attempt = {"id": row.attempt_id, **json.loads(row.details_json)} if row and row.attempt_id else None
+    # D-STAB6-3: corrupt details_json degrades to the id only — the
+    # record still signals a failure happened, instead of 500ing a
+    # diagnostic read.
+    details = loads_or(row.details_json, {}) if row and row.attempt_id else {}
+    attempt = {"id": row.attempt_id, **details} if row and row.attempt_id else None
     return JSONResponse({"attempt": attempt}, headers={"Cache-Control": "no-store"})
 
 
@@ -871,7 +944,14 @@ async def get_last_reply_failure(
     )).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Saved reply not found")
-    return JSONResponse({"attempt": json.loads(row.details_json) if row.details_json else None},
+    # D-STAB6-3: corrupt details_json degrades to the id only (see
+    # get_last_failed_turn above); the valid shape is unchanged.
+    if not row.details_json:
+        attempt = None
+    else:
+        details = loads_or(row.details_json, None)
+        attempt = details if isinstance(details, dict) else {"id": row.id}
+    return JSONResponse({"attempt": attempt},
                         headers={"Cache-Control": "no-store"})
 
 
@@ -946,9 +1026,11 @@ async def claim_chat_generated_media(
     when the caller effectively owns every referencing chat
     (``Chat.owner_id``, else the owning user of its project) —
     a blob referenced by another account's chat, or by chats of
-    different owners, returns 403 and stays legacy, and a blob
-    with no referencing chats or with an ownerless referencing
-    chat returns 409 (no provenance, or claim the chat first).
+    different owners, returns 404 with the same "Chat-generated
+    media not found" message as a missing blob (D-STAB7-4) and
+    stays legacy, and a blob with no referencing chats or with an
+    ownerless referencing chat returns 409 (no provenance, or
+    claim the chat first).
     Claiming your own blob, or a legacy one you own every
     reference to, returns its owner and whether it was legacy
     before this call; a missing blob returns 404. Ownership is
@@ -966,7 +1048,7 @@ async def claim_chat_generated_media(
     if status == "missing":
         raise HTTPException(status_code=404, detail="Chat-generated media not found")
     if status == "forbidden":
-        raise HTTPException(status_code=403, detail="Chat-generated media belongs to another account")
+        raise HTTPException(status_code=404, detail="Chat-generated media not found")
     if status == "unclaimable":
         raise HTTPException(status_code=409, detail=payload or "Chat-generated media cannot be claimed")
     return payload
@@ -982,10 +1064,11 @@ async def claim_chat(
     Mirrors ``POST /files/{id}/claim``: claiming a chat that is
     effectively owned by another account — directly
     (``Chat.owner_id``) or via its project (``Project.user_id``)
-    — returns 403 and never changes its owner; claiming your own
-    chat, or a legacy chat, returns its owner and whether it was
-    legacy before this call. A chat that does not exist returns
-    404. Only the claiming account's future access changes — after
+    — returns 404 with the same "Chat not found" message as a
+    missing chat (D-STAB7-4) and never changes its owner;
+    claiming your own chat, or a legacy chat, returns its owner
+    and whether it was legacy before this call. A chat that does
+    not exist returns 404. Only the claiming account's future access changes — after
     the claim a chat with no project is listed, read and deleted
     only by the claimer, via the existing ``visible_to`` / scope
     checks; messages and their attachments inherit the chat owner
@@ -1002,7 +1085,7 @@ async def claim_chat(
         raise HTTPException(status_code=404, detail="Chat not found")
     claimed = await claim_chat_row(db, chat_id, current_user.id)
     if claimed is None:
-        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+        raise HTTPException(status_code=404, detail="Chat not found")
     return claimed
 
 
@@ -1169,12 +1252,15 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # 204 delete; effectively owned by another account — including
     # a chat directly owned by another account inside the caller's
     # own project, where the direct owner wins over the project —
-    # -> 403; ownerless with no effective owner (no project) -> 403
-    # too: no owner exists to consent, so the intended path is
-    # claim-then-delete, which also leaves a durable audit trail.
-    # 403 (not 404) for refusals: the claim route already returns
-    # 403 for exactly these rows, so 404 buys no secrecy and 403
-    # gives the UI a meaningful message. Refusals write nothing.
+    # -> 404 with the same "Chat not found" message as a missing
+    # chat (D-STAB7-4: a wrong-owner id is indistinguishable from a
+    # nonexistent id); ownerless with no effective owner (no
+    # project) -> 403 "claim it before deleting it" — the one
+    # refusal that stays 403, because no other owner exists to
+    # protect and the chat is legacy-readable by the caller, so
+    # 404 would contradict the list/read they already see and
+    # hide the only pointer to the claim-then-delete path.
+    # Refusals write nothing.
     from ..chat_ownership import effective_chat_owner
     from ..security_guardrails import audit_row
     from .notebooks_routes import NotebookSource
@@ -1189,7 +1275,7 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
             detail="Chat is legacy; claim it before deleting it",
         )
     if effective_owner != current_user.id:
-        raise HTTPException(status_code=403, detail="Chat belongs to another account")
+        raise HTTPException(status_code=404, detail="Chat not found")
     title = record.title
     # Lock the chat before gathering assets so a parallel reply cannot leave unreferenced media.
     # The lock scopes by id only: the effective-owner gate above
@@ -1224,8 +1310,8 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # deletion without a gate. Those rows stay dangling and degrade
     # gracefully ("Chat not found; its messages are unavailable.").
     # Runs in the same commit as the chat delete, after the
-    # effective-owner gate above, so a refused delete (403) leaves
-    # every source in place.
+    # effective-owner gate above, so a refused delete (404/403)
+    # leaves every source in place.
     await db.execute(delete(NotebookSource).where(
         NotebookSource.user_id == current_user.id,
         NotebookSource.kind == "chat",

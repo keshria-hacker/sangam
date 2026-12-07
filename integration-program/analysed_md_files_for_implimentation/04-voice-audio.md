@@ -1,5 +1,7 @@
 # 🎙️ Voice/Audio/Speech: Comprehensive Technical Documentation
 
+> **Archive note (2026-12-07):** Oct-2026 research on third-party projects; a historical research archive, not a Sangam current-state claim.
+
 > **Purpose**: Detailed documentation of voice cloning, text-to-speech, speech-to-text, audio processing, and voice-related features from multiple open-source projects.
 
 > **Source Projects**: VoiceStudio, OpenMAIC, awesome-llm-apps (voice agents), Browser Use

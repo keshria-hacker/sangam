@@ -227,16 +227,6 @@ async def add_alias(
     return row
 
 
-async def list_aliases(db: AsyncSession, user_id: str, entity_id: str) -> list[MemoryEntityAlias]:
-    rows = (await db.execute(
-        select(MemoryEntityAlias).where(
-            MemoryEntityAlias.user_id == user_id,
-            MemoryEntityAlias.entity_id == entity_id)
-        .order_by(MemoryEntityAlias.alias)
-    )).scalars().all()
-    return list(rows)
-
-
 async def upsert_entity(
     db: AsyncSession, user_id: str, name: str, kind: str = "other"
 ) -> MemoryEntity:

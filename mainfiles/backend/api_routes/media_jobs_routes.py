@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..contracts import RunState, run_store
 from ..database import AsyncSessionLocal, get_db
+from ..jsonutil import loads_or
 from ..models import MediaJob
 from .common import router
 
@@ -280,10 +281,12 @@ def _video_frame_inventory(video_path, user_id: str,
 
 
 def _job_out(job: MediaJob) -> dict:
+    # D-STAB6-3: corrupt input/result degrade to {} — the job stays
+    # listed/pollable; approve/execute handle the empty value honestly.
     return {
         "id": job.id, "kind": job.kind, "status": job.status,
-        "input": json.loads(job.input_json or "{}"),
-        "result": json.loads(job.result_json or "{}"),
+        "input": loads_or(job.input_json, {}),
+        "result": loads_or(job.result_json, {}),
         "error": job.error,
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "updated_at": job.updated_at.isoformat() if job.updated_at else None,
@@ -313,8 +316,12 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
         await db.refresh(job)
         if job.status == "cancelled":
             return
-        inp0 = json.loads(job.input_json or "{}")
-        prev = json.loads(job.result_json or "{}")
+        # D-STAB6-3: corrupt input/result degrade to {} for the
+        # pre-claim read; the work below fails the job with a named
+        # error instead of crashing (see the except at the end of
+        # this function).
+        inp0 = loads_or(job.input_json, {})
+        prev = loads_or(job.result_json, {})
         state = prev.get("pipeline_state") or {}
         start_at = int(state.get("next_stage", 0)) if inp0.get("pipeline") else 0
         job.status = "running"
@@ -327,7 +334,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             record.transition(RunState.RUNNING)
         except Exception:
             record = None
-        inp = json.loads(job.input_json or "{}")
+        inp = loads_or(job.input_json, {})
         # SG-0139 (D-SN-14): resolve the recipient BEFORE the work, so
         # a failed or cancelled job still records the engine its data
         # went to. Pipeline jobs aggregate per-stage recipients instead
@@ -612,10 +619,21 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
     if job.status != "awaiting_approval":
         raise HTTPException(
             status_code=422, detail=f"Job is {job.status}, not awaiting_approval")
-    result = json.loads(job.result_json or "{}")
+    # D-STAB6-3: a corrupt result/input means the paused stage is
+    # unknowable — resuming from stage None would be guessing, so
+    # this one call fails with a named 422, not a 500.
+    result = loads_or(job.result_json, None)
+    if not isinstance(result, dict):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Media job {job.id}: stored result is corrupt and the paused stage is unknown")
     state = result.get("pipeline_state") or {}
     paused = state.get("paused_at_stage")
-    inp = json.loads(job.input_json or "{}")
+    inp = loads_or(job.input_json, None)
+    if not isinstance(inp, dict):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Media job {job.id}: stored input is corrupt and the paused stage is unknown")
     stages = (inp.get("pipeline") or {}).get("stages") or []
     stage = next((s for s in stages if s.get("name") == paused), None)
     revisions = dict(state.get("revisions") or {})

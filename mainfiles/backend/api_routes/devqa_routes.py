@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
+from ..jsonutil import loads_or
 from ..models import Workflow, WorkflowRun
 from ..qa import devqa
 from ..workflows import WorkflowError, run_workflow_row, validate_definition
@@ -59,10 +60,6 @@ class AnyIn(BaseModel):
 
     def data(self) -> dict:
         return self.model_dump(exclude_none=False)
-
-
-def _payload(payload: AnyIn) -> dict:
-    return payload.model_dump()
 
 
 # ---------------------------------------------------------------- workflows
@@ -129,14 +126,16 @@ async def resume_workflow_run(workflow_id: str, run_id: str, payload: ResumeIn,
         WorkflowRun.replay_of == run_id))).scalars().first()
     if already is not None:
         raise HTTPException(status_code=422, detail="run was already resumed")
-    merged = json.loads(old.input_json or "{}")
+    # D-STAB6-3: corrupt old input degrades to {} — the resume
+    # replays from an empty input with the caller's human_input.
+    merged = loads_or(old.input_json, {})
     merged_human = dict(merged.get("human_input") or {})
     merged_human.update(payload.human_input)
     merged["human_input"] = merged_human
     new_run = await run_workflow_row(wf, db, merged, replay_of=old.id)
     return {"id": new_run.id, "workflow_id": new_run.workflow_id,
             "status": new_run.status, "replay_of": new_run.replay_of,
-            "node_results": json.loads(new_run.node_results_json or "{}"),
+            "node_results": loads_or(new_run.node_results_json, {}),
             "note": "Resume replays from the original input; non-idempotent nodes re-run."}
 
 

@@ -79,12 +79,6 @@ CATALOGUE: list[dict] = [
      "template": _INIT + "sankey-beta\n\n    Source A, Stage One, 10\n    Stage One, Done, 8\n    Source A, Done, 2"},
 ]
 
-_CATALOGUE_BY_ID = {e["id"]: e for e in CATALOGUE}
-
-
-def get_template(diagram_id: str) -> dict | None:
-    return _CATALOGUE_BY_ID.get(diagram_id)
-
 
 # ------------------------------------------------------------------ lint
 

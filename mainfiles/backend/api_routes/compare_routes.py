@@ -248,9 +248,12 @@ async def synthesize_compare(
     """Ensemble synthesis (SG-0713, D-EVAL-3): one model combines N replies.
 
     Uses the replies the caller already has (the Compare UI passes the
-    streamed outputs — no model re-run). A failed synthesis call returns
-    200 with ``synthesis: null`` + ``error``: the per-model results
-    stand, and no stitched-together fake synthesis is substituted.
+    streamed outputs — no model re-run). A failed synthesis call is a
+    502 with the pinned error envelope (D-STAB7-3): the synthesis is
+    the whole response of this endpoint, so the review endpoint's rule
+    governs it — the old 200-with-``synthesis: null`` + ``error``
+    body could not be told apart from a success without knowing this
+    endpoint. No stitched-together fake synthesis is substituted.
     """
     from ..llm import sanitize_error
 
@@ -277,19 +280,15 @@ async def synthesize_compare(
             payload.synthesis_model, messages, user.id, payload.max_tokens,
         )
     except Exception as exc:
-        return {
-            "synthesis": None,
-            "synthesis_model": payload.synthesis_model,
-            "sources": sources,
-            "error": sanitize_error(normalize_error(exc).message)[:500],
-        }
+        raise HTTPException(
+            status_code=502,
+            detail=sanitize_error(normalize_error(exc).message)[:500],
+        ) from exc
     if not synthesis.strip():
-        return {
-            "synthesis": None,
-            "synthesis_model": payload.synthesis_model,
-            "sources": sources,
-            "error": "The synthesis model returned no reply.",
-        }
+        raise HTTPException(
+            status_code=502,
+            detail="The synthesis model returned no reply.",
+        )
     return {
         "synthesis": synthesis,
         "synthesis_model": payload.synthesis_model,
@@ -308,7 +307,8 @@ async def review_response(
     The reviewer must begin with ``Verdict: sound|issues|uncertain``;
     the verdict is parsed deterministically from that line (unparseable
     -> ``uncertain``). A failed reviewer call is a 502 — the review is
-    the whole response here, unlike synthesis, which is additive.
+    the whole response here; synthesis follows the same rule since
+    D-STAB7-3 (its 200-with-error body is retired).
     """
     from ..llm import sanitize_error
 
@@ -337,7 +337,7 @@ async def review_response(
         raise HTTPException(
             status_code=502,
             detail=sanitize_error(normalize_error(exc).message)[:500],
-        )
+        ) from exc
     if not critique.strip():
         raise HTTPException(status_code=502, detail="The reviewer returned no reply.")
     return {

@@ -6,10 +6,18 @@ record behaviour and schema changes, and `CHANGELOG.md` is the release
 changelog (dated 2026-12-05 programme entry covers clusters A–D).
 
 Principles: work stays local until a fresh explicit push instruction exists
-(no push in this programme); the last push is the successful 2026-12-03
-snapshot (`4454d567`); the sync record
-`~/workspace/sangam.muse-github-snapshot-sync.json` must never be deleted or
-overwritten. Never use destructive resets, force pushes or rebases. Before any
+(no push in this programme or in any stabilisation batch). Push state
+(2026-12-07, stabilisation batch 13 — canonical record, see RESUME.md):
+the last push to the OLD branch `integration/full-program` is the successful
+2026-12-03 snapshot (`4454d567`); the NEW branch
+`integration/full-program-2026-12-05` holds two Dec-5 pushes (565/168/0, then
+637/96/0, head `1871a756`) and the Dec-6 third push (729/4/0 + stabilisation
+batch 1, head `45377c9f` — the current remote head of the new branch; 9 e2e
+visual-baseline PNGs were excluded and stay local-only). Local and remote
+histories have diverged on both branches — never pull/merge/rebase; a future
+snapshot push uses the sync record as its base. The sync record
+`~/workspace/sangam.muse-github-snapshot-sync.json` (21 entries) must never
+be deleted or overwritten. Never use destructive resets, force pushes or rebases. Before any
 significant change, copy the live SQLite file and record its SHA-256 (the
 inventory/quarantine precedent: a read-only review proves nothing changed by
 hash).
@@ -18,10 +26,15 @@ hash).
 
 Sangam's migrations run at startup in `mainfiles/backend/database.py`:
 `init_db` → `create_all` → `_add_missing_columns` (ADD COLUMN only) →
-`_rebuild_provider_keys_pk` (table rebuild for a PK change). There is no
-Alembic version chain in the repo (`mainfiles/backend/alembic.ini` exists but
-has no `versions/` directory), so every schema rollback is the reverse
-table-rebuild below, not an Alembic downgrade.
+`_rebuild_provider_keys_pk` (table rebuild for a PK change). An
+Alembic version chain DOES exist in the repo (`mainfiles/backend/alembic.ini`
++ `mainfiles/backend/migrations/versions/`, 14 revisions, single head
+`668a2ccbe121` — verified mirror of the startup schema since stabilisation
+batch 1; the "no versions/ directory" claim was true only before batch 1).
+The schema rollback below is still the reverse table-rebuild, not an
+Alembic downgrade: the live path is startup `create_all` + ALTERs and the
+Alembic chain is its verified mirror, so a rollback reverses the live-path
+change directly (and the mirror revision is added or removed with it).
 
 ### 1.1 The provider_keys PK rebuild (rehearsed shape)
 

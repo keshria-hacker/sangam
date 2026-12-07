@@ -26,6 +26,7 @@ from .config import APP_VERSION, BASE_DIR, settings
 from .database import init_db
 from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
+from .security import EncryptionError
 from .skills.api_skills import router as skills_router
 
 # Configure loguru for production-ready structured logs
@@ -84,19 +85,16 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 request_id=request_id,
                 duration_ms=process_time * 1000,
             )
-            # Phase 0: error envelope alongside the legacy "detail"
-            # body so existing clients keep working while new clients
-            # can rely on error.code + correlation_id.
-            from .contracts import error_envelope
+            # D-STAB7-2: the 500 body comes from the single error
+            # constructor (http_error_body), like every other error
+            # body — the legacy "detail" key plus the pinned envelope,
+            # with request_id/correlation_id as documented aliases.
+            from .contracts import http_error_body
 
             return JSONResponse(
                 status_code=500,
-                content={
-                    "detail": "Internal server error",
-                    "request_id": request_id,
-                    **error_envelope("internal_error", "Internal server error",
-                                     correlation_id=request_id),
-                },
+                content=http_error_body(500, "Internal server error",
+                                        correlation_id=request_id),
             )
 
         process_time = time.perf_counter() - start_time
@@ -367,7 +365,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
-        from .contracts import correlation_id_for, error_envelope
+        from .contracts import correlation_id_for, http_error_body
 
         correlation_id = correlation_id_for(request)
         # Only loc/msg/type per error: exc.errors() can echo submitted
@@ -377,15 +375,38 @@ def create_app() -> FastAPI:
              "type": err.get("type", "")}
             for err in exc.errors()
         ]
+        # D-STAB7-2: one error shape — `detail` is the string every
+        # other error body carries (the frontend's ApiError reads
+        # `detail` as the message, so a list here produced a
+        # nonsensical one); the per-field list lives only in
+        # `error.details.errors`, where it already was.
         return JSONResponse(
             status_code=422,
-            content={
-                "detail": errors,
-                "request_id": correlation_id,
-                **error_envelope("validation_error", "Request validation failed",
-                                 correlation_id=correlation_id,
-                                 details={"errors": errors}),
-            },
+            content=http_error_body(
+                422, "Request validation failed",
+                correlation_id=correlation_id,
+                details={"errors": errors}),
+        )
+
+    # D-STAB14-8: a bad/missing MASTER_KEY is a server misconfiguration,
+    # not a per-request failure — it must surface as a named 503, not a
+    # generic 500. EncryptionError's messages name the misconfiguration
+    # ("MASTER_KEY not set. Generate one with: ..." /
+    # "Invalid MASTER_KEY: Fernet key must be 32 url-safe
+    # base64-encoded bytes.") and carry no key material, so they are
+    # safe to return. Without this handler the RequestLoggingMiddleware
+    # 500 path swallows the cause (verified live: PUT provider key with
+    # run_smoke.sh's placeholder key answered 500 "Internal server
+    # error"). The handler runs inside call_next, so it fires before
+    # the middleware's catch-all.
+    @app.exception_handler(EncryptionError)
+    async def encryption_exception_handler(request: Request, exc: EncryptionError):
+        from .contracts import correlation_id_for, http_error_body
+
+        return JSONResponse(
+            status_code=503,
+            content=http_error_body(503, str(exc),
+                                    correlation_id=correlation_id_for(request)),
         )
 
     # Add CSRF validation middleware (after CORS, before protected routes)

@@ -24,6 +24,7 @@ from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import AsyncSessionLocal, get_db
+from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
     extract_from_turn_background,
@@ -547,8 +548,13 @@ async def chat_stream(  # noqa: PLR0912
             vision_provider=image_provider,
             user_id=current_user.id,
         )
-        attachments = json.loads(user_media_json) if user_media_json else []
-        has_images = any(attachment["kind"] == "image" for attachment in attachments)
+        # D-STAB6-3: resolve_media_json builds this in-process, so a
+        # corrupt value is near-impossible — but a corrupt value must
+        # degrade to "no attachments" (and 422 honestly when images
+        # were required), never 500 the turn.
+        attachments = loads_or(user_media_json, [])
+        has_images = any(isinstance(attachment, dict) and attachment.get("kind") == "image"
+                         for attachment in attachments)
         if payload.require_image_input and (not has_images or len(attachments) != len(set(payload.media_ids))):
             raise HTTPException(status_code=422, detail="An attached image is unavailable. Attach it again before sending.")
         if has_images:
@@ -785,8 +791,13 @@ async def chat_stream(  # noqa: PLR0912
         )
 
     if user_media_json and not image_parts:
-        names = ", ".join(attachment["filename"] for attachment in json.loads(user_media_json))
-        messages[-1]["content"] += f"\n\n[Attached media: {names}]"
+        # D-STAB6-3: a corrupt media listing must never kill the SSE
+        # stream mid-response — skip the annotation and stream on.
+        attachments = loads_or(user_media_json, [])
+        names = ", ".join(attachment.get("filename", "") for attachment in attachments
+                          if isinstance(attachment, dict))
+        if names:
+            messages[-1]["content"] += f"\n\n[Attached media: {names}]"
 
     # --- Phase 6: Response Intelligence ---
     # Analyze request and inject guidance as system prompt additions.
@@ -1142,6 +1153,18 @@ async def chat_stream(  # noqa: PLR0912
             # (None when the turn used no web search, so no check ran).
             citation_grounding: dict | None = None
             output_validation: dict | None = None
+            # D-STAB14-12: refusal kind for this turn (None when the
+            # reply is not a refusal). Initialised here — not only at
+            # the provider loop below — because generation_details()
+            # reads it when ANY stream failure is recorded, including
+            # failures raised before the loop (e.g. the oversized
+            # resume_prefix ValueError); an unbound cell crashed the
+            # error path with NameError and truncated the SSE stream.
+            refusal_kind: str | None = None
+            # D-STAB14-12 addendum: finish_reason is the same defect
+            # (first assigned at the provider loop; generation_details
+            # reads it for the `truncated` flag) — same treatment.
+            finish_reason: str | None = None
             # SG-0305 (D-RQ3-6): uncertainty-communication verdict for
             # this turn (None when the request did not express
             # uncertainty, so no check ran).
@@ -1905,10 +1928,14 @@ async def repair_structured_output(
     mismatches, validates the new reply (against the requested format
     and, when supplied, the arbitrary ``json_schema``), and returns 200
     with the validation — a still-failing repair returns 200 with the
-    validation failure, never a fabricated fix (the
-    ``/compare/synthesize`` 200-with-error precedent). An invalid
-    ``json_schema`` is a 422 with the exact schema errors. A previous
-    reply that already validates is returned as-is with attempts 0.
+    validation failure, never a fabricated fix. A TRANSPORT failure
+    (the provider call itself raises, or returns no reply) is a 502
+    with the pinned error envelope (D-STAB7-3): the repair is the
+    whole response here, and a 200 with ``repaired_output: null`` +
+    ``error`` could not be told apart from a validation result
+    without knowing this endpoint. An invalid ``json_schema`` is a
+    422 with the exact schema errors. A previous reply that already
+    validates is returned as-is with attempts 0.
     """
     import json as _json
 
@@ -1962,13 +1989,10 @@ async def repair_structured_output(
         if not repaired.strip():
             raise ValueError("The model returned no reply.")
     except Exception as exc:
-        return {
-            "repaired_output": None,
-            "validation": None,
-            "schema_validation": None,
-            "attempts": 1,
-            "error": sanitize_error(str(exc))[:500],
-        }
+        raise HTTPException(
+            status_code=502,
+            detail=sanitize_error(str(exc))[:500],
+        ) from exc
     new_validation = validate_requested_shape(payload.requested_format, repaired)
     schema_validation = None
     if payload.json_schema is not None:

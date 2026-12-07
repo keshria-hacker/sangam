@@ -39,6 +39,14 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import get_current_user
 from ..database import get_db
 from ..feature_flags import is_enabled
+
+# D-STAB6-5: imported at module top level (not lazily inside the
+# handlers) so these modules' tables register with Base.metadata when
+# backend.api is imported — startup create_all then creates
+# hook_approvals / phone_approval_tokens. Both modules import only
+# database/token_hash + stdlib, so there is no import cycle.
+from ..hook_monitor import ApprovalQueue, default_queue_path
+from ..phone_approval import PhoneApprovalStore, default_phone_store_path
 from .common import router
 
 
@@ -114,16 +122,36 @@ def _hive():
     return Hive(_hive_root())
 
 
-def _queue():
-    from ..hook_monitor import ApprovalQueue
+def _hook_queue_path() -> str | Path | None:
+    """Shared hook-queue store path (D-STAB14-1).
 
-    return ApprovalQueue()
+    The hook-monitor CLI enqueues into ``ApprovalQueue(SANGAM_HOOK_QUEUE_PATH)``
+    while these HTTP routes decide — both sides must read the SAME file, or the
+    queue is split across the process boundary. That was the batch-6 D-STAB6-7
+    bug: a fresh in-memory store per call, so a token issued by one HTTP call
+    was unknown to the next call's store. Default is the shared helper
+    (``hook_monitor.default_queue_path`` — the server data dir next to
+    ``sangam.db``; ``mainfiles/history/`` is gitignored). Both sides call the
+    one helper: a second copy of the path computation drifted once already
+    (D-STAB14-9 — ``api_routes`` is one level deeper than ``backend/``).
+    """
+    return os.environ.get("SANGAM_HOOK_QUEUE_PATH") or default_queue_path()
+
+
+def _phone_store_path() -> str | Path | None:
+    """Shared phone-token store path (D-STAB14-1). Same sharing rule as the
+    queue: issue and consume are separate HTTP calls, so they must reload one
+    file. Env var is new (no CLI writer exists for phone tokens). Default is
+    the shared helper (``phone_approval.default_phone_store_path``)."""
+    return os.environ.get("SANGAM_PHONE_APPROVAL_PATH") or default_phone_store_path()
+
+
+def _queue():
+    return ApprovalQueue(_hook_queue_path())
 
 
 def _phone_store():
-    from ..phone_approval import PhoneApprovalStore
-
-    return PhoneApprovalStore()
+    return PhoneApprovalStore(_phone_store_path())
 
 
 def _breaker_state_path() -> Path:
@@ -162,17 +190,30 @@ class DeliberateIn(BaseModel):
     profile: str = "classic"  # Batch 13: classic / exploration-orthogonal / execution-lean / duo-*
     members: list[str] | None = None  # manual panel selection (wins over profile)
     chairman: bool = False  # distinct Chairman synthesis step
+    mode: str = "full"  # D-STAB12-7: full / duo / triad
 
 
 @router.post("/teams/council/deliberate")
 async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), user: Any = Depends(get_current_user)):
-    from ..council_mode import OutcomeLedger, deliberate, lock_domain_seat, select_panel
+    from ..council_mode import COUNCIL_MODES, OutcomeLedger, deliberate, lock_domain_seat, select_panel
     from ..teams.definitions import get_council_lenses
 
     try:
+        mode = (payload.mode or "full").lower()
+        if mode not in COUNCIL_MODES:
+            raise ValueError(f"Unknown council mode: {payload.mode!r} "
+                             f"(known: {', '.join(COUNCIL_MODES)})")
         all_lenses = get_council_lenses()
         lenses, panel_name = select_panel(all_lenses, profile=payload.profile,
                                           members=payload.members)
+        # D-STAB12-7: the mode constrains the panel size (duo = 2,
+        # triad = 3); a mismatch is a 422, never a silent trim.
+        if mode == "duo" and len(lenses) != 2:
+            raise ValueError("Duo mode needs a 2-lens panel "
+                             "(use a duo-* profile or members=[...2...]).")
+        if mode == "triad" and len(lenses) != 3:
+            raise ValueError("Triad mode needs a 3-lens panel "
+                             "(use the classic profile or members=[...3...]).")
         # Domain seat locked BEFORE any analysis (council STEP 0); an
         # explicit domain_seat wins, otherwise lock from the question.
         domain_seat = payload.domain_seat or lock_domain_seat(payload.question, lenses)
@@ -181,7 +222,7 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
         model_id = await _resolve_model_id(db, payload.model, user_id=user.id)
         result = await deliberate(payload.question, lenses, await _completer(db, model_id, user_id=user.id),
                                   domain_seat=domain_seat, chairman=payload.chairman,
-                                  profile=panel_name)
+                                  profile=panel_name, mode=mode)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     # Persist the verdict + an outcome-ledger entry. Kill criteria are

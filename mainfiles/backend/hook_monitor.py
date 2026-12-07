@@ -277,16 +277,28 @@ def relay_stdin_line(line: str, queue: ApprovalQueue | None) -> dict[str, Any]:
         return {"decision": "no-opinion", "reason": "unparseable hook payload"}
 
 
+def default_queue_path() -> str:
+    """Shared default queue file (D-STAB14-9): the server data dir
+    (``BASE_DIR/history``, next to ``sangam.db``), so the hook-monitor CLI
+    and the HTTP routes share one file with no operator config. Both sides
+    must call THIS helper — a second copy of the path computation drifted
+    once already (``api_routes`` is one level deeper than ``backend/``)."""
+    return str(Path(__file__).resolve().parent.parent / "history" / "hook_queue.json")
+
+
 if __name__ == "__main__":
     # Hook-command entry point: read stdin JSON lines, relay each to
     # the approval queue, print one JSON reply per line, exit 0 always.
     # The queue store path comes from SANGAM_HOOK_QUEUE_PATH (unset =
-    # memory-only queue for this process). Never exits non-zero: a
+    # the shared default below, the same file the HTTP routes read —
+    # D-STAB14-9: memory-only by default meant the server could never
+    # see the CLI's approvals, so the phone round-trip could not work
+    # end to end without operator config). Never exits non-zero: a
     # hook failure must never kill the agent that invoked it.
     import os as _os
     import sys as _sys
 
-    _store = _os.environ.get("SANGAM_HOOK_QUEUE_PATH") or None
+    _store = _os.environ.get("SANGAM_HOOK_QUEUE_PATH") or default_queue_path()
     _queue: ApprovalQueue | None = None
     try:
         _queue = ApprovalQueue(_store)

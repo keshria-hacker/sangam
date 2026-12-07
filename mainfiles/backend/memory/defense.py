@@ -30,6 +30,21 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"['\"]?[A-Za-z0-9\-._~+/=]{16,}['\"]?"), "block"),
     ("aws_key", re.compile(r"AKIA[0-9A-Z]{16}"), "block"),
     ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"), "block"),
+    # D-STAB3-1/D-STAB3-2: same coverage as the canonical response_events
+    # set (this list stays separate — it needs (name, severity) metadata
+    # and block-vs-redact semantics the canonical list does not carry).
+    ("openai_key", re.compile(r"sk-[A-Za-z0-9\-_]{20,}"), "block"),
+    ("anthropic_key", re.compile(r"sk-ant-[A-Za-z0-9\-_]{20,}"), "block"),
+    ("google_key", re.compile(r"AIza[A-Za-z0-9\-_]{35}"), "block"),
+    ("nvidia_key", re.compile(r"nvapi-[A-Za-z0-9\-_]{20,}"), "block"),
+    ("together_key", re.compile(r"tgp_v1_[A-Za-z0-9\-_]{20,}"), "block"),
+    ("groq_key", re.compile(r"gsk_[A-Za-z0-9\-_]{20,}"), "block"),
+    ("openrouter_key", re.compile(r"sk-or-v1-[A-Za-z0-9\-_]{20,}"), "block"),
+    ("github_fine_token", re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "block"),
+    ("slack_token", re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"), "block"),
+    ("huggingface_token", re.compile(r"hf_[A-Za-z0-9]{20,}"), "block"),
+    ("gitlab_token", re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"), "block"),
+    ("jwt", re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"), "block"),
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "redact"),
 ]
 
@@ -53,12 +68,16 @@ def scan_text(text: str) -> dict:
     for name, pattern, severity in _PATTERNS:
         if pattern.search(redacted):
             findings.append({"pattern": name, "severity": severity})
+            # Mask the match in the returned text for BOTH severities:
+            # "block" used to leave the secret in ``redacted_text`` even
+            # though the module promises a scan report cannot itself leak
+            # the secret. Callers discard the text on block anyway, so
+            # this only makes the report safe to log or return.
+            redacted = pattern.sub("[REDACTED]", redacted)
             if severity == "block":
                 action = "block"
-            elif severity == "redact":
-                redacted = pattern.sub("[REDACTED]", redacted)
-                if action == "allow":
-                    action = "redact"
+            elif action == "allow":
+                action = "redact"
     return {"action": action, "redacted_text": redacted, "findings": findings}
 
 

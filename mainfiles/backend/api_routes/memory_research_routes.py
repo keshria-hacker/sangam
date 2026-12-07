@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import websearch
 from ..auth import get_current_user
 from ..database import get_db
+from ..jsonutil import loads_or
 from ..memory import defense
 from ..memory.markdown_notes import (
     list_memory_notes,
@@ -403,7 +404,7 @@ async def run_research_job(job_id: str,
             id=f"run-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
             kind="research", title=f"Research: {job.question[:150]}",
             status="done", tokens=0, steps_json=json.dumps(
-                [{"status": job.status, "sources": len(json.loads(job.sources_json or '[]'))}]),
+                [{"status": job.status, "sources": len(loads_or(job.sources_json, []))}]),
             created_at=datetime.now(UTC),
         ))
         await db.commit()
@@ -419,7 +420,9 @@ async def report_research_job(job_id: str, payload: ReportIn,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     job = await _get_job(db, _uid(user), job_id)
-    learnings = json.loads(job.learnings_json or "[]")
+    # D-STAB6-3: corrupt learnings degrade to [] — the endpoint
+    # then 422s honestly ("no learnings yet") instead of 500ing.
+    learnings = loads_or(job.learnings_json, [])
     if not learnings:
         raise HTTPException(
             status_code=422,
@@ -433,7 +436,7 @@ async def report_research_job(job_id: str, payload: ReportIn,
     await db.commit()
     await db.refresh(job)
     return {"job_id": job.id, "report": report,
-            "citations": json.loads(job.citations_json or "[]"),
+            "citations": loads_or(job.citations_json, []),
             # SG-0302 (D-RV-4): semantic support per claim, so the
             # caller can review unsupported citations without parsing
             # the report's Evidence status section.
@@ -445,7 +448,7 @@ async def research_source_graph(job_id: str,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
     job = await _get_job(db, _uid(user), job_id)
-    sources = json.loads(job.sources_json or "[]")
+    sources = loads_or(job.sources_json, [])
     return source_graph(sources)
 
 
@@ -458,7 +461,7 @@ async def research_slides(job_id: str,
         raise HTTPException(
             status_code=422,
             detail="Job has no report yet — write a cited report first.")
-    return report_to_slides(job.report_md, json.loads(job.citations_json or "[]"))
+    return report_to_slides(job.report_md, loads_or(job.citations_json, []))
 
 
 @router.post("/notebooks/{notebook_id}/deep-research", status_code=201)
