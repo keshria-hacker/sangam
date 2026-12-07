@@ -3,7 +3,7 @@ id: review-checklist
 name: Review Checklist
 category: engineering
 invocation: both
-description: "Severity-tiered code review: report every finding as blocker, suggestion, or nit on one shared scale, so reviews from different reviewers are comparable and blockers can never hide in prose."
+description: "Severity-tiered code review: report every finding as blocker, suggestion, or nit on one shared scale, so reviews from different reviewers are comparable and blockers can never hide in prose. Use when reviewing a change and findings must be severity-tiered and comparable."
 tags: [review, checklist, severity, code-review]
 triggers: ["review this", "check this change", "review the diff"]
 version: 1.1.0

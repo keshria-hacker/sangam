@@ -3,7 +3,7 @@ id: code-review
 name: Code Review
 category: engineering
 invocation: both
-description: Review code on two axes in parallel — Standards (correctness, security, style, tests) and Spec (does it do what the spec asked, nothing more). Severity-graded findings; critical issues block.
+description: Review code on two axes in parallel — Standards (correctness, security, style, tests) and Spec (does it do what the spec asked, nothing more). Severity-graded findings; critical issues block. Use when reviewing code or a diff for correctness, security, and spec fit.
 tags: [code-review, review, quality]
 triggers: ["review this code", "code review", "review my change"]
 parameters:

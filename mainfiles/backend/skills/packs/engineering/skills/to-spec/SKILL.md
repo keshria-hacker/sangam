@@ -3,7 +3,7 @@ id: to-spec
 name: To Spec
 category: engineering
 invocation: both
-description: "Turn a conversation (or a grill decision list) into a short, testable specification: user stories, acceptance criteria, out-of-scope list, and open questions. No implementation details."
+description: "Turn a conversation (or a grill decision list) into a short, testable specification: user stories, acceptance criteria, out-of-scope list, and open questions. No implementation details. Use when a conversation must become a testable specification."
 tags: [spec, specification, requirements]
 triggers: ["write a spec", "to spec", "turn this into a spec"]
 ---

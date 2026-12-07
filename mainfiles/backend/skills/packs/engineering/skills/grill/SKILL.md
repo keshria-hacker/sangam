@@ -3,7 +3,7 @@ id: grill
 name: Grill
 category: engineering
 invocation: both
-description: Relentlessly interview the user until every branch of the design tree is resolved, before any code is written. Asks one question at a time, plays the design back, and ends with a confirmed decision list.
+description: "Relentlessly interview the user until every branch of the design tree is resolved, before any code is written. Asks one question at a time, plays the design back, and ends with a confirmed decision list. Use when the design is unresolved and questions must be settled before coding."
 tags: [grill, interview, design, requirements]
 triggers: ["grill me", "grill", "interview me about"]
 ---

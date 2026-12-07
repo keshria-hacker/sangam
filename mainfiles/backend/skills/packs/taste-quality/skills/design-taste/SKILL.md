@@ -3,7 +3,7 @@ id: design-taste
 name: Design Taste
 category: design
 invocation: both
-description: "Frontend taste discipline: remove ornaments and add substance — larger type, fields of colour, real content — so a page reads as designed, not decorated. Check the result against a short rubric before shipping."
+description: "Frontend taste discipline: remove ornaments and add substance \u2014 larger type, fields of colour, real content \u2014 so a page reads as designed, not decorated. Check the result against a short rubric before shipping. Use when reviewing or polishing frontend design before shipping."
 tags: [design, frontend, taste, critique]
 triggers: ["design this page", "make it look good", "frontend design", "improve the ui"]
 version: 1.0.0

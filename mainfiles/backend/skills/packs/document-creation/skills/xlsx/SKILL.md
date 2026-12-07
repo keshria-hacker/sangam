@@ -3,7 +3,7 @@ id: xlsx
 name: Xlsx
 category: productivity
 invocation: both
-description: Create Excel (.xlsx) spreadsheets deterministically with a stdlib-only script — a title row plus data rows, shared strings, no new dependency needed.
+description: Create Excel (.xlsx) spreadsheets deterministically with a stdlib-only script — a title row plus data rows, shared strings, no new dependency needed. Use when the user asks for a spreadsheet.
 tags: [xlsx, spreadsheet, excel, generation]
 triggers: ["create an xlsx", "make a spreadsheet", "generate an xlsx"]
 ---

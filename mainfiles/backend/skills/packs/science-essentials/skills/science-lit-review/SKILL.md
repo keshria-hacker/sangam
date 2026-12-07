@@ -28,3 +28,18 @@ triggers: ["literature review", "what is known about", "survey the research"]
 - Prefer primary sources over reviews; prefer recent replications over
   single old studies for contested claims.
 - End with 3 concrete follow-up questions, not a vague "more research needed".
+
+## Candidate labeling (batch 11, D-STAB11-6 — pattern adapted from
+## K-Dense-AI/scientific-agent-skills `hypothesis-generation`, no text copied)
+A hypothesis is a proposal to be challenged, not a finding. Keep these
+five kinds of statement distinct in every review, and label each one:
+- **Observation** — what was measured or seen, with its source.
+- **Research question** — what the review is trying to answer.
+- **Hypothesis** — a proposed explanation, labeled `candidate` until
+  evidence supports it; never present a candidate as a conclusion.
+- **Prediction** — what a hypothesis implies that could be checked.
+- **Evidence** — the study or data that bears on a candidate, for or against.
+- Search-boundary honesty: when a candidate was not found in the
+  searched sources, say "not located within the documented search
+  boundary" — never "no prior work exists". Absence from a search is
+  not absence from the field.

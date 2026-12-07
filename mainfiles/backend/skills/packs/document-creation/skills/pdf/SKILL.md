@@ -3,7 +3,7 @@ id: pdf
 name: Pdf
 category: productivity
 invocation: both
-description: Create PDF documents deterministically with a stdlib-only hand-rolled writer — title plus headed sections, no PDF library needed. Output starts with %PDF.
+description: Create PDF documents deterministically with a stdlib-only hand-rolled writer — title plus headed sections, no PDF library needed. Output starts with %PDF. Use when the user asks for a PDF document.
 tags: [pdf, document, generation]
 triggers: ["create a pdf", "make a pdf", "generate a pdf"]
 ---

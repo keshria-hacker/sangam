@@ -69,12 +69,6 @@ registry = ProviderRegistry()
 # ---------- Static provider configurations ----------
 # These are registered on module import
 
-# Import settings lazily to avoid circular imports
-def _get_settings():
-    from config import settings
-    return settings
-
-
 # These will be registered by the init_provider_registry() function
 # called from the facade module on first use
 _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [

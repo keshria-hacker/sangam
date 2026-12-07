@@ -3,7 +3,7 @@ id: coding-guidelines
 name: Coding Guidelines
 category: engineering
 invocation: both
-description: "Behavioural guardrails for code work: think before coding, simplest change first, surgical edits only, and a verifiable success check before reporting done. Injected by default for code-agent runs."
+description: "Behavioural guardrails for code work: think before coding, simplest change first, surgical edits only, and a verifiable success check before reporting done. Injected by default for code-agent runs. Use when doing code work in an agent run."
 tags: [coding, guidelines, simplicity, verification]
 triggers: ["write code", "implement this", "fix the code", "change the code"]
 allowed_tools: [read_file, list_files, write_file, edit_file, run_bash, code_map]

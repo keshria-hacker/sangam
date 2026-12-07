@@ -3,7 +3,7 @@ id: pptx
 name: Pptx
 category: productivity
 invocation: both
-description: Create PowerPoint (.pptx) decks deterministically with a stdlib-only script — a title slide with headed bullet lines, no new dependency needed.
+description: Create PowerPoint (.pptx) decks deterministically with a stdlib-only script — a title slide with headed bullet lines, no new dependency needed. Use when the user asks for a PowerPoint deck.
 tags: [pptx, presentation, slides, generation]
 triggers: ["create a pptx", "make slides", "generate a pptx"]
 ---

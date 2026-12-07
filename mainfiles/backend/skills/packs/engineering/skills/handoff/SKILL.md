@@ -3,7 +3,7 @@ id: handoff
 name: Handoff
 category: engineering
 invocation: both
-description: "Compress a session into a compact continuation document: goal, decisions, what is done, what is open, and the exact next step — so another session or agent can resume without re-asking everything."
+description: "Compress a session into a compact continuation document: goal, decisions, what is done, what is open, and the exact next step \u2014 so another session or agent can resume without re-asking everything. Use when a session must be handed off or resumed later."
 tags: [handoff, continuity, documentation]
 triggers: ["write a handoff", "handoff", "summarize for continuation"]
 ---

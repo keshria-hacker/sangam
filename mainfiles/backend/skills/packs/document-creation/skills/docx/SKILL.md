@@ -3,7 +3,7 @@ id: docx
 name: Docx
 category: productivity
 invocation: both
-description: Create Word (.docx) documents deterministically with a stdlib-only script — title plus headed sections, no Office install or new dependency needed. Output is a valid ZIP with Word content types.
+description: Create Word (.docx) documents deterministically with a stdlib-only script — title plus headed sections, no Office install or new dependency needed. Output is a valid ZIP with Word content types. Use when the user asks for a Word document.
 tags: [docx, document, word, generation]
 triggers: ["create a docx", "make a word document", "generate a docx"]
 ---

@@ -3,7 +3,7 @@ id: typed-diagram-ir
 name: Architecture Diagrams
 category: engineering
 invocation: both
-description: Turn an idea, plan, or codebase into a beautiful Mermaid diagram — system architecture, data flow, sequence, or ER. Diagrams render live in the chat.
+description: Turn an idea, plan, or codebase into a beautiful Mermaid diagram — system architecture, data flow, sequence, or ER. Diagrams render live in the chat. Use when the user asks for a diagram of a system, flow, sequence, or data model.
 parameters:
   - name: subject
     type: string

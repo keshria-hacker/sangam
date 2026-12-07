@@ -3,7 +3,7 @@ id: literature-review
 name: Literature Review
 category: knowledge
 invocation: both
-description: Structured literature review — map what is known, find the gaps, and synthesize findings with traceable claims.
+description: "Structured literature review \u2014 map what is known, find the gaps, and synthesize findings with traceable claims. Use when mapping what is known about a topic and finding the gaps."
 parameters:
   - name: topic
     type: string

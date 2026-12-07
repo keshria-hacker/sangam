@@ -3,7 +3,7 @@ id: retro
 name: Retro
 category: engineering
 invocation: both
-description: "Post-session retrospective: what worked, what broke, and one concrete environment or process improvement to carry forward. Evidence-based, no blame, one action only."
+description: "Post-session retrospective: what worked, what broke, and one concrete environment or process improvement to carry forward. Evidence-based, no blame, one action only. Use when a session ends and its lessons must be captured."
 tags: [retro, retrospective, improvement]
 triggers: ["run a retro", "retro", "retrospective"]
 ---

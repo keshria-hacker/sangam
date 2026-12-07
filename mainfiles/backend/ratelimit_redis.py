@@ -16,20 +16,11 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from contextlib import suppress
-from dataclasses import dataclass
-
 from .config import settings
 
 # ---------------------------------------------------------------------------
 # Abstract interface (duck-typed — same signatures as SlidingWindowStore)
 # ---------------------------------------------------------------------------
-
-@dataclass
-class RateLimitResult:
-    """Result of a rate-limit check."""
-    allowed: bool
-    headers: dict[str, str]
-
 
 # ---------------------------------------------------------------------------
 # In-memory fallback (same algorithm as ratelimit.SlidingWindowStore)

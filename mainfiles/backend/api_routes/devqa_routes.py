@@ -62,10 +62,6 @@ class AnyIn(BaseModel):
         return self.model_dump(exclude_none=False)
 
 
-def _payload(payload: AnyIn) -> dict:
-    return payload.model_dump()
-
-
 # ---------------------------------------------------------------- workflows
 
 @router.get("/devqa/node-catalogue")

@@ -3,7 +3,7 @@ id: sdd-workflow
 name: Spec-Driven Development
 category: engineering
 invocation: both
-description: Build software spec-first — write a constitution, specify the feature, plan the implementation, break it into tasks, then implement with verification. Prevents building the wrong thing.
+description: "Build software spec-first \u2014 write a constitution, specify the feature, plan the implementation, break it into tasks, then implement with verification. Prevents building the wrong thing. Use when building software spec-first, from a constitution to implementation."
 parameters:
   - name: feature_idea
     type: string

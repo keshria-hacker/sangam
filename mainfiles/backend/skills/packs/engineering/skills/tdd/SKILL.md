@@ -3,7 +3,7 @@ id: tdd
 name: TDD
 category: engineering
 invocation: both
-description: "Test-driven development, one vertical slice at a time: RED (failing test first), GREEN (smallest change that passes), REFACTOR. Delete code written before its test."
+description: "Test-driven development, one vertical slice at a time: RED (failing test first), GREEN (smallest change that passes), REFACTOR. Delete code written before its test. Use when building a feature test-first."
 tags: [tdd, testing, red-green-refactor]
 triggers: ["test-driven", "tdd", "write tests first"]
 parameters:

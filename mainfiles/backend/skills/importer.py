@@ -89,21 +89,29 @@ def github_fetcher(owner: str, repo: str, skill: str, ref: str) -> dict:
                      "(tried skills/<skill>/ and <skill>/) — check owner/repo/skill")
 
 
-def _materialize(files: dict[str, bytes]) -> Path:
+def _materialize(files: dict[str, bytes], skill: str) -> Path:
+    """Write fetched files into a temp dir NAMED AFTER THE SKILL and
+    return it (batch 11, D-STAB11-4 fix: the spec-identifier check
+    requires id == parent dir name, and the preview must check the skill
+    as it will be installed at config/skills/<skill> — materializing
+    into a random mkdtemp name made every well-formed skill fail the
+    check. The scan's reported skill name is the dir name too, so this
+    fixes that as well. Callers must rmtree tmp.parent (the mkdtemp)."""
     tmp = Path(tempfile.mkdtemp(prefix="sangam-skill-import-"))
-    # Compare resolved paths: tempfile may hand back a Windows 8.3 short
+    # Both sides resolved: tempfile may hand back a Windows 8.3 short
     # path (e.g. ABHISHEK~1) and target.resolve() normalizes to the long
     # form, so an unresolved-vs-resolved comparison would false-positive
     # on EVERY file (Windows-only bug).
-    root = tmp.resolve()
+    root = (tmp / skill).resolve()
+    root.mkdir(parents=True, exist_ok=True)
     for rel, data in files.items():
-        target = tmp / rel
+        target = root / rel
         resolved = target.resolve()
         if root not in resolved.parents and resolved != root:
             raise ValueError(f"Upstream file escapes skill dir: {rel!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    return tmp
+    return root
 
 
 def preview_curated_import(owner: str, repo: str, skill: str, ref: str = "main",
@@ -119,13 +127,13 @@ def preview_curated_import(owner: str, repo: str, skill: str, ref: str = "main",
                  "sha256": hashlib.sha256(data).hexdigest(),
                  "size": len(data)}
                 for rel, data in sorted(files.items())]
-    tmp = _materialize(files)
+    tmp = _materialize(files, skill)
     try:
         scan = scan_skill_dir(tmp)
         checks = run_skill_checks(tmp)
     finally:
         import shutil
-        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp.parent, ignore_errors=True)
     return {
         "owner": owner, "repo": repo, "skill": skill, "ref": ref,
         "commit": commit, "files": manifest, "file_count": len(manifest),
@@ -159,12 +167,12 @@ def install_curated(preview: dict, fetcher: Fetcher | None = None) -> dict:
             raise ValueError(f"Upstream file missing since preview: {rel}")
         if hashlib.sha256(files[rel]).hexdigest() != sha:
             raise ValueError(f"Upstream file changed since preview: {rel}")
-    tmp = _materialize(files)
+    tmp = _materialize(files, skill)
     try:
         result = install_skill(tmp, version=commit[:12] if len(commit) >= 12 else commit)
     finally:
         import shutil
-        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp.parent, ignore_errors=True)
     lock = read_lock()
     entry = lock.get(result["name"]) or {}
     entry["upstream"] = {"owner": owner, "repo": repo, "skill": skill,
