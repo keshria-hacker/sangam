@@ -183,3 +183,22 @@ class PhoneApprovalStore:
         self._persist()
         return {"ok": True, "approval_id": approval_id, "decision": decision,
                 "token_id": token.id}
+
+    def release(self, raw_token: str) -> bool:
+        """Undo a consume this caller just made (OPT-5, D-OPT5-3).
+
+        The ``phone_consume`` route consumes first (so the token's
+        fingerprint check authorises the exact request before any
+        side effect) and only then applies the queue decision. When
+        that decision fails — empty queue, stale head — the token
+        must survive for retry, so the route releases it again here.
+        Releases only a token marked used; unknown, unused, or
+        already-released tokens change nothing and return False.
+        """
+        token_hash = _hash_token(raw_token or "")
+        token = next((t for t in self._tokens if t.token_hash == token_hash), None)
+        if token is None or not token.used:
+            return False
+        token.used = False
+        self._persist()
+        return True

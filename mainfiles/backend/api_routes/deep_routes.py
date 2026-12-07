@@ -543,8 +543,12 @@ async def phone_consume(payload: PhoneConsumeIn, user: Any = Depends(get_current
     if not consumed.get("ok"):
         raise HTTPException(400, consumed.get("error", "Token consume failed."))
     # Apply through the normal queue path so the head (stale-click) guard still applies.
+    # OPT-5 (D-OPT5-3): consume runs first so the token's fingerprint
+    # check authorises the exact request before any side effect — but a
+    # failed decide must not burn the token, so release it for retry.
     decided = _queue().decide(payload.approval_id, payload.decision)
     if not decided.get("ok"):
+        _phone_store().release(payload.token)
         raise HTTPException(400, decided.get("error", "Queue decision failed."))
     return {"ok": True, "token": consumed, "queue": decided}
 

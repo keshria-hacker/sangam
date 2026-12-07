@@ -167,9 +167,15 @@ def test_stream_persists_evidence_and_reload_returns_it(client, monkeypatch):
 
     h = _auth_headers(client)
 
+    # OPT-5 (D-OPT5-1): the double must name a ROUTABLE provider. The
+    # stream route fast-400s models whose provider Sangam cannot route
+    # to, so the old "test" provider would 400 before the fake stream
+    # runs. "gateway" is the generic OpenAI-compatible provider — the
+    # least special-cased branch in the route (no Ollama probe, no
+    # OpenAI profile) — so the evidence-persistence intent is unchanged.
     monkeypatch.setattr(
         csr.llm, "_resolve_model",
-        lambda model_id: ModelInfo(id="test-model", name="Test", provider_id="test",
+        lambda model_id: ModelInfo(id="test-model", name="Test", provider_id="gateway",
                                    provider_label="Test", litellm_id="gpt-4o",
                                    context_window=4096))
 

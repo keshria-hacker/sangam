@@ -1,0 +1,188 @@
+"""
+run_history.py — record agent-loop runs to the durable run history.
+
+OPT-5 (D-OPT5-2, F-OPT3): ``POST /runs`` is a manual "record a completed
+run" ledger, and only research jobs auto-recorded — agent and code-agent
+runs never appeared in Activity even though the Agents hub Runs tab claims
+"All runs ... live in one place: Activity". The three agent-loop SSE
+endpoints call ``begin_run`` when the stream starts and ``close_run``
+when it ends (``finish_run`` is the low-level closer ``close_run``
+shields), so a run that fails mid-way is visible (row exists from
+the start, terminal status at the end) and a run killed by a client
+disconnect is recorded as ``cancelled``.
+
+Recording never breaks the stream: both helpers swallow their own
+failures (log line, ``begin_run`` returns None) and use their own
+``AsyncSessionLocal()`` session — the route's request-scoped ``db`` is
+busy inside ``run_agent``. A process crash mid-run leaves a stale
+``running`` row, same as the live plane's in-flight records.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from anyio import CancelScope
+
+from .contracts import RunState, run_store
+from .database import AsyncSessionLocal
+from .models import AgentRun
+
+logger = logging.getLogger("sangam.run_history")
+
+# Same caps as the manual POST /runs handler (runs_routes.record_run).
+_STEPS_JSON_CAP = 50000
+_STEP_CONTENT_CAP = 2000
+_ERROR_CAP = 2000
+
+# Step kinds worth keeping in the durable record. The routes' own
+# "usage" / "end" markers are not loop steps (tokens/cost come from
+# the CostMeter snapshot instead).
+_RECORDED_STEP_KINDS = frozenset({
+    "thought", "tool_call", "tool_result", "answer", "done", "error",
+    "approval_needed", "recipient",
+})
+
+_RUNNING = "running"
+_DONE = "done"
+_ERROR = "error"
+_CANCELLED = "cancelled"
+
+_LIVE_STATE = {
+    _DONE: RunState.SUCCEEDED,
+    _ERROR: RunState.FAILED,
+    _CANCELLED: RunState.CANCELLED,
+}
+
+
+def append_step(steps: list[dict], data: dict) -> None:
+    """Append one streamed step to the in-memory record.
+
+    Content is truncated per step; the list itself is capped by the
+    JSON serialisation in ``finish_run``. Non-step markers ("usage",
+    "end") are ignored so the detail view shows the loop, not the
+    transport.
+    """
+    if not isinstance(data, dict) or data.get("kind") not in _RECORDED_STEP_KINDS:
+        return
+    entry: dict[str, Any] = {
+        "kind": data.get("kind"),
+        "content": str(data.get("content") or "")[:_STEP_CONTENT_CAP],
+    }
+    if data.get("tool"):
+        entry["tool"] = data["tool"]
+    if data.get("approval_id"):
+        entry["approval_id"] = data["approval_id"]
+    steps.append(entry)
+
+
+async def begin_run(*, user_id: str, kind: str, title: str,
+                    model: str | None = None) -> str | None:
+    """Create the durable row (status ``running``) + live-plane record.
+
+    Returns the run id, or None when recording itself failed — the
+    caller streams on regardless.
+    """
+    run_id = f"run-{uuid.uuid4().hex[:12]}"
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(AgentRun(
+                id=run_id, user_id=user_id, kind=kind,
+                title=(title or "")[:200], model=model, status=_RUNNING,
+                tokens=0, cost_usd=0.0, steps_json="[]",
+                created_at=datetime.now(UTC),
+            ))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("Could not record run %s start", run_id, exc_info=True)
+        return None
+    # Mirror onto the live run plane so the durable history and the
+    # live view agree on id/kind/state (same pattern as record_run).
+    try:
+        record = run_store.create(kind=kind, owner_id=user_id,
+                                  title=(title or "")[:200], run_id=run_id)
+        record.transition(RunState.RUNNING, progress=0.0)
+    except Exception:  # noqa: BLE001 — live mirror never breaks recording
+        logger.warning("Could not mirror run %s to live plane", run_id, exc_info=True)
+    return run_id
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    """The terminal record for a run started by ``begin_run``.
+
+    One object (instead of a long keyword list) so the close call
+    stays a single statement at the three stream call sites.
+    ``status`` is ``done`` | ``error`` | ``cancelled``.
+    """
+    status: str
+    error: str | None = None
+    steps: list[dict] = field(default_factory=list)
+    tokens: int = 0
+    cost_usd: float = 0.0
+
+
+async def finish_run(*, run_id: str, user_id: str,
+                     outcome: RunOutcome) -> None:
+    """Close a run started by ``begin_run`` with its terminal status.
+
+    The durable row and the live-plane record are updated together;
+    either side failing is logged, never raised. Unknown ``run_id``
+    (a row deleted or a ``begin_run`` that failed) is a no-op.
+    """
+    status = outcome.status
+    if status not in _LIVE_STATE:
+        raise ValueError(f"Unknown terminal run status: {status!r}")
+    error = outcome.error
+    steps = outcome.steps
+    tokens = outcome.tokens
+    cost_usd = outcome.cost_usd
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(AgentRun, run_id)
+            if row is not None and row.user_id == user_id:
+                row.status = status
+                row.error = (error or "")[:_ERROR_CAP] or None
+                row.tokens = max(0, int(tokens or 0))
+                row.cost_usd = max(0.0, float(cost_usd or 0.0))
+                row.steps_json = json.dumps(steps or [])[:_STEPS_JSON_CAP]
+                await db.commit()
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("Could not record run %s finish (%s)", run_id, status, exc_info=True)
+    try:
+        record = run_store.get(run_id)
+        if record is not None and not record.state.is_terminal:
+            record.tokens = max(0, int(tokens or 0))
+            record.cost_usd = max(0.0, float(cost_usd or 0.0))
+            if record.state == RunState.PENDING:
+                # begin_run's mirror never reached RUNNING; walk the
+                # legal path instead of attempting PENDING -> terminal.
+                run_store.transition(run_id, RunState.RUNNING)
+            run_store.transition(run_id, _LIVE_STATE[status],
+                                 error=(error or "")[:_ERROR_CAP] or None)
+    except Exception:  # noqa: BLE001 — live mirror never breaks recording
+        logger.warning("Could not mirror run %s finish to live plane", run_id, exc_info=True)
+
+
+async def close_run(run_id: str | None, user_id: str,
+                    outcome: RunOutcome, usage: dict | None = None) -> None:
+    """Shielded terminal recording for a run started by ``begin_run``.
+
+    The single statement the three stream ``finally`` blocks call:
+    builds the outcome's tokens/cost from the route's CostMeter
+    snapshot, no-ops when ``begin_run`` failed (``run_id`` None), and
+    shields the finish commit so a client disconnect mid-cleanup
+    cannot lose the terminal record. Never raises.
+    """
+    if run_id is None:
+        return
+    outcome = RunOutcome(
+        status=outcome.status, error=outcome.error, steps=outcome.steps,
+        tokens=int((usage or {}).get("total_tokens") or 0),
+        cost_usd=float((usage or {}).get("cost_usd") or 0.0))
+    with CancelScope(shield=True):
+        await finish_run(run_id=run_id, user_id=user_id, outcome=outcome)

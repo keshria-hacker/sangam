@@ -3,8 +3,10 @@ api_routes/agents_routes.py — Agent Hub: custom agents CRUD + runs (Phase 3).
 
 Sangam-native; no external product names in the API.
 """
+import asyncio
 import json
 
+from backend.run_history import RunOutcome, append_step, begin_run, close_run
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -356,7 +358,7 @@ async def delete_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/agents/{agent_id}/run")
-async def run_custom_agent(agent_id: str, payload: AgentRunIn,
+async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                            db: AsyncSession = Depends(get_db),
                            current_user=Depends(get_current_user)):
     """Run a custom agent on a task. Streams SSE: thought, tool_call, tool_result, answer, done, error."""
@@ -403,19 +405,45 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,
         # 'usage' event so the UI can show tokens/cost for the run.
         latest_usage: dict = {}
         kwargs["on_usage_detail"] = lambda snap: latest_usage.update(snap)
-        async for step in run_agent(task, model_id, db,
-                                    user_id=current_user.id,
-                                    tool_names=tool_names,
-                                    max_iterations=max_steps,
-                                    **kwargs):
-            data = {"kind": step.kind, "content": step.content}
-            if step.tool_name:
-                data["tool"] = step.tool_name
-            if step.approval_id:
-                data["approval_id"] = step.approval_id
-            yield f"data: {json.dumps(data)}\n\n"
-        if latest_usage:
-            yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
-        yield "data: {\"kind\": \"end\"}\n\n"
+        # OPT-5 (D-OPT5-2): record the run in the durable run history
+        # (Activity) from the start, so a run that fails mid-way is
+        # visible too. Recording never breaks the stream.
+        run_id = await begin_run(
+            user_id=current_user.id, kind="agent",
+            title=f"{agent.name} — {task}", model=model_id)
+        steps: list[dict] = []
+        status = "done"
+        error: str | None = None
+        try:
+            async for step in run_agent(task, model_id, db,
+                                        user_id=current_user.id,
+                                        tool_names=tool_names,
+                                        max_iterations=max_steps,
+                                        **kwargs):
+                data = {"kind": step.kind, "content": step.content}
+                if step.tool_name:
+                    data["tool"] = step.tool_name
+                if step.approval_id:
+                    data["approval_id"] = step.approval_id
+                append_step(steps, data)
+                if step.kind == "error":
+                    status = "error"
+                    error = step.content
+                yield f"data: {json.dumps(data)}\n\n"
+            if latest_usage:
+                yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
+            yield "data: {\"kind\": \"end\"}\n\n"
+        except (asyncio.CancelledError, GeneratorExit):
+            status = "cancelled"
+            error = "Run stopped (client disconnected)"
+            raise
+        except Exception as exc:  # noqa: BLE001 — the loop raising still ends the run
+            status = "error"
+            error = str(exc)
+            raise
+        finally:
+            await close_run(run_id, current_user.id,
+                            RunOutcome(status=status, error=error, steps=steps),
+                            latest_usage)
 
     return StreamingResponse(_stream(), media_type="text/event-stream")

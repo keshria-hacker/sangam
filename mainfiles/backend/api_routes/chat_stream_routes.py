@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from anyio import CancelScope
+from backend.providers import PROVIDERS, get_catalog_model, load_openrouter_catalog_model
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -69,7 +70,6 @@ from ..providers.ollama import (
     ollama_chat_capabilities,
     read_ollama_chat_details,
 )
-from ..providers import get_catalog_model, load_openrouter_catalog_model
 from ..providers.model_discovery import OPENROUTER_CHAT_IMAGE_BYTES, OPENROUTER_CHAT_IMAGE_MIMES
 from ..providers.anthropic import (
     anthropic_chat_auto_reply_tokens,
@@ -141,6 +141,16 @@ _EVIDENCE_TOOL_CALL_LIMIT = 50
 _EVIDENCE_CITATION_LIMIT = 100
 _EVIDENCE_CONTEXT_LIMIT = 30
 _EVIDENCE_ARTIFACT_LIMIT = 50
+
+# OPT-5 (D-OPT5-1): providers Sangam can route a model to — the 11
+# static registry providers (providers/compat.py PROVIDERS ==
+# registry._STATIC_PROVIDER_CONFIGS == config_validation.VALIDATED_PROVIDERS)
+# plus the test-only mock. Any other provider prefix resolves through
+# llm._resolve_model's on-the-fly fallback (pinned by
+# tests/test_llm.py::test_resolve_handles_missing_curated, so the
+# fallback itself must keep accepting it) and would only fail later at
+# litellm — the stream route rejects it up front with a fast 400 instead.
+_ROUTABLE_PROVIDERS = frozenset(PROVIDERS) | {"mock"}
 
 
 def _evidence_json(items, limit):
@@ -257,6 +267,14 @@ async def chat_stream(  # noqa: PLR0912
         model_info = await load_openrouter_catalog_model(payload.model, db, user_id=current_user.id)
     model_info = model_info or llm._resolve_model(payload.model)
     if model_info is None:
+        raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
+    # OPT-5 (D-OPT5-1): fast 400 for unresolvable models. The fallback
+    # above builds a ModelInfo for ANY "provider::litellm_id", so an
+    # unknown provider (e.g. "nope::nope") would otherwise sail through
+    # validation and fail mid-stream at litellm — HTTP 200 with SSE
+    # error events, and the turn lost. A provider Sangam cannot route
+    # to is knowably invalid before the turn starts.
+    if model_info.provider_id not in _ROUTABLE_PROVIDERS:
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
     resolved_model_id = model_info.litellm_id or payload.model
     capabilities = model_info.capabilities
