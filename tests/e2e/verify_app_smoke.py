@@ -1564,9 +1564,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(files_tab).to_have_attribute('aria-selected', 'true')
             files_panel = page.locator('[id="tabbody-feat-knowledge.files"]')
             expect(files_panel.get_by_role('heading', name='Files')).to_be_visible()
-            files_panel.get_by_role('searchbox', name='Filename').fill('not-present.txt')
+            files_panel.get_by_role('searchbox', name='Search files').fill('not-present.txt')
             files_panel.get_by_role('button', name='Search files').click()
-            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files.')
+            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files. Searches filenames and file text.')
             project_id = page.evaluate('''async () => {
                 const { apiPost } = await import('/js/shared/http.js');
                 const result = await apiPost('/projects', { name: 'Files workspace fixture' });
@@ -1575,7 +1575,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             files_panel.get_by_role('button', name='Refresh projects').click()
             project_scope = files_panel.get_by_role('combobox', name='File scope')
             expect(project_scope).to_contain_text('Files workspace fixture')
-            filename = files_panel.get_by_role('searchbox', name='Filename')
+            filename = files_panel.get_by_role('searchbox', name='Search files')
             filename.fill('files-workspace.txt')
             filename.press('Enter')
             files_panel.get_by_text('Upload a file', exact=True).click()
@@ -1627,7 +1627,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             project_scope.select_option(project_id)
             row.locator('summary').press('Enter')
             row.get_by_role('button', name='Remove from project').press('Enter')
-            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files.')
+            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files. Searches filenames and file text.')
             expect(project_scope).to_be_focused()
             project_scope.select_option('')
             expect(row).to_be_visible()
@@ -1723,7 +1723,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             model_search.press('ArrowDown')
             expect(model_option).to_be_focused()
             pending_provider_status[0].fulfill(json=[{'id': 'mock', 'label': 'Mock', 'state': 'local'}])
-            expect(page.locator('.model-group-label')).to_have_text('Mock · Local runtime')
+            expect(page.locator('.model-group-label')).to_have_text('Mock · Local test model')
             expect(page.locator('#connPulse')).to_have_text('Local providers only')
             expect(model_option).to_be_focused()
             page.unroute(provider_status_route)
@@ -2522,7 +2522,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: Privacy & Data reads real summaries and opens service controls by keyboard', flush=True)
             page.evaluate("""async () => {
                 const {apiPost} = await import('/js/shared/http.js');
-                await apiPost('/features/analytics', {enabled: true});
+                const res = await apiPost('/features/analytics', {enabled: true});
+                // OPT-10 (D-OPT8-4 follow-up): the OPT-8 shared getFeatures()
+                // cache is only seeded by the UI toggle path (sections.js) —
+                // a direct API enable leaves the cached map stale (analytics
+                // off), so the Usage section keeps its off-state text until
+                // a reload. Seed it from the toggle response, exactly as the
+                // UI toggle does, so the section re-renders enabled below.
+                const { updateFeaturesCache } = await import('/js/shared/features.js');
+                updateFeaturesCache((await res.json()).features);
             }""")
             try:
                 usage = page.evaluate('''async () => {
@@ -2574,7 +2582,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             finally:
                 page.evaluate("""async () => {
                     const {apiPost} = await import('/js/shared/http.js');
-                    await apiPost('/features/analytics', {enabled: false});
+                    const res = await apiPost('/features/analytics', {enabled: false});
+                    // OPT-10: seed the OPT-8 shared features cache from the
+                    // toggle response (as the UI toggle does) — a bare API
+                    // disable leaves the cache stale and later
+                    // initAnalytics() calls read the old value.
+                    const { updateFeaturesCache } = await import('/js/shared/features.js');
+                    updateFeaturesCache((await res.json()).features);
                 }""")
             settings_search.fill('routing rules')
             routes_result = settings.get_by_role('button', name='Routing rules and model combinations', exact=True)
@@ -2825,7 +2839,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             fixture_option = page.locator('.model-option').filter(has_text='Capability fixture')
             expect(fixture_option).to_contain_text('Reasoning · Vision · Tool calling')
             expect(page.locator('.model-group-label').filter(has_text='Fixture provider')).to_contain_text('Connected')
-            expect(page.locator('.model-group-label').filter(has_text='Mock')).to_contain_text('Status unavailable')
+            # OPT-10: OPT-7 (D-OPT7-4) labels the mock 'Local test model'
+            # instead of 'Status unavailable' — it is a built-in local test
+            # provider, never a live one, even when /providers omits it.
+            expect(page.locator('.model-group-label').filter(has_text='Mock')).to_contain_text('Local test model')
             fixture_option.click()
             expect(page.locator('#tokenCounter')).to_contain_text('context')
             expect(page.locator('#tokenCounter')).to_contain_text('est. input')
@@ -4455,7 +4472,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             analytics_flag = """async (enabled) => {
                 const {apiPost} = await import('/js/shared/http.js');
                 const {initAnalytics} = await import('/js/features/analytics/analytics.js');
-                await apiPost('/features/analytics', {enabled});
+                const res = await apiPost('/features/analytics', {enabled});
+                // OPT-10: seed the OPT-8 shared features cache from the
+                // toggle response (as the UI toggle does) before asking
+                // initAnalytics(), which reads the cached map.
+                const { updateFeaturesCache } = await import('/js/shared/features.js');
+                updateFeaturesCache((await res.json()).features);
                 return initAnalytics();
             }"""
             assert page.evaluate(analytics_flag, True)
@@ -5655,7 +5677,12 @@ def verify_workspace_browser_zoom(page):
         # (flag-gated, so enable it first, as the analytics smoke checks do).
         page.evaluate('''async () => {
             const {apiPost} = await import('/js/shared/http.js');
-            await apiPost('/features/analytics', {enabled: true});
+            const res = await apiPost('/features/analytics', {enabled: true});
+            // OPT-10: seed the OPT-8 shared features cache from the toggle
+            // response (as the UI toggle does) so the flag-gated Usage
+            // sub-page below renders enabled.
+            const { updateFeaturesCache } = await import('/js/shared/features.js');
+            updateFeaturesCache((await res.json()).features);
         }''')
 
         def assert_zoom_surface(label):

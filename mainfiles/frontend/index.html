@@ -187,7 +187,12 @@ if (location.protocol === 'file:') {
   </div>
 
   <!-- ============ NOTIFICATIONS PANEL (OPT-7, D-OPT7-6: entry point for the notifications API) ============ -->
-  <div class="notifications-panel" id="notificationsPanel" role="dialog" aria-label="Notifications" hidden>
+  <!-- OPT-10: role="region", not "dialog" — this is a non-modal popover
+       (click-outside / Escape close, no focus trap, page stays usable
+       behind it). A dialog role would require aria-modal="true" (D-A11Y-1
+       audit) and modal behaviour; claiming it would mislead screen
+       readers. The bell exposes it via aria-expanded + aria-controls. -->
+  <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" hidden>
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
         <strong>Notifications</strong>

@@ -2133,7 +2133,7 @@ def verify_files_recovery(page, url):
     expect(files.get_by_role('button', name='Retry loading projects')).to_be_visible()
     page.evaluate("finishRead(0, {detail:'Files unavailable'}, 503)")
     expect(status).to_contain_text('Files unavailable')
-    filename = files.get_by_role('searchbox', name='Filename')
+    filename = files.get_by_role('searchbox', name='Search files')
     filename.fill('draft search')
     files.get_by_role('button', name='Retry loading files').press('Enter')
     assert page.evaluate("fileCalls[2].url.searchParams.get('q')") == ''
@@ -2179,7 +2179,7 @@ def verify_files_recovery(page, url):
     scope.select_option('project')
     assert page.evaluate("fileCalls[8].url.searchParams.get('project_id')") == 'project'
     page.evaluate("finishRead(8, {files:[],has_more:false})")
-    expect(status).to_have_text('No matching files.')
+    expect(status).to_have_text('No matching files. Searches filenames and file text.')
     destination = files.get_by_role('combobox', name='Upload destination')
     expect(destination).to_have_value('project')
     document = files.get_by_label('Choose a document')
@@ -2236,7 +2236,7 @@ def verify_files_recovery(page, url):
     page.wait_for_function('fileCalls.length === 20')
     assert page.evaluate("fileCalls[19].url.searchParams.get('offset')") == '0'
     page.evaluate('finishRead(19, {files:[],has_more:false})')
-    expect(status).to_have_text('No matching files.')
+    expect(status).to_have_text('No matching files. Searches filenames and file text.')
     print('PASS: Files browses by stable cursors, keeps the last page on error, and backs up from an empty page')
     page.set_viewport_size(viewport)
     print('PASS: Files retries independent failures, preserves the latest query and fits a narrow viewport')
@@ -11178,7 +11178,7 @@ def verify_responsive_workspace_sweep(page, url):
     # Primary action per sampled tab: the control the user comes for.
     primary = {
         'create.media': ('button', 'Create job'),
-        'knowledge.files': ('search', 'Filename'),
+        'knowledge.files': ('search', 'Search files'),
         'knowledge.research': ('button', 'Run research'),
         'library.skills': ('text', 'No skills registered.'),
     }
