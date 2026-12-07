@@ -333,5 +333,8 @@ within third-party archives.
 | MemPalace/mempalace — https://github.com/MemPalace/mempalace | Verbatim-corpus recall@k evaluation methodology for `tests/data/memory_recall_eval.json` (no model calls); methodology only, no code copied. | MIT License. |
 | cathrynlavery/diagram-design — https://github.com/cathrynlavery/diagram-design | `verify_geometry.py` validation pattern (measured overlap + suggested move, 4px grid, clipping check) for the `diagram_ir.py` validation gaps fixed in batch 12; reimplemented natively over Sangam's typed diagram IR, no code copied. | MIT License. |
 | 0xNyk/council-of-high-intelligence — https://github.com/0xNyk/council-of-high-intelligence | Full / Duo / named-triad mode shapes for the `duo` / `triad` modes in `mainfiles/backend/council_mode.py`; pattern only, reimplemented on Sangam's council protocol, no code copied. | MIT License. |
+| keploy — https://github.com/keploy/keploy | Record/replay verification thinking for batch 14 (replay the recorded e2e scripts against a fresh isolated backend instead of trusting green counts); no code copied | Apache License 2.0. |
+| tester-army/e2e (now e2e-inc/e2e) — https://github.com/tester-army/e2e | Agent-driven e2e with recorded-action replay thinking for the batch-14 adversarial probes (41/41) and the live cross-process phone round-trip; no code copied | Apache License 2.0. |
+| assafelovic/gpt-researcher — https://github.com/assafelovic/gpt-researcher | Primary-source verification practice for the batch-14 toolkit URLs (re-verified live 2026-12-07 before being relied on); no code copied | Apache License 2.0. |
 
 Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.

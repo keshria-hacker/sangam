@@ -1178,15 +1178,15 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (224 test files: unit,
-`integration/`, `e2e/`, `manual/`). As of stabilisation batch 13 (2026-12-07):
-**3,454 passed, 108 skipped, 4 failed** — full isolated suite reconciled in
-sixths + integration (`--cached-embeddings --timeout 1500
---scratch-dir /dev/shm/sangam-suite`); the 4 failures are the known split-run
-artifacts, each re-proven standalone in this batch (`test_api.py` 56/56,
-`test_skill_discovery.py` 9/9, `test_db_hot_paths_query_profile` 1/1), so the
-reconciled standalone total is 3,458 = batch-12 standalone-pass 3,423 + 32
-batch-12 tests + 3 new SBOM tests. Skipped count is unchanged at 108. No
+The test suite is a single unified tree at `tests/` (226 test files: unit,
+`integration/`, `e2e/`, `manual/`). As of stabilisation batch 14 (2026-12-07):
+**3,462 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
+reconciled in sixths + integration (`--cached-embeddings --timeout 1500
+--scratch-dir /dev/shm/sangam-suite`); 3,573 tests collected. The 3 in-split
+failures are the known split-run artifacts, each re-proven standalone in this
+batch (`test_api.py` provider-key deletions 2/2, `test_skill_discovery.py` 9/9),
+so the reconciled standalone total is 3,462 = 3,459 in-split + 3 new
+encryption-error tests run standalone. Skipped count is unchanged at 108. No
 single green run is claimed. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 

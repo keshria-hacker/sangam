@@ -160,3 +160,30 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
   Alembic tracking for a database built by `create_all`.
 - Never hand-edit the live database. Copy it, run the tool against the copy, and
   verify by hash before and after.
+
+## 7. Hook queue + phone approval — the shared files
+
+External-agent approvals flow through two processes that must share one file
+each (stabilisation batch 14, D-STAB14-1/D-STAB14-9 — before that fix the HTTP
+routes built a fresh in-memory store per call and a token issued by one call
+was unknown to the next):
+
+- **Hook queue:** the agent-side hook monitor (`python -m backend.hook_monitor`,
+  reads stdin hook lines) enqueues into `mainfiles/history/hook_queue.json`
+  by default; the HTTP routes (`GET /teams/hooks/queue`,
+  `POST /teams/hooks/queue/decide`) read the same file. Override with
+  `SANGAM_HOOK_QUEUE_PATH` (same value for both sides).
+- **Phone tokens:** the HTTP routes (`POST /teams/hooks/phone/issue`,
+  `POST /teams/hooks/phone/consume`) share
+  `mainfiles/history/phone_approval_tokens.json` by default; override with
+  `SANGAM_PHONE_APPROVAL_PATH`. The file holds token *hashes* only, never raw
+  tokens. A token is single-use and bound to one approval + request
+  fingerprint; a consume that passes the token check but fails the queue
+  decide (stale head) burns the token — the phone re-issues for the new head.
+- Both files live in `mainfiles/history/` (gitignored, next to `sangam.db`).
+  Two concurrent writers can interleave read-modify-write on the JSON file
+  (same class as `hive/breaker.json`); the writes are atomic replaces, so the
+  file is never torn — worst case one approval/token is lost and the agent or
+  phone re-issues.
+- The `hook_approvals` / `phone_approval_tokens` DB tables exist as the
+  durable-row fallback (batch 6); the live path is the shared files above.
