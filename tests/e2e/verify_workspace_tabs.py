@@ -7378,6 +7378,11 @@ def verify_chat_comparison_metadata(page, url):
         trigger.click();
     }''')
     dialog = page.get_by_role('dialog', name='Compare conversations')
+    # REF-15 (M-P57): the dialog states what it does — a deterministic
+    # comparison of two saved conversations, no model call — so it no
+    # longer promises a model comparison it never makes.
+    expect(dialog.locator(':scope > .settings-hint').first).to_contain_text(
+        'No model call; nothing is generated here.')
     status = dialog.locator(':scope > [role="status"]')
     selector = dialog.get_by_role('combobox', name='Compare with')
     expect(status).to_have_text('Attachments differ at message 21.')
