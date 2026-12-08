@@ -89,7 +89,11 @@ async function register(page: Page) {
 
 async function openSettings(page: Page) {
   await page.locator('#tabAdd').click();
-  await page.locator('[data-tab-tool="settings"]').click();
+  // Settings is a destination page, not a feature tab: the picker marks
+  // it data-tab-page, not data-tab-tool. The old selector could never
+  // match (the only settings feature id is 'settings.models') — a
+  // pre-existing spec bug, fixed here because this spec opens Settings.
+  await page.locator('[data-tab-page="settings"]').click();
   await page.waitForTimeout(2000);
 }
 
