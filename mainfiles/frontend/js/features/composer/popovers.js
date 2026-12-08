@@ -276,9 +276,43 @@ function wireTemperature(root, { read, apply, getModel, getEffort, disabled = fa
 }
 
 const reasoningHint = '<p class="settings-hint tune-hint" data-reasoning-hint hidden>This model has no adjustable reasoning setting.</p>';
-const providerDefaultsButton = '<button type="button" class="btn-secondary btn-sm tune-reset" data-tune-reset>Use provider defaults</button>';
+// REF-4 (M-P33): reset the per-turn values to the Settings defaults they
+// shadow — not the provider defaults (automatic temperature). Thinking
+// display and output style are settings themselves, not per-turn
+// shadows, so the reset leaves them alone.
+const tuneResetButton = '<button type="button" class="btn-secondary btn-sm tune-reset" data-tune-reset>Reset to defaults</button>';
 const replyLimitUnavailable = '<span class="settings-hint" data-reply-limit-unavailable hidden>Provider sets the limit</span>';
 const modelOutputLimit = '<span class="settings-hint" data-model-output-limit hidden></span>';
+
+/**
+ * REF-4 (M-P33): which per-turn Tune values differ from the Settings
+ * defaults they shadow. Temperature and max tokens have settings defaults
+ * (defaultTemperature / defaultMaxTokens, applied to the composer at
+ * startup); thinking display is the shared showThinking setting since
+ * D-REF-12, so it cannot diverge; effort and sampling have no settings
+ * default. A null temperature means "provider default" (Automatic),
+ * which differs from a numeric settings default.
+ */
+function tuneDivergences({ tokens, temperature }) {
+  const diffs = [];
+  const defTemp = getSetting('defaultTemperature');
+  if (typeof defTemp === 'number' && temperature !== defTemp) {
+    diffs.push(temperature === null
+      ? `temperature automatic (default ${defTemp})`
+      : `temperature ${temperature} (default ${defTemp})`);
+  }
+  const defTokens = getSetting('defaultMaxTokens') || 'auto';
+  if (String(tokens) !== String(defTokens)) {
+    const fmt = (v) => (v === 'auto' ? 'Auto' : String(v));
+    diffs.push(`longest reply ${fmt(tokens)} (default ${fmt(defTokens)})`);
+  }
+  return diffs;
+}
+
+function tuneDivergenceText(values) {
+  const diffs = tuneDivergences(values);
+  return diffs.length ? `Differs from Settings defaults: ${diffs.join('; ')}.` : '';
+}
 
 function syncReplyLimit(control, model, selected, disabled = false) {
   const providerMaximum = model?.capabilities?.max_output_tokens;
@@ -429,7 +463,8 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
           ${outputStyleOptions}
         </select>
       </label>
-      ${providerDefaultsButton}
+      <p class="settings-hint" data-tune-divergence role="status" hidden></p>
+      ${tuneResetButton}
       ${tunePresetsMarkup()}
     </div>`;
   const button = root.firstElementChild;
@@ -449,10 +484,19 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
   const sync = () => {
     syncModel();
     fields.style.value = values.style;
+    updateDivergence();
   };
   const setValues = (next) => {
     values = next;
     onChange(values);
+    updateDivergence();
+  };
+  const updateDivergence = () => {
+    const el = root.querySelector('[data-tune-divergence]');
+    if (!el) return;
+    const text = tuneDivergenceText(values);
+    el.textContent = text;
+    el.hidden = !text;
   };
   const syncModel = () => {
     const model = getModel();
@@ -475,7 +519,16 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
     apply: (sampling) => setValues({ ...values, sampling }), signal,
   });
   root.querySelector('[data-tune-reset]').addEventListener('click', () => {
-    setValues({ ...values, ...PROVIDER_TUNE_DEFAULTS });
+    // REF-4 (M-P33): back to the Settings defaults, not the provider
+    // defaults. Style is a per-tab override and is left alone.
+    const defTemp = getSetting('defaultTemperature');
+    setValues({
+      ...values,
+      tokens: getSetting('defaultMaxTokens') || 'auto',
+      temperature: typeof defTemp === 'number' ? defTemp : PROVIDER_TUNE_DEFAULTS.temperature,
+      effort: PROVIDER_TUNE_DEFAULTS.effort,
+      sampling: {},
+    });
     sync();
   }, { signal });
   fields.tokens.addEventListener('input', () => {
@@ -842,7 +895,7 @@ export function initPopovers() {
             <option value="expand">Always expand</option><option value="collapse">Collapsed</option>
             <option value="hide">Hide</option>
           </select></div>
-        ${!runsOutsideChat ? providerDefaultsButton + tunePresetsMarkup(true) : ''}`;
+        ${!runsOutsideChat ? `<p class="settings-hint" data-tune-divergence role="status" hidden></p>` + tuneResetButton + tunePresetsMarkup(true) : ''}`;
       attachTuneHelp(tunePop);
       tunePop.classList.remove('hidden');
       tuneBtn.setAttribute('aria-expanded', 'true');
@@ -857,10 +910,18 @@ export function initPopovers() {
         apply(temperature) {
           setTemperature(temperature);
           syncPinnedSampling();
+          updateDivergence();
         },
         disabled: runsOutsideChat,
         getModel: getSelectedModel, getEffort: getReasoningEffort,
       });
+      const updateDivergence = () => {
+        const el = tunePop.querySelector('[data-tune-divergence]');
+        if (!el) return;
+        const text = tuneDivergenceText({ tokens: getMaxTokens(), temperature: getTemperature() });
+        el.textContent = text;
+        el.hidden = !text;
+      };
       const syncFields = () => {
         syncEffortControl(tunePop.querySelector('#tuneEffort'), getSelectedModel(), getReasoningEffort(), runsOutsideChat);
         syncPinnedReplyLimit();
@@ -868,11 +929,18 @@ export function initPopovers() {
         syncPinnedSampling();
         tunePop.querySelector('#tuneStyle').value = getSetting('outputStyle') || 'normal';
         tunePop.querySelector('#tuneThinking').value = getThinkingDisplay();
+        updateDivergence();
       };
       syncFields();
       tunePop.querySelector('[data-tune-reset]')?.addEventListener('click', () => {
-        setMaxTokens(PROVIDER_TUNE_DEFAULTS.tokens);
-        setTemperature(PROVIDER_TUNE_DEFAULTS.temperature);
+        // REF-4 (M-P33): reset the per-turn values to the Settings
+        // defaults they shadow. Thinking display and output style are
+        // settings themselves (shared store / setSetting), not per-turn
+        // shadows, so the reset leaves them alone. Effort has no
+        // settings default; 'none' is its untouched value.
+        const defTemp = getSetting('defaultTemperature');
+        setMaxTokens(getSetting('defaultMaxTokens') || 'auto');
+        setTemperature(typeof defTemp === 'number' ? defTemp : PROVIDER_TUNE_DEFAULTS.temperature);
         setReasoningEffort(PROVIDER_TUNE_DEFAULTS.effort);
         pinnedSampling = {};
         syncFields();
@@ -902,8 +970,9 @@ export function initPopovers() {
         if (e.target.value === 'off' && getMode() === 'think') setMode('chat');
         syncPinnedTemperature();
         syncPinnedSampling();
+        updateDivergence();
       });
-      tokenSelect.addEventListener('change', (e) => setMaxTokens(e.target.value));
+      tokenSelect.addEventListener('change', (e) => { setMaxTokens(e.target.value); updateDivergence(); });
       tunePop.querySelector('#tuneStyle').addEventListener('change', (e) => setSetting('outputStyle', e.target.value));
       tunePop.querySelector('#tuneThinking').addEventListener('change', (e) => setThinkingDisplayPref(e.target.value));
       if (e.detail === 0) focusFirstControl(tunePop);

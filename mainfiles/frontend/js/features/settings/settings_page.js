@@ -12,7 +12,7 @@
  * Smart gateway, feature toggles, memory browser, voice settings) migrated from
  * the deleted legacy modal. See ./sections.js.
  */
-import { SETTING_CATEGORIES, SETTINGS_SCHEMA, matchesSettingsQuery, searchSettings } from '../../shared/settings_schema.js';
+import { SETTING_CATEGORIES, SETTINGS_SCHEMA, FRIENDLY_EDITOR_ONLY_KEYS, matchesSettingsQuery, searchSettings } from '../../shared/settings_schema.js';
 import {
   getSetting, setSetting, resetSetting, resetAllSettings,
   getSettingsSaveState, retrySettingsSave,
@@ -103,6 +103,7 @@ const CUSTOM_CONTROLS = {
   routes: [
     ['Add routing rule', 'Choose a model for messages containing specific words.', '#routeAdd', 'match keyword'],
     ['Add model combo', 'Save an ordered list of models for later reference.', '#comboAdd', 'combination sequence'],
+    ['Per-run cost cap', 'The cap excludes models whose estimated run cost exceeds it from preset selection. 0 = no limit.', '#routeCostCap', 'cost cap usd preset selection'],
   ],
   doctor: [
     ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
@@ -470,7 +471,11 @@ export function renderSettingsPage(bodyEl) {
     searchStatus.textContent = '';
     let defs;
     if (query) {
-      defs = searchSettings(query);
+      // REF-4 (D-REF-15): keys with a friendly editor never surface as
+      // schema rows — in search results either, or the row would still be
+      // editable through search. The friendly sections match the same
+      // queries via CUSTOM_SECTIONS / CUSTOM_CONTROLS instead.
+      defs = searchSettings(query).filter((def) => !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key));
       const sections = CUSTOM_SECTIONS.filter((section) => matchesSettingsQuery(query, [
         section.label, section.description, section.terms, catLabel(section.category),
       ]));
@@ -507,7 +512,8 @@ export function renderSettingsPage(bodyEl) {
       });
       return;
     } else {
-      defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory);
+      // REF-4 (D-REF-15): friendly-editor-only keys have no schema row.
+      defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory && !FRIENDLY_EDITOR_ONLY_KEYS.has(s.key));
       titleEl.textContent = catLabel(activeCategory);
     }
     for (const def of defs) {

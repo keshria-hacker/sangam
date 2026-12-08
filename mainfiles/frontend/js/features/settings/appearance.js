@@ -5,9 +5,10 @@
  * the typed settings store (settings_store.js), not the legacy
  * localStorage 'sangam-settings' blob. Re-applies on 'sangam:settings-changed'.
  */
-import { getSetting, startSettingsSync } from '../../shared/settings_store.js';
+import { getSetting, setSetting, startSettingsSync } from '../../shared/settings_store.js';
 import { applyThemeTokens } from '../../shared/theme_tokens.js';
 import { CODE_THEME_URLS } from '../../shared/constants.js';
+import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] settings/appearance.js loaded');
 
@@ -53,12 +54,20 @@ export function applyAppearance() {
   applyThemeTokens(getSetting('customThemeTokens'));
 }
 
-/** Toggle dark/light theme (header button + Ctrl+Shift+T). */
+// REF-4 (D-REF-13): the toggle cycles all four themes in stored-value
+// order — Dark → Light → System → High contrast — and names the new theme
+// in a toast. The old implementation read the *effective* data-theme
+// attribute and wrote only 'light'/'dark', silently destroying a stored
+// 'system'/'contrast' choice on the first click (plan §8 S3).
+const THEME_CYCLE = ['dark', 'light', 'system', 'contrast'];
+const THEME_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast' };
+
+/** Toggle theme (header button + Ctrl+Shift+T): cycle all four themes. */
 export function toggleTheme() {
-  import('../../shared/settings_store.js').then(({ getSetting, setSetting }) => {
-    const cur = document.documentElement.getAttribute('data-theme');
-    setSetting('theme', cur === 'dark' ? 'light' : 'dark');
-  });
+  const cur = getSetting('theme') || 'dark';
+  const next = THEME_CYCLE[(THEME_CYCLE.indexOf(cur) + 1) % THEME_CYCLE.length];
+  setSetting('theme', next);
+  showToast({ type: 'info', title: `Theme: ${THEME_LABELS[next]}` });
 }
 
 /** Bind the header theme toggles; re-apply appearance on any settings change. */

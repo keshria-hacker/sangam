@@ -34,7 +34,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'switch-model', label: 'Switch model', defaultBinding: 'ctrl+m', description: 'Open the model selector.' },
   { id: 'copy-last', label: 'Copy last response', defaultBinding: 'ctrl+shift+c', description: 'Copy the last assistant message.' },
   { id: 'regenerate', label: 'Regenerate last response', defaultBinding: 'ctrl+shift+r', description: 'Regenerate the last response.' },
-  { id: 'toggle-theme', label: 'Toggle theme', defaultBinding: 'ctrl+shift+t', description: 'Switch between dark and light theme.' },
+  { id: 'toggle-theme', label: 'Toggle theme', defaultBinding: 'ctrl+shift+t', description: 'Cycle through the themes: Dark, Light, System, High contrast.' },
   { id: 'toggle-web-search', label: 'Toggle web search', defaultBinding: 'alt+w', description: 'Toggle web search for the next reply.' },
   { id: 'shortcuts-help', label: 'Show keyboard shortcuts', defaultBinding: 'ctrl+/', description: 'Open the shortcuts help dialog.' },
   { id: 'focus-composer', label: 'Focus message input', defaultBinding: '/', description: 'Move focus to the message input.' },

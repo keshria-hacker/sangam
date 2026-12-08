@@ -87,10 +87,19 @@ export const SETTINGS_SCHEMA = [
     default: '[]', category: 'models' },
   { key: 'modelCombos', label: 'Model combos', description: 'Named model chains (JSON array). The Combos section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
-  { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection (SG-0715). Models whose estimated cost exceeds it are excluded from preset selection; 0 = no limit. The Routes tab edits this.', type: 'number',
+  { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection. The cap excludes models whose estimated run cost exceeds it from preset selection; 0 = no limit.', type: 'number',
     default: 0, min: 0, max: 100, category: 'models' },
-  { key: 'showThinking', label: 'Show thinking', description: 'Show the Thinking block by default.', type: 'boolean',
-    default: true, category: 'chat' },
+  // REF-4 (D-REF-12): the Thinking block control is a 3-way select that
+  // shares the Tune popover's store (localStorage 'sangam:thinking-display'
+  // via setThinkingDisplayPref in core/state.js) — the settings store
+  // bridges the two (see settings_store.js). The old boolean form is gone:
+  // a stored boolean fails select validation and migrates to the
+  // 'collapse' default, which is also the behaviour the dead boolean
+  // always produced (the live Tune default was 'collapse'), so no
+  // existing user sees a behaviour change.
+  { key: 'showThinking', label: 'Show thinking', description: 'How the Thinking block appears in replies. Same setting as the Tune popover’s Thinking block control.', type: 'select',
+    options: [{ v: 'expand', l: 'Show' }, { v: 'collapse', l: 'Collapse' }, { v: 'hide', l: 'Hide' }],
+    default: 'collapse', category: 'chat' },
 
   // ---- Agents & Safety ----
   { key: 'agentMaxSteps', label: 'Default max steps', description: 'Max tool steps per Chat Agent run (1–15). Saved custom agents can use up to 25 steps in the Agents Hub.', type: 'number',
@@ -151,6 +160,18 @@ export const SETTINGS_SCHEMA = [
     description: 'Off by default. Only turn on if a phone browser rejects the self-signed certificate. While on, anyone on this Wi-Fi can read your traffic.',
     type: 'boolean', default: false, category: 'devices' },
 ];
+
+/**
+ * REF-4 (D-REF-15): schema keys whose only editor is a friendly custom
+ * section — the Settings page never renders a schema row for them (the
+ * key, its value and its server persistence are unchanged). routingRules
+ * and modelCombos are NOT in this list: their rows live in the collapsed
+ * "Advanced: edit as JSON" block on the Models & Routing page, the single
+ * JSON escape hatch.
+ */
+export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
+  'customShortcuts', 'customThemeTokens', 'routingCostCapUsd',
+]);
 
 /** Get the default value for a key. */
 export function getDefault(key) {

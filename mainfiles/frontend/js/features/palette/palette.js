@@ -14,6 +14,7 @@ import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcu
 import { listPaletteCommands } from './contributions.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
+import { toggleTheme } from '../settings/appearance.js';
 console.log('[Module] palette.js loaded');
 
 let flags = {};
@@ -135,14 +136,6 @@ async function exportChat(source, format) {
       app().showToast?.({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
     }
   }
-}
-
-function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme');
-  const next = cur === 'dark' ? 'light' : 'dark';
-  import('../../shared/settings_store.js').then((m) => {
-    m.setSetting('theme', next); // appearance re-applies via settings-changed
-  });
 }
 
 async function toggleWebSearch() {

@@ -167,10 +167,29 @@ export const [getActiveProviderFilter, setActiveProviderFilter] = createSignal('
 // Think mode: how to display the Thinking block — 'expand' | 'collapse' | 'hide'
 const _thinkPref = localStorage.getItem('sangam:thinking-display') || 'collapse';
 export const [getThinkingDisplay, setThinkingDisplay] = createSignal(_thinkPref);
+const THINKING_DISPLAY_VALUES = new Set(['expand', 'collapse', 'hide']);
 export function setThinkingDisplayPref(v) {
+  if (!THINKING_DISPLAY_VALUES.has(v) || getThinkingDisplay() === v) return;
   setThinkingDisplay(v);
   try { localStorage.setItem('sangam:thinking-display', v); } catch {}
+  // REF-4 (D-REF-12): the Tune popover and the Settings "Show thinking"
+  // row share this one store. The settings store listens for this event
+  // and persists the value as the showThinking setting (server-side).
+  document.dispatchEvent(new CustomEvent('sangam:thinking-display-changed', { detail: { value: v } }));
 }
+// REF-4 (D-REF-12): the other direction of the same bridge — the Settings
+// row writes through the settings store, which emits
+// 'sangam:settings-changed'; apply it to the live pref so a Settings
+// change takes effect without a reload. The early return in
+// setThinkingDisplayPref above keeps the two listeners from ping-ponging.
+document.addEventListener('sangam:settings-changed', (e) => {
+  const key = e.detail?.key;
+  if (key === 'showThinking') setThinkingDisplayPref(e.detail?.value);
+  else if (key === '*') {
+    const all = getAllSettings();
+    if (all && THINKING_DISPLAY_VALUES.has(all.showThinking)) setThinkingDisplayPref(all.showThinking);
+  }
+});
 export const [getSidebarCollapsed, setSidebarCollapsed] = createSignal(false);
 export const [getBackendReachable, setBackendReachable] = createSignal(null);
 export const [getMaxTokens, setMaxTokens, subscribeMaxTokens] = createSignal('auto');

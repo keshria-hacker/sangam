@@ -5,6 +5,15 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 2C batch REF-4 (2026-12-08) — Controls that tell the truth
+
+- `showThinking` is now a 3-way select (Show / Collapse / Hide, default Collapse) on the same store as the Tune popover's Thinking block control — the Settings row and the popover stay in sync both directions. A stored legacy boolean migrates to Collapse (behaviour-preserving: the boolean never had an effect, the live default was always Collapse); the API rejects booleans with 422.
+- The theme toggle now cycles all four themes (Dark → Light → System → High contrast) with a toast naming the new theme, instead of destroying a stored System or High-contrast setting by writing only light/dark. The palette's duplicate toggle now calls the same code.
+- Library → Extensions capability rows are read-only status plus a link ("Managed in Settings → Features") for the five flag-backed capabilities; Memory and Response quality show "Always on" / "Not toggleable" (they have no flag and run unconditionally). Enforcement is unchanged (`feature_flags` only).
+- No more schema-rendered JSON rows for `customShortcuts`, `customThemeTokens`, or the per-run cost cap — the friendly editors are canonical; routing rules and model combos keep the single collapsed "Advanced: edit as JSON" block, and searching "cost cap" lands on the Routes control. The cost-cap pointer in Routes now says where the cap actually lives.
+- Tune now names per-turn divergences from Settings defaults in place ("Differs from Settings defaults: …") and its button is "Reset to defaults" (restoring the Settings defaults, not provider defaults) on both the pinned popover and the per-chat-tab panel. The "+" picker no longer offers workspace/draft toggles — "Remember open workspaces" lives in Settings › Privacy & Data › Data retention alongside the draft-recovery toggles.
+- New tests: 10 in `tests/test_ref4_controls.py` (incl. the old System-loss path is gone, and toggle-setting-then-observe both directions), all passing via the isolated runner; neighbour suites 85 passed; design-slop checker 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). No push attempted.
+
 ### Phase 2B batch OPT-10 (2026-12-08) — final deep verification
 
 - Full isolated suite reconciled in sixths + integration: **3,595 passed / 108 skipped / 0 unreconciled failures** (3,703 collected; +63 vs OPT-5). The 6 in-split failures (3 slop + 1 duplication audit + 1 loop-yield + 1 executor warning) were all genuine regressions fixed in-batch and re-proven in clean re-runs; no single green full run is claimed. The batch-sum expectation was 3,704 — one net test removed by an in-batch edit, no failure involved.
