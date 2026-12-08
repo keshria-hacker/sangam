@@ -159,9 +159,9 @@ def test_ia_counts_match_architecture():
     # sections (REF-15 merged the "Deep research" tab into Research per
     # the D-REF-2 amendment — was 12); 12 Settings categories (REF-5 added `usage` + `writing`
     # to the plan-time 10); 19 Settings custom sections (REF-5 added
-    # `eval-tasks` to the plan-time 18); 111 frontend JS files (REF-8's
-    # shared/search.js + REF-9's shared/confirm.js on top of the 109
-    # the plan counted — the doc pin was 107, re-pinned here).
+    # `eval-tasks` to the plan-time 18); 112 frontend JS files (FIN-2's
+    # shared/saved_themes.js on top of the 111 REF-8 counted — the doc
+    # pin was 107, re-pinned here).
     expected = {
         "rail_destinations": 6,
         "feature_tabs": 24,
@@ -170,7 +170,7 @@ def test_ia_counts_match_architecture():
         "knowledge_sections": 11,
         "settings_categories": 12,
         "settings_custom_sections": 19,
-        "frontend_js_files": 111,
+        "frontend_js_files": 112,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

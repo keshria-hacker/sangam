@@ -47,6 +47,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     # only type/default here; the content rules live in the validators.
     "customShortcuts": {"type": "string", "default": "{}"},
     "customThemeTokens": {"type": "string", "default": "{}"},
+    # FIN-2 (D-FIN-2-1): named saved themes, same JSON-string pattern —
+    # content validated by validate_saved_themes below, mirroring
+    # shared/saved_themes.js. The drift test pins the two sides.
+    "savedThemes": {"type": "string", "default": '{"version":1,"themes":[]}'},
     "theme": {"type": "select", "default": "dark",
               "options": ["dark", "light", "system", "contrast"]},
     "density": {"type": "select", "default": "comfortable",
@@ -264,6 +268,86 @@ def validate_custom_theme_tokens(value) -> bool:
     return True
 
 
+_SAVED_THEME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SAVED_THEME_MODES = ("dark", "light", "system", "contrast")
+
+
+def _parse_json_object(value):
+    """Parsed ``value`` as a JSON object, or None when it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _theme_tokens_map_valid(tokens: dict) -> bool:
+    """True when a token map is valid by the customThemeTokens rules."""
+    for token_name, token_value in tokens.items():
+        kind = _THEME_TOKENS.get(token_name)
+        if kind is None:
+            return False
+        if kind == "color":
+            if not _is_valid_color(token_value):
+                return False
+        elif not _is_valid_length(token_value):
+            return False
+    return True
+
+
+def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
+    """True when one saved-theme object is valid (mirrors
+    shared/saved_themes.js::validateSavedThemeObject). ``seen_names`` /
+    ``seen_ids`` hold the lower-cased names / ids already accepted, so a
+    duplicate name or id fails here."""
+    if not isinstance(theme, dict):
+        return False
+    if set(theme) - {"id", "name", "theme", "tokens"}:
+        return False
+    theme_id = theme.get("id")
+    name = theme.get("name")
+    tokens = theme.get("tokens")
+    valid = (
+        isinstance(theme_id, str)
+        and bool(_SAVED_THEME_ID_RE.match(theme_id))
+        and theme_id not in seen_ids
+        and isinstance(name, str)
+        and bool(name.strip())
+        and len(name.strip()) <= 64
+        and name.strip().lower() not in seen_names
+        and theme.get("theme") in _SAVED_THEME_MODES
+        and isinstance(tokens, dict)
+        and _theme_tokens_map_valid(tokens)
+    )
+    if valid:
+        seen_names.add(name.strip().lower())
+        seen_ids.add(theme_id)
+    return valid
+
+
+def validate_saved_themes(value) -> bool:
+    """True when ``value`` is a valid savedThemes JSON string.
+
+    Envelope ``{"version": 1, "themes": [...]}``, at most 50 themes,
+    each ``{id, name, theme, tokens}`` with a unique id, a unique
+    (case-insensitive) 1-64 character name, a known mode, and a token
+    map valid by the same rules as ``customThemeTokens``. Mirrors
+    shared/saved_themes.js::validateSavedThemes (FIN-2, D-FIN-2-1/2).
+    """
+    parsed = _parse_json_object(value)
+    if (parsed is None or set(parsed) - {"version", "themes"}
+            or parsed.get("version") != 1):
+        return False
+    themes = parsed.get("themes")
+    if not isinstance(themes, list) or len(themes) > 50:
+        return False
+    seen_names: set[str] = set()
+    seen_ids: set[str] = set()
+    return all(_is_valid_saved_theme(t, seen_names, seen_ids) for t in themes)
+
+
 def validate_setting_value(key: str, value) -> bool:
     """True when ``value`` is valid for the schema entry ``key``.
 
@@ -276,12 +360,14 @@ def validate_setting_value(key: str, value) -> bool:
     entry = SETTINGS_TABLE.get(key)
     if entry is None:
         return False
-    # SG-0175: the two JSON-string settings validate their parsed content,
+    # SG-0175 + FIN-2: the JSON-string settings validate their parsed content,
     # not just the string type — an invalid map is a 422, never stored.
     if key == "customShortcuts":
         return validate_custom_shortcuts(value)
     if key == "customThemeTokens":
         return validate_custom_theme_tokens(value)
+    if key == "savedThemes":
+        return validate_saved_themes(value)
     kind = entry["type"]
     if kind == "boolean":
         return isinstance(value, bool)
