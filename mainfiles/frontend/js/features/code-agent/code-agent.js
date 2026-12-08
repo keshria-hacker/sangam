@@ -434,7 +434,7 @@ export async function renderCodePage(bodyEl) {
 function renderSpecWizard(container) {
   container.innerHTML = `
     <div class="spec-wizard">
-      <p class="settings-hint">Describe the feature and enter each goal, constraint, plan step and task on its own line.</p>
+      <p class="settings-hint">Describe the feature and enter each goal, constraint, plan step and task on its own line. The wizard builds a spec document — and can turn it into Code Agent tasks.</p>
       <div class="spec-form">
         <label>Title<input class="provider-key-input" data-spec="title" placeholder="Feature title"></label>
         <label>Problem<textarea class="provider-key-input" data-spec="problem" rows="3" placeholder="What problem does this solve?"></textarea></label>

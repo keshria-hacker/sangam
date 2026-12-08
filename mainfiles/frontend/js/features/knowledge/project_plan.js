@@ -5,6 +5,7 @@ const STATE_LABELS = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 export function createProjectPlan(section, onDraftChanged) {
   section.innerHTML = `
     <h3>Project plan</h3>
+    <p class="settings-hint">Tasks and milestones for this project, with checkpoints — the plan itself, not the conversation about it.</p>
     <p data-progress></p>
     <p role="status"></p>
     <div class="project-plan-actions">

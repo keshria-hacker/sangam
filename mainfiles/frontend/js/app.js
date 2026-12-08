@@ -9,7 +9,7 @@ import { initElements as initModelsElements, loadProvidersAndModels, renderModel
 import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
-import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, openChatWorkspace } from './features/tabs/tabs.js';
+import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
 import { setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
@@ -194,11 +194,22 @@ function initGlobalListeners() {
     if (document.querySelector('dialog[open]')) return;
     const workspace = getChatWorkspaceActions(e.target);
     const action = matchShortcutEvent(e, getSetting('customShortcuts'));
-    // New chat
+    // New chat (REF-10, D-REF-16-F / M-P23): Ctrl+K on an already-empty
+    // chat says so instead of silently resetting (pinned Chat tab) or
+    // opening another Chat tab (chat workspace). From a tool tab it still
+    // starts a new chat, as before.
     if (action === 'new-chat') {
       e.preventDefault();
-      if (workspace) openChatWorkspace();
-      else chatStartNewChat();
+      if (workspace) {
+        if (!workspace.getActiveChatId() && workspace.getMessages().length === 0) {
+          showToast({ type: 'info', title: "You're already on a new chat." });
+          workspace.focusComposer();
+        } else openChatWorkspace();
+      } else if (getActiveTabId() === 'main' && !getActiveChatId() && getMessages().length === 0
+          && !elements.messageInput?.value) {
+        showToast({ type: 'info', title: "You're already on a new chat." });
+        elements.messageInput?.focus();
+      } else chatStartNewChat();
     }
     // Escape - Close modals, dropdowns
     if (e.key === 'Escape') {
@@ -304,6 +315,9 @@ function initGlobalListeners() {
     elements.shortcutsOverlay?.classList.remove('hidden');
     releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
   }
+  // REF-10 (D-REF-16-H): the palette "Keyboard shortcuts" action opens
+  // this modal; setupGlobalNamespace already ran, so the namespace exists.
+  if (window.sangamApp) window.sangamApp.openShortcuts = openShortcutsModal;
   function closeShortcutsModal() {
     elements.shortcutsOverlay?.classList.add('hidden');
     releaseShortcutsTrap?.();

@@ -146,6 +146,12 @@ if (location.protocol === 'file:') {
           <i class="fa-solid fa-bell" aria-hidden="true"></i><span>Notifications</span>
           <span class="notif-badge" data-notifications-badge hidden>0</span>
         </button>
+        <!-- REF-10 (D-REF-16-E / M-P35): the Inspector was Ctrl+Shift+I-only;
+             it now has a visible button next to the other shell controls. -->
+        <button class="sidebar-footer-btn" id="inspectorBtn" type="button" aria-label="Toggle Inspector panel"
+                title="Toggle Inspector panel (Ctrl+Shift+I)" aria-expanded="false">
+          <i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Inspector</span>
+        </button>
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
@@ -515,7 +521,7 @@ if (location.protocol === 'file:') {
         </div>
         <div class="tool-view-actions">
           <button type="button" class="btn-secondary btn-sm hidden" id="toolViewSplitClose">Close split</button>
-          <button class="icon-btn ghost" id="toolViewClose" title="Close tab" aria-label="Close tab">
+          <button class="icon-btn ghost" id="toolViewClose" title="Close tab — closes this view; reopen it from the rail, the + menu, or the palette" aria-label="Close tab">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>
         </div>

@@ -40,6 +40,8 @@ const NAVIGATION_COMMANDS = [
   { cmd: 'code', label: 'Open Code', desc: 'Open the Code workspace', run: () => openTool('work.code') },
   { cmd: 'write', label: 'Open Documents', desc: 'Draft and revise a document', run: () => openTool('create.documents') },
   { cmd: 'image', label: 'Open Image', desc: 'Generate and edit images', run: () => openTool('create.image') },
+  // REF-10 (D-REF-16-B): the promoted Data tab is slash-reachable too.
+  { cmd: 'data', label: 'Open Data', desc: 'Analyse CSVs and tables (Create → Data)', run: () => openTool('create.data') },
   { cmd: 'runs', label: 'Open Runs', desc: 'Live runs, history, and artifacts (Work → Runs)', run: () => openSection('work', 'activity') },
   { cmd: 'artifacts', label: 'Artifacts', desc: 'Browse and download saved outputs', run: () => openTool('work.artifacts') },
   { cmd: 'workflows', label: 'Open Workflows', desc: 'Build and run automations (Work → Workflows)', run: () => openSection('work', 'workflows') },

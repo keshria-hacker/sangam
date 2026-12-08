@@ -355,7 +355,13 @@ export async function maybeShowFirstRunSetup() {
           <button type="button" class="btn-primary" id="setupTour">Start exploring</button>
         </div>`;
       body.querySelector('#setupBack').addEventListener('click', renderStep1);
-      body.querySelector('#setupTour').addEventListener('click', skipSetup);
+      // REF-10 (D-REF-16-A / OQ-1): "Look around first" lands on Overview —
+      // the surface that shows what exists without needing a provider —
+      // instead of the (disabled) composer.
+      body.querySelector('#setupTour').addEventListener('click', () => {
+        skipSetup();
+        import('../tabs/tabs.js').then((m) => m.showTool('home'));
+      });
     }
   }
 

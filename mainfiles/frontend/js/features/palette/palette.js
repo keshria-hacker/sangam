@@ -12,6 +12,7 @@ import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
 import { listPaletteCommands } from './contributions.js';
+import { FEATURES } from '../tabs/features.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
@@ -125,6 +126,26 @@ function buildActions() {
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'eval-tasks'); }) },
     { id: 'settings-writing-cleanup', label: 'Open Writing cleanup',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'quality-preview'); }) },
+  );
+  // REF-10 (D-REF-16-H): every feature tab is palette-reachable. Generated
+  // from the registry so a future feature cannot be palette-invisible.
+  // 'work.activity' already has its dedicated "Open Runs" action above, so
+  // it is skipped here rather than listed twice. Each action routes through
+  // openToolTab, so it focuses the existing tab/section, never duplicates.
+  for (const f of FEATURES) {
+    if (f.id === 'work.activity') continue;
+    actions.push({
+      id: `open-feature-${f.id}`, label: `Open ${f.title}`,
+      run: () => import('../tabs/tabs.js').then((m) => m.openToolTab(f.id)),
+    });
+  }
+  // REF-10 (D-REF-16-E / M-P35): the Inspector and the shortcuts help were
+  // keyboard-only; both are palette actions now.
+  actions.push(
+    { id: 'inspector', label: 'Toggle Inspector', hint: 'Ctrl+Shift+I',
+      run: () => import('../inspector/inspector.js').then((m) => m.toggleInspector()) },
+    { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Ctrl+/',
+      run: () => { app().openShortcuts?.(); } },
   );
   // SG-0175 (D-EXT-6): commands contributed through the palette extension
   // point (features/palette/contributions.js), not hard-coded here. A
