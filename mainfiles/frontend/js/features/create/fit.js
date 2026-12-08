@@ -1,5 +1,5 @@
 /**
- * Model Fit section — Settings > Models & Routing (Batch 7).
+ * Model Fit section — Settings > Providers & routing (Batch 7).
  *
  * Hardware summary, recommend form + ranked results, benchmark button +
  * results, Ollama pull/delete. Rendered by settings_page.js into the

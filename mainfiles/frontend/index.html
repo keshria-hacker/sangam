@@ -403,7 +403,7 @@ if (location.protocol === 'file:') {
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="runsBtn" title="Open Runs centre" aria-label="Open Runs centre">
+            <button class="pill-control" id="runsBtn" title="Open Runs" aria-label="Open Runs">
               <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Runs</span>
             </button>
           </div>
@@ -509,7 +509,10 @@ if (location.protocol === 'file:') {
     <!-- Tool tab view -->
     <div class="tool-view hidden" id="toolView">
       <div class="tool-view-header" id="toolViewHeader">
-        <h2 id="toolViewTitle">Tool</h2>
+        <div class="tool-view-title-wrap">
+          <h2 id="toolViewTitle">Tool</h2>
+          <p class="tool-view-subtitle hidden" id="toolViewSubtitle"></p>
+        </div>
         <div class="tool-view-actions">
           <button type="button" class="btn-secondary btn-sm hidden" id="toolViewSplitClose">Close split</button>
           <button class="icon-btn ghost" id="toolViewClose" title="Close tab" aria-label="Close tab">

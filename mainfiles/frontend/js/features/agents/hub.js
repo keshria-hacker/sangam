@@ -688,7 +688,7 @@ function openRunPanel(bodyEl, target) {
 //
 // Sub-views: Agents (hub) | Teams | Compare | Runs | Approvals.
 // Teams and Compare were separate tabs; Runs is now only a link to the
-// Activity runs centre (no duplicate list); Approvals shows the policy.
+// Runs (no duplicate list); Approvals shows the policy.
 // ---------------------------------------------------------------------------
 
 const AGENT_SUBVIEWS = [
@@ -921,12 +921,12 @@ async function renderTasksView(container) {
   await loadTasks();
 }
 
-/** Runs sub-view: no duplicate list — Activity (Work > Activity) is the
+/** Runs sub-view: no duplicate list — Runs (Work > Runs) is the
  *  single runs centre, so this is just a link there. */
 function renderRunsHistory(container) {
   container.innerHTML = `
-    <p class="settings-hint">All runs — agents, teams, code, media jobs, and workflow runs — live in one place: Activity.</p>
-    <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs in Activity</button>`;
+    <p class="settings-hint">All runs — agents, teams, code, media jobs, and workflow runs — live in one place: Runs.</p>
+    <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs</button>`;
   container.querySelector('#hubSeeAllRuns')?.addEventListener('click', () => {
     import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'activity'));
   });

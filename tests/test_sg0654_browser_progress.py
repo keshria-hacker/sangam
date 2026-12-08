@@ -4,7 +4,7 @@ The driver writes browser.progress.json into the run profile after
 each action (current action/URL + completed/total — never typed text,
 extracted text, or field values). The live endpoint exposes the
 whitelisted progress while a run is in flight; GET /api/runs/live
-enriches the in-flight record with it, and the Runs centre renders
+enriches the in-flight record with it, and Runs renders
 the step count + action kind. A missing/corrupt file is omitted, never
 a 500; a stale file is never surfaced for a finished run (the live
 endpoint only reads it while in flight, and the route clears it at run
@@ -239,7 +239,7 @@ def test_progress_file_removed_by_run_end_cleanup(tmp_path, monkeypatch):
 
 
 def test_runs_live_enriches_browser_progress_mid_run(tmp_path, monkeypatch):
-    """The Runs centre's /api/runs/live record carries the progress
+    """The Runs /api/runs/live record carries the progress
     while the run is in flight — the poll it already makes."""
     from fastapi.testclient import TestClient
 

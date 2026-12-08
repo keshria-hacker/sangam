@@ -4,7 +4,7 @@ Proves cooperative cancellation at the two remote endpoints that had
 no cancel path before this batch: POST /media-jobs/{id}/cancel and
 POST /knowledge/crawls/{id}/cancel. A cancel stops the work after
 the current unit, keeps partial results (D-R4), leaves the job
-``cancelled``, and mirrors CANCELLED onto the Runs centre. Fake
+``cancelled``, and mirrors CANCELLED onto Runs. Fake
 engines/models only; no live provider is involved.
 """
 from __future__ import annotations

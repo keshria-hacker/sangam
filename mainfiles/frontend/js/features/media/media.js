@@ -18,13 +18,13 @@ export async function renderMediaTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Media jobs</h2>
-      <p class="settings-hint">Long media work runs as a background job: create it, watch it in this list and in the Runs centre, and collect the result when it finishes.</p>
+      <p class="settings-hint">Long media work runs as a background job: create it, watch it in this list and in Runs, and collect the result when it finishes.</p>
       <section>
         <h3>Create media job</h3>
         <div class="kn-mem-controls">
           <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
             <option value="tts">Text to speech</option>
-            <option value="dub">Voice a script (subtitles are in Studio)</option>
+            <option value="dub">Voice a script (subtitles are in Pipeline)</option>
             <option value="transcribe">Transcribe audio</option>
             <option value="image">Generate image</option>
           </select>
@@ -35,7 +35,7 @@ export async function renderMediaTab(bodyEl) {
       </section>
       <section>
         <h3>Jobs</h3>
-        <p class="settings-hint"><button class="btn-secondary btn-sm" type="button" id="mjActivityLink">Track all jobs in Work → Activity</button> Creation stays here; tracking lives in Activity.</p>
+        <p class="settings-hint"><button class="btn-secondary btn-sm" type="button" id="mjActivityLink">Track all jobs in Work → Runs</button> Creation stays here; tracking lives in Runs.</p>
         <div id="mjList" class="kn-mem-list"></div>
       </section>
     </div>`;

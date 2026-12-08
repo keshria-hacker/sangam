@@ -1041,7 +1041,7 @@ def verify_openrouter_image_studio(app_page):
         assert not errors, errors
     finally:
         page.close()
-    print('PASS: OpenRouter Image Studio refreshes and submits the exact model, keeps newer drafts and restores images only for their account at 320 pixels', flush=True)
+    print('PASS: OpenRouter Image refreshes and submits the exact model, keeps newer drafts and restores images only for their account at 320 pixels', flush=True)
 
 
 def verify_project_chat_sharing(page, backend_url):
@@ -3249,7 +3249,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer_image.fill('Keep the Chat draft while opening Studio')
             page.unroute(image_status_route)
             page.unroute(image_generate_route)
-            print('PASS: Image Studio checks availability, preserves new drafts and previews saved images', flush=True)
+            print('PASS: Image checks availability, preserves new drafts and previews saved images', flush=True)
             verify_openrouter_image_studio(page)
             voice_route = '**/api/voice/stt'
             voice_requests = []
@@ -5060,7 +5060,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.evaluate('async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }')
             expect(work.locator('#hubFlowResult')).not_to_contain_text('Older preview')
             work.locator('[data-agentsub="runs"]').click()
-            expect(work.get_by_role('button', name='See all runs in Activity')).to_be_visible()
+            expect(work.get_by_role('button', name='See all runs')).to_be_visible()
             page.evaluate('''async () => {
                 const {apiPost} = await import('/js/shared/http.js');
                 await apiPost('/runs', {kind: 'research', title: 'Activity fixture review', status: 'done',
@@ -5078,7 +5078,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             run_summary.press('Enter')
             expect(history).to_contain_text('Reviewed source notes · done · 2 sources')
             expect(work.get_by_role('region', name='Workflow runs')).to_contain_text('Activity fixture workflow')
-            print('PASS: Activity searches and opens recorded run steps through the real API', flush=True)
+            print('PASS: Runs searches and opens recorded run steps through the real API', flush=True)
             work.locator('[data-worksection="agents"]').click()
             work.locator('[data-agentsub="agents"]').click()
             expect(work.locator('#hubFlowTasks')).to_have_value('Keep this agent plan')
@@ -5718,8 +5718,8 @@ def verify_workspace_browser_zoom(page):
         assert_control_fits(
             page.get_by_role('button', name='Refresh runs and artifacts'), 'Runs Refresh at 200% zoom')
         assert_control_fits(page.get_by_role('searchbox', name='Search run title'), 'Runs search at 200% zoom')
-        assert_zoom_surface('Runs centre at 200% zoom')
-        print('PASS: 200% Chromium zoom keeps the Runs centre usable with no page overflow', flush=True)
+        assert_zoom_surface('Runs at 200% zoom')
+        print('PASS: 200% Chromium zoom keeps the Runs usable with no page overflow', flush=True)
         open_picker_tab('[data-tab-page="settings"]')
         # #spResetAll, not a name match: in the real app Font Awesome loads,
         # so the reset icon's glyph joins the button's accessible name and

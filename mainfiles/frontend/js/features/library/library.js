@@ -415,7 +415,7 @@ function scanSkillRisks(content) {
   return risks;
 }
 
-/** Guided empty states: the one link goes to Knowledge → Study → Import
+/** Guided empty states: the one link goes to Knowledge → Learn → Import
  * skill (cross-link only; knowledge files untouched). */
 function openStudyImport() {
   import('../tabs/tabs.js').then((m) => m.showToolSection('knowledge', 'study')).catch(() => {});
@@ -502,7 +502,7 @@ async function loadSkillRecommendations(recEl) {
       <h5>Stack-aware recommendations</h5>
       <p class="settings-hint">Detected stack: ${escapeHtml((rec.detected_stack || []).join(', ') || 'none')}</p>
       <ul class="lib-risks">
-        ${(rec.recommended || []).map((r) => `<li>${escapeHtml(r.name)} — ${r.installed ? 'installed' : 'not installed'}</li>`).join('') || '<li class="settings-hint">No recommendations.</li><li><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></li>'}
+        ${(rec.recommended || []).map((r) => `<li>${escapeHtml(r.name)} — ${r.installed ? 'installed' : 'not installed'}</li>`).join('') || '<li class="settings-hint">No recommendations.</li><li><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Learn</button></li>'}
       </ul>`;
     wireImportLinks(recEl);
   } catch (err) {
@@ -528,7 +528,7 @@ async function loadPackPins(packsEl) {
               <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button">Unpin</button>
             </div>
             <p class="settings-hint" role="status" data-version-status></p>
-          </div>`).join('') || '<p class="settings-hint">No packs.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></p>'}
+          </div>`).join('') || '<p class="settings-hint">No packs.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Learn</button></p>'}
       </div>`;
     wireImportLinks(packsEl);
     const packByName = new Map(packs.map((pack) => [pack.name, pack]));
@@ -569,7 +569,7 @@ async function loadIndividualSkills(skillsEl) {
               <button class="btn-secondary btn-sm" data-skill-checks type="button">Run checks</button>
             </div>
             <div class="lib-skill-detail hidden" data-ind-detail></div>
-          </div>`).join('') || '<p class="settings-hint">No individual skills.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></p>'}
+          </div>`).join('') || '<p class="settings-hint">No individual skills.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Learn</button></p>'}
       </div>`;
     const search = skillsEl.querySelector('[data-search-skills]');
     if (!search) return;
@@ -959,7 +959,7 @@ function renderTemplates(wrap) {
     </div>`;
   wrap.innerHTML = `
     <div class="lib-section" id="libMyPrompts"><h4>My prompts</h4><div class="loading">Loading…</div></div>
-    <div class="lib-section"><h4>Artifact templates</h4>
+    <div class="lib-section"><h4>Document templates</h4>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
     <div class="lib-section"><h4>Prompt templates</h4>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;

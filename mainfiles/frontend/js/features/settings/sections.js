@@ -472,7 +472,7 @@ export function renderGatewaySection(container) {
 
 export const FEATURE_TOGGLES = [
   ['voice', 'Voice', 'Dictate messages and listen to replies.'],
-  ['image_gen', 'Image generation', 'Create and edit images in Image Studio.'],
+  ['image_gen', 'Image generation', 'Create and edit images in Image.'],
   ['multi_agent', 'Multi-agent teams', 'Use several assistants on one task.'],
   ['learning', 'Learning mode', 'Open interactive lessons and a tutor.'],
   ['analytics', 'Analytics', 'Collect usage totals on this Sangam server.'],
@@ -602,7 +602,7 @@ export function renderVoiceSection(container) {
 // Phase 8 B7: merged-away tabs as Settings sub-pages.
 // ---------------------------------------------------------------------------
 
-/** Routes UI inside Settings → Models & Routing. */
+/** Routes UI inside Settings → Providers & routing. */
 export function renderRoutesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
@@ -620,7 +620,7 @@ export function renderRoutesSection(container) {
   });
 }
 
-/** Doctor inside Settings → Models & Routing. */
+/** Doctor inside Settings → Providers & routing. */
 export function renderDoctorSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';

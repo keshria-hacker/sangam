@@ -36,15 +36,15 @@ export async function initImage() {
 }
 
 function openImageDialog() {
-  // Composer image button now opens the Image Studio tab (no popup).
+  // Composer image button now opens the Image tab (no popup).
   import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab('images'));
   return;
   // Legacy modal image generator removed (Batch C, UI simplification):
   // it sat after an unconditional `return` above, so it could never run —
-  // openImageDialog now only opens the Image Studio tab.
+  // openImageDialog now only opens the Image tab.
 }
 
-/* ============ Image Studio tab ============ */
+/* ============ Image tab ============ */
 
 const LEGACY_GALLERY_KEY = 'sangam-image-gallery';
 
@@ -113,7 +113,7 @@ function renderGallery(bodyEl, hostedGallery) {
 }
 
 /**
- * Render the Image Studio into a tab body.
+ * Render the Image tab into a tab body.
  */
 export async function renderImageTab(bodyEl) {
   const account = getSettingsAccount();

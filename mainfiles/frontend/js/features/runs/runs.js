@@ -1,5 +1,5 @@
 /**
- * Runs centre — Phase 1 one-workspace surface.
+ * Runs — Phase 1 one-workspace surface.
  *
  * One tab for everything long-running plus the artifacts those runs
  * produced: live runs (Phase 0 RunStore, via GET /api/runs/live),
@@ -90,7 +90,7 @@ export function renderRunsTab(bodyEl) {
   liveSnapshots.get(bodyEl)?.dispose?.();
   bodyEl.innerHTML = `
     <section class="library" aria-labelledby="runsTitle">
-      <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs centre</h2>
+      <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs</h2>
       <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs and artifacts">Refresh</button>
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>
@@ -208,7 +208,7 @@ async function loadAll(bodyEl) {
 }
 
 function updateEmptyRunActions(bodyEl) {
-  // Batch 1: an empty Activity feed is a dead end without this — exactly
+  // Batch 1: an empty Runs list is a dead end without this — exactly
   // one clear next action per empty destination.
   const actions = bodyEl.querySelector('#runsEmptyActions');
   if (actions) {
@@ -231,7 +231,7 @@ function updateEmptyRunActions(bodyEl) {
   }
 }
 
-/** Batch 1: media jobs mirrored into the Activity feed (tracking lives
+/** Batch 1: media jobs mirrored into Runs (tracking lives
  *  here; creation lives in Create > Media jobs). */
 async function loadMediaJobs(bodyEl) {
   const wrap = bodyEl.querySelector('#mediaJobs');
@@ -292,7 +292,7 @@ async function refreshLive(bodyEl, snapshot) {
   renderLive(bodyEl, snapshot);
 }
 
-// SG-0033: Runs-centre poll announcements. The 5s poll refreshes the
+// SG-0033: Runs poll announcements. The 5s poll refreshes the
 // live list, but a screen-reader user hears nothing when a run
 // finishes: the live endpoint only returns non-terminal records
 // (active_only=true), so a run reaching a terminal state simply
@@ -300,7 +300,7 @@ async function refreshLive(bodyEl, snapshot) {
 // terminal status for it. renderLive diffs the rendered list against
 // the previous one and announces each transition once, in the tab's
 // persistent sr-only #runsLiveStatus region (mirroring media.js
-// announceJobOutcome / #mjCreateStatus and Design Studio's
+// announceJobOutcome / #mjCreateStatus and Design's
 // #dsRunStatus) plus a toast — never from a bare list refresh, which
 // returns the same list and announces nothing. The first render seeds
 // the previous list silently: runs already live before the tab opened

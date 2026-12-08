@@ -22,7 +22,7 @@
 - F-OPT3: agent/code runs never recorded in run history. Fixed (D-OPT5-2):
   the three agent-loop SSE endpoints record a run row at stream start
   (status "running") and close it with its terminal status, mirrored to
-  the live run plane — so the Runs tab's "all runs live in Activity"
+  the live run plane — so the Runs tab's "all runs live in Runs"
   claim is true.
 - F-OPT4: a phone token is burned when the queue decision fails. Fixed
   (D-OPT5-3): consume -> decide -> release on decide failure, so the

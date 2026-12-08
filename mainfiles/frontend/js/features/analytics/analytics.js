@@ -129,7 +129,7 @@ async function loadStats(content, status, days, signal) {
       ? stats.per_day.reduce((best, d) => (d.count > best.count ? d : best), stats.per_day[0])
       : null;
     const chartAttrs = peakDay ? ` role="img" aria-label="${escapeHtml(
-      `Activity chart, ${stats.per_day.length} days, ${countLabel(totalDay)} requests in total, most on ${peakDay.day} with ${countLabel(peakDay.count)}`,
+      `Requests chart, ${stats.per_day.length} days, ${countLabel(totalDay)} requests in total, most on ${peakDay.day} with ${countLabel(peakDay.count)}`,
     )}"` : '';
     const bars = stats.per_day.map((d) => `
       <div class="abar-row">
@@ -141,9 +141,9 @@ async function loadStats(content, status, days, signal) {
       <div class="astat-row"><span>${escapeHtml(t.type.replace(/_/g, ' '))}</span><strong>${countLabel(t.count)}</strong></div>`).join('');
     const models = (stats.top_models || []).map((m) => `
       <div class="astat-row"><span>${escapeHtml(m.model)}</span><strong>${countLabel(m.count)}</strong></div>`).join('');
-    const activityText = stats.per_day.length ? `<details class="create-diagram-text"><summary>Read activity</summary>
+    const activityText = stats.per_day.length ? `<details class="create-diagram-text"><summary>Read requests</summary>
       <table class="cmp-lb">
-        <caption>Activity by day</caption>
+        <caption>Requests by day</caption>
         <thead><tr><th scope="col">Day</th><th scope="col">Requests</th></tr></thead>
         <tbody>${stats.per_day.map((d) => `<tr><th scope="row">${escapeHtml(d.day)}</th><td>${countLabel(d.count)}</td></tr>`).join('')}</tbody>
       </table></details>` : '';
@@ -153,8 +153,8 @@ async function loadStats(content, status, days, signal) {
       <h4>Chat stream health</h4>
       ${renderStreamHealth(stats.stream_health)}
       <div class="astat-total"><strong>${countLabel(stats.total_events)}</strong><span>events in ${countLabel(stats.days)} days</span></div>
-      <h4>Activity</h4>
-      <div class="abar-chart"${chartAttrs}>${bars || '<p class="analytics-empty">No activity yet.</p>'}</div>
+      <h4>Requests</h4>
+      <div class="abar-chart"${chartAttrs}>${bars || '<p class="analytics-empty">No requests yet.</p>'}</div>
       ${activityText}
       <div class="analytics-cols">
         <div><h4>By type</h4>${types || '<p class="analytics-empty">—</p>'}</div>
