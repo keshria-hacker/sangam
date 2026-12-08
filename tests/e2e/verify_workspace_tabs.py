@@ -3486,8 +3486,10 @@ def verify_skill_catalog_details(page, url):
           const {renderLibrarySection} = await import('/js/features/library/library.js');
           await renderLibrarySection(document.getElementById('skillsTest'), 'skills');
         }''')
-        page.get_by_text('Advanced skill tools', exact=True).click()
-        search = page.get_by_role('searchbox', name='Search individual skills')
+        # REF-7: the Skills tab is one list — the search box sits at the top
+        # of it (the retired "Individual skills" section and its
+        # "Search individual skills" label are gone).
+        search = page.get_by_role('searchbox', name='Search skills')
         search.fill('missing')
         expect(page.get_by_text('Fixture skill', exact=True)).to_be_hidden()
         search.fill('documents')
@@ -9784,12 +9786,14 @@ def verify_library_version_edits(page, url):
     expect(host).to_have_attribute('data-workspace-draft', 'false')
     print('PASS: Library skill and pack pins preserve independent drafts and submitted writes through navigation and failure')
     expect(library.locator('#libRecommend')).to_contain_text('Loading recommendations')
-    individual = library.locator('[data-ind-skill="individual"]')
+    # REF-7: the retired "Individual skills" section is one card in the
+    # unified list now — same card, same detail area, new selectors.
+    individual = library.locator('[data-skill="individual"]')
     expect(individual.locator('[data-lock-status]')).to_have_text('Loading lock status…')
     individual.get_by_role('button', name='Skill details').click()
     individual.get_by_role('button', name='Run checks').click()
     page.evaluate("finishLibraryRead('/checks', {passed:1, failed:0, skipped:0, checks:[]})")
-    results = individual.locator('[data-ind-detail]')
+    results = individual.locator('[data-detail]')
     expect(results).to_contain_text('Passed 1')
     page.evaluate("finishLibraryRead('/individual', {detail:'Stale details error'}, 503)")
     expect(individual.get_by_role('button', name='Skill details')).to_be_enabled()
@@ -11355,9 +11359,9 @@ def verify_library_empty_and_no_results(page, url):
     # keeping the search input and the other tabs usable.
     page.goto(url)
     page.set_content('<div id="recover-library"></div>')
-    # The global --only fixture returns an object for /api/skills, but
-    # loadIndividualSkills expects an array — route the skills endpoints
-    # with the shapes the renderers consume.
+    # The global --only fixture returns an object for /api/skills, but the
+    # unified loader expects arrays — route the skills endpoints with the
+    # shapes the renderers consume.
     def route_skills(route):
         request = route.request
         if request.url.endswith('/skills/recommend'):
@@ -11382,13 +11386,10 @@ def verify_library_empty_and_no_results(page, url):
         # not a blank — "No skills registered." at the top level.
         expect(root.get_by_role('tab', name='Skills')).to_be_visible()
         expect(root.locator('#libraryBody')).to_contain_text('No skills registered.', timeout=15000)
-        # The individual-skills search lives inside the collapsed
-        # "Advanced skill tools" details: open it, then the empty state
-        # ("No individual skills.") and the filter are visible.
-        root.locator('summary', has_text='Advanced skill tools').click()
-        expect(root.locator('#libraryBody')).to_contain_text('No individual skills.')
-        # Filter to something that matches nothing: the no-results state
-        # keeps the search input visible and reports zero matches.
+        # REF-7: the one skills list has its search at the top level (the
+        # retired "Individual skills" section inside "Advanced skill tools"
+        # is gone). Filter to something that matches nothing: the no-results
+        # state keeps the search input visible and reports zero matches.
         # (get_by_role('searchbox') does not match this input in this
         # Playwright/Chromium build; the stable selector is used.)
         search = root.locator('[data-search-skills]')
