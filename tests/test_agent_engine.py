@@ -105,7 +105,7 @@ async def test_run_agent_tool_loop(monkeypatch):
         assert name == "web_search"
         return {"results": ["r1"]}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None,
                                            tool_names=["web_search"], max_iterations=5)]
@@ -123,7 +123,7 @@ async def test_run_agent_llm_error(monkeypatch):
     async def boom(model_id, messages, tools, db, user_id=None):
         raise RuntimeError("no key")
     monkeypatch.setattr(ca, "_llm_with_tools", boom)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None, max_iterations=2)]
     assert steps[-1].kind == "error"
@@ -143,7 +143,7 @@ async def test_run_agent_max_iterations(monkeypatch):
     async def _ok_tool(n, a):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", _ok_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None,
                                            tool_names=["web_search"], max_iterations=3)]

@@ -206,7 +206,7 @@ class RetrievalTests(unittest.TestCase):
 
         import backend.rag as rag_mod
         importlib.reload(rag_mod)
-        global rag
+        global rag  # noqa: PLW0603 — test module must rebind its module-level rag name to the reloaded module after CHROMA_DB_PATH changes; no instance attribute can substitute
         rag = rag_mod
         # Start with a clean index.
         rag.reset_vector_index()
@@ -809,14 +809,13 @@ class InternalFunctionsTests(unittest.TestCase):
     def test_extract_pdf_ocr_no_pdf2image(self):
         """Test _extract_pdf_ocr when pdf2image not installed."""
 
-        with patch.dict("sys.modules", {"pdf2image": None}):
-            with NamedTemporaryFile(suffix=".pdf", delete=False) as f:
-                from pypdf import PdfWriter
-                writer = PdfWriter()
-                writer.add_blank_page(width=100, height=100)
-                writer.write(f)
-                f.flush()
-                result = _extract_pdf_ocr(Path(f.name))
+        with patch.dict("sys.modules", {"pdf2image": None}), NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            from pypdf import PdfWriter
+            writer = PdfWriter()
+            writer.add_blank_page(width=100, height=100)
+            writer.write(f)
+            f.flush()
+            result = _extract_pdf_ocr(Path(f.name))
 
         self.assertIn("requires pdf2image", result)
 
@@ -846,9 +845,8 @@ class InternalFunctionsTests(unittest.TestCase):
             mock_image.convert.return_value = mock_image
             mock_image_class.open.return_value = mock_image
 
-            with patch("backend.document.pytesseract.image_to_string", return_value="OCR result"):
-                with NamedTemporaryFile(suffix=".png") as f:
-                    result = _extract_image_ocr(Path(f.name))
+            with patch("backend.document.pytesseract.image_to_string", return_value="OCR result"), NamedTemporaryFile(suffix=".png") as f:
+                result = _extract_image_ocr(Path(f.name))
 
         mock_image.convert.assert_called_with("RGB")
         self.assertIn("OCR result", result)
@@ -862,9 +860,8 @@ class InternalFunctionsTests(unittest.TestCase):
             mock_image.mode = "RGB"
             mock_image_class.open.return_value = mock_image
 
-            with patch("backend.document.pytesseract.image_to_string", return_value="   \n\n  "):
-                with NamedTemporaryFile(suffix=".png") as f:
-                    result = _extract_image_ocr(Path(f.name))
+            with patch("backend.document.pytesseract.image_to_string", return_value="   \n\n  "), NamedTemporaryFile(suffix=".png") as f:
+                result = _extract_image_ocr(Path(f.name))
 
         self.assertIn("No text detected", result)
 

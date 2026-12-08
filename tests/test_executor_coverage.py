@@ -182,7 +182,7 @@ class SkillExecutorExecuteTests(unittest.TestCase):
 
     @patch("backend.skills.executor.SkillExecutor._build_prompt_with_deps", return_value="test prompt")
     @patch("backend.skills.executor.SkillExecutor._execute_with_retry")
-    def test_execute_timeout_returns_error(self, mock_retry, mock_build_prompt):
+    def test_execute_timeout_returns_error(self, mock_retry, _mock_build_prompt):
         """Timeout returns structured error result (lines 221-229)."""
 
         mock_retry.side_effect = TimeoutError()
@@ -198,7 +198,7 @@ class SkillExecutorExecuteTests(unittest.TestCase):
 
     @patch("backend.skills.executor.SkillExecutor._build_prompt_with_deps", return_value="test prompt")
     @patch("backend.skills.executor.SkillExecutor._execute_with_retry")
-    def test_execute_generic_exception_categorized(self, mock_retry, mock_build_prompt):
+    def test_execute_generic_exception_categorized(self, mock_retry, _mock_build_prompt):
         """Generic exception is categorized (lines 230-239)."""
 
         mock_retry.side_effect = Exception("Some error")
@@ -475,7 +475,7 @@ class ExecuteChainTests(unittest.TestCase):
         self.executor = SkillExecutor()
 
     @patch("backend.skills.executor.SkillExecutor.execute")
-    def test_execute_chain_missing_skill_field(self, mock_execute):
+    def test_execute_chain_missing_skill_field(self, _mock_execute):
         """Missing 'skill' in chain step returns error result (lines 344-348)."""
 
         chain = [

@@ -42,7 +42,7 @@ class SkillModelSelectionTests(unittest.TestCase):
                 return R(self._rows)
 
         class FakeDB:
-            async def execute(self, *a, **k):
+            async def execute(self, *_a, **_k):
                 return FakeResult([])
 
         with patch.object(llm, "stream_completion", fake_stream), \

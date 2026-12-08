@@ -287,7 +287,7 @@ def test_rebuild_failure_serves_stale_with_warning(tmp_path, monkeypatch):
     assert warning is None
     import backend.code_graph as cg
     monkeypatch.setattr(cg, "build_graph",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+                        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")))
     (root / "a.py").write_text("def foo():\n    pass\n")
     stale, warning = ensure_fresh_graph(root)
     assert stale is graph  # same object: stale served

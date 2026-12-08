@@ -321,7 +321,6 @@ def test_upload_parity_same_file_same_verdict(tmp_path, monkeypatch):
 def test_upload_content_length_handling_unified(tmp_path, monkeypatch):
     """Malformed/negative/oversize Content-Length: 400/400/413 on BOTH
     endpoints (before: media silently ignored malformed values)."""
-    from backend.api_routes import files_routes, media_routes
 
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
@@ -462,10 +461,10 @@ def test_exports_share_one_serialiser(tmp_path, monkeypatch):
 
     sentinel = {"id": "sentinel", "role": "user", "content": "shared-serialiser-probe",
                 "model": None, "created_at": None, "file_ids": [], "media": []}
-    monkeypatch.setattr(transcript, "serialise_transcript_message", lambda row: dict(sentinel))
+    monkeypatch.setattr(transcript, "serialise_transcript_message", lambda _row: dict(sentinel))
     from backend.api_routes import chats_routes, projects_routes
-    monkeypatch.setattr(chats_routes, "serialise_transcript_message", lambda row: dict(sentinel))
-    monkeypatch.setattr(projects_routes, "serialise_transcript_message", lambda row: dict(sentinel))
+    monkeypatch.setattr(chats_routes, "serialise_transcript_message", lambda _row: dict(sentinel))
+    monkeypatch.setattr(projects_routes, "serialise_transcript_message", lambda _row: dict(sentinel))
 
     chat_json = client.get(f"/api/chats/{chat_id}/export", params={"format": "json"}, headers=h).json()
     assert chat_json["messages"] == [sentinel, sentinel]

@@ -88,7 +88,7 @@ def _make_workflow(client, h, definition, name="controlled"):
     return r.json()["id"]
 
 
-def _poll_run(client, wid, run_id, h, timeout=15.0, want=("succeeded", "failed", "cancelled")):
+def _poll_run(client, wid, run_id, h, *, timeout=15.0, want=("succeeded", "failed", "cancelled")):
     """Poll the single-run GET until a wanted status (or timeout)."""
     deadline = time.monotonic() + timeout
     last = None
@@ -102,7 +102,7 @@ def _poll_run(client, wid, run_id, h, timeout=15.0, want=("succeeded", "failed",
     raise AssertionError(f"run {run_id} did not reach {want} in {timeout}s; last={last}")
 
 
-def _poll_until(client, wid, run_id, h, predicate, timeout=15.0):
+def _poll_until(client, wid, run_id, h, predicate, *, timeout=15.0):
     """Poll until predicate(run_json) is true — for mid-flight checks."""
     deadline = time.monotonic() + timeout
     last = None
@@ -140,7 +140,7 @@ class _SlowClient:
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, *a, **k):
+    async def get(self, *_a, **_k):
         type(self).calls += 1
         await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
@@ -160,7 +160,7 @@ class _OkClient:
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, *a, **k):
+    async def get(self, *_a, **_k):
         type(self).calls += 1
         return MagicMock(status_code=200, content=b"fetched page")
 
@@ -168,7 +168,7 @@ class _OkClient:
 def _patch_fetch(monkeypatch, client_cls):
     monkeypatch.setattr("httpx.AsyncClient", client_cls)
     monkeypatch.setattr("backend.ingest_url.socket.getaddrinfo",
-                        lambda *a, **k: [(2, None, None, None, ("93.184.216.34", 0))])
+                        lambda *_a, **_k: [(2, None, None, None, ("93.184.216.34", 0))])
 
 
 # ------------------------------------------------------------ SG-0637 / 0634
@@ -299,7 +299,7 @@ async def _seed_running_run(wid, user_id, run_input):
     return run_id
 
 
-async def _apoll_run(ac, wid, run_id, h, timeout=20.0,
+async def _apoll_run(ac, wid, run_id, h, *, timeout=20.0,
                      want=("succeeded", "failed", "cancelled")):
     deadline = time.monotonic() + timeout
     last = None

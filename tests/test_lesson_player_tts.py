@@ -71,7 +71,7 @@ def test_speech_step_returns_stored_audio_ref(client, monkeypatch):
     """Engine works -> play-step audio is a servable media ref, not bytes."""
     monkeypatch.setattr(
         "backend.voice.service.synthesize",
-        lambda text, voice_id=None: (b"RIFF-fake-wav-bytes", "audio/wav"))
+        lambda _text, _voice_id=None: (b"RIFF-fake-wav-bytes", "audio/wav"))
     h = _auth_headers(client)
     pid = _make_player(client, h, [_speech_scene()])
     assert client.post(f"/api/lessons/player/{pid}/start", headers=h).status_code == 200
@@ -133,7 +133,7 @@ def test_mpeg_mime_stored_with_matching_extension(client, monkeypatch):
     """mp3 engine output is stored under .mp3 and served as audio/mpeg."""
     monkeypatch.setattr(
         "backend.voice.service.synthesize",
-        lambda text, voice_id=None: (b"ID3-fake-mp3", "audio/mpeg"))
+        lambda _text, _voice_id=None: (b"ID3-fake-mp3", "audio/mpeg"))
     h = _auth_headers(client)
     pid = _make_player(client, h, [_speech_scene()])
     assert client.post(f"/api/lessons/player/{pid}/start", headers=h).status_code == 200
@@ -147,7 +147,7 @@ def test_disabled_voice_leaves_lesson_playable_as_text(client, monkeypatch):
     def unexpected_call(*args, **kwargs):
         pytest.fail("A disabled voice engine must not receive lesson text")
 
-    monkeypatch.setattr("backend.api_routes.deep_routes.is_enabled", lambda name: False)
+    monkeypatch.setattr("backend.api_routes.deep_routes.is_enabled", lambda _name: False)
     monkeypatch.setattr("backend.voice.service.synthesize", unexpected_call)
     headers = _auth_headers(client)
     player_id = _make_player(client, headers, [_speech_scene()])
@@ -164,7 +164,7 @@ def test_transient_narration_sessions_release_after_playback_or_expiry(client, m
 
     now = 100.0
     monkeypatch.setattr(deep_routes, "monotonic", lambda: now)
-    monkeypatch.setattr("backend.voice.service.synthesize", lambda *args: (b"RIFF-fixture", "audio/wav"))
+    monkeypatch.setattr("backend.voice.service.synthesize", lambda *_args: (b"RIFF-fixture", "audio/wav"))
     headers = _auth_headers(client)
     long_lived = _make_player(client, headers, [_speech_scene()])
     forgotten = _make_player(client, headers, [_speech_scene()], transient=True)

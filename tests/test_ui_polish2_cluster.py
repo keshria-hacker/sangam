@@ -178,7 +178,7 @@ def test_ollama_pull_dedup_is_per_owner(client, monkeypatch):
     workers = []
 
     class FixtureWorker:
-        def __init__(self, target, args, daemon):
+        def __init__(self, target, args, daemon):  # noqa: ARG002 — FixtureWorker.__init__: stands in for threading.Thread; backend constructs Thread(target=..., daemon=True) by keyword
             workers.append(args)
 
         def start(self):
@@ -189,7 +189,7 @@ def test_ollama_pull_dedup_is_per_owner(client, monkeypatch):
         "pull-other": {"id": "pull-other", "model": "fixture", "status": "pulling",
                        "detail": "", "user_id": other_id},
     })
-    monkeypatch.setattr(fit_routes.httpx, "get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr(fit_routes.httpx, "get", lambda *_a, **_k: httpx.Response(
         200, request=httpx.Request("GET", "http://test/api/tags")))
     monkeypatch.setattr(fit_routes, "threading",
                         type("FixtureThreading", (), {"Thread": FixtureWorker}))

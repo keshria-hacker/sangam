@@ -259,7 +259,7 @@ class _FakeSTT:
     def is_available(self):
         return True
 
-    def transcribe(self, audio, filename="audio.webm"):
+    def transcribe(self, _audio, _filename="audio.webm"):
         return self.text
 
 

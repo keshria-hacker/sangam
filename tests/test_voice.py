@@ -74,7 +74,7 @@ class _FakeTTS:
     def is_available(self):
         return True
 
-    def synthesize(self, text, voice_id=None):
+    def synthesize(self, _text, _voice_id=None):
         return b"RIFFfake-wav", "audio/wav"
 
     def list_voices(self):
@@ -89,7 +89,7 @@ class _FakeSTT:
     def is_available(self):
         return True
 
-    def transcribe(self, audio, filename="audio.webm"):
+    def transcribe(self, _audio, _filename="audio.webm"):
         return "hello world"
 
 

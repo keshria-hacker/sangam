@@ -138,11 +138,11 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
                  (['low', 'high'], 'none', None)]
         for advertised, selection, expected in cases:
             with self.subTest(advertised=advertised, selection=selection):
-                def respond(request):
+                def respond(request, _advertised=advertised):
                     body = json.loads(request.content)
                     self.assertEqual(body['model'], 'fixture:latest')
                     if request.url.path == '/api/show':
-                        return httpx.Response(200, json={'thinking': {'values': advertised}})
+                        return httpx.Response(200, json={'thinking': {'values': _advertised}})
                     self.assertEqual(request.url.path, '/api/chat')
                     payloads.append(body)
                     return httpx.Response(200, text='\n'.join([
@@ -154,7 +154,7 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
                 transport = httpx.MockTransport(respond)
                 with patch('backend.providers.ollama._try_start_ollama', new_callable=AsyncMock), patch(
                     'backend.providers.ollama.httpx.AsyncClient',
-                    side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+                    side_effect=lambda _client=client, _transport=transport, **kwargs: _client(transport=_transport, **kwargs),
                 ):
                     provider = OllamaProvider(_make_ollama_config())
                     chunks = [chunk async for chunk in provider.stream_completion(
@@ -252,14 +252,14 @@ class NVIDIAThinkingTests(unittest.IsolatedAsyncioTestCase):
         provider = NVIDIAProvider(_make_ollama_config())
         for name, base_url, effort, wire_effort in cases:
             with self.subTest(name=name, base_url=base_url, effort=effort):
-                def respond(request):
-                    self.assertEqual(str(request.url), f'{base_url}/chat/completions')
+                def respond(request, _base_url=base_url, _name=name, _wire_effort=wire_effort):
+                    self.assertEqual(str(request.url), f'{_base_url}/chat/completions')
                     body = json.loads(request.content)
-                    self.assertEqual(body['model'], name)
-                    if wire_effort is None:
+                    self.assertEqual(body['model'], _name)
+                    if _wire_effort is None:
                         self.assertNotIn('reasoning_effort', body)
                     else:
-                        self.assertEqual(body['reasoning_effort'], wire_effort)
+                        self.assertEqual(body['reasoning_effort'], _wire_effort)
                     self.assertNotIn('temperature', body)
                     self.assertNotIn('max_tokens', body)
                     chunks = [
@@ -272,7 +272,7 @@ class NVIDIAThinkingTests(unittest.IsolatedAsyncioTestCase):
                 transport = httpx.MockTransport(respond)
                 with patch('backend.providers.nvidia.settings') as settings, patch(
                     'backend.providers.nvidia.httpx.AsyncClient',
-                    side_effect=lambda **kwargs: client(transport=transport, **kwargs),
+                    side_effect=lambda _transport=transport, **kwargs: client(transport=_transport, **kwargs),
                 ):
                     settings.NVIDIA_NIM_BASE_URL = base_url
                     chunks = [chunk async for chunk in provider.stream_completion(
@@ -440,10 +440,10 @@ class ClaudeAdaptiveStreamTests(unittest.IsolatedAsyncioTestCase):
         client_type = httpx.AsyncClient
         for status, body, error_type, retryable in cases:
             with self.subTest(status=status, error=error_type.__name__):
-                transport = httpx.MockTransport(lambda _request: httpx.Response(status, text=body))
+                transport = httpx.MockTransport(lambda _request, _body=body, _status=status: httpx.Response(_status, text=_body))
                 provider = AnthropicProvider(_make_ollama_config())
-                with patch("backend.providers.anthropic.httpx.AsyncClient", side_effect=lambda **options: client_type(
-                    transport=transport, **options,
+                with patch("backend.providers.anthropic.httpx.AsyncClient", side_effect=lambda _transport=transport, **options: client_type(
+                    transport=_transport, **options,
                 )), self.assertRaises(error_type) as raised:
                     async for _ in provider.stream_completion(
                         "anthropic/claude-haiku-5-5", [{"role": "user", "content": "A short note"}],
@@ -503,30 +503,30 @@ class GeminiThinkingTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(model=model, choice=choice):
                 self.assertEqual(gemini_reasoning_options(f'gemini::gemini/{model}').get(choice), wire_choice)
 
-                def respond(request):
+                def respond(request, _model=model, _wire_choice=wire_choice):
                     self.assertEqual(str(request.url),
                                      'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions')
                     self.assertEqual(request.headers['Authorization'], 'Bearer gemini-fixture')
                     body = json.loads(request.content)
-                    self.assertEqual(body['model'], model)
-                    if wire_choice is None:
+                    self.assertEqual(body['model'], _model)
+                    if _wire_choice is None:
                         self.assertNotIn('reasoning_effort', body)
                     else:
-                        self.assertEqual(body['reasoning_effort'], wire_choice)
-                    if model.startswith(('gemini-3.', 'gemini-4-')):
+                        self.assertEqual(body['reasoning_effort'], _wire_choice)
+                    if _model.startswith(('gemini-3.', 'gemini-4-')):
                         self.assertNotIn('temperature', body)
                     else:
                         self.assertEqual(body['temperature'], 0)
                     self.assertEqual(body['messages'], [{'role': 'user', 'content': 'Explain'}])
-                    chunk = {'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0, 'model': model,
+                    chunk = {'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0, 'model': _model,
                              'choices': [{'index': 0, 'delta': {'reasoning_content': 'Reason', 'content': 'Answer'},
                                           'finish_reason': 'stop'}]}
                     return httpx.Response(200, headers={'Content-Type': 'text/event-stream'},
                                           text=f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n')
 
                 transport = httpx.MockTransport(respond)
-                with patch('backend.providers.gemini.AsyncOpenAI', side_effect=lambda **kwargs: AsyncOpenAI(
-                    http_client=httpx.AsyncClient(transport=transport), **kwargs,
+                with patch('backend.providers.gemini.AsyncOpenAI', side_effect=lambda _transport=transport, **kwargs: AsyncOpenAI(
+                    http_client=httpx.AsyncClient(transport=_transport), **kwargs,
                 )):
                     chunks = [chunk async for chunk in provider.stream_completion(
                         f'gemini/{model}', [{'role': 'user', 'content': 'Explain', 'parts': None}],
@@ -917,12 +917,11 @@ class ProviderAdapterLocalPathTests(unittest.IsolatedAsyncioTestCase):
             )]
         self.assertEqual(chunks, [])
         self.assertNotIn("temperature", completion.call_args.kwargs)
-        with patch("litellm.acompletion", side_effect=RuntimeError("fixture provider failure")):
-            with self.assertRaises(RuntimeError):
-                async for _ in provider.stream_completion(
-                    "openai/gpt-4o-mini", [{"role": "user", "content": "Hi"}], api_key="fixture",
-                ):
-                    pass
+        with patch("litellm.acompletion", side_effect=RuntimeError("fixture provider failure")), self.assertRaises(RuntimeError):
+            async for _ in provider.stream_completion(
+                "openai/gpt-4o-mini", [{"role": "user", "content": "Hi"}], api_key="fixture",
+            ):
+                pass
 
     async def test_groq_gpt_oss_native_path(self):
         """SG-0435: GPT-OSS models use the native AsyncOpenAI path with the
@@ -1057,13 +1056,12 @@ class ProviderAdapterLocalPathTests(unittest.IsolatedAsyncioTestCase):
         from backend.providers.openai_compatible import MistralProvider
 
         provider = MistralProvider(_make_registry_mistral_config(), "fixture")
-        with patch("backend.providers.openai_compatible.httpx.AsyncClient") as client:
-            with self.assertRaises(ValueError):
-                async for _ in provider.stream_completion(
-                    "mistral/mistral-large", [{"role": "user", "content": "Hi"}],
-                    temperature=0, api_key="fixture", sampling={"top_p": 0.8},
-                ):
-                    pass
+        with patch("backend.providers.openai_compatible.httpx.AsyncClient") as client, self.assertRaises(ValueError):
+            async for _ in provider.stream_completion(
+                "mistral/mistral-large", [{"role": "user", "content": "Hi"}],
+                temperature=0, api_key="fixture", sampling={"top_p": 0.8},
+            ):
+                pass
         client.assert_not_called()
 
     async def test_mistral_non_profile_and_tools_use_litellm_fallthrough(self):
@@ -1135,8 +1133,8 @@ class ProviderAdapterLocalPathTests(unittest.IsolatedAsyncioTestCase):
                 config = _make_registry_gateway_config(base_url)
                 provider = SmartGatewayProvider(config)
 
-                def respond(request):
-                    self.assertEqual(str(request.url), f"{base_url}/models")
+                def respond(request, _base_url=base_url):
+                    self.assertEqual(str(request.url), f"{_base_url}/models")
                     return httpx.Response(200, json={"data": [
                         {"id": "local-model"}, {"id": "embeddings-only", "type": "embeddings"},
                     ]})
@@ -1144,7 +1142,7 @@ class ProviderAdapterLocalPathTests(unittest.IsolatedAsyncioTestCase):
                 client = httpx.AsyncClient
                 transport = httpx.MockTransport(respond)
                 with patch("backend.providers.openai_compatible.httpx.AsyncClient",
-                           side_effect=lambda **kwargs: client(transport=transport, **kwargs)):
+                           side_effect=lambda _client=client, _transport=transport, **kwargs: _client(transport=_transport, **kwargs)):
                     models = await provider.list_models(api_key="local-fixture")
                 self.assertEqual([m.id for m in models], ["gateway::openai/local-model"])
                 self.assertTrue(all(m.provider_id == "gateway" for m in models))
@@ -1350,19 +1348,18 @@ class ListModelsCoverageTests(unittest.TestCase):
                         nonlocal call_count
                         call_count += 1
                         if call_count == 1:
-                            raise Exception("First provider failed")
+                            raise RuntimeError("First provider failed")
                         return []
 
-                    with patch("backend.providers.fetch_models_from_provider", side_effect=mock_fetch_models):
-                        with patch("backend.providers.fetch_ollama_models", new_callable=AsyncMock) as mock_ollama:
-                            mock_ollama.return_value = []
+                    with patch("backend.providers.fetch_models_from_provider", side_effect=mock_fetch_models), patch("backend.providers.fetch_ollama_models", new_callable=AsyncMock) as mock_ollama:
+                        mock_ollama.return_value = []
 
-                            async def test():
-                                result = await list_models(mock_db)
-                                # Should continue after exception in first provider
-                                self.assertEqual(result, [])
+                        async def test():
+                            result = await list_models(mock_db)
+                            # Should continue after exception in first provider
+                            self.assertEqual(result, [])
 
-                            asyncio.run(test())
+                        asyncio.run(test())
 
 
 class ProviderReachableTests(unittest.TestCase):
@@ -1606,7 +1603,7 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
 class StreamCompletionCoverageTests(unittest.TestCase):
     """Tests for stream_completion covering fallback paths (lines 363-364, 372)."""
 
-    async def _mock_stream_completion(self, *args, **kwargs):
+    async def _mock_stream_completion(self, *_args, **_kwargs):
         """Mock async generator for LLM stream."""
         for chunk in ["Hello", " ", "World"]:
             yield chunk
@@ -1623,38 +1620,37 @@ class StreamCompletionCoverageTests(unittest.TestCase):
             for chunk in ["fallback"]:
                 yield chunk
 
-        with patch("backend.providers._resolve_model", return_value=("openai", "gpt-4")):
-            with patch("backend.providers.resolve_api_key", new_callable=AsyncMock) as mock_resolve:
-                mock_resolve.return_value = "test-key"
+        with patch("backend.providers._resolve_model", return_value=("openai", "gpt-4")), patch("backend.providers.resolve_api_key", new_callable=AsyncMock) as mock_resolve:
+            mock_resolve.return_value = "test-key"
 
-                with patch("backend.providers.registry.registry.get_provider_class") as mock_get_class:
-                    mock_get_class.return_value = None  # No custom class
+            with patch("backend.providers.registry.registry.get_provider_class") as mock_get_class:
+                mock_get_class.return_value = None  # No custom class
 
-                    with patch("backend.providers.registry.registry.get_config") as mock_get_config:
-                        mock_config = MagicMock()
-                        mock_config.provider_id = "openai"
-                        mock_config.label = "OpenAI"
-                        mock_config.local = False
-                        mock_config.env_key_name = "OPENAI_API_KEY"
-                        mock_config.api_base = ""
-                        mock_config.model_endpoint = ""
-                        mock_config.json_path = ""
-                        mock_config.id_field = ""
-                        mock_config.litellm_prefix = ""
-                        mock_get_config.return_value = mock_config
+                with patch("backend.providers.registry.registry.get_config") as mock_get_config:
+                    mock_config = MagicMock()
+                    mock_config.provider_id = "openai"
+                    mock_config.label = "OpenAI"
+                    mock_config.local = False
+                    mock_config.env_key_name = "OPENAI_API_KEY"
+                    mock_config.api_base = ""
+                    mock_config.model_endpoint = ""
+                    mock_config.json_path = ""
+                    mock_config.id_field = ""
+                    mock_config.litellm_prefix = ""
+                    mock_get_config.return_value = mock_config
 
-                        with patch("backend.providers.litellm_fallback.LiteLLMProvider") as mock_litellm_class:
-                            mock_provider = MagicMock()
-                            mock_provider.stream_completion = mock_stream
-                            mock_litellm_class.return_value = mock_provider
+                    with patch("backend.providers.litellm_fallback.LiteLLMProvider") as mock_litellm_class:
+                        mock_provider = MagicMock()
+                        mock_provider.stream_completion = mock_stream
+                        mock_litellm_class.return_value = mock_provider
 
-                            async def test():
-                                result = []
-                                async for chunk in stream_completion("openai::gpt-4", [{"role": "user", "content": "hi"}], mock_db):
-                                    result.append(chunk)
-                                self.assertEqual(result, ["fallback"])
+                        async def test():
+                            result = []
+                            async for chunk in stream_completion("openai::gpt-4", [{"role": "user", "content": "hi"}], mock_db):
+                                result.append(chunk)
+                            self.assertEqual(result, ["fallback"])
 
-                            asyncio.run(test())
+                        asyncio.run(test())
 
     def test_stream_completion_custom_provider_class(self):
         """Uses custom provider class when available (lines 370-374)."""
@@ -1671,33 +1667,32 @@ class StreamCompletionCoverageTests(unittest.TestCase):
         mock_provider_class = MagicMock()
         mock_provider_class.return_value.stream_completion = mock_stream
 
-        with patch("backend.providers._resolve_model", return_value=("openai", "gpt-4")):
-            with patch("backend.providers.resolve_api_key", new_callable=AsyncMock) as mock_resolve:
-                mock_resolve.return_value = "test-key"
+        with patch("backend.providers._resolve_model", return_value=("openai", "gpt-4")), patch("backend.providers.resolve_api_key", new_callable=AsyncMock) as mock_resolve:
+            mock_resolve.return_value = "test-key"
 
-                with patch("backend.providers.registry.registry.get_provider_class") as mock_get_class:
-                    mock_get_class.return_value = mock_provider_class
+            with patch("backend.providers.registry.registry.get_provider_class") as mock_get_class:
+                mock_get_class.return_value = mock_provider_class
 
-                    with patch("backend.providers.registry.registry.get_config") as mock_get_config:
-                        mock_config = MagicMock()
-                        mock_config.provider_id = "openai"
-                        mock_config.label = "OpenAI"
-                        mock_config.local = False
-                        mock_config.env_key_name = "OPENAI_API_KEY"
-                        mock_config.api_base = ""
-                        mock_config.model_endpoint = ""
-                        mock_config.json_path = ""
-                        mock_config.id_field = ""
-                        mock_config.litellm_prefix = ""
-                        mock_get_config.return_value = mock_config
+                with patch("backend.providers.registry.registry.get_config") as mock_get_config:
+                    mock_config = MagicMock()
+                    mock_config.provider_id = "openai"
+                    mock_config.label = "OpenAI"
+                    mock_config.local = False
+                    mock_config.env_key_name = "OPENAI_API_KEY"
+                    mock_config.api_base = ""
+                    mock_config.model_endpoint = ""
+                    mock_config.json_path = ""
+                    mock_config.id_field = ""
+                    mock_config.litellm_prefix = ""
+                    mock_get_config.return_value = mock_config
 
-                        async def test():
-                            result = []
-                            async for chunk in stream_completion("openai::gpt-4", [{"role": "user", "content": "hi"}], mock_db):
-                                result.append(chunk)
-                            self.assertEqual(result, ["custom"])
+                    async def test():
+                        result = []
+                        async for chunk in stream_completion("openai::gpt-4", [{"role": "user", "content": "hi"}], mock_db):
+                            result.append(chunk)
+                        self.assertEqual(result, ["custom"])
 
-                        asyncio.run(test())
+                    asyncio.run(test())
 
 
 class StreamCompletionUnknownProviderTests(unittest.TestCase):
@@ -1711,24 +1706,23 @@ class StreamCompletionUnknownProviderTests(unittest.TestCase):
 
         mock_db = AsyncMock()
 
-        with patch("backend.providers._resolve_model", return_value=("unknown", "model")):
-            with patch("backend.providers.resolve_api_key", new_callable=AsyncMock) as mock_resolve:
-                mock_resolve.return_value = "test-key"
+        with patch("backend.providers._resolve_model", return_value=("unknown", "model")), patch("backend.providers.resolve_api_key", new_callable=AsyncMock) as mock_resolve:
+            mock_resolve.return_value = "test-key"
 
-                # Provider class exists (not None), but config is None
-                with patch("backend.providers.registry.registry.get_provider_class") as mock_get_class:
-                    mock_get_class.return_value = MagicMock()  # Class exists
+            # Provider class exists (not None), but config is None
+            with patch("backend.providers.registry.registry.get_provider_class") as mock_get_class:
+                mock_get_class.return_value = MagicMock()  # Class exists
 
-                    with patch("backend.providers.registry.registry.get_config") as mock_get_config:
-                        mock_get_config.return_value = None  # But no config
+                with patch("backend.providers.registry.registry.get_config") as mock_get_config:
+                    mock_get_config.return_value = None  # But no config
 
-                        async def test():
-                            with self.assertRaises(ValueError) as ctx:
-                                async for _ in stream_completion("unknown::model", [], mock_db):
-                                    pass
-                                self.assertIn("Unknown provider", str(ctx.exception))
+                    async def test():
+                        with self.assertRaises(ValueError) as ctx:
+                            async for _ in stream_completion("unknown::model", [], mock_db):
+                                pass
+                            self.assertIn("Unknown provider", str(ctx.exception))
 
-                        asyncio.run(test())
+                    asyncio.run(test())
 
 
 class ResolveModelTests(unittest.TestCase):

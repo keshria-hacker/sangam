@@ -214,11 +214,10 @@ class LinkedProvidersTests(unittest.TestCase):
         """Providers with env_key set are linked even without DB key."""
         with patch.dict("backend.llm.PROVIDERS", {
             "openai": {"local": False, "env_key": "OPENAI_API_KEY"},
-        }, clear=True):
+        }, clear=True), patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env"}):
             # Pretend env var is set
-            with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env"}):
-                result = llm._linked_providers({})
-                self.assertIn("openai", result)
+            result = llm._linked_providers({})
+            self.assertIn("openai", result)
 
     def test_local_providers_excluded(self):
         """Local providers (ollama) are always excluded."""
@@ -325,15 +324,14 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"openai": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"openai": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("openai", "sk-test")
+            result = await llm._fetch_provider_models("openai", "sk-test")
 
-                self.assertIsInstance(result, list)
-                self.assertEqual(len(result), 1)
-                self.assertEqual(result[0], "openai/gpt-4o")
+            self.assertIsInstance(result, list)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0], "openai/gpt-4o")
 
     async def test_fetch_gemini_models(self):
         """Fetches models from Gemini."""
@@ -348,14 +346,13 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"gemini": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"gemini": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("gemini", "sk-test")
+            result = await llm._fetch_provider_models("gemini", "sk-test")
 
-                self.assertEqual(len(result), 1)
-                self.assertEqual(result[0], "gemini/gemini-1.5-pro")
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0], "gemini/gemini-1.5-pro")
 
     async def test_fetch_nvidia_models(self):
         """Fetches models from NVIDIA."""
@@ -370,14 +367,13 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"nvidia": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"nvidia": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("nvidia", "sk-test")
+            result = await llm._fetch_provider_models("nvidia", "sk-test")
 
-                self.assertEqual(len(result), 1)
-                self.assertEqual(result[0], "nvidia_nim/nemotron-3-ultra")
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0], "nvidia_nim/nemotron-3-ultra")
 
     async def test_unknown_provider_returns_empty(self):
         """Unknown provider returns empty list."""
@@ -387,12 +383,11 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exception_returns_empty(self):
         """Exception during fetch returns empty list."""
-        with patch("backend.providers.list_providers_static", return_value={"openai": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.side_effect = Exception("Network error")
+        with patch("backend.providers.list_providers_static", return_value={"openai": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.side_effect = Exception("Network error")
 
-                result = await llm._fetch_provider_models("openai", "sk-test")
-                self.assertEqual(result, [])
+            result = await llm._fetch_provider_models("openai", "sk-test")
+            self.assertEqual(result, [])
 
     async def test_deduplicates_by_litellm_id(self):
         """Deduplicates by litellm_id."""
@@ -415,12 +410,11 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"openai": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"openai": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("openai", "sk-test")
-                self.assertEqual(len(result), 1)
+            result = await llm._fetch_provider_models("openai", "sk-test")
+            self.assertEqual(len(result), 1)
 
 
 class OllamaWrapperTests(unittest.IsolatedAsyncioTestCase):
@@ -783,7 +777,7 @@ class StreamCompletionErrorHandlingTests(unittest.IsolatedAsyncioTestCase):
         """Exceptions from provider are propagated."""
         async def mock_generator():
             yield "chunk1"
-            raise Exception("Provider error")
+            raise RuntimeError("Provider error")
 
         with patch("backend.providers.stream_completion", return_value=mock_generator()):
             mock_db = MagicMock()

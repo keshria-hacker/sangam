@@ -34,6 +34,14 @@ find "$FRONTEND/js" -name "*.js" -print0 | xargs -0 -n1 node --check
 
 # ─── Tests ───────────────────────────────────────────
 echo ""
+echo "▶ Tests: Ruff lint (must be zero — FIN-7)"
+if command -v uv &> /dev/null; then
+    uv run ruff check tests/ --output-format=github
+else
+    python -m ruff check tests/ --output-format=github
+fi
+
+echo ""
 echo "▶ Backend tests"
 # Clear the proxy env vars that poison httpx at collection: NO_PROXY carries
 # bracketed IPv6 literals ([::1]) and httpx raises

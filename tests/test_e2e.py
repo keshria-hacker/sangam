@@ -84,7 +84,7 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
             def api_key(self):
                 return self._api_key
 
-            async def stream_completion(self, *args, **kwargs):
+            async def stream_completion(self, *_args, **_kwargs):
                 self.round += 1
                 responses = round_responses.get(self.round, round_responses.get("default", []))
                 for chunk in responses:
@@ -131,10 +131,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
         original_get = provider_registry.get_provider_class
 
         try:
-            provider_registry.get_provider_class = lambda pid: self._make_fake_provider(round_responses)
+            provider_registry.get_provider_class = lambda _pid: self._make_fake_provider(round_responses)
 
-            with patch("backend.providers.resolve_api_key", return_value="test-key"):
-                with patch("backend.providers.list_models", return_value=[
+            with patch("backend.providers.resolve_api_key", return_value="test-key"), patch("backend.providers.list_models", return_value=[
                     ModelInfo(
                         id="openai::openai/gpt-4o",
                         name="gpt-4o",
@@ -144,13 +143,13 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                         capabilities=MagicMock(tools=True),
                     )
                 ]):
-                    events = []
-                    async for event in stream_response_events(
-                        model_id="openai::openai/gpt-4o",
-                        messages=[{"role": "user", "content": "Test tool execution"}],
-                        db=self._create_mock_db(),
-                    ):
-                        events.append(event)
+                events = []
+                async for event in stream_response_events(
+                    model_id="openai::openai/gpt-4o",
+                    messages=[{"role": "user", "content": "Test tool execution"}],
+                    db=self._create_mock_db(),
+                ):
+                    events.append(event)
 
             # Verify tool execution
             tool_start_events = [e for e in events if e.type == ResponseEventType.TOOL_START]
@@ -195,10 +194,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
         original_get = provider_registry.get_provider_class
 
         try:
-            provider_registry.get_provider_class = lambda pid: self._make_fake_provider(round_responses)
+            provider_registry.get_provider_class = lambda _pid: self._make_fake_provider(round_responses)
 
-            with patch("backend.providers.resolve_api_key", return_value="test-key"):
-                with patch("backend.providers.list_models", return_value=[
+            with patch("backend.providers.resolve_api_key", return_value="test-key"), patch("backend.providers.list_models", return_value=[
                     ModelInfo(
                         id="anthropic::anthropic/claude-3-5-sonnet",
                         name="claude-3-5-sonnet",
@@ -208,13 +206,13 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                         capabilities=MagicMock(tools=True),
                     )
                 ]):
-                    events = []
-                    async for event in stream_response_events(
-                        model_id="anthropic::anthropic/claude-3-5-sonnet",
-                        messages=[{"role": "user", "content": "Test tool execution"}],
-                        db=self._create_mock_db(),
-                    ):
-                        events.append(event)
+                events = []
+                async for event in stream_response_events(
+                    model_id="anthropic::anthropic/claude-3-5-sonnet",
+                    messages=[{"role": "user", "content": "Test tool execution"}],
+                    db=self._create_mock_db(),
+                ):
+                    events.append(event)
 
             # Verify tool execution
             tool_start_events = [e for e in events if e.type == ResponseEventType.TOOL_START]
@@ -260,10 +258,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
         original_get = provider_registry.get_provider_class
 
         try:
-            provider_registry.get_provider_class = lambda pid: self._make_fake_provider(round_responses)
+            provider_registry.get_provider_class = lambda _pid: self._make_fake_provider(round_responses)
 
-            with patch("backend.providers.resolve_api_key", return_value=None):  # Local provider
-                with patch("backend.providers.list_models", return_value=[
+            with patch("backend.providers.resolve_api_key", return_value=None), patch("backend.providers.list_models", return_value=[
                     ModelInfo(
                         id="ollama::ollama/llama3.1",
                         name="llama3.1",
@@ -272,15 +269,15 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                         litellm_id="ollama/llama3.1",
                         capabilities=MagicMock(tools=True),
                     )
-                ]):
-                    events = []
-                    async for event in stream_response_events(
-                        model_id="ollama::ollama/llama3.1",
-                        messages=[{"role": "user", "content": "Calculate 2 + 3."}],
-                        db=self._create_mock_db(),
-                        ollama_details={"capabilities": ["tools"]},
-                    ):
-                        events.append(event)
+                ]):  # Local provider
+                events = []
+                async for event in stream_response_events(
+                    model_id="ollama::ollama/llama3.1",
+                    messages=[{"role": "user", "content": "Calculate 2 + 3."}],
+                    db=self._create_mock_db(),
+                    ollama_details={"capabilities": ["tools"]},
+                ):
+                    events.append(event)
 
             # Verify tool execution
             tool_start_events = [e for e in events if e.type == ResponseEventType.TOOL_START]
@@ -326,10 +323,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
         original_get = provider_registry.get_provider_class
 
         try:
-            provider_registry.get_provider_class = lambda pid: self._make_fake_provider(round_responses)
+            provider_registry.get_provider_class = lambda _pid: self._make_fake_provider(round_responses)
 
-            with patch("backend.providers.resolve_api_key", return_value="test-key"):
-                with patch("backend.providers.list_models", return_value=[
+            with patch("backend.providers.resolve_api_key", return_value="test-key"), patch("backend.providers.list_models", return_value=[
                     ModelInfo(
                         id="openai::openai/gpt-4o",
                         name="gpt-4o",
@@ -339,13 +335,13 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
                         capabilities=MagicMock(tools=True),
                     )
                 ]):
-                    events = []
-                    async for event in stream_response_events(
-                        model_id="openai::openai/gpt-4o",
-                        messages=[{"role": "user", "content": "Test unknown tool"}],
-                        db=self._create_mock_db(),
-                    ):
-                        events.append(event)
+                events = []
+                async for event in stream_response_events(
+                    model_id="openai::openai/gpt-4o",
+                    messages=[{"role": "user", "content": "Test unknown tool"}],
+                    db=self._create_mock_db(),
+                ):
+                    events.append(event)
 
             self.assertFalse(any(e.type in (ResponseEventType.TOOL_START, ResponseEventType.TOOL_RESULT) for e in events))
             self.assertEqual(events[-1].type, ResponseEventType.ERROR)

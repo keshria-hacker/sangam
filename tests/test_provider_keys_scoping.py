@@ -430,7 +430,7 @@ class _FakeAsyncClient:
     async def __aexit__(self, *args):
         return False
 
-    async def post(self, *args, **kwargs):
+    async def post(self, *_args, **_kwargs):
         return _FakeTokenResponse()
 
 

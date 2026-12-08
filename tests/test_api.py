@@ -416,7 +416,7 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     @patch("backend.api.websearch.web_search")
     @patch("backend.api.websearch.configured_search_provider", return_value="brave")
-    async def test_get_websearch_valid_query(self, mock_provider, mock_web_search):
+    async def test_get_websearch_valid_query(self, _mock_provider, mock_web_search):
         """Valid query calls websearch and returns formatted results."""
         mock_web_search.return_value = [
             MagicMock(title="Test", url="http://test.com", snippet="Test snippet")
@@ -436,7 +436,7 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         mock_web_search.assert_awaited_once_with("fixture query", max_results=5, provider="brave")
 
     @patch("backend.api.websearch.web_search")
-    async def test_get_websearch_empty_query_422(self, mock_web_search):
+    async def test_get_websearch_empty_query_422(self, _mock_web_search):
         """Empty query returns 422."""
         from backend.api import get_websearch
         from fastapi import HTTPException
@@ -447,7 +447,7 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Query (q) is required", cm.exception.detail)
 
     @patch("backend.api.websearch.web_search")
-    async def test_get_websearch_missing_query_422(self, mock_web_search):
+    async def test_get_websearch_missing_query_422(self, _mock_web_search):
         """Whitespace-only query returns 422."""
         from backend.api import get_websearch
         from fastapi import HTTPException
@@ -584,7 +584,7 @@ class ProviderKeyDeletionTests(unittest.IsolatedAsyncioTestCase):
 
     @patch("backend.api.llm.list_providers_static")
     @patch("backend.api.llm.get_db_keys")
-    async def test_delete_provider_key_deletes_from_db(self, mock_get_db_keys, mock_list_providers):
+    async def test_delete_provider_key_deletes_from_db(self, _mock_get_db_keys, mock_list_providers):
         """Deleting linked key removes from DB."""
         mock_list_providers.return_value = {"openai": {"local": False}}
 
@@ -845,9 +845,8 @@ class FileUploadTestsCoverage(unittest.TestCase):
         file.filename = "test.txt"
         file.read = AsyncMock(return_value=b"x" * (1024 * 1024 + 1))
         db = _make_mock_db()
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1):
-            with self.assertRaises(HTTPException) as error:
-                asyncio.run(upload_file(request, file, db))
+        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1), self.assertRaises(HTTPException) as error:
+            asyncio.run(upload_file(request, file, db))
         self.assertEqual(error.exception.status_code, 413)
         file.read.assert_awaited_once_with(1024 * 1024 + 1)
         db.add.assert_not_called()
@@ -877,10 +876,10 @@ class FileUploadTestsCoverage(unittest.TestCase):
             tempfile.TemporaryDirectory() as upload_dir,
             patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
             patch("backend.api_routes.common._get_magic", return_value=None),
+            patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)),
+            self.assertRaises(HTTPException) as error,
         ):
-            with patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)):
-                with self.assertRaises(HTTPException) as error:
-                    asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
+            asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
         self.assertEqual(error.exception.status_code, 400)
         mock_file.read.assert_not_awaited()
 
@@ -914,10 +913,9 @@ class FileUploadTestsCoverage(unittest.TestCase):
         mock_file = MagicMock()
         mock_file.filename = "test.txt"
         mock_file.read = AsyncMock(return_value=b"small content")
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1):
-            with self.assertRaises(HTTPException) as error:
-                asyncio.run(upload_file(mock_request, mock_file, _make_mock_db(),
-                                        user=MagicMock(id="file-owner")))
+        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1), self.assertRaises(HTTPException) as error:
+            asyncio.run(upload_file(mock_request, mock_file, _make_mock_db(),
+                                    user=MagicMock(id="file-owner")))
         self.assertEqual(error.exception.status_code, 413)
         mock_file.read.assert_not_awaited()
 
@@ -975,20 +973,18 @@ class RefreshModelsTestsCoverage(unittest.TestCase):
         mock_config.strip_prefix = ""
         mock_config.extra_headers = None
 
-        with patch("backend.api.llm.registry.get_config", return_value=mock_config):
-            with patch("backend.api.llm.resolve_api_key", return_value="test-key"):
-                with patch("backend.api.llm.fetch_models_from_provider", side_effect=Exception("Network error")):
-                    async def test():
-                        from types import SimpleNamespace
+        with patch("backend.api.llm.registry.get_config", return_value=mock_config), patch("backend.api.llm.resolve_api_key", return_value="test-key"), patch("backend.api.llm.fetch_models_from_provider", side_effect=Exception("Network error")):
+            async def test():
+                from types import SimpleNamespace
 
-                        result = await refresh_provider_models(
-                            "openai", mock_db, SimpleNamespace(id="aaaaaaaaaaaa"))
-                        self.assertIsInstance(result, RefreshModelsOut)
-                        self.assertFalse(result.success)
-                        self.assertEqual(result.count, 0)
-                        self.assertEqual(result.models, [])
+                result = await refresh_provider_models(
+                    "openai", mock_db, SimpleNamespace(id="aaaaaaaaaaaa"))
+                self.assertIsInstance(result, RefreshModelsOut)
+                self.assertFalse(result.success)
+                self.assertEqual(result.count, 0)
+                self.assertEqual(result.models, [])
 
-                    asyncio.run(test())
+            asyncio.run(test())
 
 
 if __name__ == "__main__":

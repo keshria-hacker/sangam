@@ -42,9 +42,8 @@ def test_validate_url_rejects_literal_private_ips():
 
 def test_validate_url_rejects_private_dns_resolution():
     fake_infos = [(socket.AF_INET, None, None, None, ("10.1.2.3", 0))]
-    with patch("backend.ingest_url.socket.getaddrinfo", return_value=fake_infos):
-        with pytest.raises(IngestUrlError):
-            validate_url("https://innocent.example.com/page")
+    with patch("backend.ingest_url.socket.getaddrinfo", return_value=fake_infos), pytest.raises(IngestUrlError):
+        validate_url("https://innocent.example.com/page")
 
 
 def test_validate_url_accepts_public_dns_resolution():

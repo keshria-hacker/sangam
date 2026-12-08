@@ -417,13 +417,13 @@ def test_trigger_eval_and_blind_gate_and_baseline_gate(tmp_path):
     assert report["passed"] is True
     blind = evaluate_blind(
         d, [{"prompt": "p", "expected_substrings": ["done-marker"]}],
-        runner_with=lambda prompt, sd: "all good done-marker",
-        runner_without=lambda prompt, sd: "nothing here")
+        runner_with=lambda _prompt, _sd: "all good done-marker",
+        runner_without=lambda _prompt, _sd: "nothing here")
     assert blind["passed"] is True and blind["with_passed"] == 1
     equal = evaluate_blind(
         d, [{"prompt": "p", "expected_substrings": ["done-marker"]}],
-        runner_with=lambda prompt, sd: "done-marker",
-        runner_without=lambda prompt, sd: "done-marker")
+        runner_with=lambda _prompt, _sd: "done-marker",
+        runner_without=lambda _prompt, _sd: "done-marker")
     assert equal["passed"] is False  # no improvement, no publish
     missing = evaluate_blind(d, [{"prompt": "p", "expected_substrings": ["x"]}])
     assert missing["passed"] is False

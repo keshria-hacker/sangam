@@ -201,7 +201,7 @@ def test_teams_result_records_recipient_model(monkeypatch):
 
     monkeypatch.setattr(settings, "FEATURE_MULTI_AGENT", True)
 
-    async def _fake_complete(model_id, messages, db, temperature=0.7,
+    async def _fake_complete(model_id, messages, db, *, temperature=0.7,
                              max_tokens=2000, user_id=None):
         return "SYNTHESIS of specialists" if "coordinator" in messages[0]["content"].lower() else "specialist-output"
 

@@ -108,7 +108,7 @@ class _SpyCollection:
         self.calls.append(("count", {}))
         return len(self.pool_rows)
 
-    def query(self, query_texts, include=None, **kwargs):
+    def query(self, query_texts, include=None, **kwargs):  # noqa: ARG002 — _SpyCollection.query: fake Chroma collection; backend calls .query(include=...) by keyword / **kwargs passthrough
         self.calls.append(("query", dict(kwargs)))
         rows = [
             ("vec-a", "General chat about the weather lately", 0.9),
@@ -121,7 +121,7 @@ class _SpyCollection:
             "distances": [[r[2] for r in rows]],
         }
 
-    def get(self, where=None, limit=None, include=None, where_document=None, **kwargs):
+    def get(self, where=None, limit=None, include=None, where_document=None, **_kwargs):
         self.calls.append(("get", {"where": where, "limit": limit,
                                    "include": include, "where_document": where_document}))
         rows = list(self.pool_rows)
@@ -138,7 +138,7 @@ class _SpyCollection:
             out["metadatas"] = [dict(self.meta_by_id.get(r[0], r[2])) for r in rows]
         return out
 
-    def update(self, ids=None, metadatas=None, **kwargs):
+    def update(self, ids=None, metadatas=None, **_kwargs):
         self.updates.append({"ids": ids, "metadatas": metadatas})
         for rid, meta in zip(ids or [], metadatas or [], strict=False):
             self.meta_by_id[rid] = dict(meta)
@@ -235,7 +235,7 @@ async def test_recall_skips_embedding_when_account_has_no_memories(monkeypatch):
         def count(self):
             return 5
 
-        def get(self, where=None, limit=None, include=None, **kwargs):
+        def get(self, where=None, limit=None, include=None, **kwargs):  # noqa: ARG002 — OtherUserOnlyCollection.get: fake Chroma collection; backend calls .get(include=...) by keyword / **kwargs passthrough
             # Scoped probe: user_id == carol matches nothing.
             if where and where.get("user_id") == "carol":
                 return {"ids": []}
@@ -246,7 +246,7 @@ async def test_recall_skips_embedding_when_account_has_no_memories(monkeypatch):
             return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
     monkeypatch.setattr(retrieval_mod, "_get_collection",
-                        lambda: OtherUserOnlyCollection())
+                        OtherUserOnlyCollection)
     assert await recall("anything at all", user_id="carol") == []
     assert query_calls == []
 
@@ -264,14 +264,14 @@ async def test_recall_still_queries_when_account_has_memories(monkeypatch):
         def count(self):
             return 1
 
-        def get(self, where=None, limit=None, include=None, **kwargs):
+        def get(self, where=None, limit=None, include=None, **kwargs):  # noqa: ARG002 — OneRowCollection.get: fake Chroma collection; backend calls .get(include=...) by keyword / **kwargs passthrough
             return {"ids": ["row-1"]}
 
         def query(self, **kwargs):
             calls.append(kwargs)
             return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
-    monkeypatch.setattr(retrieval_mod, "_get_collection", lambda: OneRowCollection())
+    monkeypatch.setattr(retrieval_mod, "_get_collection", OneRowCollection)
     assert await recall("anything at all", user_id="alice") == []
     assert len(calls) == 1
 

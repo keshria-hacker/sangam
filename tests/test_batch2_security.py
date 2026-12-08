@@ -115,9 +115,9 @@ def test_docker_path_records_image_even_when_daemon_absent(tmp_path):
 
 def test_passive_recon_uses_injected_fetchers(monkeypatch):
     from backend import security_guardrails as sg
-    monkeypatch.setitem(sg.RECON_FETCHERS, "headers", lambda url: {"Server": "x"})
-    monkeypatch.setitem(sg.RECON_FETCHERS, "text", lambda url: "body")
-    monkeypatch.setitem(sg.RECON_FETCHERS, "dns", lambda host: ["93.184.216.34"])
+    monkeypatch.setitem(sg.RECON_FETCHERS, "headers", lambda _url: {"Server": "x"})
+    monkeypatch.setitem(sg.RECON_FETCHERS, "text", lambda _url: "body")
+    monkeypatch.setitem(sg.RECON_FETCHERS, "dns", lambda _host: ["93.184.216.34"])
     out = run_passive_recon("https://example.com")
     assert out["sections"]["headers"]["ok"] is True
     assert out["sections"]["robots.txt"]["data"] == "body"

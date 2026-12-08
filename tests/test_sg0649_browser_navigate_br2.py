@@ -112,5 +112,5 @@ def test_wrapper_rejects_unknown_interaction_action(tmp_path):
         run_browser_actions(
             "automation",
             [{"action": "hover", "selector": "#menu"}],
-            tmp_path / "run-3", driver_runner=lambda *a: {"results": []},
+            tmp_path / "run-3", driver_runner=lambda *_a: {"results": []},
             patterns=PATTERNS)

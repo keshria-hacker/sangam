@@ -269,8 +269,8 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
         if i in token_lines or "border-radius" not in line:
             continue
         for m in RADIUS_RE.finditer(line):
-            for value in m.group(1).split():
-                value = value.strip().rstrip(",")
+            for raw_value in m.group(1).split():
+                value = raw_value.strip().rstrip(",")
                 if value.startswith("var(--radius"):
                     continue
                 if value in RADIUS_ALLOWLIST:

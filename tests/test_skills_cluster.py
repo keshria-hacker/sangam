@@ -651,7 +651,7 @@ def test_skill_retry_cap_counts_attempts(monkeypatch):
         async def __aexit__(self, *args):
             return False
 
-    monkeypatch.setattr(ex_mod, "AsyncSessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr(ex_mod, "AsyncSessionLocal", _FakeSession)
 
     async def fake_model_id(db):
         return "model-x"
@@ -659,7 +659,7 @@ def test_skill_retry_cap_counts_attempts(monkeypatch):
     async def failing_stream(*args, **kwargs):
         attempts["n"] += 1
         raise ConnectionError("boom")
-        yield  # noqa: unreachable — makes this an async generator
+        yield  # unreachable — makes this an async generator
 
     monkeypatch.setattr(llm_mod, "default_model_id", fake_model_id)
     monkeypatch.setattr(llm_mod, "stream_completion", failing_stream)

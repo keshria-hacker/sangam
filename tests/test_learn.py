@@ -40,7 +40,7 @@ async def _fake_complete(model_id, messages, db, temperature):
 
 @pytest.fixture(autouse=True)
 def _mock_llm(monkeypatch):
-    async def fake_stream(model_id, messages, db, temperature=0.7, max_tokens=None, reasoning_effort=None):
+    async def fake_stream(model_id, messages, db, *, temperature=0.7, max_tokens=None, reasoning_effort=None):
         yield await _fake_complete(model_id, messages, db, temperature)
 
     import backend.llm as llm_mod

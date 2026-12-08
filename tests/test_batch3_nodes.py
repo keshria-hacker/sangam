@@ -111,7 +111,7 @@ async def test_crawl_same_host_only(monkeypatch):
     # (the guard itself is covered by Phase 2 tests).
     from backend import ingest_url
 
-    monkeypatch.setattr(ingest_url, "validate_url", lambda url: "example.com")
+    monkeypatch.setattr(ingest_url, "validate_url", lambda _url: "example.com")
 
     pages = {
         "https://example.com/": "<html><body><a href='/page2'>two</a>"
@@ -134,7 +134,7 @@ async def test_crawl_same_host_only(monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-        async def get(self, url, **k):
+        async def get(self, url, **_k):
             return FakeResp(pages[url])
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)

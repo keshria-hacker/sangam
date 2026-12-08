@@ -69,7 +69,7 @@ def _seed_messages(events):
 
 
 def test_summary_disabled_returns_404(client, monkeypatch):
-    monkeypatch.setattr(analytics_routes, "is_enabled", lambda name: False)
+    monkeypatch.setattr(analytics_routes, "is_enabled", lambda _name: False)
     headers = _auth_headers(client)
     r = client.get("/api/analytics/summary", headers=headers)
     assert r.status_code == 404
@@ -136,7 +136,7 @@ def test_stream_health_records_only_opted_in_counts(client, monkeypatch):
 
 
 def test_summary_excludes_other_accounts_and_process_telemetry(client, monkeypatch):
-    monkeypatch.setattr(analytics_routes, "is_enabled", lambda name: True)
+    monkeypatch.setattr(analytics_routes, "is_enabled", lambda _name: True)
     monkeypatch.setattr(settings, "FEATURE_ANALYTICS", True)
     headers = _auth_headers(client)
     from backend.auth import _hash_password

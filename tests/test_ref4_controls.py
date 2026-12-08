@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -152,13 +151,11 @@ def _find_chromium():
     """Chromium binary for Playwright when HOME is redirected (isolated
     runner): the browser cache lives under the real home, not the
     fixture home. Returns None to use Playwright's default lookup."""
-    import glob
-
-    for pattern in ("/home/*/.cache/ms-playwright/chromium-*/chrome-linux*/chrome",
-                    "/home/*/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"):
-        hits = sorted(glob.glob(pattern))
+    for suffix in ("*/.cache/ms-playwright/chromium-*/chrome-linux*/chrome",
+                   "*/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"):
+        hits = sorted(Path("/home").glob(suffix))
         if hits:
-            return hits[-1]
+            return str(hits[-1])
     return None
 
 
@@ -246,7 +243,8 @@ def _register(backend_url, username, password):
             assert resp.status in (200, 201), f"register failed: {resp.status}"
     except urllib.error.HTTPError as exc:
         raise AssertionError(
-            f"register HTTP {exc.code}: {exc.read().decode(errors='replace')[:500]}")
+            f"register HTTP {exc.code}: {exc.read().decode(errors='replace')[:500]}"
+        ) from exc
 
 
 @pytest.fixture()

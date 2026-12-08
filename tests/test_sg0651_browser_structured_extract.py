@@ -105,7 +105,7 @@ def test_run_browser_actions_rejects_bad_fields_schema(tmp_path):
         run_browser_actions(
             "automation", [{"action": "extract", "fields": {"1bad": "h1"}}],
             tmp_path / "profile",
-            driver_runner=lambda p, d, t: {"results": []})
+            driver_runner=lambda _p, _d, _t: {"results": []})
 
 
 # ------------------------------------------------------------ route level

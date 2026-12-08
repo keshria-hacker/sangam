@@ -201,7 +201,7 @@ def _run_agent_with_choice(tmp_path, monkeypatch, choice, username, tool="write_
         return {"ok": True}
 
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
     steps = []
 
     async def collect():

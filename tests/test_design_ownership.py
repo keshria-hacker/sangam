@@ -234,7 +234,7 @@ async def test_code_agent_write_claims_design_and_other_account_is_denied(auth_c
     from backend.design_ownership import get_design_owner_id
 
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root", lambda: tmp_path)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     class _Msg(dict):
         def get(self, key, default=None):

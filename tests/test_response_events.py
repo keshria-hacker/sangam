@@ -178,7 +178,7 @@ class ProviderEventFacadeTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             # Mock the registry to return our fake provider
-            registry.get_provider_class = lambda pid: FakeProvider
+            registry.get_provider_class = lambda _pid: FakeProvider
 
             from unittest.mock import AsyncMock
 
