@@ -2099,35 +2099,47 @@ def verify_artifact_write_protection(page, url):
             return Promise.resolve(response({runs:[],jobs:[],workflows:[]}));
         };
         tabs.initTabs();
-        tabs.openToolTab('work.activity');
+        // REF-9 (D-REF-17): prune and the artifact list live in the
+        // Artifacts tab now, not in Runs — open the canonical home.
+        tabs.openToolTab('work.artifacts');
     }''')
     prune = page.get_by_role('button', name='Delete stale artifacts')
     days = page.get_by_role('spinbutton', name='Retention days for pruning artifacts')
     remove = page.get_by_role('button', name='Delete artifact Fixture note')
-    panel = page.get_by_role('region', name='Artifacts', exact=True)
+    panel = page.get_by_role('region', name='Saved artifacts', exact=True)
     preview = page.get_by_role('button', name='Preview artifact Fixture note')
     preview.click()
     expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
     days.fill('30')
-    confirmations = []
+    # REF-9 (D-REF-20): destructive actions confirm through the styled
+    # overlay, not a native dialog — read its text, click its buttons.
+    overlay = page.locator('.confirm-overlay')
 
-    def capture(dialog, accept):
-        confirmations.append(dialog.message)
-        dialog.accept() if accept else dialog.dismiss()
+    def confirm_overlay(expected, button):
+        expect(overlay).to_be_visible()
+        text = overlay.inner_text()
+        for fragment in expected:
+            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+        overlay.get_by_role('button', name=button).click()
 
-    page.once('dialog', lambda dialog: capture(dialog, False))
+    def dismiss_overlay(expected):
+        expect(overlay).to_be_visible()
+        text = overlay.inner_text()
+        for fragment in expected:
+            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+        overlay.get_by_role('button', name='Cancel').click()
+
     prune.press('Enter')
-    assert '30 days' in confirmations[-1] and 'Permanently delete' in confirmations[-1]
+    dismiss_overlay(['30 days', 'Permanently delete'])
     assert page.evaluate('artifactWrites.length') == 0
-    page.once('dialog', lambda dialog: capture(dialog, True))
     prune.press('Enter')
+    confirm_overlay(['Permanently delete', '30 days'], 'Prune artifacts')
     page.wait_for_function('artifactWrites.length === 1')
     assert page.evaluate('artifactWrites[0].body') == {'days': 30}
     expect(remove).to_be_disabled()
     expect(panel).to_have_attribute('data-workspace-pending-action', '')
-    page.once('dialog', lambda dialog: capture(dialog, False))
     page.locator('#toolViewClose').click()
-    assert 'submitted server requests running' in confirmations[-1]
+    dismiss_overlay(['submitted server requests running'])
     days.fill('45')
     page.evaluate("artifactWrites[0].finish({detail:'Fixture prune failure'}, 503)")
     expect(prune).to_be_enabled()
@@ -2135,10 +2147,9 @@ def verify_artifact_write_protection(page, url):
     expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
     assert page.evaluate('artifactReads') == 1
 
-    page.once('dialog', lambda dialog: capture(dialog, True))
     remove.press('Enter')
+    confirm_overlay(['Fixture note'], 'Delete')
     page.wait_for_function('artifactWrites.length === 2')
-    assert 'Fixture note' in confirmations[-1]
     expect(prune).to_be_disabled()
     expect(panel).to_have_attribute('data-workspace-pending-action', '')
     page.evaluate("artifactWrites[1].finish({detail:'Fixture delete failure'}, 503)")
@@ -2147,15 +2158,15 @@ def verify_artifact_write_protection(page, url):
     expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
     assert page.evaluate('artifactReads') == 1
 
-    page.once('dialog', lambda dialog: capture(dialog, True))
     remove.press('Enter')
+    confirm_overlay(['Fixture note'], 'Delete')
     page.wait_for_function('artifactWrites.length === 3')
     page.evaluate("artifactWrites[2].finish({ok:true})")
     expect(panel.get_by_role('button', name='Preview artifact Neighbor note')).to_be_focused()
     expect(remove).to_have_count(0)
 
-    page.once('dialog', lambda dialog: capture(dialog, True))
     panel.get_by_role('button', name='Delete artifact Neighbor note').press('Enter')
+    confirm_overlay(['Neighbor note'], 'Delete')
     page.wait_for_function('artifactWrites.length === 4')
     page.evaluate("artifactWrites[3].finish({ok:true})")
     expect(panel.get_by_text('No artifacts yet.', exact=False)).to_be_visible()
@@ -2165,8 +2176,248 @@ def verify_artifact_write_protection(page, url):
     assert page.evaluate('artifactReads') == 3
     page.locator('#toolViewClose').click()
     expect(panel).to_have_count(0)
-    print('PASS: Runs confirms destructive artifact actions and preserves the open preview on failure')
+    print('PASS: Artifacts confirms destructive artifact actions and preserves the open preview on failure')
     print('PASS: Artifact delete returns focus on failure and moves to a neighboring item or the empty results')
+
+
+def _ref9_open_shell(page, url, populated):
+    """REF-9 fixture shell: the real tab system with stubbed **/api/**.
+
+    Same fixtures as the REF-9 before/after harness
+    (/dev/shm/sangam-ref9/ref9_shots.py): one live run, two history runs,
+    two artifacts, two media jobs, one workflow with one run, one agent —
+    or all lists empty when populated is False. Writes (POST/DELETE/PUT)
+    are recorded in window.ref9Calls and applied to the fixture lists.
+    """
+    page.goto(url)
+    page.set_content('''
+        <link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>
+        <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
+    page.evaluate('''async (populated) => {
+        const tabs = await import('/js/features/tabs/tabs.js');
+        window.tabs = tabs;
+        // The real app registers destination renderers in app.js; the
+        // shell here must do the same or showTool('work'/'create') has
+        // no renderer and the link checks fail with "temporarily
+        // unavailable".
+        tabs.registerTabRenderer('work', async (bodyEl) => {
+            const {renderWorkPage} = await import('/js/features/work/work.js');
+            renderWorkPage(bodyEl);
+        });
+        tabs.registerTabRenderer('create', async (bodyEl) => {
+            const {renderCreateHub} = await import('/js/features/create/hub.js');
+            renderCreateHub(bodyEl);
+        });
+        const response = (data, status = 200) => new Response(JSON.stringify(data), {status});
+        const artifacts = populated ? [
+            {id: 'art-doc', title: 'REF-9 probe document', type: 'doc'},
+            {id: 'art-diagram', title: 'REF-9 probe diagram', type: 'diagram'},
+        ] : [];
+        const jobs = populated ? [
+            {id: 'mj-1', kind: 'tts', status: 'succeeded', result: {text: 'Hello from the fixture.'}},
+            {id: 'mj-2', kind: 'image', status: 'failed', error: 'Fixture image failure'},
+        ] : [];
+        const workflows = populated ? [{id: 'wf-1', name: 'REF-9 probe workflow', trigger: 'manual'}] : [];
+        const agents = populated ? [{id: 'ag-1', name: 'REF-9 probe agent', description: 'Fixture agent', tool_names: [], approval_policy: 'default'}] : [];
+        window.ref9Calls = [];
+        window.fetch = (url, options = {}) => {
+            const u = new URL(url, location.origin);
+            const path = u.pathname;
+            const method = options.method || 'GET';
+            if (method === 'POST' || method === 'DELETE' || method === 'PUT') {
+                ref9Calls.push({method, path, body: options.body && JSON.parse(options.body)});
+                if (method === 'DELETE') {
+                    const id = path.split('/').pop();
+                    for (const list of [artifacts, agents]) {
+                        const i = list.findIndex(item => item.id === id);
+                        if (i >= 0) list.splice(i, 1);
+                    }
+                }
+                return Promise.resolve(response({ok: true}));
+            }
+            if (path.includes('/runs/live')) return Promise.resolve(response({runs: populated ? [{run_id: 'live-1', title: 'REF-9 live agent run', kind: 'agent', state: 'running', progress: 0.5}] : []}));
+            if (path.endsWith('/runs')) return Promise.resolve(response({runs: populated ? [
+                {id: 'run-done', title: 'REF-9 probe agent run', kind: 'agent', status: 'done', created_at: '2026-12-08T10:00:00', tokens: 42, cost_usd: 0.01},
+                {id: 'run-failed', title: 'REF-9 probe team run', kind: 'team', status: 'failed', created_at: '2026-12-08T09:00:00'},
+            ] : [], pagination: {total: populated ? 2 : 0}}));
+            if (/\\/runs\\/[^/]+$/.test(path)) return Promise.resolve(response({id: 'run-done', title: 'REF-9 probe agent run', status: 'done', steps: []}));
+            if (/\\/artifacts\\/[^/]+$/.test(path)) return Promise.resolve(response({id: 'art-doc', title: 'REF-9 probe document', type: 'doc', content: 'Probe document body.', version: 1}));
+            if (path.endsWith('/artifacts')) return Promise.resolve(response({artifacts, pagination: {total: artifacts.length}}));
+            if (path.endsWith('/media-jobs')) return Promise.resolve(response({jobs}));
+            if (/\\/workflows\\/[^/]+\\/runs$/.test(path)) return Promise.resolve(response({runs: populated ? [{id: 'wfr-1', status: 'succeeded', started_at: '2026-12-08T10:00:00'}] : []}));
+            if (path.endsWith('/workflows')) return Promise.resolve(response({workflows}));
+            if (path.endsWith('/agents')) return Promise.resolve(response(agents));
+            if (path.endsWith('/models') || path.endsWith('/goals') || path.endsWith('/tasks') || path.endsWith('/projects')) return Promise.resolve(response([]));
+            return Promise.resolve(response({}));
+        };
+        tabs.initTabs();
+    }''', populated)
+
+
+def verify_ref9_canonical_lists(page, url):
+    # REF-9 (D-REF-17): one canonical list per thing. Populated fixtures:
+    # each probe item appears once, in its canonical home, and the other
+    # surfaces reach it through a labelled link showing the same state.
+    _ref9_open_shell(page, url, True)
+    body = page.locator('#toolViewBody')
+    page.evaluate("tabs.openToolTab('work.activity')")
+    expect(body.get_by_role('heading', name='Runs', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(800)
+    # Runs shows run history only — no mirrored artifact/media/workflow lists.
+    assert body.locator('[data-artifact-panel]').count() == 0
+    assert body.locator('#mediaJobs').count() == 0
+    assert body.locator('#workflowRuns').count() == 0
+    assert 'REF-9 probe document' not in body.inner_text()
+    assert 'REF-9 probe agent run' in body.inner_text()
+    assert 'REF-9 live agent run' in body.inner_text()
+    for label in ('See all artifacts in Artifacts', 'See media jobs in Media jobs', 'See workflow runs in Workflows'):
+        expect(body.get_by_role('button', name=label)).to_be_visible()
+    # The links land in the canonical home showing the same state.
+    body.get_by_role('button', name='See all artifacts in Artifacts').click()
+    expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true')
+    expect(body).to_contain_text('REF-9 probe document')
+    page.evaluate("tabs.openToolTab('work.activity')")
+    body.get_by_role('button', name='See media jobs in Media jobs').click()
+    expect(body.get_by_role('tab', name='Track')).to_have_attribute('aria-selected', 'true')
+    expect(body).to_contain_text('Fixture image failure')
+    page.evaluate("tabs.openToolTab('work.activity')")
+    body.get_by_role('button', name='See workflow runs in Workflows').click()
+    expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true')
+    expect(body).to_contain_text('REF-9 probe workflow')
+    # Artifacts: each probe artifact listed exactly once, with prune here.
+    page.evaluate("tabs.openToolTab('work.artifacts')")
+    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    assert body.inner_text().count('REF-9 probe document') == 1
+    assert body.inner_text().count('REF-9 probe diagram') == 1
+    expect(body.get_by_role('button', name='Delete stale artifacts')).to_be_visible()
+    # Media jobs: creation and tracking in one surface, jobs on Track.
+    page.evaluate("tabs.openToolTab('create.media')")
+    expect(body.get_by_role('heading', name='Media jobs', exact=True)).to_be_visible(timeout=10000)
+    expect(body.get_by_role('tab', name='Create')).to_be_visible()
+    expect(body.get_by_role('tab', name='Track')).to_be_visible()
+    assert 'Track all jobs in Work' not in body.inner_text()
+    body.get_by_role('tab', name='Track').click()
+    page.wait_for_timeout(600)
+    assert 'succeeded' in body.inner_text()
+    assert 'Fixture image failure' in body.inner_text()
+    # Workflows: runs live per workflow.
+    page.evaluate("tabs.openToolTab('work.workflows')")
+    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+    body.get_by_role('button', name='Runs').first.click()
+    expect(body).to_contain_text('Workflow runs · REF-9 probe workflow', timeout=10000)
+    # Documents: the grid is gone — a link to Artifacts, templates kept.
+    page.evaluate("tabs.openToolTab('create.documents')")
+    page.wait_for_timeout(800)
+    assert body.locator('#createGrid').count() == 0
+    assert 'REF-9 probe document' not in body.inner_text()
+    expect(body.get_by_role('button', name='See all artifacts in Artifacts')).to_be_visible()
+    assert 'start from a template' in body.inner_text().lower()
+    print('PASS: REF-9 canonical lists — each probe item once in its home, other surfaces link to it')
+
+
+def verify_ref9_empty_states(page, url):
+    # REF-9: one empty state per list — each names the job, the one
+    # action that fills it, and where that action lives, in the empty
+    # state itself; no stacked/duplicate empty wordings.
+    _ref9_open_shell(page, url, False)
+    body = page.locator('#toolViewBody')
+    page.evaluate("tabs.openToolTab('work.activity')")
+    expect(body.get_by_role('heading', name='Runs', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(800)
+    assert 'No run history yet' in body.inner_text()
+    assert 'Nothing has run yet.' not in body.inner_text()
+    assert 'No workflow runs yet.' not in body.inner_text()
+    expect(body.get_by_role('button', name='Run your first agent')).to_be_visible()
+    expect(body.get_by_role('button', name='Create your first workflow')).to_be_visible()
+    page.evaluate("tabs.openToolTab('work.artifacts')")
+    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    assert 'No artifacts yet. Create one from the Create hub or an agent run.' in body.inner_text()
+    page.evaluate("tabs.openToolTab('create.media')")
+    expect(body.get_by_role('heading', name='Media jobs', exact=True)).to_be_visible(timeout=10000)
+    body.get_by_role('tab', name='Track').click()
+    page.wait_for_timeout(600)
+    assert 'No media jobs yet — create one in the Create tab.' in body.inner_text()
+    body.get_by_role('button', name='Create a media job').click()
+    expect(body.get_by_role('tab', name='Create')).to_have_attribute('aria-selected', 'true')
+    expect(body.get_by_role('button', name='Create job')).to_be_visible()
+    page.evaluate("tabs.openToolTab('work.workflows')")
+    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    assert 'No workflows yet. Start from a ready-made template, or create one above.' in body.inner_text()
+    page.evaluate("tabs.openToolTab('work.agents')")
+    expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    assert 'No custom agents yet' in body.inner_text()
+    body.get_by_role('button', name='Create an agent').click()
+    expect(body.locator('#hubForm')).to_be_visible()
+    expect(body.get_by_role('textbox', name='Name', exact=True)).to_be_visible()
+    page.evaluate("tabs.openToolTab('create.documents')")
+    page.wait_for_timeout(800)
+    assert body.locator('#createGrid').count() == 0
+    expect(body.get_by_role('button', name='See all artifacts in Artifacts')).to_be_visible()
+    print('PASS: REF-9 empty states — each list teaches its one filling action, no stacked wordings')
+
+
+def verify_ref9_one_confirmation(page, url):
+    # REF-9 (D-REF-20): the styled overlay is the ONLY delete
+    # confirmation — no native dialog fires on any delete path, and the
+    # wording family ("permanently removed") is the same everywhere.
+    # Non-vacuous: on the pre-REF-9 baseline the overlay never appears
+    # and native dialogs fire, so every expect below fails there.
+    dialogs = []
+    page.on('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+    _ref9_open_shell(page, url, True)
+    body = page.locator('#toolViewBody')
+    overlay = page.locator('.confirm-overlay')
+
+    def confirm_overlay(expected, button):
+        expect(overlay).to_be_visible()
+        text = overlay.inner_text()
+        for fragment in expected:
+            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+        overlay.get_by_role('button', name=button).click()
+
+    def dismiss_overlay(expected):
+        expect(overlay).to_be_visible()
+        text = overlay.inner_text()
+        for fragment in expected:
+            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+        overlay.get_by_role('button', name='Cancel').click()
+
+    page.evaluate("tabs.openToolTab('work.artifacts')")
+    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
+    dismiss_overlay(['REF-9 probe document', 'permanently removed'])
+    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
+    page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
+    confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
+    page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
+    page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
+    page.get_by_role('button', name='Delete stale artifacts').click()
+    confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
+    page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
+    assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
+    page.evaluate("tabs.openToolTab('work.agents')")
+    expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    page.get_by_role('button', name='Delete REF-9 probe agent').click()
+    dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
+    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
+    page.evaluate("tabs.openToolTab('work.workflows')")
+    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+    page.wait_for_timeout(600)
+    page.get_by_role('button', name='Delete workflow').first.click()
+    dismiss_overlay(['This workflow and its runs', 'permanently removed'])
+    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
+    assert dialogs == [], f'native dialogs fired: {dialogs}'
+    print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
 
 
 def verify_files_recovery(page, url):
@@ -2447,18 +2698,21 @@ def verify_project_member_drafts(page, url):
     expect(title).to_have_value('First title draft')
     assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
     prompts = []
+    # REF-9 (D-REF-20): discards and workspace closes confirm through
+    # the styled overlay, not a native dialog.
+    overlay = page.locator('.confirm-overlay')
 
-    def cancel(dialog):
-        prompts.append(dialog.message)
-        dialog.dismiss()
+    def cancel(expected):
+        expect(overlay).to_be_visible()
+        prompts.append(overlay.inner_text())
+        overlay.get_by_role('button', name='Cancel').click()
+        assert expected in prompts[-1], f'{expected!r} not in overlay text: {prompts[-1]!r}'
 
-    page.once('dialog', cancel)
     picker.select_option('other')
-    assert 'Discard unsaved project edits' in prompts[-1]
+    cancel('Discard unsaved project edits')
     expect(picker).to_have_value('first')
-    page.once('dialog', cancel)
     page.locator('#toolViewClose').click()
-    assert 'discard unsaved workspace changes' in prompts[-1].lower()
+    cancel('Discard unsaved workspace changes')
     assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
 
     upload = root.get_by_role('button', name='Upload to project')
@@ -2489,9 +2743,8 @@ def verify_project_member_drafts(page, url):
     root.get_by_text('Import project snapshot', exact=True).click()
     snapshot = root.get_by_label('Project snapshot')
     snapshot.set_input_files({'name':'snapshot.json', 'mimeType':'application/json', 'buffer':b'{}'})
-    page.once('dialog', cancel)
     page.locator('#toolViewClose').click()
-    assert 'discard unsaved workspace changes' in prompts[-1].lower()
+    cancel('Discard unsaved workspace changes')
     assert snapshot.evaluate('node => node.files[0].name') == 'snapshot.json'
     print('PASS: Projects preserves file, conversation title and import drafts through refresh, retry and canceled close')
 
@@ -2983,8 +3236,12 @@ def verify_workflow_drafts(page, url):
         canvas.get_by_role('button', name='Node second').press('Enter')
         canvas.get_by_role('button', name='Node first').press('Enter')
         expect(config).to_have_value('{"template":')
-        page.once('dialog', lambda dialog: dialog.dismiss())
+        # REF-9 (D-REF-20): the canvas-discard confirm is the styled
+        # overlay now — Cancel keeps the draft.
+        overlay = page.locator('.confirm-overlay')
         second.click()
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Cancel').click()
         expect(config).to_have_value('{"template":')
         save = canvas.get_by_role('button', name='Save canvas')
         save.click()
@@ -3213,8 +3470,12 @@ def verify_design_draft_ownership(page, url):
         brief = design.get_by_role('textbox', name='Design brief')
         brief.fill('Make a small geometric prototype')
         expect(design).to_have_attribute('data-workspace-draft', 'true')
-        page.once('dialog', lambda dialog: dialog.dismiss())
+        # REF-9 (D-REF-20): the design-discard confirm is the styled
+        # overlay now — Cancel keeps the draft.
+        overlay = page.locator('.confirm-overlay')
         design.get_by_role('button', name='New', exact=True).click()
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Cancel').click()
         expect(brief).to_have_value('Make a small geometric prototype')
         with page.expect_request(run_route):
             design.get_by_role('button', name='Generate').click()
@@ -3648,8 +3909,12 @@ def verify_diagram_drafts(page, url):
         source = body.get_by_role('textbox', name='Diagram source')
         source.fill('flowchart TD\n  Draft --> Preview')
         expect(source).to_have_attribute('data-workspace-draft', 'true')
-        page.once('dialog', lambda dialog: dialog.dismiss())
+        # REF-9 (D-REF-20): the diagram-replace confirm is the styled
+        # overlay now — Cancel keeps the draft source.
+        overlay = page.locator('.confirm-overlay')
         body.get_by_role('button', name='Fixture diagram').click()
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Cancel').click()
         expect(source).to_have_value('flowchart TD\n  Draft --> Preview')
         body.get_by_role('combobox', name='Brand').select_option('blue')
         with page.expect_request('**/diagrams/brands/apply'):
@@ -4452,7 +4717,6 @@ def verify_live_activity(page, url):
     detail_requests = []
     history_pattern = '**/api/runs?*'
     detail_pattern = '**/api/runs/history-one'
-    workflow_pattern = '**/api/workflow-runs?*'
 
     def route_live(route):
         assert route.request.url.endswith('/runs/live?active_only=true')
@@ -4499,9 +4763,8 @@ def verify_live_activity(page, url):
     page.route(cancel_pattern, route_cancel)
     page.route(history_pattern, route_history)
     page.route(detail_pattern, route_details)
-    page.route(workflow_pattern, lambda route: route.fulfill(json={
-        'runs': [{'id': 'wfr-recent', 'workflow_name': 'Recent workflow', 'status': 'succeeded'}],
-    }))
+    # REF-9 (D-REF-17): Runs no longer lists workflow runs — the
+    # workflow-runs route mock is gone with the mirror.
     try:
         page.evaluate('''async () => {
             const {renderRunsTab} = await import('/js/features/runs/runs.js');
@@ -4526,7 +4789,9 @@ def verify_live_activity(page, url):
             'src', re.compile(r'/api/security/runs/sec-live/browser/screenshots/shot1\.png\?v='))
         expect(live).not_to_contain_text('https://')
         expect(live).not_to_contain_text('app.example.com')
-        expect(page.get_by_role('region', name='Workflow runs')).to_contain_text('Recent workflow')
+        # REF-9 (D-REF-17): Runs links to the Workflows tab instead
+        # of mirroring its runs list.
+        expect(page.get_by_role('button', name='See workflow runs in Workflows')).to_be_visible()
         page.evaluate('''() => {
             window.localActivity = activityJobs.startJob({kind:'research', title:'Local review'});
             activityJobs.updateJob(localActivity, {status:'needs-you', progress:0.5});
@@ -4560,21 +4825,23 @@ def verify_live_activity(page, url):
         # is gone — focus moves to the stable Refresh control.
         cancel = live.get_by_role('button', name='Cancel browser run Security browser run')
         expect(cancel).to_be_visible()
-        page.once('dialog', lambda dialog: dialog.accept())
+        overlay = page.locator('.confirm-overlay')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/cancel')):
             cancel.click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Stop run').click()
         assert len(cancel_requests) == 1
         server_runs[2]['browser_cancel_requested'] = True
         page.evaluate('activityTick()')
         cancelling = live.get_by_role('button', name='Cancel browser run Security browser run')
         expect(cancelling).to_be_disabled()
         expect(cancelling).to_have_text('Cancelling…')
-        expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
+        expect(page.get_by_role('button', name='Refresh runs')).to_be_focused()
         server_runs.pop(2)
         page.evaluate('activityTick()')
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
         expect(live.get_by_role('button', name='Cancel browser run Security browser run')).to_have_count(0)
-        expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
+        expect(page.get_by_role('button', name='Refresh runs')).to_be_focused()
         print('PASS: Runs Cancel button posts the browser cancel endpoint, shows Cancelling… while requested, and drops the row with focus restored once the run is gone')
         history = page.get_by_role('region', name='Run history', exact=True)
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
@@ -4647,7 +4914,6 @@ def verify_live_activity(page, url):
         page.unroute(cancel_pattern, route_cancel)
         page.unroute(history_pattern, route_history)
         page.unroute(detail_pattern, route_details)
-        page.unroute(workflow_pattern)
 
 
 def verify_browser_br2_controls(page, url):
@@ -4753,10 +5019,14 @@ def verify_browser_br2_controls(page, url):
                             'browser_mode': 'automation'})
         page.evaluate('activityTick()')
         expect(live.get_by_text('Paused — 1 action left', exact=True)).to_be_visible()
-        page.once('dialog', lambda dialog: dialog.accept())
+        # REF-9 (D-REF-20): the Abandon confirm is the styled overlay
+        # now — confirming posts the abandon request.
         abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
+        overlay = page.locator('.confirm-overlay')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             abandon.click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Abandon run').click()
         assert resume_requests[-1] == {'abandon': True}
         server_runs.pop(0)
         page.evaluate('activityTick()')
@@ -4918,7 +5188,7 @@ def verify_runs_live_announcements(page, url):
         print('PASS: Runs announces a live run moving to needs-you once, naming its run id')
         # A local job reaching a terminal status announces once, naming
         # its id and literal status, without stealing focus.
-        refresh = page.get_by_role('button', name='Refresh runs and artifacts')
+        refresh = page.get_by_role('button', name='Refresh runs')
         refresh.focus()
         page.evaluate("activityJobs.finishJob(localRun, 'failed');")
         expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
@@ -5090,13 +5360,17 @@ def verify_devices_drafts(page, url):
     expect(start).to_be_disabled()
     expect(section.get_by_role('button', name='Revoke', exact=True)).to_be_disabled()
     prompts = []
+    # REF-9 (D-REF-20): workspace closes confirm through the styled
+    # overlay, not a native dialog.
+    overlay = page.locator('.confirm-overlay')
 
-    def cancel_close(dialog):
-        prompts.append(dialog.message)
-        dialog.dismiss()
+    def cancel_close():
+        expect(overlay).to_be_visible()
+        prompts.append(overlay.inner_text())
+        overlay.get_by_role('button', name='Cancel').click()
 
-    page.once('dialog', cancel_close)
     close.click()
+    cancel_close()
     assert 'unsaved workspace changes' in prompts[-1]
     assert 'submitted server requests running' in prompts[-1]
     name.fill('Newer phone draft')
@@ -5128,8 +5402,8 @@ def verify_devices_drafts(page, url):
     single_confirm.get_by_role('button', name='Revoke', exact=True).click()
     page.wait_for_function('deviceWrites.length === 3')
     general.click()
-    page.once('dialog', cancel_close)
     close.click()
+    cancel_close()
     assert 'submitted server requests running' in prompts[-1]
     assert 'unsaved workspace changes' not in prompts[-1]
     page.evaluate('deviceWrites[2].finish({})')
@@ -5157,14 +5431,14 @@ def verify_devices_drafts(page, url):
 def verify_destructive_confirmations_sn(page, url):
     """SG-0384 (D-SN-2/D-SN-5): the three audit gaps now confirm.
 
-    Single-device revoke shows the in-app confirm (Escape sends
-    nothing; confirming sends DELETE /devices/{id}); provider-key
-    removal shows a native confirm (dismiss sends nothing; accepting
-    sends DELETE /settings/providers/{id}/key); public-link revoke
-    shows a native confirm (dismiss sends nothing; accepting sends
-    DELETE /chats/{id}/share). Each dismiss is asserted to send no
-    request, so the check fails on the stashed frontend baseline where
-    all three fired immediately.
+    Single-device revoke shows its pre-existing in-app confirm
+    (Escape sends nothing; confirming sends DELETE /devices/{id});
+    provider-key removal and public-link revoke confirm through the
+    shared styled overlay (REF-9/D-REF-20 — dismiss sends nothing;
+    accepting sends DELETE /settings/providers/{id}/key and DELETE
+    /chats/{id}/share). Each dismiss is asserted to send no request,
+    so the check fails on the stashed frontend baseline where all
+    three fired immediately (and where no overlay appears at all).
     """
     requests = []
 
@@ -5245,7 +5519,7 @@ def verify_destructive_confirmations_sn(page, url):
         assert wait_for_request('DELETE', '/devices/existing'), 'confirmed revoke sent no request'
         print('PASS: single-device revoke confirms in-app and sends nothing on dismiss')
 
-        # --- provider-key removal: native confirm -------------------
+        # --- provider-key removal: styled overlay (REF-9) ----------
         page.goto(url)
         page.set_content('<main id="sn-keys"></main>')
         page.evaluate('''async () => {
@@ -5255,19 +5529,24 @@ def verify_destructive_confirmations_sn(page, url):
         keys = page.locator('#sn-keys')
         remove_key = keys.get_by_role('button', name='Remove key')
         expect(remove_key).to_be_visible()
-        confirmations = []
+        overlay = page.locator('.confirm-overlay')
 
-        def capture(dialog, accept):
-            confirmations.append(dialog.message)
-            dialog.accept() if accept else dialog.dismiss()
+        def dismiss_overlay(expected):
+            expect(overlay).to_be_visible()
+            assert expected in overlay.inner_text(), f'{expected!r} not in overlay text'
+            overlay.get_by_role('button', name='Cancel').click()
 
-        page.once('dialog', lambda dialog: capture(dialog, False))
+        def confirm_overlay(expected, button):
+            expect(overlay).to_be_visible()
+            assert expected in overlay.inner_text(), f'{expected!r} not in overlay text'
+            overlay.get_by_role('button', name=button).click()
+
         remove_key.click()
-        assert 'Remove the stored OpenAI key?' in confirmations[-1]
+        dismiss_overlay('Remove the stored OpenAI key?')
         page.wait_for_timeout(300)
         assert not has_request('DELETE', '/settings/providers/openai/key'), 'dismissed key removal sent a request'
-        page.once('dialog', lambda dialog: capture(dialog, True))
         remove_key.click()
+        confirm_overlay('Remove the stored OpenAI key?', 'Remove key')
         assert wait_for_request('DELETE', '/settings/providers/openai/key'), 'confirmed key removal sent no request'
         print('PASS: provider-key removal confirms and sends nothing on dismiss')
 
@@ -5285,13 +5564,12 @@ def verify_destructive_confirmations_sn(page, url):
         page.get_by_text('Review public conversation links', exact=True).press('Enter')
         share_revoke = page.get_by_role('button', name='Revoke link for Fixture chat')
         expect(share_revoke).to_be_visible()
-        page.once('dialog', lambda dialog: capture(dialog, False))
         share_revoke.click()
-        assert 'Revoke this public link?' in confirmations[-1]
+        dismiss_overlay('Revoke this public link?')
         page.wait_for_timeout(300)
         assert not has_request('DELETE', '/chats/chat-1/share'), 'dismissed share revoke sent a request'
-        page.once('dialog', lambda dialog: capture(dialog, True))
         share_revoke.click()
+        confirm_overlay('Revoke this public link?', 'Revoke link')
         assert wait_for_request('DELETE', '/chats/chat-1/share'), 'confirmed share revoke sent no request'
         print('PASS: public-link revoke confirms and sends nothing on dismiss')
     finally:
@@ -5359,11 +5637,16 @@ def verify_model_fit_recovery(page, url):
     expect(fit).not_to_have_attribute('data-workspace-pending-action', '')
     assert page.evaluate("modelCalls.filter(call => call.method === 'POST' && call.path.endsWith('/pull')).length") == 1
     delete = fit.get_by_role('button', name='Delete model')
-    page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-9 (D-REF-20): the model-delete confirm is the styled overlay
+    # now — Cancel sends nothing, Delete sends the DELETE.
+    overlay = page.locator('.confirm-overlay')
     delete.press('Enter')
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Cancel').click()
     assert page.evaluate('modelCalls.length') == 8
-    page.once('dialog', lambda dialog: dialog.accept())
     delete.press('Enter')
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Delete').click()
     assert page.evaluate('modelCalls[8].method') == 'DELETE'
     page.evaluate("finishModel(8, {deleted:true})")
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('Deleted fixture:latest.')
@@ -5430,12 +5713,13 @@ def verify_writing_preview_ordering(page, url):
     expect(text).to_have_value('Later draft')
     dialogs = []
 
-    def keep_draft(dialog):
-        dialogs.append(dialog.message)
-        dialog.dismiss()
-
-    page.once('dialog', keep_draft)
+    # REF-9 (D-REF-20): the workspace-close confirm is the styled
+    # overlay now — Cancel keeps the draft.
+    overlay = page.locator('.confirm-overlay')
     page.locator('#toolViewClose').press('Enter')
+    expect(overlay).to_be_visible()
+    dialogs.append(overlay.inner_text())
+    overlay.get_by_role('button', name='Cancel').click()
     assert dialogs and 'discard unsaved workspace changes' in dialogs[0].lower()
     expect(text).to_have_value('Later draft')
     print('PASS: Writing preview preserves exact input, ignores stale results, supports retry and protects its draft')
@@ -6628,7 +6912,7 @@ def verify_zoom_beyond_chat_projects(page, url):
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = originalInterval; }
         }''')
-        refresh_runs = page.get_by_role('button', name='Refresh runs and artifacts')
+        refresh_runs = page.get_by_role('button', name='Refresh runs')
         expect(refresh_runs).to_be_visible()
         assert_fits_right(refresh_runs, 'Runs Refresh button')
         query = page.get_by_role('searchbox', name='Search run title')
@@ -6719,7 +7003,11 @@ def verify_zoom_beyond_chat_projects(page, url):
             await renderMediaTab(document.getElementById('mediaTest'));
         }''')
         expect(page.get_by_role('heading', name='Media jobs')).to_be_visible()
-        expect(page.get_by_text('No media jobs yet.')).to_be_visible()
+        # REF-9 (D-REF-17): the empty list lives in the Track tab, and
+        # its empty state names the Create tab that fills it.
+        page.get_by_role('tab', name='Track').click()
+        expect(page.get_by_text('No media jobs yet — create one in the Create tab.')).to_be_visible()
+        page.get_by_role('tab', name='Create').click()
         media_create = page.get_by_role('button', name='Create job')
         expect(media_create).to_be_visible()
         assert_fits_right(media_create, 'Media Create job button')
@@ -7689,12 +7977,17 @@ def verify_running_workspace_close(page, url):
     page.get_by_role('button', name='Run agent').click()
     page.wait_for_function('window.codePending === true')
     close = page.locator('#toolViewClose')
-    page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-9 (D-REF-20): the running-workspace close confirm is the
+    # styled overlay now — Cancel keeps the job running, Close stops it.
+    overlay = page.locator('.confirm-overlay')
     close.click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Cancel').click()
     expect(page.get_by_role('button', name='Stop', exact=True)).to_be_visible()
     assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'running'
-    page.once('dialog', lambda dialog: dialog.accept())
     close.click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Close').click()
     expect(page.locator('#tabbody-tool-work')).to_have_count(0)
     assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'stopped'
     assert page.evaluate("jobs.getJobs().find(j => j.id === otherJob).status") == 'running'
@@ -7753,13 +8046,17 @@ def verify_code_workspace_recovery(page, url):
         }
         expect(prepare).to_be_disabled()
         prompts = []
+        # REF-9 (D-REF-20): workspace closes confirm through the styled
+        # overlay, not a native dialog.
+        overlay = page.locator('.confirm-overlay')
 
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
+        def cancel_close():
+            expect(overlay).to_be_visible()
+            prompts.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
 
-        page.once('dialog', cancel_close)
         page.locator('#toolViewClose').click()
+        cancel_close()
         assert 'leave submitted server requests running' in prompts[-1]
         tasks.fill('Normalize labels\nReview updated keyboard order')
         reply(0, {'task': 'Obsolete draft brief'})
@@ -7778,11 +8075,15 @@ def verify_code_workspace_recovery(page, url):
         reply(2, {'detail': 'Fixture error'}, status=503)
         expect(spec.get_by_role('status')).to_have_text('Build failed. Try again.')
         expect(spec.locator('pre')).to_have_text('<b>Second brief</b>')
-        page.once('dialog', lambda dialog: dialog.dismiss())
+        # REF-9 (D-REF-20): replacing the coding task draft confirms
+        # through the styled overlay — Cancel keeps it, Replace swaps it.
         open_task.press('Enter')
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Cancel').click()
         expect(task).to_have_value('Keep this coding task')
-        page.once('dialog', lambda dialog: dialog.accept())
         open_task.press('Enter')
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Replace').click()
         expect(task).to_be_focused()
         expect(task).to_have_value('<b>Second brief</b>')
 
@@ -7792,8 +8093,8 @@ def verify_code_workspace_recovery(page, url):
         target.press('Enter')
         assert get_request(3)['target'] == 'outdatedSymbol'
         page.get_by_role('tab', name='Spec Wizard').click()
-        page.once('dialog', cancel_close)
         page.locator('#toolViewClose').click()
+        cancel_close()
         assert 'leave submitted server requests running' in prompts[-1]
         page.get_by_role('tab', name='Code Agent').click()
         target.fill('currentSymbol')
@@ -7859,13 +8160,18 @@ def verify_devqa_draft_protection(page, url):
             check.press('Enter')
         expect(root).to_have_attribute('data-workspace-pending-action', '')
         prompts = []
+        # REF-9 (D-REF-20): workspace closes confirm through the styled
+        # overlay. closeTab is async now, so the evaluate must not await
+        # it — the overlay answer comes from the test afterwards.
+        overlay = page.locator('.confirm-overlay')
 
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
+        def cancel_close():
+            expect(overlay).to_be_visible()
+            prompts.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
 
-        page.once('dialog', cancel_close)
-        page.evaluate("tabs.closeTab('tool-work')")
+        page.evaluate("() => { void tabs.closeTab('tool-work'); }")
+        cancel_close()
         assert 'unsaved workspace changes' in prompts[0] and 'submitted server requests' in prompts[0]
         expect(writing).to_have_value('First writing draft')
         writing.fill('Newer writing draft')
@@ -7959,13 +8265,18 @@ def verify_security_allowlist_draft(page, url):
         root.get_by_role('textbox', name='Target host').fill('example.com')
         expect(root).to_have_attribute('data-workspace-draft', 'true')
         prompts = []
+        # REF-9 (D-REF-20): workspace closes confirm through the styled
+        # overlay. closeTab is async now, so the evaluate must not await
+        # it — the overlay answer comes from the test afterwards.
+        overlay = page.locator('.confirm-overlay')
 
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
+        def cancel_close():
+            expect(overlay).to_be_visible()
+            prompts.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
 
-        page.once('dialog', cancel_close)
-        page.evaluate("tabs.closeTab('tool-work')")
+        page.evaluate("() => { void tabs.closeTab('tool-work'); }")
+        cancel_close()
         assert 'unsaved workspace changes' in prompts[0]
         expect(host).to_have_value('example.com')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/allowlist')):
@@ -8030,13 +8341,13 @@ def verify_media_job_close(page, url):
         assert poll_count[0] >= 1
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         prompts = []
-
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
-
-        page.once('dialog', cancel_close)
+        # REF-9 (D-REF-20): closing a workspace confirms through the
+        # styled overlay, not a native dialog.
+        overlay = page.locator('.confirm-overlay')
         page.locator('#toolViewClose').click()
+        expect(overlay).to_be_visible()
+        prompts.append(overlay.inner_text())
+        overlay.get_by_role('button', name='Cancel').click()
         assert 'submitted server requests running' in prompts[0]
         expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(1)
         expect(body).to_have_attribute('data-workspace-pending-action', '')
@@ -8435,13 +8746,17 @@ def verify_workflow_run_close(page, url):
         assert len(pending_runs) == 1
         assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
         prompts = []
+        # REF-9 (D-REF-20): workspace closes confirm through the styled
+        # overlay, not a native dialog.
+        overlay = page.locator('.confirm-overlay')
 
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
+        def cancel_close():
+            expect(overlay).to_be_visible()
+            prompts.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
 
-        page.once('dialog', cancel_close)
         page.locator('#toolViewClose').click()
+        cancel_close()
         assert 'submitted server requests running' in prompts[0]
         expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(1)
         pending_runs[0].fulfill(json={'status': 'succeeded'})
@@ -8570,12 +8885,17 @@ def verify_nested_workspaces(page, url):
     expect(code.locator('[data-spec="title"]')).to_have_value('Keep spec draft')
     code.locator('[data-spec-task]').click()
     expect(code.locator('[data-spec-output]')).to_contain_text('Generated task')
-    page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-9 (D-REF-20): replacing the coding task draft confirms
+    # through the styled overlay — Cancel keeps it, Replace swaps it.
+    overlay = page.locator('.confirm-overlay')
     code.locator('[data-spec-run]').click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Cancel').click()
     expect(code.locator('[data-codesub="spec"]')).to_have_attribute('aria-selected', 'true')
     expect(code.locator('#caTask')).to_have_value('Keep coding draft')
-    page.once('dialog', lambda dialog: dialog.accept())
     code.locator('[data-spec-run]').click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Replace').click()
     expect(code.locator('#caTask')).to_be_visible()
     expect(code.locator('#caTask')).to_have_value('Generated task')
     expect(code.locator('#caRun')).to_be_visible()
@@ -9170,10 +9490,14 @@ def verify_knowledge_state(page, url):
     expect(editor.get_by_role('textbox', name='New folder')).to_have_value('New folder')
     expect(editor).to_have_attribute('data-workspace-draft', 'true')
     expect(editor).not_to_have_attribute('data-workspace-pending-action', '')
-    page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-9 (D-REF-20): switching records with unsaved memory edits
+    # confirms through the styled overlay — Cancel keeps the draft.
+    overlay = page.locator('.confirm-overlay')
     # REF-6: the first edit switched to the Tools tab; the rows live in Memories.
     a.locator('[data-knsection="memories"]').click()
     a.locator('.kn-mem[data-id="memory-b"]').get_by_role('button', name='Edit memory').click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Cancel').click()
     expect(content).to_have_value('A newer draft')
     editor.get_by_role('button', name='Clear editor').click()
     expect(editor).to_have_attribute('data-workspace-draft', 'false')
@@ -9196,12 +9520,14 @@ def verify_knowledge_state(page, url):
     # REF-6: editing switched to the Tools tab; forget/tidy live in Memories.
     a.locator('[data-knsection="memories"]').click()
     forget = first_memory.get_by_role('button', name='Forget memory')
-    page.once('dialog', lambda dialog: dialog.accept())
     forget.press('Enter')
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Forget').click()
     expect(forget).to_be_disabled()
     tidy = a.get_by_role('button', name='Clean up old memories')
-    page.once('dialog', lambda dialog: dialog.accept())
     tidy.click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Clean up').click()
     expect(a.locator('#knMemories')).to_have_attribute('data-workspace-pending-action', '')
     expect(b.locator('#knMemories')).not_to_have_attribute('data-workspace-pending-action', '')
     a.get_by_role('combobox', name='Memory kind').select_option('semantic')
@@ -9375,12 +9701,17 @@ def verify_study_scenes(page, url):
     expect(passage).to_contain_text('Content for section 7.')
     answer = root.get_by_role('textbox', name='Your answer')
     answer.fill('Scene answer in progress')
-    page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-9 (D-REF-20): returning to the full lesson with unfinished
+    # answers confirms through the styled overlay — Cancel stays.
+    overlay = page.locator('.confirm-overlay')
     root.get_by_role('button', name='Back to full lesson').press('Enter')
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Cancel').click()
     expect(answer).to_have_value('Scene answer in progress')
     expect(passage).to_contain_text('Content for section 7.')
-    page.once('dialog', lambda dialog: dialog.accept())
     root.get_by_role('button', name='Back to full lesson').press('Enter')
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Discard answers').click()
     expect(passage).to_be_focused()
     expect(passage).to_contain_text('Opening context for the lesson.')
     expect(passage).to_contain_text('Resources remain available after the check.')
@@ -9601,8 +9932,12 @@ def verify_study_drafts(page, url):
     expect(a.locator('#learnFeedback')).to_contain_text('Alpha feedback')
     expect(a_answer).to_have_value('A newer answer draft')
     expect(a.get_by_role('button', name='Check my answer')).to_be_enabled()
-    page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-9 (D-REF-20): starting another lesson with unfinished
+    # answers confirms through the styled overlay — Cancel keeps them.
+    overlay = page.locator('.confirm-overlay')
     a.get_by_role('button', name='Start lesson').click()
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Cancel').click()
     expect(a_answer).to_have_value('A newer answer draft')
     assert page.evaluate('studyCalls.length') == 3
 
@@ -9670,15 +10005,14 @@ def verify_skill_import_drafts(page, url):
     expect(content).to_have_value('# Keep draft\nThese are my newer notes.')
     expect(dialog.locator('xpath=..')).to_have_attribute('data-workspace-draft', 'true')
     prompts = []
-
-    def keep_skill_draft(confirmation):
-        prompts.append(confirmation.message)
-        confirmation.dismiss()
-
-    page.once('dialog', keep_skill_draft)
-    with page.expect_event('dialog'):
-        content.press('Escape')
-    assert prompts == ['Discard this skill draft?']
+    # REF-9 (D-REF-20): discarding the skill draft confirms through
+    # the styled overlay, not a native dialog — Cancel keeps the draft.
+    overlay = page.locator('.confirm-overlay')
+    content.press('Escape')
+    expect(overlay).to_be_visible()
+    prompts.append(overlay.inner_text())
+    overlay.get_by_role('button', name='Cancel').click()
+    assert prompts and 'Discard this skill draft?' in prompts[0]
     expect(content).to_be_focused()
 
     page.evaluate('''() => {
@@ -10175,9 +10509,11 @@ def verify_saved_attachment_and_revision_tabs(page, url):
 
     try:
         boot('saved-evidence')
-        page.locator('#tabAdd').click()
-        page.get_by_role('menuitemcheckbox', name='Remember open workspaces').click()
-        page.keyboard.press('Escape')
+        # REF-4 (M-P34): the tab-picker toggle is gone — workspace memory
+        # lives in Settings › Privacy & Data now. Enable it through the
+        # same exported setter the Settings checkbox calls.
+        assert page.evaluate('tabs.setWorkspaceMemoryEnabled(true)') is True
+        assert page.evaluate('tabs.getWorkspaceMemoryPreference().enabled') is True
         revision_tab = page.evaluate('([a, r]) => tabs.openArtifactWorkspace(a, {revisionId: r})',
                                      [artifact, revision])
         expect(page.get_by_role('textbox', name='Document revision source')).to_have_value('Original revision content')
@@ -10254,17 +10590,20 @@ def verify_restoration(page, url):
             tabs.restoreWorkspaceSession(user);
         }''', user)
 
-    def memory_toggle():
-        page.locator('#tabAdd').click()
-        return page.get_by_role('menuitemcheckbox', name='Remember open workspaces')
+    # REF-4 (M-P34): the tab-picker toggle is gone — workspace memory
+    # lives in Settings › Privacy & Data now. Drive the same exported
+    # setter the Settings checkbox calls. Normalize off first: the
+    # module flag survives across checks in the full run, so the
+    # initial state is not assumed.
+    def set_memory(enabled):
+        assert page.evaluate('(next) => tabs.setWorkspaceMemoryEnabled(next)', enabled) is True
+        assert page.evaluate('tabs.getWorkspaceMemoryPreference().enabled') is enabled
 
     boot(clear=True)
+    set_memory(False)
     page.evaluate("tabs.openToolTab('work')")
     assert page.evaluate('localStorage.length') == 0
-    toggle = memory_toggle()
-    expect(toggle).to_have_attribute('aria-checked', 'false')
-    toggle.click()
-    expect(toggle).to_have_attribute('aria-checked', 'true')
+    set_memory(True)
     page.locator('#tabAdd').click()
     page.evaluate("tabs.openToolTab('create'); tabs.switchTab('tool-work')")
     key = page.evaluate('Object.keys(localStorage)[0]')
@@ -10315,17 +10654,22 @@ def verify_restoration(page, url):
     knowledge.click(button='right')
     page.get_by_role('menuitem', name='Pin tab').click()
     page.evaluate("tabs.switchTab('tool-work'); document.querySelector('#tabbody-tool-work').dataset.documentDirty = 'true'")
+    # REF-9 (D-REF-20): closing workspaces confirms through the
+    # styled overlay — Cancel keeps them, Close closes them.
+    overlay = page.locator('.confirm-overlay')
     for confirm_close in (False, True):
         create.click(button='right')
-        page.once('dialog', lambda dialog: dialog.accept() if confirm_close else dialog.dismiss())
         page.get_by_role('menuitem', name='Close other tabs').click()
+        expect(overlay).to_be_visible()
+        overlay.get_by_role('button', name='Close' if confirm_close else 'Cancel').click()
         expect(work).to_have_count(0 if confirm_close else 1)
         expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(0 if confirm_close else 1)
         expect(knowledge).to_have_count(1)
     expect(create).to_have_attribute('aria-selected', 'true')
     knowledge.click(button='right')
     page.get_by_role('menuitem', name='Unpin tab').click()
-    page.evaluate("tabs.closeTab('tool-knowledge')")
+    # closeTab is async now; do not await its promise here.
+    page.evaluate("() => { void tabs.closeTab('tool-knowledge'); }")
     print('PASS: Close other tabs confirms once, keeps pins and preserves the requested tab')
     assert page.evaluate('mounts') == ['work', 'create']
     assert page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).tabs', key) == ['create']
@@ -10333,7 +10677,7 @@ def verify_restoration(page, url):
     expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
     expect(page.locator('#toolTabList')).to_be_empty()
     boot()
-    memory_toggle().click()
+    set_memory(False)
     assert page.evaluate('(key) => localStorage.getItem(key)', key) is None
     boot()
     expect(page.locator('#toolTabList')).to_be_empty()
@@ -10348,12 +10692,12 @@ def verify_restoration(page, url):
     expect(page.locator('#toolTabList [role="tab"]')).to_have_count(1)
     expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
     assert page.evaluate('mounts') == []
-    memory_toggle().click()
-    page.locator('#tabAdd').click()
+    # The valid-session boot above restored memory ON; turn it off,
+    # then prove a storage failure blocks turning it back on.
+    set_memory(False)
     page.evaluate('() => { Storage.prototype.setItem = () => { throw new Error("Storage blocked"); }; }')
-    toggle = memory_toggle()
-    toggle.click()
-    expect(toggle).to_have_attribute('aria-checked', 'false')
+    assert page.evaluate('tabs.setWorkspaceMemoryEnabled(true)') is False
+    assert page.evaluate('tabs.getWorkspaceMemoryPreference().enabled') is False
     expect(page.locator('#toastContainer')).to_contain_text('Could not remember workspaces')
     print('PASS: opt-in restoration, lazy mount, account isolation, disable, schema bounds and storage failure')
 
@@ -10551,11 +10895,14 @@ def verify_export_download_surfaces(page, url):
         picker.select_option('one')
         export_btn = root.get_by_role('button', name='Export project snapshot')
         expect(export_btn).to_be_visible()
-        confirmations = []
-        page.once('dialog', lambda dialog: (confirmations.append(dialog.message), dialog.accept()))
+        # REF-9 (D-REF-20): the export confirm is the styled overlay
+        # now — confirming starts the download.
+        overlay = page.locator('.confirm-overlay')
         with page.expect_download() as snapshot_dl:
             export_btn.click()
-        assert 'Review the downloaded file before sharing it' in confirmations[-1]
+            expect(overlay).to_be_visible()
+            assert 'Review the downloaded file before sharing it' in overlay.inner_text()
+            overlay.get_by_role('button', name='Export').click()
         assert snapshot_dl.value.suggested_filename == 'sangam-project-one.json'
         assert json.loads(snapshot_dl.value.path().read_bytes())['project']['name'] == 'Exportable'
         print('PASS: chat/project exports, original-file download and the artifact signed-download wiring all produce downloads')
@@ -10752,13 +11099,13 @@ def verify_studio_pipeline_job_close(page, url):
         assert poll_count[0] >= 1
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         prompts = []
-
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
-
-        page.once('dialog', cancel_close)
+        # REF-9 (D-REF-20): closing a workspace confirms through the
+        # styled overlay, not a native dialog.
+        overlay = page.locator('.confirm-overlay')
         page.locator('#toolViewClose').click()
+        expect(overlay).to_be_visible()
+        prompts.append(overlay.inner_text())
+        overlay.get_by_role('button', name='Cancel').click()
         assert 'submitted server requests running' in prompts[0]
         expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(1)
         expect(body).to_have_attribute('data-workspace-pending-action', '')
@@ -12111,13 +12458,17 @@ def verify_engineering_advance_close(page, url):
         expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to subagent…')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         prompts = []
+        # REF-9 (D-REF-20): workspace closes confirm through the styled
+        # overlay, not a native dialog.
+        overlay = page.locator('.confirm-overlay')
 
-        def cancel_close(dialog):
-            prompts.append(dialog.message)
-            dialog.dismiss()
+        def cancel_close():
+            expect(overlay).to_be_visible()
+            prompts.append(overlay.inner_text())
+            overlay.get_by_role('button', name='Cancel').click()
 
-        page.once('dialog', cancel_close)
         page.locator('#toolViewClose').click()
+        cancel_close()
         assert 'submitted server requests running' in prompts[0]
         expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(1)
         pipelines[0]['next_stage'] = 'review-spec'
@@ -12191,13 +12542,17 @@ def verify_knowledge_crawl_close(page, url):
     assert page.evaluate('() => window.crawlFixture[0].payload') == {
         'seed_url': 'https://example.com/docs', 'max_pages': 5, 'approved': True}
     prompts = []
+    # REF-9 (D-REF-20): workspace closes confirm through the styled
+    # overlay, not a native dialog.
+    overlay = page.locator('.confirm-overlay')
 
-    def cancel_close(dialog):
-        prompts.append(dialog.message)
-        dialog.dismiss()
+    def cancel_close():
+        expect(overlay).to_be_visible()
+        prompts.append(overlay.inner_text())
+        overlay.get_by_role('button', name='Cancel').click()
 
-    page.once('dialog', cancel_close)
     page.locator('#toolViewClose').click()
+    cancel_close()
     assert 'submitted server requests running' in prompts[0]
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(1)
     page.evaluate('''() => window.crawlFixture[0].resolve(new Response(JSON.stringify(
@@ -12262,13 +12617,17 @@ def verify_teams_debate_close(page, url):
     expect(form).to_have_attribute('data-workspace-pending-action', '')
     expect(body.locator('[data-debate-status]')).to_have_text('Debating “Tabs should warn before closing”…')
     prompts = []
+    # REF-9 (D-REF-20): workspace closes confirm through the styled
+    # overlay, not a native dialog.
+    overlay = page.locator('.confirm-overlay')
 
-    def cancel_close(dialog):
-        prompts.append(dialog.message)
-        dialog.dismiss()
+    def cancel_close():
+        expect(overlay).to_be_visible()
+        prompts.append(overlay.inner_text())
+        overlay.get_by_role('button', name='Cancel').click()
 
-    page.once('dialog', cancel_close)
     page.locator('#toolViewClose').click()
+    cancel_close()
     assert 'submitted server requests running' in prompts[0]
     expect(body).to_have_count(1)
     page.evaluate('''() => window.debateFixture.polls[0](Response.json({job_id: 'deb-1', status: 'done',
@@ -12893,9 +13252,13 @@ def verify_prompt_library(page, url):
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts/p-1/use')):
             review_card.get_by_role('button', name='Use in chat').click()
         print('PASS: "Use in chat" records a prompt use')
-        page.once('dialog', lambda dialog: dialog.accept())
+        # REF-9 (D-REF-20): the prompt delete confirms through the
+        # styled overlay now.
+        overlay = page.locator('.confirm-overlay')
         with page.expect_request(lambda req: req.method == 'DELETE' and req.url.endswith('/prompts/p-2')):
             root.locator('.lib-card', has_text='Triage note').get_by_role('button', name='Delete prompt').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Delete').click()
         expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(0)
         print('PASS: the prompt library deletes a saved prompt')
         page.evaluate('''async () => {
@@ -13308,9 +13671,13 @@ def verify_project_members(page, url):
             root.get_by_role('button', name='Share project').click()
         expect(root.locator('[data-sharing-list]')).to_contain_text('teammate')
         print('PASS: the project Sharing section grants access by username')
-        page.once('dialog', lambda dialog: dialog.accept())
+        # REF-9 (D-REF-20): removing a member confirms through the
+        # styled overlay now.
+        overlay = page.locator('.confirm-overlay')
         with page.expect_request(lambda req: req.method == 'DELETE' and 'members/user-2' in req.url):
             root.get_by_role('button', name='Remove teammate from this project').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Remove').click()
         expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
         assert calls == [('add', {'username': 'teammate', 'role': 'viewer'}),
                           ('remove', {'user_id': 'user-2'})], calls
@@ -14545,11 +14912,14 @@ def verify_accessibility_tree_main_flows(page, url):
 
     page.route('**/api/**', route_artifacts)
     try:
+        # REF-9 (D-REF-17): the Documents view no longer lists artifacts
+        # — its grid is gone — so the editor opens through the mount
+        # artifactId, the same path the Artifacts tab's
+        # "Open in Documents" uses.
         page.evaluate('''async () => {
             const {renderDocumentsView} = await import('/js/features/create/hub.js');
-            await renderDocumentsView(document.getElementById('createTest'));
+            await renderDocumentsView(document.getElementById('createTest'), {artifactId: 'art-1'});
         }''')
-        page.locator('#createTest').get_by_role('button', name='Fixture doc').click()
         expect(page.locator('#createTest').get_by_role('button', name='Delete Fixture doc')).to_be_visible()
         print('PASS: Create editor delete button is named after its artifact')
     finally:
@@ -14719,6 +15089,9 @@ def main():
                     if (/artifacts\/(sample|second)$/.test(String(url)) && !options.method) {
                         window.documentReadCount = (window.documentReadCount || 0) + 1;
                     }
+                    if (options.method === 'POST') {
+                        return new Response(JSON.stringify({id:'hub-doc', title:'Hub doc', type:'doc', content:'', version:1}));
+                    }
                     if (options.method === 'PUT') {
                         documentSaves.push(JSON.parse(options.body));
                         if (window.holdDocumentSave) await new Promise(resolve => { window.releaseDocumentSave = resolve; });
@@ -14730,32 +15103,39 @@ def main():
                         : {id:String(url).endsWith('/second') ? 'second' : 'sample',
                            title:String(url).endsWith('/second') ? 'Second' : 'Sample', type:'doc', content:'Original', version:1}));
                 };
-                tabs.registerTabRenderer('work', renderDocumentsView);
-                tabs.registerTabRenderer('create', renderDocumentsView);
+                // REF-9 (D-REF-17): the Documents view no longer lists
+                // documents — its grid is gone, so the editors under
+                // test open through the mount's artifactId, the same
+                // path the Artifacts tab's "Open in Documents" uses.
+                tabs.registerTabRenderer('work', (el) => renderDocumentsView(el, { artifactId: 'sample' }));
+                tabs.registerTabRenderer('create', (el) => renderDocumentsView(el, { artifactId: 'second' }));
                 tabs.openToolTab('work');
             }''')
             work = page.locator('#tabbody-tool-work')
-            page.evaluate('window.holdDocumentOpens = true')
-            work.locator('[data-id="sample"]').click()
-            work.locator('[data-id="second"]').click()
-            page.wait_for_function('Boolean(window.pendingOpens?.second && window.pendingOpens?.sample)')
-            page.evaluate('pendingOpens.second()')
-            expect(work.locator('#ceTitle')).to_have_value('Second')
-            page.evaluate('pendingOpens.sample(); window.holdDocumentOpens = false')
-            expect(work.locator('#ceTitle')).to_have_value('Second')
-            work.locator('#ceBack').click()
-            work.locator('[data-id="sample"]').click()
+            # REF-9: the reversed-open race (two grid cards clicked in
+            # one view) has no UI trigger any more — the grid is gone
+            # and each document opens in its own tab — so the race
+            # assertions are retired. The openEditor request/revision
+            # guards they covered remain in create/hub.js. The mount
+            # above opens Sample directly.
             expect(work.locator('#ceTitle')).to_have_value('Sample')
-            print('PASS: reversed document-open responses keep the latest selection')
+            print('PASS: document editor opens through the mount artifactId (Artifacts "Open in Documents" path)')
             work.locator('#ceContent').fill('Work draft')
             page.evaluate("tabs.openToolTab('create')")
             create = page.locator('#tabbody-tool-create')
-            create.locator('[data-id="sample"]').click()
+            # REF-9: the Create tab mounts its own editor (Second)
+            # through the mount artifactId — no grid click any more.
+            expect(create.locator('#ceTitle')).to_have_value('Second')
             create.locator('#ceContent').fill('Create draft')
             page.evaluate("tabs.switchTab('tool-work')")
             expect(work.locator('#ceContent')).to_have_value('Work draft')
-            page.once('dialog', lambda dialog: dialog.dismiss())
-            page.evaluate("tabs.closeTab('tool-work')")
+            # REF-9 (D-REF-20): the workspace-close confirm is the
+            # styled overlay — Cancel keeps the draft. closeTab is
+            # async now, so the evaluate must not await it.
+            overlay = page.locator('.confirm-overlay')
+            page.evaluate("() => { void tabs.closeTab('tool-work'); }")
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(work.locator('#ceContent')).to_have_value('Work draft')
             page.evaluate('window.failDocumentSave = true')
             work.locator('#ceSave').click()
@@ -14811,30 +15191,36 @@ def main():
             expect(work.locator('#ceContent')).to_have_value('Draft before history')
             work.locator('#ceVersions').click()
             work.locator('[data-ver="1"]').click()
-            page.once('dialog', lambda dialog: dialog.dismiss())
+            # REF-9 (D-REF-20): replacing unsaved source confirms
+            # through the styled overlay — Cancel keeps the draft,
+            # Replace swaps in the saved version.
             work.locator('#ceRestore').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(work.locator('#ceBackToCurrent')).to_be_visible()
-            page.once('dialog', lambda dialog: dialog.accept())
             work.locator('#ceRestore').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Replace').click()
             expect(work.locator('#ceSave')).to_be_enabled()
             expect(work).to_have_attribute('data-document-dirty', 'true')
             work.locator('#ceSave').click()
             expect(work).to_have_attribute('data-document-dirty', 'false')
             assert page.evaluate('documentSaves.at(-1).content') == 'Historical content'
             print('PASS: history preview preserves drafts; version replacement confirms and saves')
+            # REF-9: the second document lives in the Create tab's own
+            # editor now (one editor per tab) — a pending save in the
+            # Work tab must still not block or overwrite it.
             for old_save_fails in [False, True]:
                 work.locator('#ceContent').fill('First document pending save')
                 page.evaluate('window.holdDocumentSave = true; window.releaseDocumentSave = null')
                 work.locator('#ceSave').click()
                 page.wait_for_function('typeof window.releaseDocumentSave === "function"')
                 page.evaluate('window.holdDocumentSave = false')
-                page.once('dialog', lambda dialog: dialog.accept())
-                work.locator('#ceBack').click()
-                work.locator('[data-id="second"]').click()
-                work.locator('#ceContent').fill('Second document independent edit')
-                expect(work.locator('#ceSave')).to_be_enabled()
-                work.locator('#ceSave').click()
-                expect(work).to_have_attribute('data-document-dirty', 'false')
+                page.evaluate("tabs.switchTab('tool-create')")
+                create.locator('#ceContent').fill('Second document independent edit')
+                expect(create.locator('#ceSave')).to_be_enabled()
+                create.locator('#ceSave').click()
+                expect(create).to_have_attribute('data-document-dirty', 'false')
                 assert page.evaluate('documentSaves.at(-1).content') == 'Second document independent edit'
                 page.evaluate('window.failDocumentSave = ' + ('true' if old_save_fails else 'false'))
                 page.evaluate('''async () => {
@@ -14842,44 +15228,54 @@ def main():
                     await new Promise(requestAnimationFrame);
                     await new Promise(requestAnimationFrame);
                 }''')
-                expect(work.locator('#ceTitle')).to_have_value('Second')
-                expect(work.locator('#ceContent')).to_have_value('Second document independent edit')
-                expect(work).to_have_attribute('data-document-dirty', 'false')
+                expect(create.locator('#ceTitle')).to_have_value('Second')
+                expect(create.locator('#ceContent')).to_have_value('Second document independent edit')
+                expect(create).to_have_attribute('data-document-dirty', 'false')
                 page.evaluate('window.failDocumentSave = false')
-                work.locator('#ceBack').click()
-                work.locator('[data-id="sample"]').click()
+                page.evaluate("tabs.switchTab('tool-work')")
             print('PASS: pending save success/failure cannot block or overwrite another document')
-            work.locator('#ceContent').fill('Save before reopening this artifact')
-            page.evaluate('window.holdDocumentSave = true; window.releaseDocumentSave = null')
-            work.locator('#ceSave').click()
-            page.wait_for_function('typeof window.releaseDocumentSave === "function"')
-            page.once('dialog', lambda dialog: dialog.accept())
+            # REF-9 (D-REF-20): Back with a dirty editor confirms
+            # through the styled overlay — Cancel keeps the draft,
+            # Discard returns to the list.
+            work.locator('#ceContent').fill('Draft to discard via Back')
             work.locator('#ceBack').click()
-            reads_before_reopen = page.evaluate('documentReadCount')
-            work.locator('[data-id="sample"]').click()
-            page.evaluate('''async () => {
-                await new Promise(requestAnimationFrame);
-                await new Promise(requestAnimationFrame);
-            }''')
-            assert page.evaluate('documentReadCount') == reads_before_reopen
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
+            expect(work.locator('#ceContent')).to_have_value('Draft to discard via Back')
+            work.locator('#ceBack').click()
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Discard changes').click()
             expect(work.locator('#ceContent')).to_have_count(0)
-            page.evaluate('window.holdDocumentSave = false; releaseDocumentSave()')
-            expect(work.locator('#ceTitle')).to_have_value('Sample')
-            assert page.evaluate('documentReadCount') == reads_before_reopen + 1
-            print('PASS: reopening the same document waits for its submitted save before reading')
-            page.evaluate("tabs.closeTab('tool-work'); tabs.switchTab('tool-create')")
-            expect(create.locator('#ceContent')).to_have_value('Create draft')
-            page.once('dialog', lambda dialog: dialog.accept())
-            page.evaluate("tabs.closeTab('tool-create')")
+            # REF-9: the "reopening the same document waits for its
+            # submitted save before reading" check is retired with the
+            # grid — reopening a document now switches to its existing
+            # tab instead of re-reading it, so the re-read it guarded
+            # no longer happens. The pending-save wait remains in
+            # openEditor in create/hub.js.
+            print('PASS: Back confirms and discards an unsaved document draft')
+            # REF-9: closeTab is async now; do not await its promise.
+            # The Work tab is in its list view (no draft), so it closes
+            # without confirming; the Create tab still holds its draft.
+            page.evaluate("() => { void tabs.closeTab('tool-work'); tabs.switchTab('tool-create'); }")
+            expect(create.locator('#ceContent')).to_have_value('Second document independent edit')
+            # REF-9 (D-REF-20): closing the Create tab with its draft
+            # confirms through the styled overlay — Close discards it.
+            create.locator('#ceContent').fill('Create draft to discard')
+            page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             expect(create).to_have_count(0)
             page.evaluate('''async () => {
                 const {renderCreateHub} = await import('/js/features/create/hub.js');
                 tabs.registerTabRenderer('create', renderCreateHub);
                 tabs.openToolTab('create');
             }''')
-            create.locator('[data-id="sample"]').click()
+            # REF-9 (D-REF-17): the hub's Documents view has no grid
+            # any more — the editor opens by creating a blank document.
+            create.get_by_role('button', name='New blank').click()
+            create.get_by_role('button', name='Document', exact=True).click()
+            expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Keep when switching sections')
-            page.once('dialog', lambda dialog: dialog.dismiss())
             documents_section = create.get_by_role('tab', name='Documents', exact=True)
             image_section = create.get_by_role('tab', name='Image', exact=True)
             documents_section.press('ArrowRight')
@@ -14887,7 +15283,11 @@ def main():
             page.keyboard.press('ArrowRight')
             expect(image_section).to_be_focused()
             expect(documents_section).to_have_attribute('aria-selected', 'true')
+            # REF-9 (D-REF-20): leaving a dirty document for another
+            # section confirms through the styled overlay — Cancel stays.
             image_section.press('Enter')
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Cancel').click()
             expect(create.locator('[data-createsub="documents"]')).to_have_attribute('aria-selected', 'true')
             expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
             page.once('dialog', lambda dialog: dialog.dismiss())
@@ -14898,9 +15298,10 @@ def main():
             print('PASS: browser reload warns and cancellation preserves unsaved document')
             pending_import = []
             page.route('**/js/features/image/image.js', lambda route: pending_import.append(route))
-            page.once('dialog', lambda dialog: dialog.accept())
             with page.expect_request('**/js/features/image/image.js'):
                 create.locator('[data-createsub="image"]').click()
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Discard changes').click()
             create.locator('[data-createsub="documents"]').click()
             pending_import[0].fulfill(content_type='text/javascript', body='''
                 export async function renderImageTab(container) {
@@ -14916,7 +15317,10 @@ def main():
             expect(create.locator('#createNewBtn')).to_be_visible()
             create.locator('[data-createsub="image"]').click()
             create.locator('[data-createsub="documents"]').click()
-            create.locator('[data-id="sample"]').click()
+            # REF-9 (D-REF-17): no grid — a blank document opens the editor.
+            create.get_by_role('button', name='New blank').click()
+            create.get_by_role('button', name='Document', exact=True).click()
+            expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Draft after quick section switch')
             page.evaluate('finishImageRender()')
             page.wait_for_function('window.imageRenderFinished === true')
@@ -14924,8 +15328,12 @@ def main():
             expect(create.locator('[data-createsub="documents"]')).to_have_attribute('aria-selected', 'true')
             expect(create.get_by_text('Late image result')).to_be_hidden()
             print('PASS: delayed section import and render stay hidden behind the selected document')
-            page.once('dialog', lambda dialog: dialog.accept())
-            page.evaluate("tabs.closeTab('tool-create')")
+            # REF-9 (D-REF-20): closing the Create tab with its draft
+            # confirms through the styled overlay. closeTab is async
+            # now, so the evaluate must not await it.
+            page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+            expect(overlay).to_be_visible()
+            overlay.get_by_role('button', name='Close').click()
             pipeline_requests = []
             media_route = '**/api/media-jobs'
 
@@ -14961,11 +15369,16 @@ def main():
                 expect(subtitles).to_have_value('Unfinished subtitle source')
                 expect(studio.get_by_role('button', name='Create pipeline job')).to_be_enabled()
                 expect(create.locator('[data-workspace-draft="true"]')).to_have_count(2)
-                page.once('dialog', lambda dialog: dialog.dismiss())
-                page.evaluate("tabs.closeTab('tool-create')")
+                # REF-9 (D-REF-20): the workspace-close confirm is the
+                # styled overlay — Cancel keeps the tab, Close closes it.
+                # closeTab is async now, so the evaluates must not await it.
+                page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Cancel').click()
                 expect(script).to_have_value('Keep a newer script')
-                page.once('dialog', lambda dialog: dialog.accept())
-                page.evaluate("tabs.closeTab('tool-create')")
+                page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+                expect(overlay).to_be_visible()
+                overlay.get_by_role('button', name='Close').click()
                 expect(create).to_have_count(0)
                 print('PASS: Media Studio keeps distinct drafts when sections switch and a submitted job finishes')
             finally:
@@ -15037,6 +15450,9 @@ def main():
             verify_mermaid_non_flowchart_text_views(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_artifacts_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_artifact_write_protection(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ref9_canonical_lists(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ref9_empty_states(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ref9_one_confirmation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_files_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_projects_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_member_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
