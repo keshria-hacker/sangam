@@ -502,11 +502,11 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
 
     # --- SG-0369: interrupted first turn survives a reload ----------
-    page.locator('#tabAdd').click()
-    recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
-    expect(recovery).to_have_attribute('aria-checked', 'false')
-    recovery.click()
-    expect(recovery).to_have_attribute('aria-checked', 'true')
+    # FIN-6 (D-FIN-6-2): the "+" picker toggle moved to Settings ›
+    # Privacy & Data in REF-4 (M-P34); drive the same exported setter
+    # the Settings checkbox calls.
+    assert _chat_draft_recovery_enabled(page) is False
+    _set_chat_draft_recovery(page, True)
     composer.fill('Interrupt this smoke reply')
     page.locator('#sendBtn').click()
     expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
@@ -526,6 +526,13 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     expect(page.locator('#messages .assistant-response')).to_contain_text('Smoke test reply')
     continue_reply = page.get_by_role('button', name='Continue reply')
     expect(continue_reply).to_be_visible()
+    # FIN-6: the model catalog loads asynchronously after reload, and a
+    # Continue clicked while it is still settling can silently do nothing
+    # (observed once in four focused runs, under parallel load: the click
+    # landed but no stream request followed within 30 s). Wait for the
+    # mock model the same way the first send does above, so late async
+    # restores have settled before the click.
+    expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
     with page.expect_request('**/api/chat/stream') as continuation:
         continue_reply.click()
     request = continuation.value.post_data_json
@@ -1412,6 +1419,38 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
     else:
         verify_design_ownership_in_browser(page, browser, frontend_url, backend_url, token, db_path=db_path)
 
+
+def _workspace_memory_enabled(page):
+    return page.evaluate("async () => (await import('/js/features/tabs/tabs.js')).getWorkspaceMemoryPreference().enabled")
+
+
+def _set_workspace_memory(page, enabled):
+    # FIN-6 (D-FIN-6-2): REF-4 (M-P34) moved this toggle from the "+"
+    # picker to Settings › Privacy & Data; drive the same exported setter
+    # the Settings checkbox calls (privacy.js), so the reload assertions
+    # below still prove the behaviour end-to-end.
+    assert page.evaluate("async (next) => (await import('/js/features/tabs/tabs.js')).setWorkspaceMemoryEnabled(next)", enabled) is True
+    assert _workspace_memory_enabled(page) is enabled
+
+
+def _chat_draft_recovery_enabled(page):
+    return page.evaluate("async () => (await import('/js/features/chat/draft_recovery.js')).getDraftRecoveryPreference().enabled")
+
+
+def _set_chat_draft_recovery(page, enabled):
+    # FIN-6 (D-FIN-6-2): same REF-4 move as workspace memory above.
+    assert page.evaluate("async (next) => (await import('/js/features/chat/draft_recovery.js')).setDraftRecoveryEnabled(next)", enabled) is True
+    assert _chat_draft_recovery_enabled(page) is enabled
+
+
+def _document_draft_recovery_enabled(page):
+    return page.evaluate("async () => (await import('/js/features/create/document_drafts.js')).getDocumentDraftRecoveryPreference().enabled")
+
+
+def _set_document_draft_recovery(page, enabled):
+    # FIN-6 (D-FIN-6-2): same REF-4 move as workspace memory above.
+    assert page.evaluate("async (next) => (await import('/js/features/create/document_drafts.js')).setDocumentDraftRecoveryEnabled(next)", enabled) is True
+    assert _document_draft_recovery_enabled(page) is enabled
 
 def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_visuals=False, code_only=False,  # noqa: PLR0912, PLR0911 — run_browser dispatches ~50 check suites by flags; branches are the dispatch table and returns are per-suite early exits, not nested logic
                 media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
@@ -2364,7 +2403,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 settings.get_by_role('button', name='Smart gateway endpoint', exact=True).press('Enter')
                 endpoint = settings.get_by_label('Smart gateway endpoint', exact=True)
                 expect(endpoint).to_be_focused()
-                pending_catalog[0].continue_()
+                # FIN-6 (D-FIN-6-5): continue EVERY held catalog request,
+                # not just the first — one navigation can issue two (two
+                # section renders 45 ms apart), and the live section can
+                # be waiting on the second while the first is orphaned;
+                # leaving it held strands the section on "Loading…".
+                for held_catalog in pending_catalog:
+                    held_catalog.continue_()
                 expect(endpoint).to_be_focused()
             finally:
                 page.unroute(provider_catalog_url)
@@ -2516,6 +2561,41 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(privacy.locator('[data-privacy-current]')).to_contain_text('active projects')
             expect(privacy.locator('[data-privacy-archived]')).to_contain_text('archived projects')
             expect(privacy.get_by_role('checkbox', name='Recover Chat drafts on reload')).to_be_enabled()
+            # FIN-6 (D-FIN-6-2): REF-4 (M-P34) moved the workspace-memory
+            # and draft-recovery toggles here from the "+" picker — prove
+            # the three checkboxes actually drive the setters (the smoke
+            # flow elsewhere drives the setters directly). Each toggle is
+            # switched on and back off, so the rest of the run starts from
+            # the defaults (all off on a fresh login).
+            storage_note = privacy.locator('[data-privacy-storage]')
+            memory_setting = privacy.get_by_role('checkbox', name='Remember open workspaces')
+            expect(memory_setting).to_be_enabled()
+            expect(memory_setting).not_to_be_checked()
+            memory_setting.check()
+            expect(memory_setting).to_be_checked()
+            assert _workspace_memory_enabled(page) is True
+            expect(storage_note).to_have_text('Workspace memory preference updated.')
+            memory_setting.uncheck()
+            expect(memory_setting).not_to_be_checked()
+            assert _workspace_memory_enabled(page) is False
+            chat_recovery_setting = privacy.get_by_role('checkbox', name='Recover Chat drafts on reload')
+            expect(chat_recovery_setting).not_to_be_checked()
+            chat_recovery_setting.check()
+            expect(chat_recovery_setting).to_be_checked()
+            assert _chat_draft_recovery_enabled(page) is True
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
+            chat_recovery_setting.uncheck()
+            expect(chat_recovery_setting).not_to_be_checked()
+            assert _chat_draft_recovery_enabled(page) is False
+            document_recovery_setting = privacy.get_by_role('checkbox', name='Recover Documents drafts on reload')
+            expect(document_recovery_setting).not_to_be_checked()
+            document_recovery_setting.check()
+            expect(document_recovery_setting).to_be_checked()
+            assert _document_draft_recovery_enabled(page) is True
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
+            document_recovery_setting.uncheck()
+            expect(document_recovery_setting).not_to_be_checked()
+            assert _document_draft_recovery_enabled(page) is False
             new_chat_memory_default = settings.get_by_role('checkbox', name='Use saved memory in new chats')
             expect(new_chat_memory_default).to_be_checked()
             with page.expect_response(lambda response: response.url.endswith('/api/user/settings')
@@ -3028,7 +3108,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             sampling.get_by_text('Saved presets', exact=True).click()
             sampling.get_by_label('Preset name').fill('Sampling fixture')
             sampling.get_by_role('button', name='Save current').click()
-            expect(sampling.get_by_role('status')).to_have_text('Saved Sampling fixture.')
+            expect(sampling.locator('.tune-presets').get_by_role('status')).to_have_text('Saved Sampling fixture.')
             top_p.fill('0.3')
             sampling.get_by_role('button', name='Apply').click()
             expect(top_p).to_have_value('0.8')
@@ -4207,7 +4287,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             beta_tune.get_by_text('Saved presets', exact=True).click()
             beta_tune.get_by_label('Preset name').fill('Pane settings')
             beta_tune.get_by_role('button', name='Save current').click()
-            expect(beta_tune.get_by_role('status')).to_have_text('Saved Pane settings.')
+            # FIN-6 (D-FIN-6-1): scope to the presets panel — the Tune
+            # panel also carries the REF-4 divergence status, so the
+            # unscoped role lookup is ambiguous when values diverge.
+            expect(beta_tune.locator('.tune-presets').get_by_role('status')).to_have_text('Saved Pane settings.')
             limit.fill('2048')
             beta_tune.get_by_role('button', name='Apply').click()
             expect(limit).to_have_value('1024')
@@ -4217,7 +4300,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             alpha_tune.get_by_text('Saved presets', exact=True).click()
             alpha_tune.get_by_label('Saved preset').select_option(label='Pane settings')
             alpha_tune.get_by_role('button', name='Remove').click()
-            expect(alpha_tune.get_by_role('status')).to_have_text('Preset removed.')
+            expect(alpha_tune.locator('.tune-presets').get_by_role('status')).to_have_text('Preset removed.')
             alpha_tune.get_by_role('button', name='Reset to defaults').click()
             expect(alpha_tune.get_by_role('checkbox', name='Use provider temperature')).not_to_be_checked()
             expect(alpha_tune.get_by_role('slider', name='Creativity (temperature)')).to_be_enabled()
@@ -4227,7 +4310,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(beta_tab).to_have_attribute('data-unsaved-workspace', '')
             with page.expect_request(stream_route) as alpha_request:
                 alpha.get_by_role('button', name='Send message').click()
-            assert alpha_request.value.post_data_json['temperature'] is None
+            # FIN-6 (D-FIN-6-4): Reset to defaults restores the Settings
+            # default temperature (0.7, REF-4 M-P33) — not provider
+            # automatic (None), which is what the old reset did.
+            assert alpha_request.value.post_data_json['temperature'] == 0.7
             assert alpha_request.value.post_data_json['max_tokens'] is None
             assert 'task_mode' not in alpha_request.value.post_data_json
             expect(alpha.locator('.assistant-response')).to_contain_text('Smoke test reply')
@@ -4265,10 +4351,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 has=page.get_by_text('Parallel Beta smoke prompt', exact=True))
             saved_beta.click()
             expect(beta_tab).to_have_attribute('aria-selected', 'true')
+            # FIN-6 (D-FIN-6-2): the "+" picker toggles moved to Settings ›
+            # Privacy & Data in REF-4 (M-P34); drive the same exported
+            # setters the Settings checkboxes call. Memory was off (the old
+            # picker item read "Remember open workspaces: Off").
+            assert _workspace_memory_enabled(page) is False
+            _set_workspace_memory(page, True)
+            _set_chat_draft_recovery(page, True)
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitemcheckbox', name='Remember open workspaces: Off').click()
-            recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
-            recovery.click()
             page.get_by_role('menuitem', name='New Chat tab').click()
             unavailable_model = 'mock::unavailable-after-reload'
             page.evaluate('''async id => {
@@ -4392,9 +4482,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             overlay.get_by_role('button', name='Close').click()
             assert len(accepted_close) == 1 and 'Discard unsaved workspace changes and close this workspace?' in accepted_close[0]
             expect(alpha_tab).to_have_count(0)
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
+            # go back off (memory was on, chat recovery was on).
+            _set_chat_draft_recovery(page, False)
+            _set_workspace_memory(page, False)
             page.locator('#tabAdd').click()
-            recovery.click()
-            page.get_by_role('menuitemcheckbox', name='Remember open workspaces: On').click()
             page.get_by_role('menuitem', name='New Chat tab').click()
             expect(alpha_prompt).to_have_value('')
             alpha_tab.press('Delete')
@@ -4745,11 +4837,20 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
-            expect(page.get_by_role('heading', name="Let's get your first answer")).to_be_in_viewport(ratio=1)
-            page.get_by_role('button', name="I'll configure later").click()
-            welcome_heading = page.get_by_role('heading', name='Where should we start?')
-            expect(welcome_heading).to_be_focused()
-            expect(welcome_heading).to_be_in_viewport(ratio=1)
+            # FIN-6 (D-FIN-6-6): the first-run wizard only exists while no
+            # provider is ready (REF-3 — it disappears once a provider is
+            # ready); with the smoke mock provider ready it is legitimately
+            # absent, so exercise the wizard steps only when it is shown —
+            # same treatment as the 200% zoom block below. The
+            # mobile-navigation assertions above are the block's purpose and
+            # stay unconditional.
+            wizard_heading = page.get_by_role('heading', name="Let's get your first answer")
+            if wizard_heading.count():
+                expect(wizard_heading).to_be_in_viewport(ratio=1)
+                page.get_by_role('button', name="I'll configure later").click()
+                welcome_heading = page.get_by_role('heading', name='Where should we start?')
+                expect(welcome_heading).to_be_focused()
+                expect(welcome_heading).to_be_in_viewport(ratio=1)
             page.screenshot(path=str(artifacts / 'mobile.png'), full_page=True)
             assert not page_errors, page_errors
             print('PASS: mobile menu navigation, Escape focus, unobscured composer and zero uncaught page errors', flush=True)
@@ -4876,7 +4977,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tuning.get_by_text('Saved presets', exact=True).click()
             tuning.get_by_role('textbox', name='Preset name').fill('Quick <reply>')
             tuning.get_by_role('button', name='Save current').click()
-            expect(tuning.get_by_role('status')).to_have_text('Saved Quick <reply>.')
+            expect(tuning.locator('.tune-presets').get_by_role('status')).to_have_text('Saved Quick <reply>.')
             style.select_option('teacher')
             max_tokens.select_option('1024')
             tuning.get_by_role('button', name='Apply', exact=True).click()
@@ -5165,13 +5266,27 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             create.locator('#ceContent').fill('Saved through the real artifact API.')
             create.locator('#ceSave').click()
             expect(create.locator('[data-create-panel="documents"]')).to_have_attribute('data-document-dirty', 'false')
-            create.locator('#ceBack').click()
-            create.get_by_role('button', name='Smoke document').click()
-            expect(create.locator('#ceContent')).to_have_value('Saved through the real artifact API.')
-            page.locator('#tabAdd').click()
-            page.locator('[data-tab-tool="create.documents"]').click()
+            # FIN-6 (D-FIN-6-7): REF-9 (D-REF-17) removed the "My documents"
+            # grid from the Documents view, so the saved document is no
+            # longer a button here — the same staleness the --zoom-only flow
+            # hit (fixed in 472f92d1 via Artifacts → "Open in Documents").
+            # The hub editor stays open as the first copy (the block below
+            # fills it with 'Saved from the first editor.'), so there is no
+            # Back round-trip here; the save is proven by the second editor,
+            # which reads the saved document fresh from the server. Open it
+            # the supported way: Work › Artifacts, then "Open in Documents"
+            # (openToolTab('work.artifacts') is the same call the artifact
+            # search check below uses). The "+" picker step is dropped:
+            # openFeatureTab reuses the feat-create.documents id, so the
+            # picker would just switch to this same editor; the duplicate
+            # step below already provides the second editor for the split
+            # test.
+            page.evaluate('''async () => {
+                const {openToolTab} = await import('/js/features/tabs/tabs.js');
+                openToolTab('work.artifacts');
+            }''')
+            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             second_editor = page.locator('[id="tabbody-feat-create.documents"]')
-            second_editor.get_by_role('button', name='Smoke document').click()
             expect(second_editor.locator('#ceContent')).to_have_value('Saved through the real artifact API.')
             second_editor.locator('#ceContent').fill('Keep this conflicting draft.')
             source_tab = page.locator('[data-tab-id="feat-create.documents"]')
@@ -5378,17 +5493,31 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(rollback_source).to_have_value('Second rollback source')
             page.locator('#toolViewClose').click()
             print('PASS: Documents can cancel, undo and save a source restore as a new version', flush=True)
-            page.locator('#tabAdd').click()
-            memory = page.get_by_role('menuitemcheckbox', name='Remember open workspaces')
-            expect(memory).to_have_attribute('aria-checked', 'false')
-            memory.click()
-            document_recovery = page.get_by_role('menuitemcheckbox', name='Recover Documents drafts on reload')
-            expect(document_recovery).to_have_attribute('aria-checked', 'false')
-            document_recovery.click()
-            page.locator('#tabAdd').click()
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
+            # were off (memory went off in block B; documents recovery was
+            # never enabled before this point).
+            assert _workspace_memory_enabled(page) is False
+            _set_workspace_memory(page, True)
+            assert _document_draft_recovery_enabled(page) is False
+            _set_document_draft_recovery(page, True)
             copy_tab.click()
+            # FIN-6 (D-FIN-6-7): the copy editor holds the document id on its
+            # root; read it before Back so the reopen below can target this
+            # tab.
+            copy_artifact_id = copy_editor.get_attribute('data-editing-artifact')
             copy_editor.locator('#ceBack').click()
-            copy_editor.get_by_role('button', name='Smoke document').click()
+            # FIN-6 (D-FIN-6-7): REF-9 (D-REF-17) removed the "My documents"
+            # grid, so the saved document is no longer a button here.
+            # Re-open it IN this tab by re-mounting the Documents view for
+            # the artifact — the same exported renderer the tab system uses,
+            # reading the latest saved version from the server. The
+            # Artifacts → "Open in Documents" route cannot target this tab:
+            # openArtifactWorkspace reuses the first existing tab for the
+            # artifact (the second editor above).
+            page.evaluate('''async (artifactId) => {
+                const {renderDocumentsView} = await import('/js/features/create/hub.js');
+                await renderDocumentsView(document.getElementById('tabbody-feat-create.documents--1'), {artifactId});
+            }''', copy_artifact_id)
             expect(copy_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             copy_editor.locator('#ceTitle').fill('Recovered document title')
             copy_editor.locator('#ceContent').fill('Recover this unsaved document text.')
@@ -5432,13 +5561,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             overlay.get_by_role('button', name='Discard draft').click()
             expect(copy_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             expect(copy_editor.locator('#ceTitle')).to_have_value('Smoke document')
-            page.locator('#tabAdd').click()
-            document_recovery.click()
-            expect(document_recovery).to_have_attribute('aria-checked', 'false')
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A.
+            _set_document_draft_recovery(page, False)
             assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:document-drafts:')).length") == 0
             print('PASS: Documents draft restores its title, text and base version and blocks a stale save', flush=True)
-            memory.click()
-            expect(memory).to_have_attribute('aria-checked', 'false')
+            _set_workspace_memory(page, False)
             page.reload()
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
@@ -5454,12 +5581,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune.click()
             print('PASS: tuning presets save, apply, survive reload and can be removed', flush=True)
 
-            page.locator('#tabAdd').click()
-            recovery = page.get_by_role('menuitemcheckbox', name='Recover Chat drafts on reload')
-            expect(recovery).to_have_attribute('aria-checked', 'false')
-            recovery.click()
-            expect(recovery).to_have_attribute('aria-checked', 'true')
-            page.locator('#tabAdd').click()
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — chat recovery
+            # went off in block B and nothing since has enabled it.
+            assert _chat_draft_recovery_enabled(page) is False
+            _set_chat_draft_recovery(page, True)
             composer.fill('Recover this blank-conversation draft')
             page.wait_for_function("() => Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:') "
                                    "&& sessionStorage.getItem(key).includes('Recover this blank-conversation draft'))")
@@ -5482,17 +5607,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(features_route)
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             expect(composer).to_have_value('Recover this conversation draft')
-            page.locator('#tabAdd').click()
-            recovery.click()
-            expect(recovery).to_have_attribute('aria-checked', 'false')
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A.
+            _set_chat_draft_recovery(page, False)
             assert page.evaluate("Object.keys(sessionStorage).filter(key => key.startsWith('sangam:chat-drafts:')).length") == 0
             expect(composer).to_have_value('Recover this conversation draft')
             assert not page_errors, page_errors
             print('PASS: opt-in Chat text recovers per conversation on reload and clears on disable', flush=True)
-            recovery.click()
+            _set_chat_draft_recovery(page, True)
             page.evaluate("window.dispatchEvent(new Event('pagehide'))")
             assert page.evaluate("Object.keys(sessionStorage).some(key => key.startsWith('sangam:chat-drafts:'))")
-            page.locator('#tabAdd').click()
             verify_code_document_action(page)
             verify_chat_escalation_suggestions(page)
             composer.fill('')
