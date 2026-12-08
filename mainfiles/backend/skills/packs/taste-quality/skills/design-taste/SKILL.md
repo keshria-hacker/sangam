@@ -6,7 +6,7 @@ invocation: both
 description: "Frontend taste discipline: remove ornaments and add substance \u2014 larger type, fields of colour, real content \u2014 so a page reads as designed, not decorated. Check the result against a short rubric before shipping. Use when reviewing or polishing frontend design before shipping."
 tags: [design, frontend, taste, critique]
 triggers: ["design this page", "make it look good", "frontend design", "improve the ui"]
-version: 1.1.0
+version: 1.2.0
 last_reviewed: 2026-12-08
 ---
 
@@ -56,8 +56,12 @@ thin; adding decoration alone leaves it cluttered.
 - **Presets are the four modes.** Paper (light), Ink (dark), System
   (follows OS), High contrast — no invented fifth house style. The
   visual Theme Studio (colour pickers, preview strip, named saved
-  themes, import/export) and the free accent picker are FIN-2/FIN-3
-  work; until they land, the token editor is text inputs.
+  themes, import/export) and the free accent picker are live (Phase 2D
+  FIN-2/FIN-3): the Studio is the editor, with plain-language labels
+  and no raw CSS variable names; the Accent section is the single
+  `--accent` control (picker + hex/rgb + the 3 fixed accents as
+  swatches), and a saved theme captures the accent preset active at
+  save time.
 
 ## Before shipping — the rubric
 

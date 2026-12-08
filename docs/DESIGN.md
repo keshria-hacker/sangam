@@ -1,7 +1,7 @@
 # DESIGN.md — Sangam Design Systems
 
 **Date:** 2026-12-07 (rewritten from `mainfiles/frontend/css/style.css` — stabilisation batch 13, D-STAB13-10; the 2026-10-09 version predated the SG-0031 token migration and the batch-10 radius work)
-**Updated:** 2026-12-08 (Phase 2D batch FIN-9, Pass 1 — token section rewritten from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px. The Theme Studio (visual editor, saved themes, import/export) and free accent picker are FIN-2/FIN-3 work and are named as pending below, not claimed.)
+**Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — the Theme Studio (FIN-2) and free accent picker (FIN-3) are live and documented as shipped below; finish gate 7 → 8 items; Roomy density + line-height choice recorded as carried open items, not implemented; density setting noted as stored-but-unconsumed. Pass 1 (same day) rewrote the token section from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px.)
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
@@ -10,7 +10,7 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared sc
 
 ### Overridable tokens (41, Phase 2D FIN-1)
 
-An advanced user overrides these in Settings → Appearance → Theme tokens (text inputs today; FIN-2 rebuilds the editor with colour pickers, grouped sections and plain-language labels). Overrides apply as inline custom properties on the document root, so they survive theme switches; the server validates the same rules and 422s invalid maps (`backend/schema_migration.py::validate_custom_theme_tokens`; the drift test pins JS ↔ Python key-for-key). Every other custom property in `style.css` is internal — including the syntax-highlight palette (`--hljs-*`, linked to the code theme), the type/spacing/layout scales, shadows, and the derived `--accent-rgb` / `--danger-strong` / `--on-danger` variants. Full contract: `docs/extensions/CONTRACT.md`.
+An advanced user overrides these in Settings → Appearance → Theme Studio (Phase 2D FIN-2): a visual editor with a colour picker + hex field per colour token, a px number input + range slider per radius token, grouped sections with plain-language labels (no raw `--variable` names), a live preview strip (button, card, chat bubble, code block, badge), named saved themes (create/rename/delete/apply/duplicate, up to 50 per account), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to preset, everything to defaults — saved themes are kept). Overrides apply as inline custom properties on the document root, so they survive theme switches; the server validates the same rules and 422s invalid maps (`backend/schema_migration.py::validate_custom_theme_tokens`; the drift test pins JS ↔ Python key-for-key). Every other custom property in `style.css` is internal — including the syntax-highlight palette (`--hljs-*`, linked to the code theme), the type/spacing/layout scales, shadows, and the derived `--accent-rgb` / `--danger-strong` / `--on-danger` variants. Full contract: `docs/extensions/CONTRACT.md`.
 
 | Group | Tokens |
 |---|---|
@@ -26,7 +26,7 @@ Validation: colours `#rgb` / `#rrggbb` / `#rrggbbaa` / `rgb()` / `rgba()` / `hsl
 
 ### Accent derivation + contrast guard (FIN-1)
 
-The accent setting offers 3 fixed choices today (amber / blue / teal, default amber — `accentColor`); a free accent picker is FIN-3 work, not in this build yet. When `--accent` is overridden and `--accent-soft` / `--on-accent` are not explicitly overridden, they are derived: `--accent-soft` shifts HSL lightness 10 points away from the theme background (darker in light, lighter in dark), same hue/saturation, clamped to [5%, 95%]; `--on-accent` is `#FFFFFF` or `#000000`, whichever contrasts higher — the better of the two always clears WCAG AA (4.5:1; worst case 4.58:1 over a 17-step RGB grid). An explicit `--accent-soft` / `--on-accent` always wins, and derivation applies only to fully-opaque accents. A parseable `--accent` also derives `--accent-rgb` (focus ring). Measured in real Chromium: light `#96501A` → soft `#6B3912`, on-accent `#FFFFFF` (house pair 5.80:1); dark `#D99A62` → soft `#E3B48B`, on-accent `#000000` (house pair 7.10:1). Explicit `--on-accent` overrides are accepted as-is — the guard guarantees derived pairs, it does not second-guess an explicit user choice. High-contrast mode ignores accent overrides (existing rule, kept).
+The accent setting offers 3 fixed choices (amber / blue / teal, default amber — `accentColor`), now as one-click swatches in the Theme Studio's dedicated Accent section (Phase 2D FIN-3), plus a free accent colour picker (native colour input + hex/rgb text input) that writes the `--accent` token — so the FIN-1 auto-derivation and AA guard apply unchanged, and the section shows the derived soft/on-accent values with their measured contrast ratio live. The `--accent` row no longer appears in the token-group list (the Accent group keeps `--accent-soft` / `--on-accent`); the token set is unchanged at 41. A saved theme captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4); a theme without it (every FIN-2 theme) leaves the current preset untouched on apply, and a custom accent already lives in `tokens['--accent']` and wins over the preset. When `--accent` is overridden and `--accent-soft` / `--on-accent` are not explicitly overridden, they are derived: `--accent-soft` shifts HSL lightness 10 points away from the theme background (darker in light, lighter in dark), same hue/saturation, clamped to [5%, 95%]; `--on-accent` is `#FFFFFF` or `#000000`, whichever contrasts higher — the better of the two always clears WCAG AA (4.5:1; worst case 4.58:1 over a 17-step RGB grid). An explicit `--accent-soft` / `--on-accent` always wins, and derivation applies only to fully-opaque accents. A parseable `--accent` also derives `--accent-rgb` (focus ring). Measured in real Chromium: light `#96501A` → soft `#6B3912`, on-accent `#FFFFFF` (house pair 5.80:1); dark `#D99A62` → soft `#E3B48B`, on-accent `#000000` (house pair 7.10:1). Explicit `--on-accent` overrides are accepted as-is — the guard guarantees derived pairs, it does not second-guess an explicit user choice. High-contrast mode ignores accent overrides (existing rule, kept).
 
 ### Colours
 - `--bg-base`: page ground — light `#F4F1EA` (`style.css:120`), dark `#1E1D1B` (`style.css:190`). The old `--bg` dark `#121315` / light `#ffffff` values from the Oct version no longer exist.
@@ -42,7 +42,7 @@ The accent setting offers 3 fixed choices today (amber / blue / teal, default am
 - Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:53-63`)
 - `--font-mono`: Monospace for code
 - System font stack for UI
-- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density comfortable / compact (a third Roomy step is FIN-2 work); code theme auto / github / github-dark (auto follows the effective theme)
+- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density comfortable / compact — the setting is stored and applied as `body[data-density]`, but no stylesheet rule reads the attribute yet, so the two steps do not change spacing today (D-FIN9-F-2). A third Roomy step was planned (D-FIN-6) but not implemented in Phase 2D — carried as an open item, not silently dropped. No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
 
 ### Spacing & Radii
 - **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:75`; `--space-16:32px`). The Oct "Consistent 8px grid" line was wrong after the token migration.
@@ -52,7 +52,7 @@ The accent setting offers 3 fixed choices today (amber / blue / teal, default am
 ### Gates
 - Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-07; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
 - Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (30 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
-- Seven-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10).
+- Eight-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2).
 
 ## Components
 
@@ -86,7 +86,7 @@ The accent setting offers 3 fixed choices today (amber / blue / teal, default am
 - `role="tablist"`, `role="tab"`, `aria-selected`
 - Arrow keys: navigate, Home/End: jump, Enter/Space: activate
 - Roving tabindex pattern
-- Library tablist uses automatic activation (`library.js:123`, `activation: 'automatic'`)
+- Library tablist uses automatic activation (`library.js:129`, `activation: 'automatic'`)
 
 ## Accessibility
 - All icon buttons have `aria-label`

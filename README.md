@@ -153,16 +153,19 @@ customisation + stable-version pass. A self-hosted deployment can set
 announce a newer approved release. Sangam reads the value locally.
 
 **Appearance / themes:** four modes — Dark (Ink), Light (Paper), System (follows
-the OS), High contrast — plus three fixed accent colours (amber, blue, teal),
-font family (Sangam / system / serif), font size 11–20, density (comfortable /
+the OS), High contrast — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
 compact) and code theme, all in Settings → Appearance and applied live with no
 reload. Advanced users can override **41 theme tokens** (accent, surfaces, text,
-borders, semantic colours, code chrome, corner radii) in Settings → Appearance →
-Theme tokens; an overridden accent auto-derives its soft/on-accent pair with a
-WCAG AA contrast guard (`docs/extensions/CONTRACT.md`). A visual Theme Studio
-(colour pickers, preview strip, named saved themes, import/export) and a free
-accent colour picker are Phase 2D follow-up work (FIN-2 / FIN-3) and are not
-in this build yet — the editor is text inputs for now.
+borders, semantic colours, code chrome, corner radii) in the visual **Theme Studio**
+(Settings → Appearance → Theme Studio): colour pickers with hex fields, radius
+sliders, a live preview strip, named saved themes, JSON import/export and a
+labelled reset ladder. The Studio has a dedicated **Accent** section — a free
+colour picker (hex/rgb input too) with Amber, Blue and Teal as one-click swatches;
+an overridden accent auto-derives its soft/on-accent pair with a
+WCAG AA contrast guard (`docs/extensions/CONTRACT.md`), and a saved theme also
+captures the accent preset active when it was saved. Density stays at two steps
+(a third Roomy step is a planned follow-up, not in this build) and there is no
+line-height choice yet.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
 open; use the "+" picker (or the sidebar) to open any feature as an independent tab.

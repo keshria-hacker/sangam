@@ -54,9 +54,32 @@ tests + extensibility + design tokens + export/import; log
 passed, `verify_theme_tokens` browser check 5 PASS; FIN-8 **46 passed**
 (feature flags, JSON-store race, phone round-trip, frontend perf, extension
 contract; log `test-results/isolated-pytest-20261208-150440.log`, copy in
-`~/workspace/sangam-final/logs/fin8/isolated-fin8-final.log`). Phase 2D
-evidence (theme probes, FIN-10 full-suite reconciliation) is added by FIN-9's
-final pass / FIN-10.
+`~/workspace/sangam-final/logs/fin8/isolated-fin8-final.log`). FIN-2 **214 passed**
+(new `test_saved_themes.py` + drift + validator + gate + slop + docs + API;
+gate tests 21 passed, 8 items; browser check `verify_theme_tokens` 14 PASS;
+before/after probe 18 rows + 54 screenshots, 0 page errors; log
+`test-results/isolated-pytest-20261208-154210.log`, copies in
+`~/workspace/sangam-final/logs/fin2/`); FIN-3 **219 passed** (gate tests 7
+passed, 8 items; browser check 20 PASS; before/after probe 20 rows + 56
+screenshots, 0 page errors, 10-colour sweep worst derived pair 5.19:1; log
+`test-results/isolated-pytest-20261208-162309.log`, copies in
+`~/workspace/sangam-final/logs/fin3/`); FIN-4 **35 passed** (new
+`test_fin4_hardcoded_values.py`, 9 tests; design-slop 0 FAIL / 1 WARN;
+computed-style probes 24/27 identical dark/light, 27/27 contrast; 26
+screenshots, 0 page errors; log `test-results/isolated-pytest-20261208-151904.log`,
+copies in `~/workspace/sangam-final/logs/fin4/`); FIN-5 **95 passed / 1 skipped**
+(12 affected files; 5 new browser checks + 8 neighbour checks PASS; before/after
+screenshots 60 after / 54 + 6 skipped before, 0 page errors; log
+`test-results/isolated-pytest-20261208-152912.log`, copies in
+`~/workspace/sangam-final/logs/fin5/`); FIN-6 full app smoke **154 PASS, exit 0,
+twice in a row** (runs 8 and 9b; workspace-tabs `main()` 349 PASS; gate tests 27
+passed / 1 skipped; logs `~/workspace/sangam-final/logs/fin6/`); FIN-7
+`ruff check tests/` **498 → 0** (backend stays 2,894 → 2,894, scoped follow-up;
+isolated-runner chunks 185 passed / 106 skipped + 46 + 88 + 282 + 91 passed /
+0 failed; logs in `~/workspace/sangam-final/logs/fin7/`). FIN-9's final pass
+re-ran the docs-affected set (see `docs/planning/RESUME.md`, FIN-9 final-pass
+entry). FIN-10's full-suite reconciliation on the final tree is still pending
+at the time of writing — this paragraph is updated when it lands, not before.
 
 ## 2. Layout of `test-results/`
 
