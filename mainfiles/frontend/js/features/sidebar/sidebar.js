@@ -566,6 +566,21 @@ export function renderChatHistory(filter) {
     const button = focused === focusedChat ? replacement : replacement?.querySelector('.chat-item-menu-btn');
     button?.focus({ preventScroll: true });
   }
+  syncFilterButton();
+}
+
+// FIN-5 (M-P43): the power-user filters mean nothing on a zero-chat
+// account — gate the button while the unfiltered history is known-empty,
+// and re-enable it the moment a chat appears. The button stays enabled
+// while loading, on error, while searching, in the archived view, or while
+// filters are applied (so they can always be cleared).
+function syncFilterButton() {
+  const button = elements.filterButton;
+  if (!button) return;
+  const knownEmpty = historyListStatus === 'ready' && !getChats().length
+    && !Object.keys(historyFilters).length;
+  button.disabled = knownEmpty;
+  button.title = knownEmpty ? 'No conversations to filter yet' : '';
 }
 
 async function searchHistory() {
@@ -614,6 +629,25 @@ function openHistoryFilters(trigger) {
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog chat-history-filter-dialog';
   dialog.setAttribute('aria-labelledby', 'chatHistoryFiltersTitle');
+  // FIN-5 (M-P43): backstop for the button gate — a zero-chat account gets
+  // an honest empty state instead of power-user filters for chats that do
+  // not exist.
+  if (historyListStatus === 'ready' && !getChats().length && !Object.keys(historyFilters).length) {
+    dialog.innerHTML = `
+    <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
+    <p>No conversations yet. Filters apply to your chat history — start a chat first, then filter it.</p>
+    <div>
+      <button type="button" data-close class="btn-primary">Close</button>
+    </div>`;
+    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (trigger.isConnected) trigger.focus();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    return;
+  }
   dialog.innerHTML = `
     <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
     <form>

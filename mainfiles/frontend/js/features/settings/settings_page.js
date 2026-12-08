@@ -618,7 +618,7 @@ export function renderSettingsPage(bodyEl) {
       console.warn(`[settings] section "${label}" failed`, error);
       const hint = document.createElement('p');
       hint.className = 'settings-hint settings-error-hint';
-      hint.textContent = `Couldn't load ${label}. ${error?.message || error}`;
+      hint.textContent = `Could not load ${label}. ${error?.message || error}`;
       list.append(hint);
     };
     try {

@@ -17,7 +17,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
 import {
-  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, searchNoResults,
+  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, rankContentSearchActions, searchNoResults,
 } from '../../shared/search.js';
 console.log('[Module] palette.js loaded');
 
@@ -61,9 +61,12 @@ function buildActions() {
       },
     },
     {
-      id: 'export', label: 'Export current chat as Markdown', run: (source) => exportChat(source, 'markdown'),
+      // FIN-5 (M-P41): one export entry with a format choice (below),
+      // matching the share dialog which already offers both downloads.
+      // The two entries ("Export current chat as Markdown" / "…as JSON")
+      // are gone; the formats and the download path are unchanged.
+      id: 'export', label: 'Export current chat', run: (source) => openExportFormatDialog(source),
     },
-    { id: 'export-json', label: 'Export current chat as JSON', run: (source) => exportChat(source, 'json') },
     {
       id: 'import-chat', label: 'Import conversation JSON',
       run: (source) => import('../sidebar/chat_import.js').then(({ openChatImportDialog }) => openChatImportDialog(source)),
@@ -178,6 +181,33 @@ async function exportChat(source, format) {
       app().showToast?.({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
     }
   }
+}
+
+// FIN-5 (M-P41): the format choice for the one "Export current chat"
+// palette entry — same dialog pattern and download copy as the share
+// dialog (`features/sidebar/chat_sharing.js`), same `exportChat` path.
+function openExportFormatDialog(source) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-preview-dialog chat-share-dialog';
+  dialog.setAttribute('aria-labelledby', 'chatExportTitle');
+  dialog.innerHTML = `
+    <h2 id="chatExportTitle">Export current chat</h2>
+    <p>Choose a format. Both contain the conversation title and full message text. JSON also includes dates and attachment references.</p>
+    <div class="chat-share-actions">
+      <button type="button" class="btn-secondary" data-format="markdown">Markdown</button>
+      <button type="button" class="btn-secondary" data-format="json">JSON</button>
+    </div>
+    <form method="dialog"><button class="btn-secondary" data-close>Close</button></form>`;
+  dialog.querySelectorAll('[data-format]').forEach((button) => {
+    button.addEventListener('click', () => {
+      dialog.close();
+      void exportChat(source, button.dataset.format);
+    });
+  });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  dialog.querySelector('[data-format="markdown"]').focus();
 }
 
 async function toggleWebSearch() {
@@ -361,7 +391,11 @@ function reportContentSearch() {
   const active = contentActions[selectedIndex]?.id;
   // REF-8 (M-P21): the same document/chat can arrive from two sources —
   // show it once, with one label and one click behaviour.
-  contentActions = dedupeContentSearchActions(contentSources.flatMap((source) => source.results || []));
+  // FIN-5 (M-P19): rank the merged, deduped list by the one ranking
+  // (label match quality) instead of concatenating the three sources'
+  // own orders — the scope hint on each row still names its source.
+  contentActions = rankContentSearchActions(
+    dedupeContentSearchActions(contentSources.flatMap((source) => source.results || [])), contentQuery);
   const restored = contentActions.findIndex((item) => item.id === active);
   if (restored >= 0) selectedIndex = restored;
   const failed = contentSources.filter((source) => source.state === 'failed').length;

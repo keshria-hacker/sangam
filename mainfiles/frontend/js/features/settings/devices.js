@@ -320,7 +320,7 @@ export async function renderDevicesSection(container) {
           showToast({ type: 'success', message: 'Pairing approved. The phone can now claim it.' });
           await refreshPairings();
         } catch (e) {
-          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't approve pairing: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Could not approve pairing: ${e.message || e}` });
         }
       });
     });
@@ -334,7 +334,7 @@ export async function renderDevicesSection(container) {
           showToast({ type: 'info', message: 'Pairing denied.' });
           await refreshPairings();
         } catch (e) {
-          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't deny pairing: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Could not deny pairing: ${e.message || e}` });
         }
       });
     });
@@ -372,7 +372,7 @@ export async function renderDevicesSection(container) {
           const r = await fetchJson('/devices');
           if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
-          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't revoke device: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Could not revoke device: ${e.message || e}` });
         }
       }, {
         // SG-0384 (D-SN-2): a revoked device must pair again — the same
@@ -392,7 +392,7 @@ export async function renderDevicesSection(container) {
           const r = await fetchJson('/devices');
           if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
-          if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't revoke devices: ${e.message || e}` });
+          if (wrap.isConnected) showToast({ type: 'error', message: `Could not revoke devices: ${e.message || e}` });
         }
       }, {
         title: 'Revoke all devices?', message: 'Every phone must pair again.', confirmLabel: 'Revoke all',
@@ -431,7 +431,7 @@ export async function renderDevicesSection(container) {
         if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         await refreshPairings();
       } catch (e) {
-        if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't regenerate certificate: ${e.message || e}` });
+        if (wrap.isConnected) showToast({ type: 'error', message: `Could not regenerate certificate: ${e.message || e}` });
       }
     }, {
       title: 'Regenerate certificate?', message: 'Every device must pair again.', confirmLabel: 'Regenerate',
@@ -497,7 +497,7 @@ export async function renderDevicesSection(container) {
         });
         await refreshPairings();
       } catch (e) {
-        if (wrap.isConnected) showToast({ type: 'error', message: `Couldn't start pairing: ${e.message || e}` });
+        if (wrap.isConnected) showToast({ type: 'error', message: `Could not start pairing: ${e.message || e}` });
       }
     });
   });

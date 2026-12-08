@@ -98,6 +98,13 @@ export function initNotifications() {
   };
   for (const bell of bells) bell.addEventListener('click', toggle);
   panel.querySelector('[data-notifications-close]')?.addEventListener('click', close);
+  // FIN-5 (M-P53): inbox cross-link — briefings live in Agents ›
+  // Automations, where each briefing automation has its Deliveries list.
+  panel.querySelector('[data-notifications-briefings]')?.addEventListener('click', () => {
+    close();
+    import('../tabs/tabs.js').then(({ showToolSub }) =>
+      showToolSub('agents', 'data-agentsub', 'automations'));
+  });
   panel.querySelector('[data-notifications-reconcile]')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const status = panel.querySelector('[data-notifications-status]');
