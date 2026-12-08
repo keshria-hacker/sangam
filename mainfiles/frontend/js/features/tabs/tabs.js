@@ -24,11 +24,10 @@ import {
 } from '../../core/state.js';
 import { getMode, getPinnedSampling, isChatPreset, validatedTuneValues } from '../composer/popovers.js';
 import {
-  discardWorkspaceChatDrafts, getDraftRecoveryPreference, readWorkspaceDrafts, setDraftRecoveryEnabled,
+  discardWorkspaceChatDrafts, readWorkspaceDrafts,
 } from '../chat/draft_recovery.js';
 import {
-  discardWorkspaceDocumentDrafts, getDocumentDraftRecoveryPreference, hasWorkspaceDocumentDrafts,
-  setDocumentDraftRecoveryEnabled,
+  discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
 
@@ -273,6 +272,23 @@ function toggleWorkspaceMemory() {
   }
 }
 
+/**
+ * REF-4 (M-P34): workspace memory as a Settings preference — the same
+ * store the "+" picker used to toggle. The picker no longer offers it;
+ * Settings › Privacy & Data › Data retention is its home, next to the
+ * draft-recovery toggles that already lived there.
+ */
+export function getWorkspaceMemoryPreference() {
+  return { available: Boolean(sessionKey), enabled: rememberWorkspaces };
+}
+
+export function setWorkspaceMemoryEnabled(next) {
+  if (!sessionKey) return false;
+  if (next === rememberWorkspaces) return true;
+  toggleWorkspaceMemory();
+  return rememberWorkspaces === next;
+}
+
 export function registerTabRenderer(tool, fn) {
   renderers[tool] = fn;
 }
@@ -287,31 +303,6 @@ function closeTabPicker(restoreFocus = false) {
   addButton?.setAttribute('aria-expanded', 'false');
   addButton?.removeAttribute('aria-controls');
   if (restoreFocus) addButton?.focus({ preventScroll: true });
-}
-
-function appendDraftRecoveryOption(picker, label, hint, hintId, getPreference, setEnabled) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.setAttribute('role', 'menuitemcheckbox');
-  button.setAttribute('aria-describedby', hintId);
-  const render = () => {
-    const { available, enabled } = getPreference();
-    button.disabled = !available;
-    button.setAttribute('aria-checked', String(enabled));
-    button.textContent = `${label}: ${enabled ? 'On' : 'Off'}`;
-  };
-  const description = document.createElement('p');
-  description.className = 'settings-hint';
-  description.id = hintId;
-  description.textContent = hint;
-  button.addEventListener('click', () => {
-    if (!setEnabled(!getPreference().enabled)) {
-      showToast({ type: 'error', title: 'Could not change draft recovery', message: 'Browser session storage is unavailable.' });
-    }
-    render();
-  });
-  render();
-  picker.append(button, description);
 }
 
 function moveMenuFocus(event, buttons, close) {
@@ -365,30 +356,6 @@ function openTabPicker(fromEnd = false) {
       <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
     </button>`).join('');
   picker.innerHTML = html;
-  const memoryButton = document.createElement('button');
-  memoryButton.type = 'button';
-  memoryButton.setAttribute('role', 'menuitemcheckbox');
-  memoryButton.setAttribute('aria-checked', String(rememberWorkspaces));
-  memoryButton.textContent = `Remember open workspaces: ${rememberWorkspaces ? 'On' : 'Off'}`;
-  memoryButton.disabled = !sessionKey;
-  const memoryHint = document.createElement('p');
-  memoryHint.className = 'settings-hint';
-  memoryHint.textContent = 'Restores open tabs and saved Chat or Documents selections for this account.';
-  memoryHint.id = 'workspaceMemoryHint';
-  memoryButton.setAttribute('aria-describedby', memoryHint.id);
-  memoryButton.addEventListener('click', () => {
-    toggleWorkspaceMemory();
-    memoryButton.setAttribute('aria-checked', String(rememberWorkspaces));
-    memoryButton.textContent = `Remember open workspaces: ${rememberWorkspaces ? 'On' : 'Off'}`;
-  });
-  picker.append(memoryButton, memoryHint);
-
-  appendDraftRecoveryOption(picker, 'Recover Chat drafts on reload',
-    'Saves draft text for this account in this browser tab. Additional Chat tabs also need workspace memory. Files stay in memory.', 'draftRecoveryHint',
-    getDraftRecoveryPreference, setDraftRecoveryEnabled);
-  appendDraftRecoveryOption(picker, 'Recover Documents drafts on reload',
-    'Saves editor text and its base version in this browser tab.', 'documentDraftRecoveryHint',
-    getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled);
 
   document.body.appendChild(picker);
   const buttonRect = addButton.getBoundingClientRect();
