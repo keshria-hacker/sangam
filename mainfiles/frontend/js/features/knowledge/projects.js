@@ -261,13 +261,26 @@ export async function renderProjectsWorkspace(body) {
     const lookup = group.lookup = Symbol();
     const isCurrent = () => projectRequest === request && group.lookup === lookup && body.isConnected;
     const query = new URLSearchParams(term ? { q: term } : {});
+    // REF-15: preserve a just-made selection across the reload. The
+    // select used to be emptied first, so a reload landing between
+    // picking an option and clicking Add silently dropped the choice —
+    // changeMembership no-ops on an empty value (no POST, no feedback)
+    // and the smoke run lost a webpage membership that way (REF-6).
+    // A kept value is restored only if it is still offered after the
+    // reload (e.g. it is not restored once the item is linked).
+    const keep = group.select.value;
     fillOptions(group.select, `Choose a ${group.label}`, []);
     group.status.textContent = `Loading ${group.label} options…`;
     if (kind === 'chats') retryChats.hidden = true;
     try {
       const response = await apiGet(group.url(encodeURIComponent(id), query));
       const values = await response.json();
-      if (isCurrent()) group.render(values);
+      if (isCurrent()) {
+        group.render(values);
+        if (keep && [...group.select.options].some((option) => option.value === keep)) {
+          group.select.value = keep;
+        }
+      }
     } catch (error) {
       if (!isCurrent()) return;
       group.status.textContent = `Could not load ${group.label} options. ${error.message}`;
@@ -737,7 +750,15 @@ export async function renderProjectsWorkspace(body) {
   }
 
   async function changeMembership(kind, item, include) {
-    if (!item || pending || importing || projects.disabled || !projects.value) return;
+    if (pending || importing || projects.disabled || !projects.value) return;
+    if (!item) {
+      // REF-15: an Add with nothing selected used to silently no-op
+      // (the reload race emptied the select first, REF-6) — say so in
+      // place instead of dropping the click without feedback. Removals
+      // always carry an id, so only the Add path reaches this.
+      if (include) status.textContent = `Choose a ${optionRequests[kind]?.label || kind} first.`;
+      return;
+    }
     pending = true;
     const finishWrite = beginWrite();
     const id = projects.value;

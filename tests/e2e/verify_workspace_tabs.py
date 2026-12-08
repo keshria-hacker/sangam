@@ -2749,6 +2749,80 @@ def verify_project_member_drafts(page, url):
     print('PASS: Projects preserves file, conversation title and import drafts through refresh, retry and canceled close')
 
 
+def verify_project_source_option_preserved(page, url):
+    # REF-15: loadSourceOptions used to empty a source select before its
+    # async fetch, so a reload landing between picking a webpage and
+    # clicking Add silently dropped the choice — changeMembership no-ops
+    # on an empty value (no POST, no feedback) and the REF-6 smoke run
+    # lost a webpage membership that way. The selection must survive the
+    # reload, and Add must POST the kept id.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      window.$ = selector => document.querySelector(selector);
+      window.webpageLoads = [];
+      window.projectPuts = [];
+      const tabs = await import('/js/features/tabs/tabs.js');
+      const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname.replace('/api/', '/');
+        const method = options?.method || 'GET';
+        if (path === '/projects') return Promise.resolve(Response.json({projects: [
+          {id:'one', name:'One project'},
+        ]}));
+        if (path === '/projects/one' && method === 'GET') {
+          return Promise.resolve(Response.json({id:'one', name:'One project',
+            default_model:null, chats:[], files:[], documents:[], notes:[], webpages:[]}));
+        }
+        if (path === '/projects/one/webpage-options') {
+          return new Promise(resolve => webpageLoads.push(resolve));
+        }
+        if (path === '/projects/one/webpages/page-1' && method === 'PUT') {
+          return new Promise(resolve => projectPuts.push(resolve));
+        }
+        if (path === '/chats') return Promise.resolve(Response.json([]));
+        if (path === '/files') return Promise.resolve(Response.json({
+          files:[{id:'existing', filename:'An earlier file.txt'}],
+        }));
+        return Promise.resolve(Response.json({items:[], files:[], artifacts:[], notes:[], webpages:[]}));
+      };
+      tabs.initTabs();
+      tabs.registerTabRenderer('knowledge', renderProjectsWorkspace);
+      tabs.openToolTab('knowledge');
+    }''')
+    root = page.locator('#tabbody-tool-knowledge')
+    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker.select_option('one')
+    page.wait_for_function('webpageLoads.length === 1')
+    page.evaluate('''webpageLoads[0](Response.json({webpages: [
+      {id:'page-1', url:'https://example.com/a', notebook:'nb'},
+      {id:'page-2', url:'https://example.com/b', notebook:'nb'},
+    ], has_more: false}))''')
+    webpages = root.get_by_role('combobox', name='Add saved webpage')
+    webpages.select_option('page-1')
+    # Reload the options while a selection is made (the filter submit is
+    # the user-visible trigger); the select empties, then repopulates.
+    root.get_by_role('button', name='Find webpages').click()
+    page.wait_for_function('webpageLoads.length === 2')
+    expect(webpages).to_have_value('')
+    page.evaluate('''webpageLoads[1](Response.json({webpages: [
+      {id:'page-1', url:'https://example.com/a', notebook:'nb'},
+      {id:'page-2', url:'https://example.com/b', notebook:'nb'},
+    ], has_more: false}))''')
+    expect(webpages).to_have_value('page-1')
+    print('PASS: a picked webpage survives a source-options reload')
+    root.get_by_role('button', name='Add webpage', exact=True).click()
+    page.wait_for_function('projectPuts.length === 1')
+    page.evaluate("projectPuts[0](Response.json({}))")
+    page.wait_for_function('webpageLoads.length === 3')
+    page.evaluate("webpageLoads[2](Response.json({webpages: [], has_more: false}))")
+    print('PASS: Add posts the preserved webpage id after the reload')
+
+
 def verify_projects_recovery(page, url):
     page.goto(url)
     page.set_content('<style>[hidden]{display:none!important}</style><main id="projectsTest"></main>')
@@ -15548,6 +15622,7 @@ def main():
             verify_files_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_projects_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_member_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_source_option_preserved(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_deletion_review(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_report_keyboard_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')

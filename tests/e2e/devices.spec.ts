@@ -86,7 +86,10 @@ test('Devices: section renders, pairing QR + code, approve/claim/revoke', async 
   await register(page);
 
   await page.locator('#tabAdd').click();
-  await page.locator('[data-tab-tool="settings"]').click();
+  // REF-15: Settings is a destination page, not a feature tab — the
+  // picker lists it under data-tab-page (same pre-existing bug REF-5
+  // fixed in fit.spec.ts; data-tab-tool="settings" matches nothing).
+  await page.locator('[data-tab-page="settings"]').click();
   await expect(page.locator('.sp-cat[data-cat="devices"]')).toBeVisible({ timeout: 20000 });
   await page.locator('.sp-cat[data-cat="devices"]').click();
   await expect(page.locator('[data-devices-section]')).toBeVisible({ timeout: 20000 });
