@@ -1,18 +1,21 @@
 """Tests for Phase 2D batch FIN-4 (hardcoded-value pass, D-FIN-4-1...D-FIN-4-9).
 
 Pins the per-literal outcome of the FIN-4 audit of
-``mainfiles/frontend/css/style.css``: 11 hex lines outside the token
-definitions, 9 waived with a recorded reason each, 2 tokenised to
-``var(--text-primary)``; the 95 ``rgb()/rgba()`` occurrences with the 8
-numeric scrims outside token blocks; and the SLOP-07 card-radius split
+``mainfiles/frontend/css/style.css``: 11 waived hex literals outside the token
+definitions (2 tokenised to ``var(--text-primary)`` in FIN-4); the 95
+``rgb()/rgba()`` occurrences with the 8 numeric scrims outside token
+blocks; and the SLOP-07 card-radius split
 (``--radius-10`` 14 sites / ``--radius-12`` 11 sites, KEEP per D-STAB10-3).
 
 Non-vacuity: on the stashed pre-FIN-4 baseline the two tokenisation
 assertions fail (the baseline has ``color:#fff`` on ``.file-chip-icon``
 and ``stroke:#fff`` on ``.kn-node.selected``) and the hex total is 119
-instead of 117. The pin tests are proven by mutation (see the batch
+instead of 123. The pin tests are proven by mutation (see the batch
 record in docs/planning/RESUME.md): changing a waived literal or a
-scrim value fails the pin, then reverted.
+scrim value fails the pin, then reverted. Pins re-based in the FIN-9
+final pass (D-FIN9-F-9): FIN-2's Studio CSS insertion shifted every
+pinned line after style.css:302 and FIN-3's 6 swatch hex values took
+the total 117 -> 123 (the swatch block is a token block, lines 319-324).
 """
 import re
 from pathlib import Path
@@ -23,9 +26,9 @@ CONSTANTS_JS = ROOT / "mainfiles/frontend/js/shared/constants.js"
 KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 
 # Token-definition blocks (line ranges, 1-based, inclusive): :root,
-# light, dark, high-contrast, accent/font overrides. Everything else is
-# a usage site.
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (1489, 1495), (1613, 1630)]
+# light, dark, high-contrast, accent/font overrides, accent swatch block.
+# Everything else is a usage site.
+TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (319, 324), (1536, 1542), (1660, 1677)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -58,17 +61,17 @@ def _contrast(a, b):
 # --- FIN-4 per-literal table -------------------------------------------------
 # Waived (D-FIN-4-1...D-FIN-4-5): (line, literal) that must stay exactly so.
 WAIVED_HEX = [
-    (556, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1530, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1530, "#222"),   # D-FIN-4-1 diagram text
-    (1538, "#222"),   # D-FIN-4-1 diagram text
-    (1539, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1539, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1540, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1541, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3553, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3554, "#fff"),   # D-FIN-4-2 React preview frame
-    (3822, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (597, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1577, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1577, "#222"),   # D-FIN-4-1 diagram text
+    (1585, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
+    (1586, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1586, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1587, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1588, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (3600, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (3601, "#fff"),   # D-FIN-4-2 React preview frame
+    (3869, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -93,10 +96,11 @@ def test_tokenised_sites_use_text_primary():
     assert "#fff" not in m.group(0)
 
 
-def test_hex_total_is_117_after_tokenisation():
-    # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals.
+def test_hex_total_is_123_after_tokenisation():
+    # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals
+    # plus FIN-3's 6 swatch hex values inside the token block.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 117, f"{total} hex literals (expected 117)"
+    assert total == 123, f"{total} hex literals (expected 123)"
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -112,14 +116,14 @@ def test_no_hex_outside_token_blocks_except_waived():
 # Numeric scrims outside token blocks (D-FIN-4-4/D-FIN-4-5): a scrim must
 # darken in both themes, so no theme token applies. (line, literal)
 WAIVED_SCRIMS = [
-    (552, "rgba(0,0,0,.6)"),    # gallery gradient
-    (556, "rgba(0,0,0,.5)"),    # gallery icon button
-    (873, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (987, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2314, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2492, "rgba(10,10,12,.6)"),  # modal overlay
-    (2624, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2634, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (593, "rgba(0,0,0,.6)"),    # gallery gradient
+    (597, "rgba(0,0,0,.5)"),    # gallery icon button
+    (920, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1034, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2361, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2539, "rgba(10,10,12,.6)"),  # modal overlay
+    (2671, "rgba(10,10,12,.6)"),  # confirm overlay
+    (2681, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
 ]
 
 
