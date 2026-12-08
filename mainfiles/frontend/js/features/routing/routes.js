@@ -619,7 +619,7 @@ async function loadQuota(bodyEl) {
         <span class="memory-stat"><strong>Estimated cost</strong>${cost}</span>
       </div>
       <p class="settings-hint">Opted-in usage for the last ${Number(data.days || 14)} days.</p>
-      <p class="settings-hint">Set per-run cost caps in Settings → Agents & Safety.</p>`;
+      <p class="settings-hint">Set the per-run cost cap above, under Model performance.</p>`;
   } catch {
     view.textContent = 'Could not load usage.';
   }
