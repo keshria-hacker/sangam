@@ -660,6 +660,12 @@ def verify_chat_history_ordering(page, url):
         window.chat = await import('/js/features/chat/chat.js');
         window.chatState = await import('/js/core/state.js');
         chat.initChatEvents();
+        // REF-15: REF-3 made Send require a selected model
+        // (updateSendAvailability), so the history assertions below need
+        // one selected — otherwise Send stays disabled for the model
+        // reason and the history-invalidation assertions cannot be read.
+        // Same fixture model the council steps select later.
+        chatState.setSelectedModel({id:'fixture::test-model',name:'Test model',provider:'fixture',capabilities:{tools:true}});
         window.historyLoads = {};
         window.fetch = url => new Promise(resolve => {
             const id = new URL(url).pathname.split('/').pop();
@@ -9371,10 +9377,16 @@ def verify_knowledge_state(page, url):
             }
             if (path.endsWith('/knowledge/ingest-url') || path.endsWith('/memory/extract') ||
                 (path.endsWith('/memory/observations') && options?.method === 'POST') ||
-                path.endsWith('/research/jobs') || path.endsWith('/research/jobs/rj-fixture/run')) {
+                // REF-15 (D-REF-2 amendment): the Research tab now mounts
+                // the jobs workspace too, whose list GET /research/jobs
+                // must not land in knowledgeWrites — only the create
+                // POST and the run POST are writes. The GET answers an
+                // empty job list so the mount renders instead of erroring.
+                (path.endsWith('/research/jobs') && options?.method === 'POST') || path.endsWith('/research/jobs/rj-fixture/run')) {
                 const payload = options?.body ? JSON.parse(options.body) : null;
                 return new Promise(resolve => knowledgeWrites.push({path:new URL(path).pathname, payload, resolve}));
             }
+            if (path.endsWith('/research/jobs')) return Promise.resolve(Response.json({jobs: []}));
             if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
             return original(url, options);
         };
