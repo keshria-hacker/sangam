@@ -9,6 +9,7 @@
  * status, including the failed node (dead letter) on a failed run.
  */
 import { apiFetch } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -215,7 +216,13 @@ async function loadWorkflows(bodyEl) {
       row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
       row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
       row.querySelector('.wf-del-btn').addEventListener('click', async () => {
-        if (state.pending.has(id) || !confirm('Delete this workflow and its runs?')) return;
+        if (state.pending.has(id)) return;
+        const approvedDelete = await showConfirmDialog({
+          title: 'Delete this workflow?',
+          message: 'This workflow and its runs will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
         try {
           await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
           state.drafts.delete(id);
@@ -359,7 +366,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       </div>`;
     }).join('');
     box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status></p>
-      ${markup || '<p class="settings-hint">No runs yet.</p>'}`;
+      ${markup || '<p class="settings-hint">No runs yet — run this workflow to see them here.</p>'}`;
     syncRunControls(state);
     if (focusedReplay) {
       title.tabIndex = -1;
@@ -539,7 +546,14 @@ const CANVAS_NODE_TYPES = {
 async function openCanvas(bodyEl, workflowId) {
   const box = bodyEl.querySelector('#wfCanvas');
   if (box.hasAttribute('data-workspace-pending-action')) return;
-  if (box.dataset.workspaceDraft === 'true' && !confirm('Discard unsaved workflow canvas changes?')) return;
+  if (box.dataset.workspaceDraft === 'true') {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved workflow canvas changes?',
+      message: 'Your unsaved workflow canvas changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approvedDiscard) return;
+  }
   const state = workflowViews.get(bodyEl);
   box.dataset.workflowId = workflowId;
   setWorkspaceDraftStatus(box, false);
