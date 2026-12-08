@@ -63,7 +63,7 @@ export function renderThemeTokensSection(container) {
                  placeholder="${escapeHtml(current || token.name)}" aria-label="Override ${escapeHtml(token.name)}"
                  spellcheck="false" autocomplete="off" class="theme-token-input">
           <button type="button" class="btn-secondary btn-sm" data-token-reset="${escapeHtml(token.name)}"
-                  aria-label="Reset ${escapeHtml(token.name)}" ${isCustom ? '' : 'disabled'}>Reset</button>
+                  aria-label="Reset ${escapeHtml(token.name)}" title="Reset ${escapeHtml(token.name)} to theme default" ${isCustom ? '' : 'disabled'}>Reset</button>
         </div>
       </div>`;
     }).join('');

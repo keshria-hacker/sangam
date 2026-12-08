@@ -5725,10 +5725,10 @@ def verify_workspace_browser_zoom(page):
         open_picker_tab('[data-tab-page="settings"]')
         # #spResetAll, not a name match: in the real app Font Awesome loads,
         # so the reset icon's glyph joins the button's accessible name and
-        # an exact "Reset all" name match finds nothing (the fragment check,
-        # without the icon font, matches by name).
+        # an exact "Reset all settings" name match finds nothing (the
+        # fragment check, without the icon font, matches by name).
         settings_reset = page.locator('#spResetAll')
-        assert_control_fits(settings_reset, 'Settings Reset all at 200% zoom')
+        assert_control_fits(settings_reset, 'Settings Reset all settings at 200% zoom')
         assert_zoom_surface('Settings at 200% zoom')
         print('PASS: 200% Chromium zoom keeps Settings usable with no page overflow', flush=True)
         page.evaluate('''async () => {

@@ -11,7 +11,12 @@ export const SETTING_CATEGORIES = [
   { id: 'general',     label: 'General',            icon: 'fa-gear' },
   { id: 'appearance',  label: 'Appearance',         icon: 'fa-palette' },
   { id: 'chat',        label: 'Chat & Composer',    icon: 'fa-comment' },
+  // REF-5 (D-REF-5-A5): writing has its own home — the five output/writing
+  // keys and the Writing cleanup preview live here, not in Voice & Output.
+  { id: 'writing',     label: 'Writing',            icon: 'fa-pen' },
   { id: 'models',      label: 'Providers & routing',   icon: 'fa-server' },
+  // REF-5 (D-REF-5-A3): Usage is its own entry, not a section of Agents & Safety.
+  { id: 'usage',       label: 'Usage',              icon: 'fa-chart-line' },
   { id: 'agents',      label: 'Agents & Safety',    icon: 'fa-robot' },
   { id: 'knowledge',   label: 'Knowledge & Memory', icon: 'fa-brain' },
   { id: 'research',    label: 'Research & Web',     icon: 'fa-globe' },
@@ -130,20 +135,20 @@ export const SETTINGS_SCHEMA = [
     default: 1.0, min: 0.5, max: 2.0, step: 0.1, category: 'voice_output',
     description: 'Playback speed multiplier.' },
 
-  // ---- Output ----
+  // ---- Writing (REF-5, D-REF-5-A5) ----
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
     options: OUTPUT_STYLE_OPTIONS,
-    default: 'normal', category: 'voice_output' },
+    default: 'normal', category: 'writing' },
   { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time. Edit only — use the Clean up AI clichés preview Detect mode to audit without rewriting.', type: 'boolean',
-    default: false, category: 'voice_output' },
+    default: false, category: 'writing' },
   { key: 'adhdFriendly', label: 'ADHD-friendly formatting', description: 'Short sections, short lists (caps lists at 5), no throat-clearing openers.', type: 'boolean',
-    default: false, category: 'voice_output' },
+    default: false, category: 'writing' },
   { key: 'formality', label: 'Formality', description: 'How formal replies should read.', type: 'select',
     options: [{ v: 'casual', l: 'Casual' }, { v: 'neutral', l: 'Neutral' }, { v: 'formal', l: 'Formal' }],
-    default: 'neutral', category: 'voice_output' },
+    default: 'neutral', category: 'writing' },
   { key: 'expertise', label: 'Technical depth', description: 'Match answers to your expertise.', type: 'select',
     options: [{ v: 'beginner', l: 'Beginner' }, { v: 'general', l: 'General' }, { v: 'expert', l: 'Expert' }],
-    default: 'general', category: 'voice_output' },
+    default: 'general', category: 'writing' },
 
   // ---- Privacy ----
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',

@@ -61,7 +61,7 @@ export function renderShortcutsSection(container) {
           <button type="button" class="btn-secondary btn-sm" data-shortcut-capture="${escapeHtml(action.id)}"
                   aria-label="Rebind ${escapeHtml(action.label)}">${parts.map((p) => `<kbd>${escapeHtml(p)}</kbd>`).join('')}</button>
           <button type="button" class="btn-secondary btn-sm" data-shortcut-reset="${escapeHtml(action.id)}"
-                  aria-label="Reset ${escapeHtml(action.label)}" ${isCustom ? '' : 'disabled'}>Reset</button>
+                  aria-label="Reset ${escapeHtml(action.label)}" title="Reset ${escapeHtml(action.label)} to default" ${isCustom ? '' : 'disabled'}>Reset</button>
         </div>
       </div>`;
     }).join('');

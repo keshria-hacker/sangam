@@ -98,13 +98,30 @@ function buildActions() {
     });
   }
   if (flags.analytics) {
-    // Batch 1: Usage now renders as its own section in Settings > Agents &
-    // Safety instead of landing the user on the Settings front page.
+    // REF-5 (D-REF-5-A3): Usage is its own Settings entry now
+    // (Settings → Usage) instead of landing the user on the Settings
+    // front page.
     actions.push({
       id: 'usage', label: 'Open Usage analytics',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'usage'); }),
     });
   }
+  // REF-5 (D-REF-5-A1/A2): the most-used Settings sections, one keystroke
+  // away. Usage needs no new entry — 'usage' above already covers it.
+  actions.push(
+    { id: 'settings-provider-keys', label: 'Open Provider API keys',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'provider-keys'); }) },
+    { id: 'settings-doctor', label: 'Open Doctor',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'doctor'); }) },
+    { id: 'settings-model-fit', label: 'Open Model Fit',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'model-fit'); }) },
+    { id: 'settings-shortcuts', label: 'Open Shortcuts',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'shortcuts'); }) },
+    { id: 'settings-eval-tasks', label: 'Open Evaluation tasks',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'eval-tasks'); }) },
+    { id: 'settings-writing-cleanup', label: 'Open Writing cleanup',
+      run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'quality-preview'); }) },
+  );
   // SG-0175 (D-EXT-6): commands contributed through the palette extension
   // point (features/palette/contributions.js), not hard-coded here. A
   // contribution whose id collides with a built-in is skipped.

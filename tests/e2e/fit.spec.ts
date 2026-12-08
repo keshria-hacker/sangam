@@ -89,7 +89,11 @@ async function register(page: Page) {
 
 async function openSettings(page: Page) {
   await page.locator('#tabAdd').click();
-  await page.locator('[data-tab-tool="settings"]').click();
+  // Settings is a destination page, not a feature tab: the picker marks
+  // it data-tab-page, not data-tab-tool. The old selector could never
+  // match (the only settings feature id is 'settings.models') — a
+  // pre-existing spec bug, fixed here because this spec opens Settings.
+  await page.locator('[data-tab-page="settings"]').click();
   await page.waitForTimeout(2000);
 }
 
@@ -121,7 +125,8 @@ test('Writing preview: detect leaves text unchanged, edit shows what changed', a
   await register(page);
   await openSettings(page);
 
-  await page.locator('[data-cat="voice_output"]').click();
+  // REF-5 (D-REF-5-A5): Writing cleanup moved from Voice & Output to Writing.
+  await page.locator('[data-cat="writing"]').click();
   await page.waitForTimeout(2000);
   await expect(page.getByRole('heading', { name: 'Writing cleanup preview' })).toBeVisible({ timeout: 20000 });
 
