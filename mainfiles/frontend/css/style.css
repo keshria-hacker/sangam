@@ -3646,6 +3646,13 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* Phase 8 B7: merged pages */
 .agents-page, .create-page, .code-page{padding:var(--space-10); max-width:1200px;}
 .agents-subbody, .create-subbody, .code-subbody{margin-top:var(--space-8);}
+/* REF-12 (D-REF-11): Goals list inside Agents > Tasks. Goal titles and
+   per-task goal links are text buttons, not new controls. */
+.hub-goals{margin-bottom:var(--space-10);}
+.hub-goals [data-goal-list]{display:flex; flex-direction:column; gap:var(--space-4); list-style:none; margin:var(--space-2) 0 0; padding:0;}
+.hub-goal-item{display:flex; align-items:center; gap:var(--space-6); flex-wrap:wrap;}
+.hub-goal-title, .hub-goal-link{background:none; border:none; padding:0; color:var(--text-primary); font-size:var(--text-sm); font-weight:600; text-align:left; text-decoration:underline; text-underline-offset:var(--space-1);}
+.hub-goal-title[aria-pressed="true"]{text-decoration-thickness:var(--space-1);}
 .runs-list{display:flex; flex-direction:column; gap:var(--space-4);}
 .run-row{display:flex; align-items:center; gap:var(--space-6); padding:var(--space-5) var(--space-7); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .run-row i.fa-solid:first-child{color:var(--text-tertiary);}
