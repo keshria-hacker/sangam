@@ -13463,14 +13463,21 @@ def verify_agents_tasks_view(page, url):
     # D-WS2-4 (SG-0092): the Agents page has a Tasks sub-view — the
     # caller's tasks with a status filter, per-row status advance via
     # PATCH /tasks/{id}, and a new-task form creating into a project.
+    # REF-12 (D-REF-11, M-P10): the same sub-view carries the minimal
+    # Goals list/create view on the existing /goals API — list goals,
+    # create a goal, select a goal to see its tasks; each task row links
+    # its goal to that goal.
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="toastContainer"></div>
         <div id="agentsTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    goals = [{'id': 'goal-1', 'title': 'Ship Sangam 1.0',
+              'description': 'Refine, stabilise, release.', 'status': 'planned',
+              'task_count': 1, 'open_task_count': 1}]
     tasks = [
         {'id': 'task-1', 'title': 'Write the test', 'status': 'todo', 'priority': 'high',
-         'goal_id': None, 'project_id': 'proj-1'},
+         'goal_id': 'goal-1', 'project_id': 'proj-1'},
         {'id': 'task-2', 'title': 'Ship it', 'status': 'done', 'priority': 'medium',
          'goal_id': None, 'project_id': None},
     ]
@@ -13484,6 +13491,16 @@ def verify_agents_tasks_view(page, url):
             route.fulfill(json=[])
         elif path == '/models':
             route.fulfill(json={'models': []})
+        elif path == '/goals' and method == 'GET':
+            route.fulfill(json={'goals': list(goals)})
+        elif path == '/goals' and method == 'POST':
+            body = route.request.post_data_json
+            calls.append(('create-goal', body))
+            row = {'id': 'goal-2', 'title': body.get('title'),
+                   'description': body.get('description', ''), 'status': 'planned',
+                   'task_count': 0, 'open_task_count': 0}
+            goals.append(row)
+            route.fulfill(status=201, json=row)
         elif path == '/projects':
             route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
         elif path == '/tasks' and method == 'GET':
@@ -13534,6 +13551,31 @@ def verify_agents_tasks_view(page, url):
         expect(task_list).to_contain_text('New project task')
         assert ('create', {'title': 'New project task'}) in calls, calls
         print('PASS: the Tasks view creates a task into the selected project')
+        # REF-12: the Goals list/create view inside Tasks.
+        expect(root.get_by_role('heading', name='Goals')).to_be_visible()
+        goal_list = root.locator('[data-goal-list]')
+        expect(goal_list).to_contain_text('Ship Sangam 1.0')
+        expect(goal_list).to_contain_text('1 open of 1 task')
+        expect(goal_list).to_contain_text('Refine, stabilise, release.')
+        expect(task_list.get_by_role('button', name='Show tasks for goal Ship Sangam 1.0')).to_be_visible()
+        print('PASS: the Tasks view lists goals with task counts and links each task to its goal')
+        root.locator('[data-task-show]').select_option('all')
+        root.get_by_role('button', name='Ship Sangam 1.0', exact=True).click()
+        expect(root.locator('[data-goal-filter]')).to_contain_text('Showing tasks for goal')
+        expect(task_list).to_contain_text('Write the test')
+        expect(task_list).not_to_contain_text('Ship it')
+        root.get_by_role('button', name='Show all tasks').click()
+        expect(task_list).to_contain_text('Ship it')
+        print('PASS: selecting a goal filters the task list, and clearing restores it')
+        root.locator('[data-goal-title]').fill('Polish the Agents page')
+        with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/api/goals')):
+            root.locator('[data-goal-create]').get_by_role('button', name='Add goal').click()
+        assert ('create-goal', {'title': 'Polish the Agents page', 'description': ''}) in calls, calls
+        expect(goal_list).to_contain_text('Polish the Agents page')
+        expect(page.locator('#toastContainer')).to_contain_text('Goal added')
+        expect(root.locator('[data-goal-filter]')).to_contain_text('Polish the Agents page')
+        expect(task_list).to_contain_text('No tasks match this filter.')
+        print('PASS: creating a goal POSTs to /goals, lists it, and selects it')
     finally:
         page.unroute('**/api/**', route_tasks)
 
