@@ -335,6 +335,9 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
     .filter((m) => {
       const info = getProviderInfo(m.provider);
       const fields = [m.name, m.id, m.litellm_id, info.label, ...getModelCapabilityLabels(m)]
+        // FIN-5 (M-P51): the slug/id stay searchable (power users can type
+        // them) but are never displayed — the option line below shows the
+        // display name and provider label only.
         .filter((value) => typeof value === 'string').map((value) => value.toLocaleLowerCase());
       return (providerFilter === 'all' || m.provider === providerFilter)
         && terms.every((term) => fields.some((value) => value.includes(term)));
@@ -374,7 +377,7 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
         <span class="provider-dot" style="--dot-color:${info.color}"></span>
         <span class="model-option-meta">
           <span class="model-option-name">${escapeHtml(m.name || m.id)}</span>
-          <small><span data-model-provider-name>${escapeHtml(info.label)}</span>${m.litellm_id ? ` · <code>${escapeHtml(m.litellm_id)}</code>` : ''}${m.catalogStale ? ' · Last listed' : ''}</small>
+          <small><span data-model-provider-name>${escapeHtml(info.label)}</span>${m.catalogStale ? ' · Last listed' : ''}</small>
           ${capabilities.length ? `<small>${capabilities.join(' · ')}</small>` : ''}
         </span>
         <span class="model-option-context">${ctxStr}</span>

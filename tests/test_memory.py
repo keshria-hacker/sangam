@@ -201,6 +201,19 @@ async def test_knowledge_search_and_preview_read_visible_stored_memories(auth_cl
     filtered = await auth_client.get("/api/knowledge/search",
                                      params=[("q", query["q"]), ("types", "memory"), ("types", "document")])
     assert [item["type"] for item in filtered.json()["results"]] == ["memory", "document", "memory"]
+    # FIN-5 (M-P19): one ranking — scores are label match quality, not the
+    # old hardcoded type scores (memory 1.0 / document 0.8 / chat 0.6).
+    # Every fixture label starts with this query, so all score 2 and the
+    # round-robin order inside the band is preserved.
+    scored = await auth_client.get("/api/knowledge/search", params={**query, "limit": 3})
+    assert [item["score"] for item in scored.json()["results"]] == [2, 2, 2]
+    contains = await auth_client.get("/api/knowledge/search", params={"q": "100%", "limit": 3})
+    assert [item["score"] for item in contains.json()["results"]] == [1, 1, 1]
+    # An exact filename match scores 3 — the document is the only hit and
+    # it carries the top score, where the old type scores would have put
+    # any merely-containing memory (1.0) above it (0.8).
+    exact = await auth_client.get("/api/knowledge/search", params={"q": "Release [Beta] 100%.txt"})
+    assert [(item["type"], item["score"]) for item in exact.json()["results"]] == [("document", 3)]
     graph = await auth_client.get("/api/knowledge/graph")
     assert graph.status_code == 200
     assert {node["id"] for node in graph.json()["nodes"] if node["type"] == "memory"} == {

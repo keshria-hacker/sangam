@@ -837,6 +837,10 @@ button[data-notifications-bell]{position:relative;}
   font-size:var(--text-xs); font-weight:700; text-align:center; pointer-events:none;
   display:flex; align-items:center; justify-content:center;
 }
+/* FIN-5 (M-P56 bell): the display:flex above beats the UA
+   [hidden]{display:none} rule, so badge.hidden=true never hid the
+   badge and a red "0" showed at zero unread. This restores [hidden]. */
+.notif-badge[hidden]{display:none;}
 /* OPT-7 (D-OPT7-6): notifications panel, on the profile-popup pattern. */
 .notifications-panel{position:fixed; z-index:20000; left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
 .notifications-panel-card{
@@ -846,6 +850,8 @@ button[data-notifications-bell]{position:relative;}
 }
 .notifications-panel-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5);}
 .notifications-panel-header strong{flex:1; font-size:var(--text-sm); color:var(--text-primary);}
+/* FIN-5 (M-P53): inbox cross-link to briefing deliveries. */
+.notifications-panel-footer{margin:var(--space-6) 0 0;}
 .notifications-panel [data-notifications-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
 .notif-item{border-top:1px solid var(--border-soft); padding-top:var(--space-5);}
 .notif-item strong{display:block; font-size:var(--text-sm); color:var(--text-primary);}

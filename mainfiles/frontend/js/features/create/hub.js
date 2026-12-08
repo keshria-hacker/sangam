@@ -260,13 +260,41 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       </button>`;
     }).join('');
     wrap.querySelectorAll('[data-tpl]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         // REF-13 (M-P30/C10): every template creates its thing, including
         // Diagram starter — it used to navigate to the Diagrams tab instead,
         // and its card described itself by pointing at that tab.
+        // FIN-5 (M-P31): the click previews first (below) and only creates
+        // on confirm; the "+ New blank" path has no content to preview and
+        // is unchanged.
         const t = TEMPLATES[Number(b.dataset.tpl)];
+        if (!await previewTemplate(t)) return;
         createArtifact(t.type, t.title, t.content);
       });
+    });
+  }
+
+  // FIN-5 (M-P31): a template click previews before it creates — type,
+  // title and the start of the template's content — through the one
+  // confirmation pattern (D-REF-20). Long lines are clipped so the preview
+  // cannot overflow the 380px dialog.
+  const TEMPLATE_PREVIEW_LINES = 6;
+  const TEMPLATE_PREVIEW_LINE_CHARS = 60;
+  function templatePreview(content) {
+    const lines = (content || '').split('\n');
+    const shown = lines.slice(0, TEMPLATE_PREVIEW_LINES).map((line) => (line.length > TEMPLATE_PREVIEW_LINE_CHARS
+      ? `${line.slice(0, TEMPLATE_PREVIEW_LINE_CHARS)}…` : line));
+    if (lines.length > TEMPLATE_PREVIEW_LINES) shown.push('…');
+    return shown.join('\n');
+  }
+
+  async function previewTemplate(template) {
+    const label = TYPE_META[template.type].label;
+    return showConfirmDialog({
+      title: `Create from template "${template.name}"?`,
+      message: `Type: ${label}\nTitle: ${template.title || label}\n\nPreview:\n${templatePreview(template.content)}`,
+      confirmLabel: `Create ${label}`,
+      danger: false,
     });
   }
 

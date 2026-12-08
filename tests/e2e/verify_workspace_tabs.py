@@ -1093,6 +1093,198 @@ def verify_ref8_one_search(page, url):
     print('PASS: Everything search shows each document and chat once, shares the 2-character rule and the one empty-state wording')
 
 
+def verify_fin5_search_ranking(page, url):
+    # FIN-5 (M-P19, ranking part): the palette's merged "Search everything"
+    # list ranks by ONE rule — label match quality (exact > starts-with >
+    # contains > content-only) — instead of concatenating the three
+    # sources' own orders. Fixture order is deliberately worst-case for
+    # the old behaviour: the chat (source 1) merely contains the query,
+    # the exact-match document arrives from source 2, and the
+    # starts-with memory from source 3.
+    page.goto(url)
+    page.set_content('<button id="previousFocus">Active workspace control</button>')
+    page.locator('#previousFocus').focus()
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.palette = await import('/js/features/palette/palette.js');
+        window.pendingSearch = new Map();
+        window.fetch = (url) => {
+            const target = new URL(url);
+            const key = target.pathname + ':' + (target.searchParams.get('q') || '');
+            return new Promise(resolve => pendingSearch.set(key, resolve));
+        };
+        await palette.openPalette({searchContent: true});
+    }''')
+    search = page.get_by_role('combobox', name='Search everything')
+    search.fill('plan')
+    page.wait_for_function("pendingSearch.has('/api/knowledge/search:plan')")
+    page.evaluate('''() => {
+        pendingSearch.get('/api/chats:plan')(new Response(
+            JSON.stringify([{id:'chat-1', title:'Quarterly planning notes'}])));
+        pendingSearch.get('/api/artifacts:plan')(new Response(
+            JSON.stringify({artifacts:[{id:'art-1', title:'Plan'}]})));
+        pendingSearch.get('/api/knowledge/search:plan')(new Response(JSON.stringify({results:[
+            {type:'memory', id:'mem-1', label:'Plan for the offsite'},
+        ]})));
+    }''')
+    names = page.evaluate('''() => [...document.querySelectorAll('#paletteList [role="option"]')]
+        .map((el) => el.textContent.replace(/\\s+/g, ' ').trim())''')
+    assert names == ['Plan Document', 'Plan for the offsite Saved memory',
+                     'Quarterly planning notes Conversation'], names
+    print('PASS: Everything search ranks by label match quality across sources, keeping the scope hint per row')
+
+
+def verify_fin5_model_picker_no_slug(page, url):
+    # FIN-5 (M-P51): the model picker shows the display name only — the
+    # internal slug (litellm_id) is searchable but never displayed.
+    page.goto(url)
+    page.set_content('''
+        <main id="modelSelector">
+          <button id="modelSelectorBtn" aria-expanded="false">
+            <span class="model-name">Choose model</span><span class="model-provider"></span>
+            <span class="provider-dot"></span><span class="status-dot"></span>
+          </button>
+          <div id="modelDropdown">
+            <input id="modelSearch" aria-label="Search models or providers">
+            <button id="modelSearchClear">Clear search</button>
+            <div id="modelProviderFilters"></div><div id="modelList"></div>
+          </div>
+        </main>
+        <span id="connPulse"></span><div id="providerStatusList"></div>
+        <button id="sendBtn">Send</button>
+    ''')
+    models = [{'id': 'mock::smoke-test', 'name': 'Mock (smoke test)', 'provider': 'mock',
+               'litellm_id': 'mock/smoke-test'}]
+    page.route('**/api/models', lambda route: route.fulfill(json=models))
+    page.route('**/api/providers', lambda route: route.fulfill(
+        json=[{'id': 'mock', 'label': 'Mock', 'state': 'local'}]))
+    try:
+        page.evaluate('''async () => {
+            window.$ = selector => document.querySelector(selector);
+            const modelPicker = await import('/js/features/models/models.js');
+            modelPicker.initModelSelector();
+            window.refreshModels = modelPicker.loadProvidersAndModels;
+            await refreshModels();
+        }''')
+        picker = page.locator('#modelSelectorBtn')
+        picker.press('Enter')
+        option = page.locator('[data-model-id="mock::smoke-test"]')
+        expect(option).to_be_visible()
+        expect(option).to_contain_text('Mock (smoke test)')
+        expect(option.locator('code')).to_have_count(0)
+        expect(page.get_by_text('mock/smoke-test')).to_have_count(0)
+        print('PASS: Model picker shows the display name only, never the internal slug')
+    finally:
+        page.unroute('**/api/models')
+        page.unroute('**/api/providers')
+
+
+def verify_fin5_filters_zero_chats(page, url):
+    # FIN-5 (M-P43): on a zero-chat account the Filters button is gated
+    # (disabled, with the reason as its title) and the dialog itself shows
+    # an honest empty state instead of power-user filters for chats that
+    # do not exist.
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+        <input id="searchChats" type="search" aria-label="Search chat history">
+        <button type="button" id="chatHistoryFilters">Filters</button>
+        <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
+    page.evaluate('''async () => {
+        window.$ = selector => document.querySelector(selector);
+        window.sidebarRequests = [];
+        window.fetch = (url, options) => new Promise(resolve => {
+            sidebarRequests.push({url:new URL(url), signal:options.signal, resolve});
+        });
+        window.resolveSidebarRequest = (index, result, status=200) =>
+            sidebarRequests[index].resolve(new Response(JSON.stringify(result), {status}));
+        window.sidebar = await import('/js/features/sidebar/sidebar.js');
+        sidebar.initSidebar();
+        // initSidebar wires the controls; the history load is a separate
+        // exported call (the app calls it after sign-in).
+        void sidebar.loadChatList();
+    }''')
+    page.wait_for_function(
+        "() => sidebarRequests.some(r => r.url.pathname.endsWith('/chats'))")
+    page.evaluate('''() => {
+        const index = sidebarRequests.findIndex(r => r.url.pathname.endsWith('/chats'));
+        resolveSidebarRequest(index, []);
+    }''')
+    filters = page.get_by_role('button', name='Filters', exact=True)
+    expect(filters).to_be_disabled()
+    expect(filters).to_have_attribute('title', 'No conversations to filter yet')
+    expect(page.get_by_text('No conversations yet. Start one below.')).to_be_visible()
+    # Backstop: the dialog itself refuses the form on a zero-chat account.
+    page.evaluate("document.querySelector('#chatHistoryFilters').disabled = false")
+    filters.press('Enter')
+    dialog = page.get_by_role('dialog', name='Chat history filters')
+    expect(dialog.get_by_text(
+        'No conversations yet. Filters apply to your chat history — start a chat first, then filter it.')).to_be_visible()
+    expect(dialog.get_by_role('button', name='Apply filters')).to_have_count(0)
+    dialog.get_by_role('button', name='Close').press('Enter')
+    expect(dialog).to_have_count(0)
+    print('PASS: Filters are gated on a zero-chat account, with an honest empty state in the dialog')
+
+
+def verify_fin5_export_format_choice(page, url):
+    # FIN-5 (M-P41): the palette offers ONE export entry ("Export current
+    # chat") with a Markdown/JSON format choice, matching the share dialog
+    # — not two separate entries.
+    page.goto(url)
+    page.set_content('<button id="previousFocus">Active workspace control</button>')
+    page.locator('#previousFocus').focus()
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.palette = await import('/js/features/palette/palette.js');
+        await palette.openPalette({});
+    }''')
+    search = page.get_by_role('combobox', name='Command search')
+    search.fill('export')
+    expect(page.get_by_role('option', name='Export current chat', exact=True)).to_have_count(1)
+    expect(page.get_by_role('option', name='Export current chat as Markdown')).to_have_count(0)
+    expect(page.get_by_role('option', name='Export current chat as JSON')).to_have_count(0)
+    page.get_by_role('option', name='Export current chat', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Export current chat')
+    expect(dialog.get_by_role('button', name='Markdown', exact=True)).to_be_visible()
+    expect(dialog.get_by_role('button', name='JSON', exact=True)).to_be_visible()
+    dialog.get_by_role('button', name='JSON', exact=True).click()
+    expect(dialog).to_have_count(0)
+    print('PASS: Palette export is one entry with a Markdown/JSON format choice')
+
+
+def verify_fin5_flowchart_template_preview(page, url):
+    # FIN-5 (D-FIN-5-J, FIN-4 flag): the shipped Flowchart template carries
+    # a %%{init ...}%% block (theme + accent/font variables) and must render
+    # to SVG through renderMermaidSvg; frontmatter and non-init directives
+    # are still rejected as configuration overrides.
+    page.goto(url)
+    page.add_script_tag(url='/js/vendor/purify.min.js')
+    result = page.evaluate('''async () => {
+        const markdown = await import('/js/shared/markdown.js');
+        // Exact source the catalogue serves (verbatim, placeholders
+        // unsubstituted — /diagrams/catalogue returns CATALOGUE as-is).
+        const flowchart = `%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '__ACCENT__', 'primaryBorderColor': '__ACCENT__', 'lineColor': '__ACCENT__', 'fontFamily': '__FONT__'}}}%%
+flowchart TD
+    A[Start] --> B{Decision?}
+    B -- Yes --> C[Done]
+    B -- No --> A`;
+        const out = {svg: null, error: null, frontmatter: null, otherDirective: null};
+        try { out.svg = await markdown.renderMermaidSvg(flowchart); }
+        catch (err) { out.error = String(err && err.message || err); }
+        for (const [key, src] of [['frontmatter', '---\\ntitle: x\\n---\\nflowchart LR\\n    A-->B'],
+                                   ['otherDirective', '%%{wrap}%%\\nflowchart LR\\n    A-->B']]) {
+            try { await markdown.renderMermaidSvg(src); out[key] = 'rendered'; }
+            catch (err) { out[key] = String(err && err.message || err); }
+        }
+        return out;
+    }''')
+    assert result['error'] is None, result
+    assert result['svg'] and '<svg' in result['svg'], result
+    assert 'configuration overrides' in (result['frontmatter'] or ''), result
+    assert 'configuration overrides' in (result['otherDirective'] or ''), result
+    print('PASS: Shipped Flowchart template (%%{init}%%) renders to SVG; frontmatter and non-init directives still rejected')
+
+
 def verify_offline_banner(page, url):
     """SG-0150: the shell-wide offline banner appears on every tab when the
     browser goes offline and hides again when it comes back online."""

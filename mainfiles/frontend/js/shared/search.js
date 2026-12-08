@@ -1,13 +1,16 @@
 /**
- * REF-8 (D-REF-18): the one search rule for the four overlapping searches
- * (sidebar chats, palette global, Knowledge, Files).
+ * REF-8 (D-REF-18) + FIN-5 (M-P19): the one search rule for the four
+ * overlapping searches (sidebar chats, palette global, Knowledge, Files).
  *
- * The four boxes search overlapping corpora with different backends and
- * different rankings (unification is REF-11's backend work, deliberately
- * left here — see RESUME.md). What this module unifies, in the UI only, is
- * what the user can see: one minimum length, one too-short prompt, one
- * empty-state wording, and one dedupe rule for the palette's three
- * sources. Settings search, the model-selector search and the Library
+ * The four boxes search overlapping corpora with different backends. What
+ * this module unifies is what the user can see: one minimum length, one
+ * too-short prompt, one empty-state wording, one dedupe rule for the
+ * palette's three sources — and, since FIN-5, one ranking for the
+ * palette's merged list (match quality on the displayed label, below).
+ * The backend half of that ranking lives in
+ * ``mainfiles/backend/api_routes/knowledge_routes.py``
+ * (``label_match_score``): same rule, same fixture, one ranking across
+ * both layers. Settings search, the model-selector search and the Library
  * filters keep their own scopes and are intentionally NOT routed through
  * here.
  */
@@ -73,4 +76,38 @@ export function dedupeContentSearchActions(actions) {
     deduped.push(action);
   }
   return deduped;
+}
+
+/**
+ * FIN-5 (M-P19): the one search ranking — match quality on the displayed
+ * label. Exact label match (3) > label starts with the query (2) > label
+ * contains the query (1) > match only in content, label does not contain
+ * the query (0). Same rule, same fixture, as the backend
+ * `label_match_score` in `api_routes/knowledge_routes.py`, so the merged
+ * palette list and `/knowledge/search` rank by one rule. Case-insensitive;
+ * an empty query scores 0.
+ */
+export function searchMatchScore(label, query) {
+  const text = (label || '').trim().toLowerCase();
+  const needle = (query || '').trim().toLowerCase();
+  if (!needle) return 0;
+  if (text === needle) return 3;
+  if (text.startsWith(needle)) return 2;
+  if (text.includes(needle)) return 1;
+  return 0;
+}
+
+/**
+ * Rank one deduped palette content-search list by the one ranking above.
+ * The three sources arrive concatenated (chats, then artifacts, then
+ * Knowledge) — each with its own backend order — so without this the
+ * merged list is three rankings pasted together: a chat whose title
+ * merely contains the query would sit above a document whose title is
+ * the query. The sort is stable, so ties keep the source order (and the
+ * scope hint on each row still says which source it came from). Pure:
+ * returns a new array, the input order is untouched.
+ */
+export function rankContentSearchActions(actions, query) {
+  return [...(actions || [])].sort((a, b) =>
+    searchMatchScore(b?.label, query) - searchMatchScore(a?.label, query));
 }

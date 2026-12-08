@@ -1406,7 +1406,7 @@ function buildMessageNode(msg, {
           activeBtn?.classList.add('feedback-active');
           activeBtn?.setAttribute('aria-pressed', 'true');
         }
-        showToast({ type: 'error', title: 'Failed to save feedback', message: err.message || 'Please try again.' });
+        showToast({ type: 'error', title: 'Could not save feedback', message: err.message || 'Please try again.' });
       }
     });
   });

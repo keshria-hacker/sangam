@@ -363,7 +363,7 @@ export async function initializeAuth() {
     // All retries exhausted
     const detail = lastError.name === 'AbortError'
       ? 'Backend took too long to respond. Make sure the server is running, then click Retry.'
-      : `Unable to connect: ${lastError.message}`;
+      : `Could not connect: ${lastError.message}`;
     showAuthConnectionRetry('Could not reach the backend', detail);
     return;
   }

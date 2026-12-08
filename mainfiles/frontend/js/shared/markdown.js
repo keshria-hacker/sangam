@@ -2293,11 +2293,31 @@ export async function renderMermaidSvg(source) {
   // OPT-8: Mermaid loads on first use — the preview button / diagram editor
   // is the first use, so the 2.9 MB lib is never fetched for plain chats.
   await ensureMermaid();
-  if (source.length > 20_000 || /%%\s*\{|^\s*---/m.test(source)) {
+  // D-FIN-5-J: only the `%%{init ...}%%` directive is allowed through.
+  // Mermaid itself denies directive overrides of its secure keys
+  // (securityLevel/startOnLoad/maxTextSize/secure, plus __-prefixed keys),
+  // so an init block cannot weaken the strict level set below, and the
+  // DOMPurify pass after render still strips any markup a directive
+  // re-enables. The shipped diagram catalogue prefixes every template
+  // with an init block (theme + accent/font variables), so rejecting all
+  // `%%{` made every shipped template fail its preview. Frontmatter and
+  // any other directive are still rejected.
+  // D-FIN-5-J, second layer: the shipped catalogue's init blocks carry
+  // the brand slots __ACCENT__ / __FONT__, which Mermaid parses as
+  // colours and rejects ("Unsupported color format"). The render copy
+  // fills them with the guide defaults (backend diagrams.py
+  // DEFAULT_ACCENT / DEFAULT_FONT) — inside init-directive lines only,
+  // so a label that literally says __ACCENT__ is left alone, and the
+  // caller's source keeps its slots for brand application.
+  const rendered = source.split('\n').map((line) =>
+    /^\s*%%\{init:/.test(line)
+      ? line.replaceAll('__ACCENT__', '#3A7BD5').replaceAll('__FONT__', 'Inter, system-ui, sans-serif')
+      : line).join('\n');
+  if (rendered.length > 20_000 || /%%\s*\{(?!\s*init\b)|^\s*---/m.test(rendered)) {
     throw new Error('Diagram source is too long or contains configuration overrides.');
   }
   window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false } });
-  const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, source);
+  const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, rendered);
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
     FORBID_TAGS: ['a', 'image', 'foreignObject', 'style'],
