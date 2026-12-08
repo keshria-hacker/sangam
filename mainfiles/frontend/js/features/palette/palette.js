@@ -85,12 +85,12 @@ function buildActions() {
     run: () => import('../tabs/tabs.js').then((m) => m.showToolSub('agents', 'data-agentsub', 'compare')),
   });
   actions.push({
-    id: 'runs', label: 'Open Activity feed',
+    id: 'runs', label: 'Open Runs',
     run: () => import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'activity')),
   });
   if (flags.learning) {
     // Batch 1: this used to open the bare Settings landing page. Learn now
-    // lives as the Study section inside Knowledge — go there for real.
+    // lives as the Learn section inside Knowledge — go there for real.
     actions.push({
       id: 'learn', label: 'Open Learn mode',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('knowledge', 'study'); }),

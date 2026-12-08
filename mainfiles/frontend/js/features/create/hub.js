@@ -297,7 +297,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         title: title || TYPE_META[type].placeholder,
         type, content, language: type === 'code' ? 'plaintext' : null,
       })).json();
-      showToast({ type: 'success', title: 'Artifact created' });
+      showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
       await loadArtifacts();
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
         await openEditor(data.id, request);
@@ -689,11 +689,11 @@ const CREATE_SUBVIEWS = [
   { id: 'image',     label: 'Image',     icon: 'fa-image' },
   { id: 'voice',     label: 'Voice',     icon: 'fa-microphone' },
   { id: 'design',    label: 'Design',    icon: 'fa-palette' },
-  // Batch 1: media-job creation lives in Create; tracking lives in Work > Activity.
+  // Batch 1: media-job creation lives in Create; tracking lives in Work > Runs.
   { id: 'media',     label: 'Media jobs', icon: 'fa-photo-film' },
-  // Batch 11: Studio is a SECTION inside Create (not a destination):
+  // Batch 11: Pipeline is a SECTION inside Create (not a destination):
   // one pipeline panel for image/audio/diagram/design stages.
-  { id: 'studio',    label: 'Studio',     icon: 'fa-clapperboard' },
+  { id: 'studio',    label: 'Pipeline',   icon: 'fa-clapperboard' },
   // Data-analysis workspace (SG-0701–SG-0710): a SECTION inside Create
   // (not a registry tab) so code, document and data editing share one
   // hub; datasets, cleaning, statistics and charts live next to the

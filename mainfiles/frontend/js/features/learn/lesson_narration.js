@@ -24,7 +24,7 @@ async function prepareNarration(text, options, onSubmit) {
       scenes: [{
         index: 0,
         kind: 'slide',
-        title: 'Study narration',
+        title: 'Learn narration',
         actions: [{ type: 'speech', text }],
       }],
     }),

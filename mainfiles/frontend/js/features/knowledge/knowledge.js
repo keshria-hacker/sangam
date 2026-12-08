@@ -93,7 +93,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
+          <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
       </section>
@@ -107,7 +107,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section class="kn-section" data-study-section>
-        <h3><i class="fa-solid fa-graduation-cap"></i> Study</h3>
+        <h3><i class="fa-solid fa-graduation-cap"></i> Learn</h3>
         <p class="settings-hint">Interactive lessons and a Socratic tutor, over what you know.</p>
         <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
       </section>
@@ -122,7 +122,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
-        <p class="settings-hint">Follow links from a public seed page and index what is found. Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in the Runs centre.</p>
+        <p class="settings-hint">Follow links from a public seed page and index what is found. Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Runs.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
           <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
           <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input kn-crawl-max" value="20" min="1" max="200" aria-label="Maximum pages to crawl"></label>
@@ -183,7 +183,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
-        <p class="settings-hint">Consolidated beliefs backed by evidence, deep-research jobs with cited reports, workspace packs, and a catalogue of MCP servers and AI app patterns. Nothing here installs or runs remote code on its own.</p>
+        <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and a catalogue of MCP servers and AI app patterns. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
         <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
         <form class="kn-mem-controls" id="mrObsForm">
@@ -198,7 +198,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
         <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
-        <h4>Deep research</h4>
+        <h4>Start a research report</h4>
         <p class="settings-hint">Ask a question; Sangam searches, curates sources, and writes a report. A report only includes claims that cite a source actually retrieved.</p>
         <form class="kn-mem-controls" id="mrResearchForm">
           <input type="text" id="mrResearchQ" class="provider-key-input flex-1" placeholder="What should Sangam research?" aria-label="Research question" maxlength="2000" required>
@@ -228,7 +228,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
     </div>`;
 
-  // Batch 1: Study section (Learn) + section activator for palette/aliases.
+  // Batch 1: Learn section + section activator for palette/aliases.
   import('../tabs/tabs.js').then((m) => m.registerSectionActivator('knowledge', bodyEl, (section) => {
     if (section === 'study') {
       bodyEl.querySelector('[data-study-section]')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
@@ -239,10 +239,10 @@ export async function renderKnowledgeTab(bodyEl) {
     if (!studyBody) return;
     studyBody.innerHTML = '';
     if (m.renderLearnTab) m.renderLearnTab(studyBody);
-    else studyBody.innerHTML = '<p class="settings-hint">Study unavailable.</p>';
+    else studyBody.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
   }).catch(() => {
     const studyBody = bodyEl.querySelector('#knStudyBody');
-    if (studyBody) studyBody.innerHTML = '<p class="settings-hint">Study unavailable.</p>';
+    if (studyBody) studyBody.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
   });
 
   state.editMemory = mountMemoryEditor(bodyEl, () => {
@@ -251,7 +251,7 @@ export async function renderKnowledgeTab(bodyEl) {
   });
 
   // Batch 4: Notebooks + Memory tools sections (same dynamic-import
-  // pattern as the Study section above).
+  // pattern as the Learn section above).
   import('./notebooks.js').then((m) => {
     if (m.initNotebooks) m.initNotebooks(bodyEl);
     if (m.initMemoryTools) m.initMemoryTools(bodyEl, () => {
@@ -1182,7 +1182,7 @@ async function exportMemories(button) {
     if (!file.type.startsWith('application/json')) throw new Error('Invalid memory export');
     if (!button.isConnected || signal?.aborted) return;
     downloadBlob(file, 'sangam-memories.json');
-    showToast({ type: 'success', title: 'Saved memories exported' });
+    showToast({ type: 'success', title: 'Memories exported' });
   } catch {
     if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Memory export failed' });
   } finally {
@@ -1345,7 +1345,7 @@ function wirePageIngestion(bodyEl) {
 /** SG-0010 (D-UIP2-1): frontend caller for Knowledge crawls. The
  * POST is synchronous server-side, so the tab keeps its pending
  * marker for the whole crawl and the close dialog warns; the job is
- * also mirrored onto the Runs centre by the backend, so progress is
+ * also mirrored onto Runs by the backend, so progress is
  * visible there too. Approval is explicit in the UI because the
  * backend 422s without approved: true. */
 function wireCrawl(bodyEl) {

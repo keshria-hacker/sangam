@@ -1036,6 +1036,8 @@ server auto-selected for the Code path or the artifact workspace. */
   padding:var(--space-7) var(--space-10); border-bottom:1px solid var(--border-soft);
 }
 .tool-view-header h2{font-size:var(--text-title); font-weight:700; margin:0; display:flex; align-items:center; gap:var(--space-5);}
+.tool-view-title-wrap{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
+.tool-view-subtitle{margin:0; color:var(--text-secondary); font-size:var(--text-sm);}
 .tool-view-header h2 i{color:var(--accent); font-size:var(--text-base);}
 .tool-view-body{flex:1; overflow-y:auto; padding:var(--space-10); min-height:0;}
 .tool-view-body[data-documents-drag]{position:relative;}

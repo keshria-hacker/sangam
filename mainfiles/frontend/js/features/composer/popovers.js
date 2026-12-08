@@ -32,8 +32,8 @@ export const MODES = [
   { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Open the Code workspace to run a coding task and review the result', tool: 'work.code' },
   { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Open Documents for drafting and revision', tool: 'create.documents' },
   { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Open the creation workspace', tool: 'create' },
-  { id: 'image',    label: 'Image Studio', icon: 'fa-image',          desc: 'Open image generation and editing', tool: 'create.image' },
-  { id: 'council',  label: 'Council',  icon: 'fa-users',              desc: 'Several AI helpers discuss your question and vote — you get the agreed answer plus any disagreements' },
+  { id: 'image',    label: 'Image', icon: 'fa-image',          desc: 'Open image generation and editing', tool: 'create.image' },
+  { id: 'council',  label: 'Council (multi-model discussion)',  icon: 'fa-users',              desc: 'One-off multi-model discussion, not a team: several AI helpers discuss your question and vote — you get the agreed answer plus any disagreements' },
 ];
 
 let currentMode = 'chat';
@@ -646,7 +646,7 @@ export function initPopovers() {
   renderModeButton();
   renderToolsButton();
   subscribeWebSearchEnabled(renderToolsButton);
-  // Phase 1 remainder: one click from chat to the Runs centre, so a
+  // Phase 1 remainder: one click from chat to Runs, so a
   // user can start in chat, invoke a capability, and monitor its run
   // without hunting through the tab picker.
   document.getElementById('runsBtn')?.addEventListener('click', async () => {

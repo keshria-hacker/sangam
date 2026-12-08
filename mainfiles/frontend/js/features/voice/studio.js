@@ -1,5 +1,5 @@
 /**
- * Voice Studio — text-to-speech and speech-to-text playground.
+ * Voice — text-to-speech and speech-to-text playground.
  *
  * Separate entry from the Create Hub templates. Uses /api/voice/* endpoints.
  */
@@ -12,7 +12,7 @@ console.log('[Module] voice/studio.js loaded');
 export function renderVoiceStudio(bodyEl) {
   bodyEl.innerHTML = `
     <div class="voice-studio">
-      <h3><i class="fa-solid fa-microphone"></i> Voice Studio</h3>
+      <h3><i class="fa-solid fa-microphone"></i> Voice</h3>
 
       <section class="vs-section">
         <h4>Read text aloud</h4>

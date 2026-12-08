@@ -1,4 +1,4 @@
-"""Phase 1 tests: Runs centre API, artifact signed download, retention
+"""Phase 1 tests: Runs API, artifact signed download, retention
 pruning, artifact pagination, and signed-token unit behaviour."""
 from __future__ import annotations
 

@@ -2108,7 +2108,7 @@ def verify_artifact_write_protection(page, url):
     assert page.evaluate('artifactReads') == 3
     page.locator('#toolViewClose').click()
     expect(panel).to_have_count(0)
-    print('PASS: Activity confirms destructive artifact actions and preserves the open preview on failure')
+    print('PASS: Runs confirms destructive artifact actions and preserves the open preview on failure')
     print('PASS: Artifact delete returns focus on failure and moves to a neighboring item or the empty results')
 
 
@@ -3336,7 +3336,7 @@ def verify_design_log_announces(page, url):
                             body='data: {"kind":"done","content":"Prototype ready"}\n\ndata: {"kind":"end"}\n\n')
         expect(status).to_have_text('Design ready')
         expect(design.locator('#dsLog')).to_contain_text('Prototype ready')
-        print('PASS: Design Studio announces a finished design in its live region and stays silent mid-run')
+        print('PASS: Design announces a finished design in its live region and stays silent mid-run')
         # A failed run announces the failure with its error.
         with page.expect_request(run_route):
             design.get_by_role('button', name='Generate').click()
@@ -3347,7 +3347,7 @@ def verify_design_log_announces(page, url):
                             body='data: {"kind":"error","content":"Fixture design failed"}\n\ndata: {"kind":"end"}\n\n')
         expect(status).to_have_text('Design failed: Fixture design failed')
         expect(design.locator('#dsLog')).to_contain_text('Fixture design failed')
-        print('PASS: Design Studio announces a failed design with its error in its live region')
+        print('PASS: Design announces a failed design with its error in its live region')
     finally:
         page.unroute(run_route)
         page.unroute(asset_route)
@@ -4381,7 +4381,7 @@ def verify_live_activity(page, url):
          'state': 'succeeded', 'browser_running': True, 'browser_mode': 'security-test',
          'browser_latest_screenshot': 'shot1.png', 'updated_at': '2026-12-03T10:00:00Z',
          # SG-0654 (D-BR-4): per-action progress from the driver's
-         # progress file — the Runs centre shows the step count +
+         # progress file — the Runs shows the step count +
          # action kind, never the URL (the url field is in the fixture
          # to prove the UI does not render it).
          'browser_progress': {'action_index': 1, 'action': 'click', 'selector': '#menu',
@@ -4518,7 +4518,7 @@ def verify_live_activity(page, url):
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
         expect(live.get_by_role('button', name='Cancel browser run Security browser run')).to_have_count(0)
         expect(page.get_by_role('button', name='Refresh runs and artifacts')).to_be_focused()
-        print('PASS: Runs centre Cancel button posts the browser cancel endpoint, shows Cancelling… while requested, and drops the row with focus restored once the run is gone')
+        print('PASS: Runs Cancel button posts the browser cancel endpoint, shows Cancelling… while requested, and drops the row with focus restored once the run is gone')
         history = page.get_by_role('region', name='Run history', exact=True)
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.locator('time')).to_have_attribute('datetime', '2026-11-16T18:00:00.000Z')
@@ -4576,7 +4576,7 @@ def verify_live_activity(page, url):
         pending_history.pop(0).fulfill(json={'runs': [], 'pagination': {'total': 0}})
         expect(history).to_contain_text('No runs match this search.')
         expect(history).to_be_focused()
-        print('PASS: Activity searches and pages run history, retries details and keeps raw step input out of the UI')
+        print('PASS: Runs searches and pages run history, retries details and keeps raw step input out of the UI')
         print('PASS: Run history preserves failed results, retries the same request, and safely restores focus after updates')
         page.locator('#activityTest').evaluate('(el) => { el.hidden = true; }')
         page.evaluate('activityTick()')
@@ -4584,7 +4584,7 @@ def verify_live_activity(page, url):
         assert len(requests) == 5
         page.evaluate('disposeActivity(); activityJobs.finishJob(localActivity);')
         assert page.evaluate('activityCleared')
-        print('PASS: Activity follows server progress and local jobs, skips hidden polling, and disposes its timer')
+        print('PASS: Runs follows server progress and local jobs, skips hidden polling, and disposes its timer')
     finally:
         page.unroute(route_pattern, route_live)
         page.unroute(cancel_pattern, route_cancel)
@@ -4599,7 +4599,7 @@ def verify_browser_br2_controls(page, url):
     Downloads toggle) and the Security page per-run surfaces
     (Downloads list, access-barrier handoff). All endpoints are
     mocked; nothing here runs a real browser or driver."""
-    # ---- Runs centre: pause / resume / abandon / downloads. ----
+    # ---- Runs: pause / resume / abandon / downloads. ----
     page.goto(url)
     page.set_content('<main id="activityTest"></main>')
     server_runs = [
@@ -4661,7 +4661,7 @@ def verify_browser_br2_controls(page, url):
         pausing = live.get_by_role('button', name='Pause browser run Security browser run')
         expect(pausing).to_be_disabled()
         expect(pausing).to_have_text('Pausing…')
-        print('PASS: Runs centre Pause button posts the browser pause endpoint and reads Pausing… while requested')
+        print('PASS: Runs Pause button posts the browser pause endpoint and reads Pausing… while requested')
         # The next poll reports the run paused with 2 actions left.
         server_runs[0]['browser_running'] = False
         server_runs[0]['browser_paused'] = True
@@ -4679,7 +4679,7 @@ def verify_browser_br2_controls(page, url):
         expect(panel.locator('a')).to_have_attribute(
             'href', re.compile(r'/api/security/runs/sec-live/downloads/report\.pdf$'))
         expect(panel).not_to_contain_text('.sangam-browser-profiles')
-        print('PASS: Runs centre Browser downloads toggle lists the run downloads with same-origin links')
+        print('PASS: Runs Browser downloads toggle lists the run downloads with same-origin links')
         # SG-0655 (D-BR2-4): Resume posts an empty body.
         resume = live.get_by_role('button', name='Resume browser run Security browser run')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
@@ -4688,7 +4688,7 @@ def verify_browser_br2_controls(page, url):
         server_runs.pop(0)
         page.evaluate('activityTick()')
         expect(live.get_by_text('Paused — 2 actions left', exact=True)).to_have_count(0)
-        print('PASS: Runs centre Resume button posts the browser resume endpoint for a paused run')
+        print('PASS: Runs Resume button posts the browser resume endpoint for a paused run')
         # A second paused run exercises Abandon (confirm accepted).
         server_runs.append({'run_id': 'sec-live', 'title': 'Security browser run',
                             'kind': 'security', 'state': 'succeeded',
@@ -4704,7 +4704,7 @@ def verify_browser_br2_controls(page, url):
         server_runs.pop(0)
         page.evaluate('activityTick()')
         expect(live.get_by_text('Paused — 1 action left', exact=True)).to_have_count(0)
-        print('PASS: Runs centre Abandon button posts abandon=true for a paused run')
+        print('PASS: Runs Abandon button posts abandon=true for a paused run')
         page.evaluate('disposeActivity();')
         assert page.evaluate('activityCleared')
     finally:
@@ -4858,7 +4858,7 @@ def verify_runs_live_announcements(page, url):
         expect(status).to_have_text('')
         page.evaluate("activityJobs.updateJob(localRun, {status:'needs-you', progress:0.5});")
         expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) needs attention\.'))
-        print('PASS: Runs centre announces a live run moving to needs-you once, naming its run id')
+        print('PASS: Runs announces a live run moving to needs-you once, naming its run id')
         # A local job reaching a terminal status announces once, naming
         # its id and literal status, without stealing focus.
         refresh = page.get_by_role('button', name='Refresh runs and artifacts')
@@ -4871,7 +4871,7 @@ def verify_runs_live_announcements(page, url):
         page.evaluate('activityTick()')
         page.wait_for_timeout(300)
         expect(status).to_have_text(re.compile(r'Run Local review \(job-[a-z0-9]+-\d+\) failed\.'))
-        print('PASS: Runs centre announces a local job failure once, naming its run id and status, without moving focus')
+        print('PASS: Runs announces a local job failure once, naming its run id and status, without moving focus')
         # A server run leaving the live list resolves its terminal
         # status with exactly one detail lookup and announces it once.
         server_runs.pop(0)
@@ -4883,7 +4883,7 @@ def verify_runs_live_announcements(page, url):
         page.wait_for_timeout(300)
         assert len(detail_requests) == 1
         expect(status).to_have_text('Run Server review (ongoing) done.')
-        print('PASS: Runs centre announces a server run terminal status once, naming its run id and status, from a single lookup')
+        print('PASS: Runs announces a server run terminal status once, naming its run id and status, from a single lookup')
         # A browser run that was cancelled announces cancelled (not
         # finished): its durable row is absent, so the disappearance
         # fallback names the cancel that was requested.
@@ -4894,7 +4894,7 @@ def verify_runs_live_announcements(page, url):
         page.evaluate('activityTick()')
         expect(status).to_have_text('Run Security browser run (sec-live) cancelled.')
         expect(live.get_by_text('Live — browser running (security-test)', exact=True)).to_have_count(0)
-        print('PASS: Runs centre announces a cancelled browser run as cancelled, naming its run id')
+        print('PASS: Runs announces a cancelled browser run as cancelled, naming its run id')
         page.evaluate('disposeActivity();')
         assert page.evaluate('activityCleared')
     finally:
@@ -6388,7 +6388,7 @@ def verify_analytics_activity_text_view(page, url):
     assert '2026-11-25' in label and 'with 11' in label, label
     assert page.locator('#analytics-test .abar-row[tabindex]').count() == 0
     assert page.locator('#analytics-test .abar-fill[tabindex]').count() == 0
-    summary = page.get_by_text('Read activity', exact=True)
+    summary = page.get_by_text('Read requests', exact=True)
     expect(summary).to_be_visible()
     # Keyboard-reachable: Tab from the Refresh button lands on the summary.
     page.get_by_role('button', name='Refresh usage').press('Tab')
@@ -6405,16 +6405,16 @@ def verify_analytics_activity_text_view(page, url):
         # The table row matches the visual bar for the same day.
         expect(bars.nth(i).locator('.abar-label')).to_have_text(day['day'][5:])
         expect(bars.nth(i).locator('.abar-count')).to_have_text(str(day['count']))
-    print('PASS: Analytics Activity text view lists every day and count matching the bars')
+    print('PASS: Analytics Requests text view lists every day and count matching the bars')
     # The view is rebuilt from the same data on refresh, so it cannot drift.
     page.evaluate('''() => {
         window.__activityDays = window.__activityDays.map((d, i) => i === 0 ? {...d, count: 99} : d);
     }''')
     page.get_by_role('button', name='Refresh usage').click()
-    page.get_by_text('Read activity', exact=True).press('Enter')
+    page.get_by_text('Read requests', exact=True).press('Enter')
     expect(page.locator('#analytics-test .abar-row').first.locator('.abar-count')).to_have_text('99')
     expect(page.locator('#analytics-test .create-diagram-text table tbody tr').first.locator('td')).to_have_text('99')
-    print('PASS: Analytics Activity text view stays in sync with the bars after refresh')
+    print('PASS: Analytics Requests text view stays in sync with the bars after refresh')
 
 
 def verify_zoom_beyond_chat_projects(page, url):
@@ -6515,7 +6515,7 @@ def verify_zoom_beyond_chat_projects(page, url):
             page.unroute('**/api/research/search-provider', route_setup)
 
         # Analytics: full stats with long unbroken model/provider/type names,
-        # the Activity bars and their text view open.
+        # the Requests bars and their text view open.
         page.goto(url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
         days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
@@ -6543,12 +6543,12 @@ def verify_zoom_beyond_chat_projects(page, url):
         assert_fits_right(refresh, 'Analytics Refresh button')
         refresh.focus()
         expect(refresh).to_be_focused()
-        page.get_by_text('Read activity', exact=True).press('Enter')
+        page.get_by_text('Read requests', exact=True).press('Enter')
         expect(page.locator('#analytics-test .create-diagram-text table')).to_be_visible()
         assert_no_page_overflow('Analytics at 640px')
-        print('PASS: Analytics fits at 200% zoom width with long model names and the Activity text view open')
+        print('PASS: Analytics fits at 200% zoom width with long model names and the Requests text view open')
 
-        # Runs centre: live run with a long title, history and workflow runs.
+        # Runs: live run with a long title, history and workflow runs.
         page.goto(url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="activityTest"></main>')
         page.evaluate('''async () => {
@@ -6578,9 +6578,9 @@ def verify_zoom_beyond_chat_projects(page, url):
         query.focus()
         expect(query).to_be_focused()
         assert_fits_right(query, 'Runs search box')
-        assert_no_page_overflow('Runs centre at 640px')
+        assert_no_page_overflow('Runs at 640px')
         page.evaluate('window.disposeActivity && window.disposeActivity()')
-        print('PASS: Runs centre fits at 200% zoom width with long run titles and search reachable by keyboard')
+        print('PASS: Runs fits at 200% zoom width with long run titles and search reachable by keyboard')
 
         # Settings page: full page with its controls and reset action.
         page.goto(url)
@@ -6694,7 +6694,7 @@ def verify_zoom_beyond_chat_projects(page, url):
             page.unroute('**/api/projects**')
             page.unroute('**/api/files**')
 
-        # Design Studio: brief row, Generate button and preview pane.
+        # Design: brief row, Generate button and preview pane.
         page.goto(url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
@@ -6709,8 +6709,8 @@ def verify_zoom_beyond_chat_projects(page, url):
         design_brief = page.get_by_role('textbox', name='Design brief')
         expect(design_brief).to_be_visible()
         assert_fits_right(design_brief, 'Design brief field')
-        assert_no_page_overflow('Design Studio at 640px')
-        print('PASS: Design Studio fits at 200% zoom width with Generate reachable by keyboard')
+        assert_no_page_overflow('Design at 640px')
+        print('PASS: Design fits at 200% zoom width with Generate reachable by keyboard')
 
         # Compare: prompt, two model pickers with long names, Compare button.
         page.goto(url)
@@ -8471,7 +8471,7 @@ def verify_nested_workspaces(page, url):
     agents.locator('[data-agentsub="runs"]').click()
     page.evaluate('finishTeams()')
     page.wait_for_function('window.teamsFinished === true')
-    expect(agents.get_by_role('button', name='See all runs in Activity')).to_be_visible()
+    expect(agents.get_by_role('button', name='See all runs')).to_be_visible()
     expect(agents.get_by_role('textbox', name='Team draft')).to_be_hidden()
     agents.locator('[data-agentsub="teams"]').click()
     agents.get_by_role('textbox', name='Team draft').fill('Keep team draft')
@@ -11946,7 +11946,7 @@ def verify_ui_polish_lazy_mounts(page, url):
     wait_mounted('library.templates')
     first_ms = int((time.time() - started) * 1000)
     assert first_ms < 1000, first_ms
-    expect(panel('library.templates')).to_contain_text('Artifact templates')
+    expect(panel('library.templates')).to_contain_text('Document templates')
     page.unroute('**/js/features/library/library.js')
     print(f'PASS: first lazy mount shows Loading + aria-busy and lands in {first_ms}ms')
     # The remaining first mounts stay inside the budget.
@@ -11966,7 +11966,7 @@ def verify_ui_polish_lazy_mounts(page, url):
     assert reshow_ms < 100, reshow_ms
     assert panel('library.templates').locator('[role="status"]').count() == 0
     assert panel('library.templates').get_attribute('aria-busy') is None
-    expect(panel('library.templates')).to_contain_text('Artifact templates')
+    expect(panel('library.templates')).to_contain_text('Document templates')
     print(f'PASS: re-show of a mounted tab takes {reshow_ms}ms with no loading state')
     # A failed module load shows an error + Retry, and Retry recovers.
     page.route('**/js/features/agents/hub.js',
@@ -13389,7 +13389,7 @@ def verify_code_edit_diff(page, url):
 
 
 def verify_runs_history_kind_filter(page, url):
-    # D-WS2-4/5 (SG-0092): the Activity centre filters run history by
+    # D-WS2-4/5 (SG-0092): the Runs filters run history by
     # task type (agent / code-agent / team) via GET /runs?kind=, composing
     # with the title search and pagination.
     page.goto(url)

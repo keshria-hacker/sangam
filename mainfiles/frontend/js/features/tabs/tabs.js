@@ -38,10 +38,10 @@ import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } fro
  */
 const TOOL_DEFS = {
   home:      { title: 'Overview',  icon: 'fa-house', hidden: true, desc: 'Continue where you left off, and see what is ready.' },
-  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Activity).' },
+  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Runs).' },
   create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
-  knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Everything the app remembers and knows, plus Study.' },
-  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Plug things in: skills, tools, extensions, templates.' },
+  knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
+  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, MCP servers, extensions, prompts.' },
   settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'Configure the app, providers, features, and devices.' },
 };
 
@@ -1093,6 +1093,19 @@ function renderToolPanes() {
   const visibleTool = splitTab(visibleToolTabId());
   const title = $('#toolViewTitle');
   if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
+  // D-REF-10: Knowledge and Library state in one line what they hold,
+  // under the heading, whichever of their tabs is open.
+  const subtitle = $('#toolViewSubtitle');
+  if (subtitle) {
+    const dest = visibleTool?.tool || (visibleTool?.featId ? resolveFeature(visibleTool.featId)?.dest : null);
+    const subtitleText = dest === 'knowledge'
+      ? 'Your own material — memories, files, research, projects, notebooks.'
+      : dest === 'library'
+        ? 'Reusable tools — skills, MCP servers, extensions, prompts.'
+        : '';
+    subtitle.textContent = subtitleText;
+    subtitle.classList.toggle('hidden', !subtitleText);
+  }
   body.toggleAttribute('data-split-documents', Boolean(besideTabId) && !mainPane);
   $('#toolViewSplitClose')?.classList.toggle('hidden', !besideTabId);
   for (const panel of body.querySelectorAll('.tool-tab-body')) {

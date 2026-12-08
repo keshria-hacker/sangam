@@ -1,5 +1,5 @@
 /**
- * Design Studio tab — generate web prototypes with live preview (Sangam-native).
+ * Design tab — generate web prototypes with live preview (Sangam-native).
  * Uses the Code Agent backend with a design-focused brief; renders the
  * generated index.html in a sandboxed iframe with live refresh.
  */
@@ -67,7 +67,7 @@ function saveProjectId(key, id) {
 }
 
 /**
- * Render the Design Studio into a tab body.
+ * Render the Design tab into a tab body.
  */
 export function renderDesignTab(bodyEl) {
   const account = getSettingsAccount();

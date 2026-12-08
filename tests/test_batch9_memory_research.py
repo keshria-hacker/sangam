@@ -290,7 +290,7 @@ def test_research_job_run_report_slides_source_graph(client, monkeypatch):
         assert len(fetched) == 2 and len(set(fetched)) == 2
         assert done["sources"][0]["curator_score"] >= done["sources"][-1]["curator_score"]
         assert done["learnings"]
-        # Mirrored into the Runs centre.
+        # Mirrored into Runs.
         r = client.get("/api/runs?kind=research", headers=h)
         assert r.status_code == 200, r.text
         assert any("Sangam" in run.get("title", "") for run in r.json()["runs"])

@@ -11,7 +11,7 @@ export const SETTING_CATEGORIES = [
   { id: 'general',     label: 'General',            icon: 'fa-gear' },
   { id: 'appearance',  label: 'Appearance',         icon: 'fa-palette' },
   { id: 'chat',        label: 'Chat & Composer',    icon: 'fa-comment' },
-  { id: 'models',      label: 'Models & Routing',   icon: 'fa-server' },
+  { id: 'models',      label: 'Providers & routing',   icon: 'fa-server' },
   { id: 'agents',      label: 'Agents & Safety',    icon: 'fa-robot' },
   { id: 'knowledge',   label: 'Knowledge & Memory', icon: 'fa-brain' },
   { id: 'research',    label: 'Research & Web',     icon: 'fa-globe' },

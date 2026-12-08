@@ -503,8 +503,8 @@ async function init() {
   initPopovers();
   initInspector();
   // Batch 1: only the 6 consolidated destinations have renderers.
-  // Agents/Code/Workflows/Activity are Work sections; Media is a Create
-  // section; Skills is a Library sub-view; Study is a Knowledge section;
+  // Agents/Code/Workflows/Runs are Work sections; Media is a Create
+  // section; Skills is a Library sub-view; Learn is a Knowledge section;
   // Usage is a Settings section.
   registerTabRenderer('home', async (bodyEl) => {
     const { renderHome } = await import('./features/home/home.js');

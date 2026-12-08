@@ -26,7 +26,7 @@ import {
   renderPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
-// Batch 7: Model Fit section (Settings > Models & Routing).
+// Batch 7: Model Fit section (Settings > Providers & routing).
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
 import { renderPrivacySection } from './privacy.js';
@@ -63,8 +63,8 @@ const CUSTOM_SECTIONS = [
     description: 'Check which model providers can connect.', terms: 'doctor health troubleshoot' },
   { id: 'model-fit', category: 'models', label: 'Model Fit', render: renderModelFitSection,
     description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
-  { id: 'memory', category: 'knowledge', label: 'Saved memories', render: renderMemorySection,
-    description: 'Browse saved memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
+  { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
+    description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice settings', render: renderVoiceSection,
     description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'microphone transcribe speech playback TTS STT engine' },
   { id: 'quality-preview', category: 'voice_output', label: 'Writing cleanup preview', render: renderQualityPreview,
@@ -80,7 +80,7 @@ const CUSTOM_SECTIONS = [
   { id: 'devices', category: 'devices', label: 'Device pairing', render: renderDevicesSection,
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
-    description: 'Inspect saved memories, projects, connected services and draft retention.',
+    description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention' },
 ];
 
@@ -678,7 +678,7 @@ export function renderSettingsPage(bodyEl) {
   // Batch 1: section activator for palette/alias deep-links. 'usage' opens
   // the Agents & Safety category and scrolls to the Usage section (or the
   // Features toggles, with a hint, when analytics is off). 'models' opens
-  // the Models & Routing category (provider keys) — the first-run target.
+  // the Providers & routing category (provider keys) — the first-run target.
   registerSectionActivator('settings', bodyEl, (section) => {
     if (section === 'usage') showCategory('agents', 'usage');
     else if (section === 'models') showCategory('models', 'provider-keys');

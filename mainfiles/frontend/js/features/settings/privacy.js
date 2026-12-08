@@ -232,7 +232,7 @@ export function renderPrivacySection(container) {
         <label><input type="checkbox" data-privacy-draft="chat"> Recover Chat drafts on reload</label>
         <label><input type="checkbox" data-privacy-draft="documents"> Recover Documents drafts on reload</label>
         <p class="settings-hint" data-privacy-storage role="status"></p>
-        <p class="settings-hint">Artifact pruning runs when you request it from Activity.</p>
+        <p class="settings-hint">Artifact pruning runs when you request it from Runs.</p>
         <button type="button" class="btn-secondary" data-privacy-open="activity">Review artifact retention</button>
         <details class="privacy-archive-review">
           <summary>Review archived conversations</summary>
