@@ -235,7 +235,9 @@ function toggleInspector(origin = document.activeElement, focusId = 'inspectorTi
 }
 
 /** Live runs from the server, shown in the Inspector on open (UX-refine
- *  wave): review evidence without opening the Work tab. Failures render
+ *  wave): review evidence without opening the Work tab. REF-2 (D-REF-1 +
+ *  D-REF-17): this is a labelled filtered view of Runs (live runs only),
+ *  not a second list — the full history lives in Runs. Failures render
  *  as a one-line note, never a toast — the Inspector is a side view. */
 async function loadLiveRuns() {
   const section = document.getElementById('inspectorLiveRuns');
@@ -243,18 +245,19 @@ async function loadLiveRuns() {
   request.className = 'settings-hint';
   request.setAttribute('role', 'status');
   request.textContent = 'Loading live runs…';
-  section.innerHTML = '<h4>Live runs</h4>';
+  section.innerHTML = '<h4>Live runs</h4><p class="settings-hint">Filtered view of Runs — live runs only.</p>';
   section.append(request);
   try {
     const data = await (await apiGet('/runs/live')).json();
     if (!request.isConnected) return;
     const runs = data.runs || [];
-    section.innerHTML = `<h4>Live runs</h4>` + (runs.length
+    section.innerHTML = `<h4>Live runs</h4>
+      <p class="settings-hint">Filtered view of Runs — live runs only.</p>` + (runs.length
       ? runs.slice(0, 5).map((r) => `
         <div class="insp-ev-item"><strong>${escapeHtml(r.title || r.kind || 'run')}</strong>
           <span>${escapeHtml(r.state || '')} · ${escapeHtml(r.kind || '')}</span></div>`).join('')
       : '<p class="settings-hint">No live runs right now.</p>') +
-      `<button type="button" class="btn-secondary" data-insp-open-runs>Open all runs</button>`;
+      `<button type="button" class="btn-secondary" data-insp-open-runs>Open Runs</button>`;
     section.querySelector('[data-insp-open-runs]')?.addEventListener('click', async () => {
       const { showToolSection } = await import('../tabs/tabs.js');
       showToolSection('work', 'activity');

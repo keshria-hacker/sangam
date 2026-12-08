@@ -110,7 +110,7 @@ export async function renderHome(bodyEl) {
       <span class="home-row-meta">${c.updated_at ? timeAgo(new Date(c.updated_at).getTime()) : ''}</span>
     </button>`).join('');
   const jobRows = jobs.map((j) => `
-    <button type="button" class="home-row" data-job="activity" aria-label="Open Work activity">
+    <button type="button" class="home-row" data-job="runs" aria-label="Open Runs">
       <i class="fa-solid ${jobStatusIcon(j.status)}"></i>
       <span class="home-row-title">${escapeHtml(j.title || j.kind || 'Job')}</span>
       <span class="home-row-meta">${escapeHtml(j.status)} · ${timeAgo(j.startedAt)}</span>
