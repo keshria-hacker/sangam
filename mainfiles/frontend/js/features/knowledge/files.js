@@ -2,6 +2,7 @@ import { apiDelete, apiFetch, apiPatch, apiPost, apiPostForm, apiPut, getApiBase
 import { originalFileDownload } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 
 let nextFilesWorkspace = 0;
@@ -160,7 +161,12 @@ export async function renderFilesWorkspace(body) {
     deleteButton.addEventListener('click', async () => {
       if (pendingDeletions.has(file.id) || pendingLinks.has(file.id) || accountSignal?.aborted) return;
       const title = file.deletion_pending ? 'Continue deleting' : 'Permanently delete';
-      if (!window.confirm(`${title} “${file.filename}”? This removes the original file, its search index and its project and notebook links. Text already saved in chats stays in those chats.`)) return;
+      const approvedDelete = await showConfirmDialog({
+        title: `${title} “${file.filename}”?`,
+        message: 'This removes the original file, its search index and its project and notebook links. Text already saved in chats stays in those chats.',
+        confirmLabel: title,
+      });
+      if (!approvedDelete) return;
       const hadFocus = document.activeElement === deleteButton;
       pendingDeletions.add(file.id);
       linkControls.get(file.id)?.();

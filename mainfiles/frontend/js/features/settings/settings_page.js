@@ -18,7 +18,7 @@ import {
   getSettingsSaveState, retrySettingsSave,
 } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
-import { trapFocus } from '../../shared/focus_trap.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
@@ -691,46 +691,20 @@ export function renderSettingsPage(bodyEl) {
   });
 
   // --- Reset all (with confirm) ---
-  // UI-simplify: same confirm-overlay markup pattern as index.html
-  // (confirm-overlay / confirm-dialog / confirm-actions), built here
-  // instead of window.confirm. A fresh element per open, so it never
-  // fights the sidebar's singleton chat-delete dialog for its buttons.
-  function showResetAllConfirm() {
-    const overlay = document.createElement('div');
-    overlay.className = 'confirm-overlay';
-    overlay.innerHTML = `
-      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="spConfirmTitle">
-        <h3 id="spConfirmTitle">Reset all settings?</h3>
-        <p>All settings return to their defaults. This cannot be undone.</p>
-        <div class="confirm-actions">
-          <button class="btn-secondary" type="button" data-sp-cancel>Cancel</button>
-          <button class="btn-danger" type="button" data-sp-confirm>Reset all settings</button>
-        </div>
-      </div>`;
-    const close = () => {
-      releaseTrap();
-      overlay.remove();
-      document.removeEventListener('keydown', onKey);
-    };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-    overlay.querySelector('[data-sp-cancel]').addEventListener('click', close);
-    overlay.querySelector('[data-sp-confirm]').addEventListener('click', () => {
-      close();
-      resetAllSettings();
-      renderCats();
-      renderList();
-      showToast({ type: 'info', title: 'Settings reset', message: 'All settings restored to defaults.' });
+  // REF-9 (D-REF-20): the one shared confirmation overlay
+  // (shared/confirm.js) — the hand-rolled copy of the same markup is
+  // gone, so this cannot drift from the chat-delete pattern.
+  async function showResetAllConfirm() {
+    const approved = await showConfirmDialog({
+      title: 'Reset all settings?',
+      message: 'All settings return to their defaults. This cannot be undone.',
+      confirmLabel: 'Reset all settings',
     });
-    document.addEventListener('keydown', onKey);
-    document.body.appendChild(overlay);
-    // SG-0033: trap Tab inside the dialog (shared/focus_trap.js, not the
-    // weaker utils.js trapFocus which has no restore) and restore focus
-    // to the opener on every close path — all four funnel through close().
-    // The trap focuses the first control (Cancel) on open; keep the
-    // explicit focus too so it lands synchronously.
-    const releaseTrap = trapFocus(overlay);
-    overlay.querySelector('[data-sp-cancel]').focus();
+    if (!approved) return;
+    resetAllSettings();
+    renderCats();
+    renderList();
+    showToast({ type: 'info', title: 'Settings reset', message: 'All settings restored to defaults.' });
   }
   bodyEl.querySelector('#spResetAll').addEventListener('click', showResetAllConfirm);
 

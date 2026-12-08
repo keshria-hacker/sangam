@@ -19,7 +19,15 @@ const SECTIONS = [
   { id: 'agents',    label: 'Agents',    desc: 'Run agents and teams, compare models, schedule automations.' },
   { id: 'code',      label: 'Code',      desc: 'The code agent: describe a task, review the diff.' },
   { id: 'workflows', label: 'Workflows', desc: 'Build and run step-by-step workflows; replay and inspect nodes.' },
-  { id: 'activity',  label: 'Runs',  desc: 'Live runs, run history, media jobs, workflow runs, artifacts.' },
+  { id: 'activity',  label: 'Runs',  desc: 'Live runs and run history.' },
+  // REF-9 (D-REF-17): Artifacts is the one canonical home for saved
+  // outputs — it was a feature tab with dest 'work' but no section
+  // here, so showToolSection('work','artifacts') silently fell back
+  // to Agents (show() defaults unknown ids to SECTIONS[0]). Adding
+  // the section makes "Work › Artifacts" literally true, the same
+  // pattern as every other Work section: one renderer, reachable
+  // both as a feature tab and as this destination's section.
+  { id: 'artifacts', label: 'Artifacts', desc: 'Browse, preview and download saved outputs.' },
   { id: 'security',  label: 'Security',  desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.' },
   { id: 'engineering', label: 'Engineering', desc: 'Enforced grill → design → plan → subagent → two-stage review → finish pipelines.' },
   { id: 'devqa', label: 'Dev & QA', desc: 'Workflow starters, writing checks, guarded security helpers, service health, chat organisation.' },
@@ -30,6 +38,7 @@ const LOADERS = {
   code: async () => (await import('../code-agent/code-agent.js')).renderCodePage,
   workflows: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab,
   activity: async () => (await import('../runs/runs.js')).renderRunsTab,
+  artifacts: async () => (await import('../runs/runs.js')).renderArtifactsTab,
   security: async () => (await import('../security/security.js')).renderSecurityPage,
   engineering: async () => (await import('./engineering.js')).renderEngineeringPage,
   devqa: async () => (await import('./devqa.js')).renderDevQaPage,

@@ -7,6 +7,7 @@
 import { apiFetch, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
@@ -14,6 +15,7 @@ import { renderDataChart } from '../chat/data_chart.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
+import { registerSectionActivator } from '../tabs/tabs.js';
 
 console.log('[Module] create/hub.js loaded');
 
@@ -165,7 +167,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   if (artifactId && revisionId) return renderSavedRevision(bodyEl, artifactId, revisionId);
   const root = bodyEl;
   const workspace = root.closest('.tool-tab-body')?.id;
-  let artifacts = [];
   let editing = null;   // {id, title, type, language, content, version, dirty}
   let viewVersion = null; // when viewing an old version: {version, content}
   let revision = 0;
@@ -215,14 +216,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         <div id="createListWrap">
           <h4 class="hub-section-title">Start from a template</h4>
           <div class="hub-grid" id="createTemplates"></div>
-          <h4 class="hub-section-title">My documents</h4>
-          <div class="hub-grid" id="createGrid"><p class="settings-hint">Loading…</p></div>
+          <h4 class="hub-section-title">Saved documents</h4>
+          <p class="settings-hint">Documents and other saved outputs live in Work › Artifacts.</p>
+          <button type="button" class="btn-secondary" id="createSeeArtifacts">See all artifacts in Artifacts</button>
         </div>
       </div>`;
 
     wireNewMenu();
     renderTemplates();
-    await loadArtifacts();
+    root.querySelector('#createSeeArtifacts').addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'artifacts'));
+    });
     if (artifactId && navigationRequest === 0 && root.isConnected) await openEditor(artifactId);
   }
 
@@ -266,35 +270,19 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
   }
 
-  async function loadArtifacts() {
-    const grid = root.querySelector('#createGrid');
-    try {
-      const data = await (await apiFetch('/artifacts')).json();
-      artifacts = data.artifacts || [];
-    } catch {
-      artifacts = [];
-      grid.innerHTML = '<p class="settings-hint">Could not load documents.</p>';
-      return;
-    }
-    if (!artifacts.length) {
-      grid.innerHTML = '<p class="settings-hint">No documents yet — create one or start from a template.</p>';
-      return;
-    }
-    grid.innerHTML = artifacts.map((a) => {
-      const m = TYPE_META[a.type] || TYPE_META.doc;
-      return `
-      <button type="button" class="hub-card create-card" data-id="${escapeHtml(a.id)}">
-        <div class="hub-card-head"><i class="fa-solid ${m.icon}"></i><strong>${escapeHtml(a.title || m.placeholder)}</strong></div>
-        <span class="settings-hint">${escapeHtml(m.label)}${a.language ? ` · ${escapeHtml(a.language)}` : ''} · ${escapeHtml(formatTime(a.updated_at))}</span>
-      </button>`;
-    }).join('');
-    grid.querySelectorAll('[data-id]').forEach((b) => {
-      b.addEventListener('click', () => openEditor(b.dataset.id));
-    });
-  }
-
+  // REF-9 (D-REF-17): the "My documents" grid was the artifacts list
+  // mirrored a third time (Work › Artifacts is canonical; the Runs
+  // section was the second). It is gone — the link above is the way
+  // back to the list, and "Open in Documents" there is the way in.
   async function createArtifact(type, title, content) {
-    if (editing?.dirty && !confirm('Discard unsaved changes?')) return;
+    if (editing?.dirty) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved changes?',
+        message: 'Your unsaved changes will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     const request = ++navigationRequest;
     const startedRevision = revision;
     try {
@@ -306,7 +294,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // document template says "Document created" — the same name the
       // Documents view and its heading use.
       showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
-      await loadArtifacts();
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
         await openEditor(data.id, request);
       }
@@ -398,8 +385,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const preview = wrap.querySelector('#cePreview');
     const saveBtn = wrap.querySelector('#ceSave');
     saveBtn.disabled = pendingSaves.has(a.id) || !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
-    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', () => {
-      if (confirm('Discard this draft and load the latest saved version?')) openEditor(a.id, undefined, { restoreDraft: false });
+    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async () => {
+      const approvedLoad = await showConfirmDialog({
+        title: 'Discard this draft?',
+        message: 'Your draft will be permanently removed and the latest saved version loaded.',
+        confirmLabel: 'Discard draft',
+      });
+      if (approvedLoad) openEditor(a.id, undefined, { restoreDraft: false });
     });
     if (viewVersion) textarea.setAttribute('readonly', '');
     wrap.querySelector('#ceTitle').readOnly = Boolean(viewVersion);
@@ -420,7 +412,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
     wrap.querySelector('#ceBack').addEventListener('click', async () => {
       if (editing.dirty) {
-        if (!confirm('Discard unsaved changes?')) return;
+        const approvedDiscard = await showConfirmDialog({
+          title: 'Discard unsaved changes?',
+          message: 'Your unsaved changes will be permanently removed.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approvedDiscard) return;
       }
       discardDocumentDraft(workspace, editing.id);
       editing = null; viewVersion = null;
@@ -429,7 +426,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       syncDirty();
       wrap.innerHTML = '';
       listWrap.classList.remove('hidden');
-      await loadArtifacts();
     });
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
@@ -506,7 +502,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
 
     wrap.querySelector('#ceDelete').addEventListener('click', async () => {
-      if (!confirm(`Delete "${editing.title || 'artifact'}" and all its versions?`)) return;
+      const approvedDelete = await showConfirmDialog({
+        title: `Delete "${editing.title || 'artifact'}" and all its versions?`,
+        message: 'This document and all its versions will be permanently removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!approvedDelete) return;
       try {
         await apiDelete(`/artifacts/${a.id}`);
         discardDocumentDraft(workspace, a.id);
@@ -518,7 +519,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         syncDirty();
         wrap.innerHTML = '';
         listWrap.classList.remove('hidden');
-        await loadArtifacts();
       } catch (err) {
         showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
       }
@@ -532,8 +532,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const id = openArtifactWorkspace(a.id, { revisionId: viewVersion.revisionId });
       if (id) document.getElementById(`tab-${id}`)?.focus();
     });
-    wrap.querySelector('#ceRestore')?.addEventListener('click', () => {
-      if (pendingSaves.has(a.id) || (a.dirty && !confirm('Replace unsaved source with this saved version?'))) return;
+    wrap.querySelector('#ceRestore')?.addEventListener('click', async () => {
+      if (pendingSaves.has(a.id)) return;
+      if (a.dirty) {
+        const approvedReplace = await showConfirmDialog({
+          title: 'Replace unsaved source?',
+          message: 'Your unsaved source will be permanently removed and replaced with this saved version.',
+          confirmLabel: 'Replace',
+          danger: false,
+        });
+        if (!approvedReplace) return;
+      }
       a.restoreUndo = { content: a.content, dirty: a.dirty, version: viewVersion.version };
       a.content = viewVersion.content;
       viewVersion = null;
@@ -755,7 +764,7 @@ export async function renderCreateHub(bodyEl) {
       else dispose();
     });
   }
-  const show = (id) => {
+  const show = async (id) => {
     if (id === current) {
       tabs.select(id);
       return;
@@ -765,7 +774,15 @@ export async function renderCreateHub(bodyEl) {
       const draft = previous.matches('[data-document-dirty="true"]')
         ? previous : previous.querySelector('[data-document-dirty="true"]');
       if (draft) {
-        if (!confirm('Discard unsaved changes?')) return;
+        // REF-9 (D-REF-20): leaving a dirty document confirms through
+        // the shared overlay. show() is async now; the tab switch
+        // below only happens after the answer, so declining stays.
+        const approvedDiscard = await showConfirmDialog({
+          title: 'Discard unsaved changes?',
+          message: 'Your unsaved changes will be permanently removed.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approvedDiscard) return;
         discardDocumentDraft(bodyEl.closest('.tool-tab-body')?.id, draft.dataset.editingArtifact);
       }
       previous.remove();
@@ -779,6 +796,25 @@ export async function renderCreateHub(bodyEl) {
     if (!sections.has(id)) mount(id);
   };
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'createsub', show);
+  // REF-9 (D-REF-17): the Runs tab links to media tracking, not just
+  // to Media jobs — 'media-track' opens the media sub-view and then
+  // selects its Track tab (the media panel mounts async, so poll for
+  // the tab button the same way tabs.js polls for a section).
+  registerSectionActivator('create', bodyEl, (section) => {
+    if (section === 'media-track') {
+      show('media');
+      let attempts = 0;
+      const tryTrack = () => {
+        const panel = sections.get('media');
+        const button = panel?.querySelector('[data-mediatab="track"]');
+        if (button) { button.click(); return; }
+        if (++attempts <= 25) setTimeout(tryTrack, 120);
+      };
+      tryTrack();
+      return;
+    }
+    show(section);
+  });
   await mount('documents');
   return () => {
     for (const dispose of disposers) dispose();

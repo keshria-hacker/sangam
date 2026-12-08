@@ -1,4 +1,5 @@
 import { apiFetch, apiGet, apiPost, apiPut } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
@@ -388,7 +389,12 @@ export async function renderProjectsWorkspace(body) {
           remove.textContent = 'Remove';
           remove.setAttribute('aria-label', `Remove ${member.username} from this project`);
           remove.addEventListener('click', async () => {
-            if (!confirm(`Remove ${member.username} from this project?`)) return;
+            const approvedRemove = await showConfirmDialog({
+              title: `Remove ${member.username} from this project?`,
+              message: 'This member will lose access to the project.',
+              confirmLabel: 'Remove',
+            });
+            if (!approvedRemove) return;
             try {
               await apiFetch(`/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(member.user_id)}`, { method: 'DELETE' });
               await loadSharing(id, role);
@@ -746,10 +752,17 @@ export async function renderProjectsWorkspace(body) {
     }
   }
 
-  projects.addEventListener('change', () => {
-    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
-      projects.value = selected;
-      return;
+  projects.addEventListener('change', async () => {
+    if (hasProjectDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved project edits?',
+        message: 'Your unsaved project edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) {
+        projects.value = selected;
+        return;
+      }
     }
     selected = projects.value;
     showProject(selected);
@@ -790,9 +803,16 @@ export async function renderProjectsWorkspace(body) {
     }
   });
   showArchived.addEventListener('change', async () => {
-    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
-      showArchived.checked = !showArchived.checked;
-      return;
+    if (hasProjectDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved project edits?',
+        message: 'Your unsaved project edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) {
+        showArchived.checked = !showArchived.checked;
+        return;
+      }
     }
     showArchived.disabled = projects.disabled = true;
     const previous = selected;
@@ -810,9 +830,16 @@ export async function renderProjectsWorkspace(body) {
   });
   // SG-0732: the shared filter reloads the project list from ?shared=true.
   showShared.addEventListener('change', async () => {
-    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) {
-      showShared.checked = !showShared.checked;
-      return;
+    if (hasProjectDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved project edits?',
+        message: 'Your unsaved project edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) {
+        showShared.checked = !showShared.checked;
+        return;
+      }
     }
     showShared.disabled = projects.disabled = true;
     const previous = selected;
@@ -863,7 +890,14 @@ export async function renderProjectsWorkspace(body) {
       status.textContent = 'Project snapshot exceeds 32 MiB.';
       return;
     }
-    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits and import?')) return;
+    if (hasProjectDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved project edits and import?',
+        message: 'Your unsaved project edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     const button = importForm.querySelector('button');
     importing = button.disabled = importFile.disabled = projects.disabled = showArchived.disabled = true;
     const finishWrite = beginWrite();
@@ -1061,7 +1095,14 @@ export async function renderProjectsWorkspace(body) {
     const id = projects.value;
     const archived = !showArchived.checked;
     if (!id || pending || save.disabled || projects.disabled) return;
-    if (hasProjectDraft() && !window.confirm('Discard unsaved project edits?')) return;
+    if (hasProjectDraft()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved project edits?',
+        message: 'Your unsaved project edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     pending = archive.disabled = projects.disabled = showArchived.disabled = true;
     editor.inert = members.inert = true;
     const finishWrite = beginWrite();
@@ -1246,7 +1287,14 @@ export async function renderProjectsWorkspace(body) {
     const includeText = members.querySelector('[data-export-source-text]').checked;
     const contents = includeText ? 'project instructions, conversation text, project memory, plan checkpoints and saved source text'
       : 'project instructions, conversation text and linked source names';
-    if (!id || !window.confirm(`Export ${contents}? Review the downloaded file before sharing it.`)) return;
+    if (!id) return;
+    const approvedExport = await showConfirmDialog({
+      title: `Export ${contents}?`,
+      message: 'Review the downloaded file before sharing it.',
+      confirmLabel: 'Export',
+      danger: false,
+    });
+    if (!approvedExport) return;
     button.disabled = true;
     try {
       const response = await apiGet(`/projects/${encodeURIComponent(id)}/export${includeText ? '?include_source_text=true' : ''}`);

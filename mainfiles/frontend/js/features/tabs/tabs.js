@@ -16,6 +16,7 @@
  */
 import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { getActiveJobs, stopJob } from '../../core/jobs.js';
@@ -831,11 +832,11 @@ export function showToolSub(tool, subAttr, subId) {
   });
 }
 
-export function closeTab(tabId) {
-  closeTabs(openTabs.filter((tab) => tab.id === tabId));
+export async function closeTab(tabId) {
+  await closeTabs(openTabs.filter((tab) => tab.id === tabId));
 }
 
-function closeTabs(requested, keep = 'main') {
+async function closeTabs(requested, keep = 'main') {
   const closing = requested.filter((tab) => !tab.pinned);
   if (!closing.length) return;
   const mountIds = new Set(closing.map((tab) => `tabbody-${tab.id}`));
@@ -856,7 +857,15 @@ function closeTabs(requested, keep = 'main') {
   if (actions.length) {
     const description = actions.join(', ');
     const question = description[0].toUpperCase() + description.slice(1);
-    if (!confirm(`${question} and close ${target}?`)) return;
+    // REF-9 (D-REF-20): closing workspaces confirms through the
+    // shared overlay. closeTabs is async now; every caller is a
+    // fire-and-forget event handler, so nothing awaits the answer.
+    const approvedClose = await showConfirmDialog({
+      title: closing.length === 1 ? 'Close this workspace?' : 'Close these workspaces?',
+      message: `${question} and close ${target}?`,
+      confirmLabel: 'Close',
+    });
+    if (!approvedClose) return;
   }
   const focused = document.activeElement;
   const restoreFocus = focused === $('#toolViewClose') || mounts.some((mount) => mount?.contains(focused));

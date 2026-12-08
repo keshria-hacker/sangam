@@ -19,7 +19,7 @@ export const FEATURES = [
   { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, compare models, schedule automations.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
   { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'The code agent: describe a task, review the diff.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
   { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    desc: 'Build and run step-by-step workflows; replay and inspect nodes.', load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
-  { id: 'work.activity',    dest: 'work',  title: 'Runs',    icon: 'fa-wave-square',        desc: 'Live runs, run history, media jobs, workflow runs, artifacts.', load: async () => (await import('../runs/runs.js')).renderRunsTab },
+  { id: 'work.activity',    dest: 'work',  title: 'Runs',    icon: 'fa-wave-square',        desc: 'Live runs and run history.', load: async () => (await import('../runs/runs.js')).renderRunsTab },
   { id: 'work.artifacts',   dest: 'work',  title: 'Artifacts',   icon: 'fa-box-archive',        desc: 'Browse, preview and download saved outputs.', load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
   { id: 'work.security',    dest: 'work',  title: 'Security',    icon: 'fa-shield-halved',      desc: 'Own-systems-only security testing: allowlist, runs, findings, reports.', load: async () => (await import('../security/security.js')).renderSecurityPage },
   { id: 'work.engineering', dest: 'work',  title: 'Engineering', icon: 'fa-cogs',               desc: 'Enforced grill → design → plan → subagent → review → finish pipeline.', load: async () => (await import('../work/engineering.js')).renderEngineeringPage },
@@ -31,7 +31,7 @@ export const FEATURES = [
   { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
   { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text playground.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
-  { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; track them in Runs.', load: async () => (await import('../media/media.js')).renderMediaTab },
+  { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; create and track them here.', load: async () => (await import('../media/media.js')).renderMediaTab },
   { id: 'create.studio',    dest: 'create', title: 'Pipeline',   icon: 'fa-clapperboard',       desc: 'One pipeline panel for image/audio/diagram/design stages.', load: async () => (await import('../media/studio.js')).renderStudioSection },
 
   // --- Knowledge ---

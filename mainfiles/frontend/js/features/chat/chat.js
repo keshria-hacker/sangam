@@ -4,6 +4,7 @@
 
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
@@ -1648,10 +1649,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const from = getProviderDisplayInfo(initialModel.provider).label;
             const to = getProviderDisplayInfo(match.provider).label;
             const contents = draftDeliveryNotes(match, files, source, agentMode || councilMode);
-            const approved = window.confirm(
-              `A routing rule selected ${match.name} (${to}). The draft was set to ${from}.\n\n`
-              + contents.join('\n') + '\n\nSend this reply request?'
-            );
+            const approved = await showConfirmDialog({
+              title: 'Send with a different model?',
+              message: `A routing rule selected ${match.name} (${to}). The draft was set to ${from}.\n\n`
+                + contents.join('\n') + '\n\nSend this reply request?',
+              confirmLabel: 'Send',
+              danger: false,
+            });
             if (!approved || !isCurrentSend()) return;
           }
           expectedModel = match;
@@ -1675,7 +1679,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     let audioInput;
     if (audioFile) {
-      if (!window.confirm('Send the original WAV recording to OpenAI for this Audio reply? Sangam uses the original for this request only and saves the prompt and generated reply in this conversation.')) return;
+      const approvedWav = await showConfirmDialog({
+        title: 'Send the original WAV recording?',
+        message: 'Send the original WAV recording to OpenAI for this Audio reply? Sangam uses the original for this request only and saves the prompt and generated reply in this conversation.',
+        confirmLabel: 'Send',
+        danger: false,
+      });
+      if (!approvedWav) return;
       try {
         audioInput = await encodeChatWav(audioFile);
       } catch {
@@ -1874,7 +1884,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getChatHistoryLoad() === history && getActiveTabId() === tabId) openArtifactWorkspace(saved.id);
   }
 
-  function editMessage(message, content) {
+  async function editMessage(message, content) {
     const recovery = interruptedReplies.get(message);
     const messages = getMessages();
     if (!recovery || recovery.regenerate || message.id || messages.at(-1) !== message) {
@@ -1894,7 +1904,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     if (recovery.source && recovery.model.provider !== model.provider) {
       const provider = getProviderDisplayInfo(model.provider).label;
-      if (!window.confirm(`Send the edited message and selected project source excerpt to ${provider}?`)) return false;
+      const approvedResend = await showConfirmDialog({
+        title: 'Send to a different provider?',
+        message: `Send the edited message and selected project source excerpt to ${provider}?`,
+        confirmLabel: 'Send',
+        danger: false,
+      });
+      if (!approvedResend) return false;
     }
     setMessages([...messages.slice(0, -1), { ...message, content }]);
     setLastUserText(content);

@@ -7,6 +7,7 @@ import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { createTerminalViewer } from '../../shared/terminal.js';
 
@@ -536,14 +537,21 @@ function renderSpecWizard(container) {
     openTask.className = 'btn-primary btn-sm';
     openTask.dataset.specRun = '';
     openTask.textContent = 'Open in Code Agent';
-    openTask.addEventListener('click', () => {
+    openTask.addEventListener('click', async () => {
       if (pending || shown !== JSON.stringify(readSpec())) return;
       const page = container.closest('.code-page');
       const taskEl = page?.querySelector('#caTask');
       if (!taskEl) return;
       const task = preview.textContent;
-      if (taskEl.value.trim() && taskEl.value !== task
-          && !confirm('Replace the current coding task draft with this spec task?')) return;
+      if (taskEl.value.trim() && taskEl.value !== task) {
+        const approvedReplace = await showConfirmDialog({
+          title: 'Replace the coding task draft?',
+          message: 'Replace the current coding task draft with this spec task?',
+          confirmLabel: 'Replace',
+          danger: false,
+        });
+        if (!approvedReplace) return;
+      }
       page.querySelector('[data-codesub="agent"]').click();
       taskEl.value = task;
       taskEl.dispatchEvent(new Event('input', { bubbles: true }));

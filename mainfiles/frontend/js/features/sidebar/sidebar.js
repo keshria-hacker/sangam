@@ -15,6 +15,7 @@ import {
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
 import { trapFocus } from '../../shared/focus_trap.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { openShareDialog } from './chat_sharing.js';
 console.log('[Module] sidebar.js loaded');
@@ -766,39 +767,38 @@ export async function openChat(chatId) {
   return chatModule.openConversation(chatId, load);
 }
 
-var pendingDeleteChatId = null;
-
 // Helper functions to access chat module exports
 async function callChatModule(fnName, ...args) {
   const mod = await getChatModule();
   return mod[fnName](...args);
 }
 
-var releaseConfirmTrap = null;
-function showConfirmDelete(chatId) {
-  pendingDeleteChatId = chatId;
-  var titleEl = document.getElementById('confirmTitle');
-  var msgEl = document.getElementById('confirmMessage');
-  var overlayEl = document.getElementById('confirmOverlay');
-  if (titleEl) titleEl.textContent = 'Delete chat?';
-  if (msgEl) msgEl.textContent = 'This conversation will be permanently removed.';
-  if (overlayEl) {
-    overlayEl.classList.remove('hidden');
-    releaseConfirmTrap = trapFocus(overlayEl);
+// REF-9 (D-REF-20): chat delete confirms through the one shared
+// confirmation overlay (shared/confirm.js) — the old #confirmOverlay
+// singleton is gone, so there is no second implementation to drift.
+export async function deleteChat(chatId) {
+  const approved = await showConfirmDialog({
+    title: 'Delete chat?',
+    message: 'This conversation will be permanently removed.',
+    confirmLabel: 'Delete',
+  });
+  if (!approved) return;
+  try {
+    await apiFetch('/chats/' + chatId, { method: 'DELETE' });
+    var pinned = getPinnedIds().filter(function(id) { return id !== chatId; });
+    setPinnedIds(pinned);
+    setChats(getChats().filter(function(c) { return c.id !== chatId; }));
+    historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
+    historySearchRequest?.abort();
+    historyListRequest?.abort();
+    if (getActiveChatId() === chatId) await callChatModule('startNewChat');
+    await callChatModule('discardComposerDraft', chatId);
+    renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
+    void loadChatList();
+    showToast({ type: 'success', message: 'Chat deleted.' });
+  } catch (err) {
+    showToast({ type: 'error', title: 'Could not delete chat', message: err.message });
   }
-  updateBodyScrollLock();
-}
-
-function hideConfirm() {
-  var overlayEl = document.getElementById('confirmOverlay');
-  if (overlayEl) overlayEl.classList.add('hidden');
-  if (releaseConfirmTrap) { releaseConfirmTrap(); releaseConfirmTrap = null; }
-  pendingDeleteChatId = null;
-  updateBodyScrollLock();
-}
-
-export function deleteChat(chatId) {
-  showConfirmDelete(chatId);
 }
 
 export function initSidebar() {
@@ -830,46 +830,23 @@ export function initSidebar() {
   });
   elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
 
-  document.getElementById('confirmCancel')?.addEventListener('click', hideConfirm);
-  document.getElementById('confirmOverlay')?.addEventListener('click', function(e) {
-    if (e.target === document.getElementById('confirmOverlay')) hideConfirm();
-  });
+  // REF-9 (D-REF-20): the chat-delete overlay is gone — deleteChat
+  // confirms through the shared overlay now, which handles its own
+  // Escape / backdrop / focus behaviour.
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
         && elements.sidebar.contains(document.activeElement)) {
       closeMobileSidebar();
       elements.mobileSidebarToggle?.focus();
     }
-    var overlay = document.getElementById('confirmOverlay');
-    if (e.key === 'Escape' && overlay && !overlay.classList.contains('hidden')) hideConfirm();
     if (e.key === 'Escape') closeContextMenu();
-  });
-  document.getElementById('confirmDelete')?.addEventListener('click', async function() {
-    var chatId = pendingDeleteChatId;
-    hideConfirm();
-    if (!chatId) return;
-    try {
-      await apiFetch('/chats/' + chatId, { method: 'DELETE' });
-      var pinned = getPinnedIds().filter(function(id) { return id !== chatId; });
-      setPinnedIds(pinned);
-      setChats(getChats().filter(function(c) { return c.id !== chatId; }));
-      historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
-      historySearchRequest?.abort();
-      historyListRequest?.abort();
-      if (getActiveChatId() === chatId) await callChatModule('startNewChat');
-      await callChatModule('discardComposerDraft', chatId);
-      renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
-      void loadChatList();
-      showToast({ type: 'success', message: 'Chat deleted.' });
-    } catch (err) {
-      showToast({ type: 'error', title: 'Could not delete chat', message: err.message });
-    }
   });
 }
 
 export function updateBodyScrollLock() {
   // Phase 8 B2: settingsOverlay and skillsOverlay are deleted.
-  var anyOpen = !document.getElementById('confirmOverlay')?.classList.contains('hidden') ||
-                document.getElementById('profilePopup')?.classList.contains('show');
+  // REF-9: the #confirmOverlay singleton is deleted too — the shared
+  // confirm overlay (shared/confirm.js) holds its own scroll lock.
+  var anyOpen = document.getElementById('profilePopup')?.classList.contains('show');
   document.body.style.overflow = anyOpen ? 'hidden' : '';
 }

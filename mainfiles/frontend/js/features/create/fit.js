@@ -10,6 +10,7 @@
  */
 import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] create/fit.js loaded');
 
@@ -223,7 +224,14 @@ export function renderModelFitSection(container) {
       ollamaModel.focus();
       return;
     }
-    if (deleting && !window.confirm(`Delete the installed Ollama model ${model}?`)) return;
+    if (deleting) {
+      const approvedDelete = await showConfirmDialog({
+        title: `Delete the installed Ollama model ${model}?`,
+        message: 'This model will be permanently removed from Ollama.',
+        confirmLabel: 'Delete',
+      });
+      if (!approvedDelete) return;
+    }
     modelAction = { model };
     syncActions();
     ollamaStatus.textContent = deleting ? `Deleting ${model}…` : `Starting download for ${model}…`;

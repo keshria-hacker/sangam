@@ -8,6 +8,7 @@ import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 
@@ -186,7 +187,11 @@ async function loadMine(bodyEl) {
   try {
     const agents = await (await apiFetch('/agents')).json();
     if (!agents.length) {
-      wrap.innerHTML = '<p class="settings-hint">No custom agents yet. Create one to get started.</p>';
+      // REF-9 (M-P29, principle 4): the empty state names the job and
+      // carries the one action that fills it, in the empty state itself.
+      wrap.innerHTML = '<p class="settings-hint">No custom agents yet. Create one to get started.</p>'
+        + '<button class="btn-primary btn-sm" type="button" data-create-agent>Create an agent</button>';
+      wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
     }
     wrap.innerHTML = agents.map((a) => `
@@ -226,7 +231,12 @@ async function loadMine(bodyEl) {
         }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
-        if (!confirm(`Delete agent "${card.querySelector('strong').textContent}"?`)) return;
+        const approvedDelete = await showConfirmDialog({
+          title: `Delete agent "${card.querySelector('strong').textContent}"?`,
+          message: 'This agent will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
         try {
           await apiFetch(`/agents/${id}`, { method: 'DELETE' });
           showToast({ type: 'success', title: 'Agent deleted' });
@@ -249,7 +259,12 @@ async function openForm(bodyEl, agent) {
   if (!wrap?.isConnected) return;
   const previous = wrap.firstElementChild;
   if (previous?.dataset.workspaceDraft === 'true') {
-    if (!confirm('Discard unsaved agent changes?')) return;
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved agent changes?',
+      message: 'Your unsaved agent changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approvedDiscard) return;
     setWorkspaceDraftStatus(previous, false);
   }
   const isEdit = !!agent;
@@ -307,8 +322,14 @@ async function openForm(bodyEl, agent) {
     setWorkspaceDraftStatus(form, false);
     form.remove();
   };
-  cancel.addEventListener('click', () => {
-    if (form.dataset.workspaceDraft !== 'true' || confirm('Discard unsaved agent changes?')) removeForm();
+  cancel.addEventListener('click', async () => {
+    if (form.dataset.workspaceDraft !== 'true') { removeForm(); return; }
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved agent changes?',
+      message: 'Your unsaved agent changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (approvedDiscard) removeForm();
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -450,14 +471,25 @@ async function loadAgentKnowledge(container, agentId) {
   await refresh();
 }
 
-function openRunPanel(bodyEl, target) {
+async function openRunPanel(bodyEl, target) {
   const wrap = bodyEl.querySelector('#hubRunWrap');
   const previousRun = activeRunPanels.get(wrap);
   if (previousRun) {
-    if (!window.confirm('Stop the current Agent run and open a new one?')) return;
+    const approvedStop = await showConfirmDialog({
+      title: 'Stop the current Agent run?',
+      message: 'The current Agent run will be stopped and a new one opened.',
+      confirmLabel: 'Stop run',
+    });
+    if (!approvedStop) return;
     previousRun.abort();
-  } else if (wrap.dataset.workspaceDraft === 'true'
-      && !window.confirm('Discard the unsaved Agent task and open a new run?')) return;
+  } else if (wrap.dataset.workspaceDraft === 'true') {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard the unsaved Agent task?',
+      message: 'Your unsaved Agent task will be permanently removed.',
+      confirmLabel: 'Discard task',
+    });
+    if (!approvedDiscard) return;
+  }
   setWorkspaceDraftStatus(wrap, false);
   // SG-0045 (D-P0X-5/D-P0X-6): the run panel picks the model for the run
   // from the caller's own models (GET /models, owner-scoped) and blocks

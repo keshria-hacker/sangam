@@ -15,6 +15,7 @@
 import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
 
 console.log('[Module] create/diagrams.js loaded');
@@ -169,7 +170,15 @@ export async function renderDiagramsSection(bodyEl) {
     sourceChanged();
   }
 
-  const confirmReplace = () => !editor.value || editor.value === savedSource || confirm('Replace the unsaved diagram source?');
+  const confirmReplace = async () => {
+    if (!editor.value || editor.value === savedSource) return true;
+    return showConfirmDialog({
+      title: 'Replace the unsaved diagram source?',
+      message: 'Your unsaved diagram source will be permanently removed.',
+      confirmLabel: 'Replace',
+      danger: false,
+    });
+  };
 
   async function renderCatalogue() {
     try {
@@ -179,9 +188,9 @@ export async function renderDiagramsSection(bodyEl) {
         `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`).join('') +
         `<p class="settings-hint">${cats.map((c) => `${escapeHtml(c.name)} — ${escapeHtml(c.use)}`).join(' · ')}</p>`;
       picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);
-          if (entry && confirmReplace()) replaceSource(entry.template);
+          if (entry && await confirmReplace()) replaceSource(entry.template);
         });
       });
     } catch {
@@ -248,7 +257,7 @@ export async function renderDiagramsSection(bodyEl) {
   importInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
-    if (!file || !confirmReplace()) return;
+    if (!file || !(await confirmReplace())) return;
     const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
     const format = name.endsWith('.drawio') || name.endsWith('.xml') ? 'drawio'

@@ -11,6 +11,7 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { getFeatures, updateFeaturesCache } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 import { loadProvidersAndModels } from '../models/models.js';
 import { getSetting } from '../../shared/settings_store.js';
@@ -134,7 +135,12 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       if (btn.disabled) return;
       // SG-0384 (D-SN-2): the stored key value is unrecoverable once
       // deleted and must be re-entered, so it confirms first.
-      if (!window.confirm(`Remove the stored ${providerLabel(btn.dataset.provider)} key? You will need to enter it again to use this provider.`)) return;
+      const approvedRemove = await showConfirmDialog({
+        title: `Remove the stored ${providerLabel(btn.dataset.provider)} key?`,
+        message: 'The stored key will be permanently removed. You will need to enter it again to use this provider.',
+        confirmLabel: 'Remove key',
+      });
+      if (!approvedRemove) return;
       setPending(true);
       const pid = btn.dataset.provider;
       try {
