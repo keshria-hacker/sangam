@@ -57,6 +57,22 @@ def _audio_fixture():
 
 GENERATED_WAV = _audio_fixture()
 
+def _route_collector(routes):
+    """Playwright route handler that records matching routes.
+
+    A plain function, NOT a bare ``list.append``: Playwright 1.64's
+    ``wrap_handler`` does ``setattr(handler, ...)``, which raises
+    ``AttributeError`` on builtin bound methods. FIN-7's ruff PLW0108
+    auto-fix inlined every recording lambda to a bare ``.append`` and
+    broke the smoke run at startup (and the tabs run at its first such
+    site); FIN-10 (D-FIN10-1) routes every recording handler through
+    here. ``tests/test_smoke_route_handlers.py`` pins it.
+    """
+    def handler(route):
+        routes.append(route)
+    return handler
+
+
 
 class SmokeDirectory(tempfile.TemporaryDirectory):
     def cleanup(self):
@@ -1489,7 +1505,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             if focused:
                 context.add_init_script("if (window === window.top) localStorage.setItem('sangam:setup-done', '1');")
             else:
-                page.route('**/api/models', pending_models.append)
+                page.route('**/api/models', _route_collector(pending_models))
             context.add_init_script(f"if (window === window.top) localStorage.setItem('sangam-api-base', {json.dumps(backend_url + '/api')});")
             register_smoke_account(backend_url)
             page.goto(frontend_url, wait_until='domcontentloaded', timeout=60000)
@@ -1636,7 +1652,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             })
             expect(files_tab).to_have_attribute('data-unsaved-workspace', '')
             pending_uploads = []
-            page.route(file_route, pending_uploads.append)
+            page.route(file_route, _route_collector(pending_uploads))
             with page.expect_request(lambda request: request.url.endswith('/api/files') and request.method == 'POST'):
                 files_panel.get_by_role('button', name='Upload document').click()
             close_prompts = []
@@ -1762,7 +1778,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(files_chat).to_have_value(file_draft)
             page.unroute(model_catalog_route)
             pending_provider_status = []
-            page.route(provider_status_route, pending_provider_status.append)
+            page.route(provider_status_route, _route_collector(pending_provider_status))
             model_search = page.locator('#modelSearch')
             expect(model_search).to_be_focused()
             with page.expect_response(model_catalog_route) as retry_catalog:
@@ -1921,7 +1937,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('combobox', name='Add saved document').select_option(value=saved_document)
             membership_route = f'**/api/projects/{settings_project_id}/documents/{saved_document}'
             pending_membership = []
-            page.route(membership_route, pending_membership.append)
+            page.route(membership_route, _route_collector(pending_membership))
             with page.expect_request(membership_route):
                 projects.get_by_role('button', name='Add document', exact=True).click()
             membership_warnings = []
@@ -2026,7 +2042,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             })
             import_route = '**/api/projects/import'
             import_writes = []
-            page.route(import_route, import_writes.append)
+            page.route(import_route, _route_collector(import_writes))
             with page.expect_request(import_route):
                 projects.get_by_role('button', name='Import as new project').click()
             keep_pending_project_open()
@@ -2297,7 +2313,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(page.locator('#messages .msg.user')).to_have_count(0)
                 page.unroute(routing_route)
                 routing_checks = []
-                page.route(routing_route, routing_checks.append)
+                page.route(routing_route, _route_collector(routing_checks))
                 with page.expect_request(routing_route):
                     page.locator('#sendBtn').click()
                 page.evaluate('''async (id) => {
@@ -2392,7 +2408,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(settings.get_by_role('combobox', name='Font family')).to_be_visible()
             provider_catalog_url = '**/api/settings/providers'
             pending_catalog = []
-            page.route(provider_catalog_url, pending_catalog.append)
+            page.route(provider_catalog_url, _route_collector(pending_catalog))
             try:
                 settings_search.fill('Gemini credential')
                 direct_key = settings.get_by_role('button', name='Gemini API key', exact=True)
@@ -2438,7 +2454,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             studio_voice = '**/api/features/voice'
             preset_requests = []
             preset_warnings = []
-            page.route(studio_voice, preset_requests.append)
+            page.route(studio_voice, _route_collector(preset_requests))
             try:
                 with page.expect_request(studio_voice):
                     apply_studio.press('Enter')
@@ -2511,7 +2527,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(groq_key).to_have_value('synthetic-unsaved-groq-draft')
             pending_provider_key = []
             provider_key_url = '**/api/settings/providers/gemini/key'
-            page.route(provider_key_url, pending_provider_key.append)
+            page.route(provider_key_url, _route_collector(pending_provider_key))
             with page.expect_request(provider_key_url):
                 provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save key').click()
             expect(provider_section.locator('[data-workspace-pending-action]')).to_have_count(1)
@@ -2852,7 +2868,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(knowledge_tab).to_have_attribute('data-unsaved-note', '')
             notebook_import = '**/api/notebooks/*/notes/from-chat'
             pending_notebook_imports = []
-            page.route(notebook_import, pending_notebook_imports.append)
+            page.route(notebook_import, _route_collector(pending_notebook_imports))
             with page.expect_request(notebook_import):
                 knowledge.get_by_role('button', name='Save chat message as note').click()
             import_warnings = []
@@ -2880,7 +2896,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(knowledge_tab).to_have_attribute('data-unsaved-workspace', '')
             lesson_route = '**/api/learn/lesson'
             pending_lessons = []
-            page.route(lesson_route, pending_lessons.append)
+            page.route(lesson_route, _route_collector(pending_lessons))
             try:
                 with page.expect_request(lesson_route):
                     study_topic.press('Enter')
@@ -3314,7 +3330,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             image_prompt = image_studio.get_by_role('textbox', name='Image prompt')
             image_prompt.fill('Studio fixture prompt')
             pending_image = []
-            page.route(image_generate_route, pending_image.append)
+            page.route(image_generate_route, _route_collector(pending_image))
             with page.expect_request(image_generate_route) as studio_request:
                 generate_image.click()
             assert studio_request.value.post_data_json['prompt'] == 'Studio fixture prompt'
@@ -4711,7 +4727,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(team_task).to_have_value('Keep this team task')
             team_run_route = '**/api/teams/run/stream'
             pending_team_runs = []
-            page.route(team_run_route, pending_team_runs.append)
+            page.route(team_run_route, _route_collector(pending_team_runs))
             team_run = teams.get_by_role('button', name='Run team')
             with page.expect_request(team_run_route):
                 team_run.click()
@@ -4735,7 +4751,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(team_run).to_be_visible()
             retry_agent_route = '**/api/teams/retry-agent'
             retry_requests = []
-            page.route(retry_agent_route, retry_requests.append)
+            page.route(retry_agent_route, _route_collector(retry_requests))
             try:
                 with page.expect_request(retry_agent_route) as specialist_request:
                     researcher.get_by_role('button', name='Retry').click()
@@ -4775,7 +4791,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(team_tab).not_to_have_attribute('data-unsaved-workspace', '')
             vote_route = '**/api/arena/vote'
             pending_votes = []
-            page.route(vote_route, pending_votes.append)
+            page.route(vote_route, _route_collector(pending_votes))
             try:
                 with page.expect_request(vote_route) as first_vote:
                     compare.get_by_role('button', name='Pick winner · First fixture model over Second fixture model').press('Enter')
@@ -5114,7 +5130,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             automation.get_by_role('button', name='Cancel').click()
             run_route = '**/api/automations/*/run'
             pending_run = []
-            page.route(run_route, pending_run.append)
+            page.route(run_route, _route_collector(pending_run))
             try:
                 run_automation = automation_card.get_by_role('button', name='Run now')
                 with page.expect_request(run_route):
@@ -5159,7 +5175,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: an Agent save response cannot discard a newer form draft', flush=True)
             agent_run_route = '**/api/agent/run'
             pending_runs = []
-            page.route(agent_run_route, pending_runs.append)
+            page.route(agent_run_route, _route_collector(pending_runs))
             work.locator('[data-builtin="writer"]').click()
             agent_task = work.locator('#hubTask')
             agent_task.fill('Draft a test response')
@@ -5189,7 +5205,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             work.locator('#hubRuntime summary').click()
             pending_plan = []
             plan_route = '**/api/agent/runtime/flow'
-            page.route(plan_route, pending_plan.append)
+            page.route(plan_route, _route_collector(pending_plan))
             work.locator('#hubFlowTasks').fill('Older preview')
             with page.expect_request(plan_route):
                 work.locator('#hubFlowPreview').click()
@@ -5594,7 +5610,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer.fill('Recover this conversation draft')
             feature_requests = []
             features_route = '**/api/features'
-            page.route(features_route, feature_requests.append)
+            page.route(features_route, _route_collector(feature_requests))
             with page.expect_request(features_route):
                 page.reload()
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)

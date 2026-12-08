@@ -21,6 +21,22 @@ ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / 'mainfiles/frontend'
 BASELINE = '--baseline' in sys.argv
 
+def _route_collector(routes):
+    """Playwright route handler that records matching routes.
+
+    A plain function, NOT a bare ``list.append``: Playwright 1.64's
+    ``wrap_handler`` does ``setattr(handler, ...)``, which raises
+    ``AttributeError`` on builtin bound methods. FIN-7's ruff PLW0108
+    auto-fix inlined every recording lambda to a bare ``.append`` and
+    broke the smoke run at startup (and the tabs run at its first such
+    site); FIN-10 (D-FIN10-1) routes every recording handler through
+    here. ``tests/test_smoke_route_handlers.py`` pins it.
+    """
+    def handler(route):
+        routes.append(route)
+    return handler
+
+
 
 def verify_model_picker_recovery(page, url):
     page.goto(url)
@@ -841,7 +857,7 @@ def verify_chat_history_ordering(page, url):
     page.evaluate("chatState.setAttachedFiles([])")
     agent_imports = []
     agent_module = '**/js/features/chat/agent_mode.js'
-    page.route(agent_module, agent_imports.append)
+    page.route(agent_module, _route_collector(agent_imports))
     composer.fill('Cancel while Agent loads')
     with page.expect_request(agent_module):
         page.evaluate('() => { window.agent = chat.handleSend(); }')
@@ -3969,9 +3985,9 @@ def verify_voice_draft_and_capture_cleanup(page, url):
     page.set_content('<style>.hidden{display:none}</style><main id="voiceTest" class="tool-tab-body"></main>')
     synthesis = []
     page.route('**/api/voice/voices', lambda route: route.fulfill(json={'voices': []}))
-    page.route('**/api/voice/tts', synthesis.append)
+    page.route('**/api/voice/tts', _route_collector(synthesis))
     transcripts = []
-    page.route('**/api/voice/stt', transcripts.append)
+    page.route('**/api/voice/stt', _route_collector(transcripts))
     try:
         page.evaluate('''async () => {
           window.releasedTracks = 0;
@@ -9204,7 +9220,7 @@ def verify_nested_workspaces(page, url):
     agents.get_by_role('button', name='Retry Automations').click()
     expect(agents.get_by_text('Automations recovered', exact=True)).to_be_visible()
     pending_compare = []
-    page.route('**/js/features/compare/compare.js', pending_compare.append)
+    page.route('**/js/features/compare/compare.js', _route_collector(pending_compare))
     with page.expect_request('**/js/features/compare/compare.js'):
         agents.locator('[data-agentsub="compare"]').click()
     agents.evaluate('(el) => el.remove()')
@@ -10807,7 +10823,7 @@ def verify_work_sections(page, url):
     expect(page.get_by_text('Workflows ready', exact=True)).to_be_visible()
     assert page.evaluate('workflowAttempts') == 2
     pending_security = []
-    page.route('**/js/features/security/security.js', pending_security.append)
+    page.route('**/js/features/security/security.js', _route_collector(pending_security))
     with page.expect_request('**/js/features/security/security.js'):
         page.locator('[data-worksection="security"]').click()
     page.locator('#work').evaluate('(el) => el.remove()')
@@ -16007,7 +16023,7 @@ def main():
             expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
             print('PASS: browser reload warns and cancellation preserves unsaved document')
             pending_import = []
-            page.route('**/js/features/image/image.js', pending_import.append)
+            page.route('**/js/features/image/image.js', _route_collector(pending_import))
             with page.expect_request('**/js/features/image/image.js'):
                 create.locator('[data-createsub="image"]').click()
                 expect(overlay).to_be_visible()
