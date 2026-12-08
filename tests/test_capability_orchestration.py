@@ -339,7 +339,7 @@ def test_selection_matrix_covers_all_modes():
     "user_message,mode,capability,requirement,tools,action", _MATRIX,
     ids=[f"case-{i}" for i in range(len(_MATRIX))],
 )
-def test_selection_matrix(user_message, mode, capability, requirement, tools, action):
+def test_selection_matrix(user_message, mode, capability, requirement, tools, *, action):
     """SG-0463/0466/0467: the real pipeline auto-selects the right
     capability per mode and request type — tool-needing requests trigger
     the right tool, search-needing requests trigger search, and non-tool

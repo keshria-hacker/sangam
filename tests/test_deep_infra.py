@@ -391,7 +391,7 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
         def is_available(self):
             return True
 
-        def generate(self, prompt, negative_prompt="", size="1024x1024", n=1, controls=None):
+        def generate(self, prompt, _negative_prompt="", _size="1024x1024", _n=1, controls=None):
             self.seen = (prompt, controls)
             return [GeneratedImage(b"fake-png", "image/png")]
 
@@ -423,7 +423,7 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
 
 
 def test_service_weights_on_openai_engine_are_422_not_silent(monkeypatch):
-    monkeypatch.setattr(svc, "_get_engine", lambda: OpenAIImagesEngine())
+    monkeypatch.setattr(svc, "_get_engine", OpenAIImagesEngine)
     svc.reset_image_gen_for_testing()
     try:
         with pytest.raises(UnsupportedImageControl):
@@ -433,7 +433,7 @@ def test_service_weights_on_openai_engine_are_422_not_silent(monkeypatch):
 
 
 def test_service_sampler_on_openai_engine_is_422(monkeypatch):
-    monkeypatch.setattr(svc, "_get_engine", lambda: OpenAIImagesEngine())
+    monkeypatch.setattr(svc, "_get_engine", OpenAIImagesEngine)
     svc.reset_image_gen_for_testing()
     try:
         with pytest.raises(UnsupportedImageControl):

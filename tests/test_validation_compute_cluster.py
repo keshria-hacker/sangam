@@ -167,8 +167,8 @@ def effortful_catalog(monkeypatch):
 
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None

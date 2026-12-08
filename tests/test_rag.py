@@ -230,20 +230,18 @@ class IndexDocumentCoverageTests(unittest.TestCase):
         mock_collection = MagicMock()
         mock_collection.add = MagicMock()
 
-        with patch("backend.rag.chunk_text", return_value=["chunk1", "chunk2"]):
-            with patch("backend.rag._get_collection", return_value=mock_collection):
-                result = rag.index_document("file1", "text content", "test.txt")
-                self.assertEqual(result, 2)
-                mock_collection.add.assert_called_once()
+        with patch("backend.rag.chunk_text", return_value=["chunk1", "chunk2"]), patch("backend.rag._get_collection", return_value=mock_collection):
+            result = rag.index_document("file1", "text content", "test.txt")
+            self.assertEqual(result, 2)
+            mock_collection.add.assert_called_once()
 
     def test_index_document_exception_returns_minus_one(self):
         """Exception during indexing returns -1 (lines 222-224)."""
         from backend import rag
 
-        with patch("backend.rag.chunk_text", return_value=["chunk1"]):
-            with patch("backend.rag._get_collection", side_effect=Exception("DB error")):
-                result = rag.index_document("file1", "text", "test.txt")
-                self.assertEqual(result, -1)
+        with patch("backend.rag.chunk_text", return_value=["chunk1"]), patch("backend.rag._get_collection", side_effect=Exception("DB error")):
+            result = rag.index_document("file1", "text", "test.txt")
+            self.assertEqual(result, -1)
 
 
 class RetrieveRelevantChunksCoverageTests(unittest.TestCase):

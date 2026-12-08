@@ -106,7 +106,7 @@ class _FakeEngine:
     def is_available(self):
         return True
 
-    def generate(self, prompt, negative_prompt="", size="1024x1024", n=1):
+    def generate(self, prompt, _negative_prompt="", _size="1024x1024", n=1):
         assert "best quality" in prompt  # style enhancement applied
         return [GeneratedImage(b"\x89PNGfake", "image/png") for _ in range(n)]
 

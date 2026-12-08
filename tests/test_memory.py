@@ -243,7 +243,7 @@ async def test_knowledge_search_and_preview_read_visible_stored_memories(auth_cl
         })
 
     with monkeypatch.context() as fixture:
-        fixture.setattr(collection, "_embed", lambda **kwargs: [[1.0, 0.0]])
+        fixture.setattr(collection, "_embed", lambda **_kwargs: [[1.0, 0.0]])
         fixture.setattr(extract_llm, "complete_text", reflect)
         ranked = await auth_client.get("/api/memory", params=query)
         assert ranked.status_code == 200, ranked.text

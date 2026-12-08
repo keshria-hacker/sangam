@@ -841,7 +841,7 @@ def verify_chat_history_ordering(page, url):
     page.evaluate("chatState.setAttachedFiles([])")
     agent_imports = []
     agent_module = '**/js/features/chat/agent_mode.js'
-    page.route(agent_module, lambda route: agent_imports.append(route))
+    page.route(agent_module, agent_imports.append)
     composer.fill('Cancel while Agent loads')
     with page.expect_request(agent_module):
         page.evaluate('() => { window.agent = chat.handleSend(); }')
@@ -1850,7 +1850,7 @@ def verify_artifacts_workspace(page, url):
     pending_filter = []
     failures = {'preview': 1, 'search': 1}
 
-    def route_artifacts(route):
+    def route_artifacts(route):  # noqa: PLR0912 — one branch per tab/route assertion by design
         path = route.request.url.split('/api', 1)[1]
         if path.startswith('/artifacts?'):
             if 'q=older' in path:
@@ -2855,7 +2855,7 @@ def verify_projects_recovery(page, url):
     task = {'id': 'task-one', 'kind': 'task', 'title': 'Original task', 'state': 'todo',
             'checkpoint': 'Original checkpoint', 'revision': 1}
 
-    def project_route(route):
+    def project_route(route):  # noqa: PLR0912 — one branch per tab/route assertion by design
         nonlocal list_attempts, detail_attempts, chat_attempts, task
         path = route.request.url.split('/api', 1)[1]
         if path == '/projects?archived=false':
@@ -3777,9 +3777,9 @@ def verify_voice_draft_and_capture_cleanup(page, url):
     page.set_content('<style>.hidden{display:none}</style><main id="voiceTest" class="tool-tab-body"></main>')
     synthesis = []
     page.route('**/api/voice/voices', lambda route: route.fulfill(json={'voices': []}))
-    page.route('**/api/voice/tts', lambda route: synthesis.append(route))
+    page.route('**/api/voice/tts', synthesis.append)
     transcripts = []
-    page.route('**/api/voice/stt', lambda route: transcripts.append(route))
+    page.route('**/api/voice/stt', transcripts.append)
     try:
         page.evaluate('''async () => {
           window.releasedTracks = 0;
@@ -9012,7 +9012,7 @@ def verify_nested_workspaces(page, url):
     agents.get_by_role('button', name='Retry Automations').click()
     expect(agents.get_by_text('Automations recovered', exact=True)).to_be_visible()
     pending_compare = []
-    page.route('**/js/features/compare/compare.js', lambda route: pending_compare.append(route))
+    page.route('**/js/features/compare/compare.js', pending_compare.append)
     with page.expect_request('**/js/features/compare/compare.js'):
         agents.locator('[data-agentsub="compare"]').click()
     agents.evaluate('(el) => el.remove()')
@@ -10615,7 +10615,7 @@ def verify_work_sections(page, url):
     expect(page.get_by_text('Workflows ready', exact=True)).to_be_visible()
     assert page.evaluate('workflowAttempts') == 2
     pending_security = []
-    page.route('**/js/features/security/security.js', lambda route: pending_security.append(route))
+    page.route('**/js/features/security/security.js', pending_security.append)
     with page.expect_request('**/js/features/security/security.js'):
         page.locator('[data-worksection="security"]').click()
     page.locator('#work').evaluate('(el) => el.remove()')
@@ -10974,7 +10974,7 @@ def verify_export_download_surfaces(page, url):
                  'conversation': {'id': 'chat-1', 'title': 'Export chat'},
                  'messages': [{'role': 'user', 'content': 'hello export'}]}
 
-    def export_route(route):
+    def export_route(route):  # noqa: PLR0912 — one branch per tab/route assertion by design
         path = route.request.url.split('/api', 1)[1]
         if path.startswith('/artifacts?'):
             route.fulfill(json={'artifacts': [{'id': 'art-1', 'title': 'Saved note', 'type': 'doc'}],
@@ -15589,7 +15589,7 @@ def main():
             expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
             print('PASS: browser reload warns and cancellation preserves unsaved document')
             pending_import = []
-            page.route('**/js/features/image/image.js', lambda route: pending_import.append(route))
+            page.route('**/js/features/image/image.js', pending_import.append)
             with page.expect_request('**/js/features/image/image.js'):
                 create.locator('[data-createsub="image"]').click()
                 expect(overlay).to_be_visible()

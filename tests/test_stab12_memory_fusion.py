@@ -172,12 +172,12 @@ async def test_hybrid_recall_wiring_applies_temporal():
         def __init__(self, docs):
             self.docs = docs
 
-        def get(self, where=None, where_document=None, limit=None, include=None):
+        def get(self, where=None, where_document=None, limit=None, include=None):  # noqa: ARG002 — FakeCol.get: fake Chroma collection; backend calls .get(include=...) by keyword / **kwargs passthrough
             return {"ids": [d[0] for d in self.docs],
                     "documents": [d[1] for d in self.docs],
                     "metadatas": [d[2] for d in self.docs]}
 
-        def query(self, query_texts, include, where=None, n_results=10):
+        def query(self, query_texts, include, where=None, n_results=10):  # noqa: ARG002 — FakeCol.query: fake Chroma collection; backend calls .query(n_results=...) by keyword / **kwargs passthrough
             order = ["live-berlin", "live-paris", "berlin-trip"]
             docs = {d[0]: d for d in self.docs}
             return {"ids": [order],

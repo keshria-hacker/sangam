@@ -237,15 +237,15 @@ class TestRequestBuilding:
         assert request.policy == default_policy
         assert len(request.messages) == len(sample_messages)
 
-    def test_build_request_with_overrides(self, sample_messages, default_policy):
+    def test_build_request_with_overrides(self):
         """Test request building with parameter overrides."""
         pytest.skip("build_chat_request not yet implemented")
 
-    def test_build_request_validates_model(self, sample_messages, default_policy):
+    def test_build_request_validates_model(self):
         """Test request building validates model compatibility."""
         pytest.skip("build_chat_request not yet implemented")
 
-    def test_build_request_sets_metadata(self, sample_messages, default_policy):
+    def test_build_request_sets_metadata(self):
         """Test request building includes metadata."""
         pytest.skip("build_chat_request not yet implemented")
 
@@ -257,11 +257,11 @@ class TestRequestBuilding:
 class TestPolicyEdgeCases:
     """Test edge cases and error handling in policy system."""
 
-    def test_empty_messages_list(self, default_policy):
+    def test_empty_messages_list(self):
         """Test handling of empty messages list."""
         pytest.skip("Not yet implemented")
 
-    def test_very_long_context(self, default_policy):
+    def test_very_long_context(self):
         """Test handling of very long conversation context."""
         pytest.skip("Not yet implemented")
 
@@ -277,7 +277,7 @@ class TestPolicyEdgeCases:
         """Test validation catches missing required fields."""
         pytest.skip("Not yet implemented")
 
-    def test_policy_serialization(self, default_policy):
+    def test_policy_serialization(self):
         """Test policy can be serialized/deserialized."""
         pytest.skip("Not yet implemented")
 

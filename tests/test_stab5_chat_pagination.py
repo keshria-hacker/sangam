@@ -214,7 +214,7 @@ async def test_revision_is_one_aggregate_query(auth_client):
     statements = []
     engine = get_engine()
 
-    def _record(conn, cursor, statement, parameters, context, executemany):
+    def _record(conn, cursor, statement, parameters, context, executemany):  # noqa: PLR0917 — SQLAlchemy before_cursor_execute listener signature is fixed by the framework; all six positional args required
         statements.append(statement)
 
     listen(engine.sync_engine, "before_cursor_execute", _record)
@@ -278,8 +278,8 @@ async def test_stream_turn_revision_event_matches_history(auth_client, monkeypat
     })
     assert streamed.status_code == 200, streamed.text
     frames = {}
-    for block in streamed.text.split("\n\n"):
-        block = block.strip()
+    for raw_block in streamed.text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         event = data = None

@@ -296,7 +296,7 @@ class _FakeCollection:
             ("kw-c", "The quasiflobber protocol requires nightly rotation"),
         ]
 
-    def query(self, query_texts, include=None, **kwargs):
+    def query(self, query_texts, include=None, **kwargs):  # noqa: ARG002 — _FakeCollection.query: fake Chroma collection; backend calls .query(include=...) by keyword / **kwargs passthrough
         return {
             "ids": [[r[0] for r in self.vector_rows]],
             "documents": [[r[1] for r in self.vector_rows]],
@@ -304,7 +304,7 @@ class _FakeCollection:
             "distances": [[r[2] for r in self.vector_rows]],
         }
 
-    def get(self, where=None, limit=None, include=None, **kwargs):
+    def get(self, where=None, limit=None, include=None, **kwargs):  # noqa: ARG002 — _FakeCollection.get: fake Chroma collection; backend calls .get(include=...) by keyword / **kwargs passthrough
         if self.fail_get:
             raise RuntimeError("keyword pool down")
         return {
@@ -318,7 +318,7 @@ class _FakeCollection:
 async def test_hybrid_recall_finds_exact_term_vector_missed(monkeypatch):
     import backend.memory.retrieval as retrieval_mod
 
-    monkeypatch.setattr(retrieval_mod, "_get_collection", lambda: _FakeCollection())
+    monkeypatch.setattr(retrieval_mod, "_get_collection", _FakeCollection)
     results = await recall("quasiflobber nightly rotation", top_k=2, touch=False)
     assert results, "hybrid recall returned nothing"
     # The vector ranking alone could only return vec-a/vec-b; the

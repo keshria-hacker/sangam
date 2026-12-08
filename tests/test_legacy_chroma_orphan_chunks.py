@@ -279,7 +279,7 @@ def test_owner_delete_chroma_outage_503_then_retry_succeeds(client, monkeypatch)
         _seed_file(FILE_B, "b", owner_id=alice_id)
         # The store is down at delete time: chunk deletion fails.
         monkeypatch.setattr(files_routes, "delete_document_chunks",
-                            lambda file_id: False)
+                            lambda _file_id: False)
         r = client.delete(f"/api/files/{FILE_A}", headers=h_alice)
         assert r.status_code == 503, r.text
         assert "file_cleanup_pending" in r.text

@@ -75,7 +75,7 @@ async def test_approval_approve(monkeypatch):
         return {"ok": True, "path": args.get("path")}
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = []
     async def collect():
@@ -119,7 +119,7 @@ async def test_approval_deny(monkeypatch):
         raise AssertionError("should not run when denied")
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
-    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda task, limit=4: [])
+    monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
     steps = []
     async for s in ca.run_agent("write x", "openai::gpt-4o", db=None,

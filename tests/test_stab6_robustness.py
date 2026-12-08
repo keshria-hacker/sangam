@@ -225,7 +225,7 @@ async def test_corrupt_media_listing_does_not_kill_the_stream(auth_client, monke
     monkeypatch.setattr(llm, "stream_response_events", _fake_stream)
     monkeypatch.setattr(
         "backend.api_routes.chat_stream_routes.resolve_media_json",
-        lambda *args, **kwargs: CORRUPT)
+        lambda *_args, **_kwargs: CORRUPT)
     resp = await auth_client.post("/api/chat/stream", json={
         "model": MODEL, "media_ids": ["m1"],
         "messages": [{"role": "user", "content": "Describe this."}]})
@@ -243,7 +243,7 @@ async def test_corrupt_media_listing_with_required_images_422s_before_streaming(
     monkeypatch.setattr(llm, "stream_response_events", _fake_stream)
     monkeypatch.setattr(
         "backend.api_routes.chat_stream_routes.resolve_media_json",
-        lambda *args, **kwargs: CORRUPT)
+        lambda *_args, **_kwargs: CORRUPT)
     # Stub the Ollama capability lookup (a stub, not a mock): the route
     # derives image capability from the model's advertised capabilities,
     # and the fixture model advertises none — without this the
@@ -396,11 +396,10 @@ def test_malformed_content_length_is_400_not_fall_through():
 
     db = MagicMock()
     db.scalar = MagicMock(return_value=None)
-    with tempfile.TemporaryDirectory(), patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
-        with pytest.raises(HTTPException) as exc:
-            asyncio.run(upload_file(_mock_upload_request("abc"),
-                                    _mock_upload_file(), db,
-                                    user=MagicMock(id="u1")))
+    with tempfile.TemporaryDirectory(), patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50), pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_file(_mock_upload_request("abc"),
+                                _mock_upload_file(), db,
+                                user=MagicMock(id="u1")))
     assert exc.value.status_code == 400
 
 
@@ -424,10 +423,9 @@ def test_oversize_content_length_is_413_without_reading():
     from fastapi import HTTPException
 
     f = _mock_upload_file()
-    with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1):
-        with pytest.raises(HTTPException) as exc:
-            asyncio.run(upload_file(_mock_upload_request(str(2 * 1024 * 1024)),
-                                    f, MagicMock(), user=MagicMock(id="u1")))
+    with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1), pytest.raises(HTTPException) as exc:
+        asyncio.run(upload_file(_mock_upload_request(str(2 * 1024 * 1024)),
+                                f, MagicMock(), user=MagicMock(id="u1")))
     assert exc.value.status_code == 413
     f.read.assert_not_awaited()
 

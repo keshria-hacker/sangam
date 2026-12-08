@@ -178,8 +178,7 @@ def stream_fixture(monkeypatch):
     successful reply and a rate-limit failure.
     """
     from backend import llm
-    from backend.response_events import (
-        NormalizedError, ResponseEventBuilder, UsageInfo)
+    from backend.response_events import NormalizedError, ResponseEventBuilder, UsageInfo
 
     state = {"fail": False}
 

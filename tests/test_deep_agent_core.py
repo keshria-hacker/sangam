@@ -354,7 +354,7 @@ async def test_run_agent_unparseable_args_never_execute(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["read_file"], max_iterations=3)]
     assert executed == []
@@ -380,7 +380,7 @@ async def test_run_agent_truncated_output_fails_all_calls(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["read_file"], max_iterations=3)]
     assert executed == []
@@ -405,7 +405,7 @@ async def test_run_agent_blacklist_denies_under_automatic(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["run_bash"], max_iterations=3,
         approval_policy="automatic", require_approval=[])]
@@ -430,7 +430,7 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["list_files"], max_iterations=10)]
     assert len(executed) == 4  # 5th identical call is stopped, not run
@@ -459,7 +459,7 @@ async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel)
         raise AssertionError("an unresolved call must not execute")
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     async with factory() as db:
         stream = ca.run_agent(
             "hi", "m", db=db, tool_names=["write_file"], max_iterations=3,
@@ -506,7 +506,7 @@ async def test_run_agent_real_usage_not_estimate(monkeypatch):
         return {"ok": True}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts",
-                        lambda task, limit=4: [])
+                        lambda _task, _limit=4: [])
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["list_files"], max_iterations=3,
         on_usage=seen.append, on_usage_detail=snapshots.append)]

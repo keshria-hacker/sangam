@@ -636,7 +636,7 @@ class ProviderPlannedExecutionTests(unittest.IsolatedAsyncioTestCase):
                 return await original_planned(tool_calls)
 
             try:
-                provider_registry.get_provider_class = lambda pid: fake_provider
+                provider_registry.get_provider_class = lambda _pid: fake_provider
                 decision = CapabilityDecision(
                     capability_required="tool", tool_requirement="required",
                     action_mode="execute", confidence="high",

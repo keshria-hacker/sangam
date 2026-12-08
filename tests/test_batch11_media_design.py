@@ -511,7 +511,7 @@ def test_audiobook_job_and_image_mask_and_sidecar(tmp_path, monkeypatch):
     from backend.image_gen import service as svc
 
     class FakeAtt:
-        def model_dump(self, mode="json"):
+        def model_dump(self, _mode="json"):
             return {"id": "img1"}
 
     class FakeEngine:

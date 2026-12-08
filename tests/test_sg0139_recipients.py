@@ -169,7 +169,7 @@ def test_automation_agent_run_without_model_fails_honestly(tmp_path, monkeypatch
 # ---------------------------------------------------------------------------
 
 def _fake_lesson_stream(monkeypatch):
-    async def fake_stream(model_id, messages, db, temperature=0.7, max_tokens=None,
+    async def fake_stream(model_id, messages, db, *, temperature=0.7, max_tokens=None,
                           reasoning_effort=None, **kwargs):
         joined = " ".join(str(m.get("content", "")) for m in (messages or []))
         lowered = joined.lower()

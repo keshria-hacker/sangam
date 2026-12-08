@@ -174,7 +174,7 @@ def test_stream_persists_evidence_and_reload_returns_it(client, monkeypatch):
     # OpenAI profile) — so the evidence-persistence intent is unchanged.
     monkeypatch.setattr(
         csr.llm, "_resolve_model",
-        lambda model_id: ModelInfo(id="test-model", name="Test", provider_id="gateway",
+        lambda _model_id: ModelInfo(id="test-model", name="Test", provider_id="gateway",
                                    provider_label="Test", litellm_id="gpt-4o",
                                    context_window=4096))
 
@@ -194,8 +194,8 @@ def test_stream_persists_evidence_and_reload_returns_it(client, monkeypatch):
     monkeypatch.setattr(csr, "should_summarize", _never_summarize)
 
     import backend.memory as memory_mod
-    monkeypatch.setattr(memory_mod, "extract_from_turn_background", lambda *a, **k: None)
-    monkeypatch.setattr(memory_mod, "extract_from_turn_llm_background", lambda *a, **k: None)
+    monkeypatch.setattr(memory_mod, "extract_from_turn_background", lambda *_a, **_k: None)
+    monkeypatch.setattr(memory_mod, "extract_from_turn_llm_background", lambda *_a, **_k: None)
 
     async def _fake_stream(**kwargs):
         b = ResponseEventBuilder(provider="test", model="test-model",

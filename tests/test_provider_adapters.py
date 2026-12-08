@@ -113,27 +113,27 @@ class TestOpenAIProvider:
         pytest.skip("OpenAIProvider not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_complete_maps_policy_to_openai_params(self, openai_provider, sample_request):
+    async def test_complete_maps_policy_to_openai_params(self, openai_provider, sample_request):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test completion maps policy to OpenAI API parameters."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_stream_maps_policy_to_openai_params(self, openai_provider, sample_request):
+    async def test_stream_maps_policy_to_openai_params(self, openai_provider, sample_request):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test streaming maps policy to OpenAI API parameters."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_complete_handles_openai_errors(self, openai_provider, sample_request):
+    async def test_complete_handles_openai_errors(self, openai_provider, sample_request):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test handling of OpenAI API errors."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_stream_handles_openai_errors(self, openai_provider, sample_request):
+    async def test_stream_handles_openai_errors(self, openai_provider, sample_request):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test handling of OpenAI streaming errors."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_complete_with_reasoning(self, openai_provider, sample_messages, reasoning_policy):
+    async def test_complete_with_reasoning(self, openai_provider, sample_messages, reasoning_policy):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test completion with reasoning models (o1, o3-mini)."""
         ChatRequest(
             messages=sample_messages,
@@ -142,12 +142,12 @@ class TestOpenAIProvider:
         )
         pytest.skip("Not yet implemented")
 
-    def test_supported_models_list(self, openai_provider):
+    def test_supported_models_list(self, openai_provider):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test OpenAI provider reports supported models."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_health_check(self, openai_provider):
+    async def test_health_check(self, openai_provider):  # noqa: ARG002 — pytest fixture 'openai_provider' required for setup/side effect (name is the injection key)
         """Test health check endpoint."""
         pytest.skip("Not yet implemented")
 
@@ -165,21 +165,21 @@ class TestAnthropicProvider:
         pytest.skip("AnthropicProvider not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_complete_maps_policy_to_anthropic_params(self, anthropic_provider, sample_request):
+    async def test_complete_maps_policy_to_anthropic_params(self, anthropic_provider, sample_request):  # noqa: ARG002 — pytest fixture 'anthropic_provider' required for setup/side effect (name is the injection key)
         """Test completion maps policy to Anthropic API parameters."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_stream_maps_policy_to_anthropic_params(self, anthropic_provider, sample_request):
+    async def test_stream_maps_policy_to_anthropic_params(self, anthropic_provider, sample_request):  # noqa: ARG002 — pytest fixture 'anthropic_provider' required for setup/side effect (name is the injection key)
         """Test streaming maps policy to Anthropic API parameters."""
         pytest.skip("Not yet implemented")
 
     @pytest.mark.asyncio
-    async def test_complete_with_thinking(self, anthropic_provider, sample_messages, reasoning_policy):
+    async def test_complete_with_thinking(self, anthropic_provider, sample_messages, reasoning_policy):  # noqa: ARG002 — pytest fixture 'anthropic_provider' required for setup/side effect (name is the injection key)
         """Test completion with thinking enabled."""
         pytest.skip("Not yet implemented")
 
-    def test_supported_models_list(self, anthropic_provider):
+    def test_supported_models_list(self, anthropic_provider):  # noqa: ARG002 — pytest fixture 'anthropic_provider' required for setup/side effect (name is the injection key)
         """Test Anthropic provider reports supported models."""
         pytest.skip("Not yet implemented")
 

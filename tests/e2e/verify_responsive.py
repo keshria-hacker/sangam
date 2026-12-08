@@ -321,7 +321,7 @@ def _render(page, sid, module, export, theme):
     return None
 
 
-def check_surface(page, url, sid, module, export):
+def check_surface(page, url, sid, module, export):  # noqa: PLR0912 — one branch per responsive surface check by design
     """Returns (failures, passes) for one surface."""
     failures = []
     passes = []

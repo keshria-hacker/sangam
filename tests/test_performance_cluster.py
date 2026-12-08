@@ -320,7 +320,7 @@ async def test_recall_skips_embedding_when_collection_empty(monkeypatch):
             calls.append(kwargs)
             return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
-    monkeypatch.setattr(retrieval, "_get_collection", lambda: EmptyCollection())
+    monkeypatch.setattr(retrieval, "_get_collection", EmptyCollection)
     assert await retrieval.recall("anything at all") == []
     assert calls == []
 
@@ -341,7 +341,7 @@ async def test_recall_still_queries_when_collection_nonempty(monkeypatch):
             calls.append(kwargs)
             return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
-    monkeypatch.setattr(retrieval, "_get_collection", lambda: OneRowCollection())
+    monkeypatch.setattr(retrieval, "_get_collection", OneRowCollection)
     assert await retrieval.recall("anything at all") == []
     assert len(calls) == 1
 
@@ -484,7 +484,7 @@ async def test_ttft_and_stage_timings_on_real_stream_route(auth_client, monkeypa
     the real /api/chat/stream route with the deterministic provider
     fixture; stage timings ride on the streamed generation_details event."""
     monkeypatch.setattr(llm, "stream_response_events",
-                        lambda **request: _stream_fixture(**request))
+                        _stream_fixture)
     ttfts: list[float] = []
     for _ in range(10):
         started = time.perf_counter()
@@ -547,7 +547,7 @@ async def test_generation_concurrency_429_and_release(auth_client, monkeypatch):
         yield builder.text_end()
         yield builder.message_end()
 
-    monkeypatch.setattr(llm, "stream_response_events", lambda **request: slow_stream(**request))
+    monkeypatch.setattr(llm, "stream_response_events", slow_stream)
 
     async def run_stream():
         async with auth_client.stream("POST", "/api/chat/stream", json={
@@ -632,7 +632,7 @@ async def test_db_hot_paths_query_profile(auth_client, tmp_path):
     counts = {"n": 0}
     statements: list[str] = []
 
-    def _count(conn, cursor, statement, parameters, context, executemany):
+    def _count(conn, cursor, statement, parameters, context, executemany):  # noqa: PLR0917 — SQLAlchemy before_cursor_execute listener signature is fixed by the framework; all six positional args required
         counts["n"] += 1
         statements.append(statement)
 

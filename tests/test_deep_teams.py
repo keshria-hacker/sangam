@@ -494,7 +494,7 @@ def test_security_approve_executes_and_records_passive_only(tmp_path, monkeypatc
         # Executed tool: httpx (passive, enabled by default), runner patched.
         httpx_line = json.dumps({"url": "https://app.example.com", "status_code": 200, "title": "Hi"})
         monkeypatch.setattr(routes, "run_isolated_command",
-                            lambda cmd, ws, **kw: IsolationResult(
+                            lambda _cmd, _ws, **_kw: IsolationResult(
                                 isolation="workspace-fallback", warning="fallback warning",
                                 stdout=httpx_line, stderr="", returncode=0))
         r = client.post("/api/security/runs",

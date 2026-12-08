@@ -193,7 +193,7 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
     monkeypatch.setattr("backend.tools.builtin.is_enabled", lambda name: name == "image_gen")
     image_bytes = b"\x89PNG\r\n\x1a\nfixture"
     engine = SimpleNamespace(
-        name="image-fixture", generate=lambda *args, **kwargs: [GeneratedImage(image_bytes, "image/png")],
+        name="image-fixture", generate=lambda *_args, **_kwargs: [GeneratedImage(image_bytes, "image/png")],
     )
     monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
     assert "signed-in account" in (await generate_image_handler("Unscoped fixture"))["error"]
@@ -288,8 +288,8 @@ async def test_shared_image_tool_uses_the_account_of_each_chat_stream(auth_clien
 def _sse_frames(text: str) -> list[tuple[str | None, str]]:
     """Minimal SSE frame parser for assertions (event line + data)."""
     frames = []
-    for block in text.split("\n\n"):
-        block = block.strip()
+    for raw_block in text.split("\n\n"):
+        block = raw_block.strip()
         if not block:
             continue
         ev = None
@@ -580,7 +580,7 @@ async def test_catalog_and_cold_chat_agree_on_claude_temperature(auth_client, mo
         ("gemini", "gemini-3.8-flash", 1_048_576, None, 0),
     ],
 )
-async def test_chat_reserves_auto_reply_tokens(auth_client, monkeypatch, provider, slug, window, reply_budget, reserved):
+async def test_chat_reserves_auto_reply_tokens(auth_client, monkeypatch, provider, slug, window, *, reply_budget, reserved):
     from backend import llm
     from backend.context_manager import create_context_manager
     from backend.response_events import ResponseEventBuilder
@@ -1034,7 +1034,7 @@ async def test_chat_wav_limits_chunked_requests_before_validation(auth_client, m
     ("deepseek-v4-pro", "high", 0.97, "high", {}),
 ])
 async def test_deepseek_chat_tuning_reaches_native_wire(
-    auth_client, monkeypatch, model, effort, top_p, expected_effort, expected_sampling,
+    auth_client, monkeypatch, model, effort, top_p, *, expected_effort, expected_sampling,
 ):
     import httpx
     from backend import providers
@@ -1127,7 +1127,7 @@ async def test_chat_persists_streamed_citation_metadata(auth_client, monkeypatch
     ("mistral-large-4-0", "off", None, 0.25),
     ("mistral-large-latest", "medium", "medium", None),
 ])
-async def test_mistral_native_chat_applies_exact_controls(auth_client, monkeypatch, slug, effort, wire_effort, temperature):
+async def test_mistral_native_chat_applies_exact_controls(auth_client, monkeypatch, slug, effort, wire_effort, *, temperature):
     import httpx
     from backend import providers
 
@@ -1200,7 +1200,7 @@ async def test_mistral_native_chat_applies_exact_controls(auth_client, monkeypat
     ("openai/gpt-oss-120b", "off", None, None, None, "x_groq"),
 ])
 async def test_groq_native_chat_applies_exact_controls(
-    auth_client, monkeypatch, slug, effort, wire_effort, temperature, max_tokens, usage_location,
+    auth_client, monkeypatch, slug, effort, wire_effort, *, temperature, max_tokens, usage_location,
 ):
     import httpx
     from backend import providers
@@ -2655,7 +2655,7 @@ async def test_project_upload_stores_original_and_links_searchable_text(auth_cli
 
     upload_dir = tmp_path / "uploads"
     monkeypatch.setattr(files_routes.settings, "UPLOAD_DIR", upload_dir)
-    monkeypatch.setattr(files_routes, "index_document", lambda *args: None)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_args: None)
     file_bytes = b"Project upload reference"
     payload = {"file": ("original.txt", file_bytes, "text/plain")}
 
@@ -2728,9 +2728,9 @@ async def test_project_memory_and_conversation_summaries_stay_scoped(auth_client
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
     monkeypatch.setattr(chat_stream_routes, "recall", track_recall)
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_background",
-                        lambda *args, **kwargs: extracted.append(kwargs))
+                        lambda *_args, **kwargs: extracted.append(kwargs))
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_llm_background",
-                        lambda *args, **kwargs: llm_extracted.append(kwargs))
+                        lambda *_args, **kwargs: llm_extracted.append(kwargs))
     prompt = {"role": "user", "content": "Explain the release criteria in one short paragraph."}
 
     async def send(chat_id):
@@ -3353,7 +3353,7 @@ async def test_document_followup_reuses_across_providers_same_conversation(auth_
                             extension="txt", size_bytes=17, extracted_text="Specific document fact",
                             owner_id=tester.id))
         await db.commit()
-    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *args, **kw: [])
+    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *_args, **_kw: [])
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda model:
                         ModelInfo(model, "Fixture", model.split("::")[0], "Fixture"))
     prompts = []
@@ -3410,7 +3410,7 @@ async def test_overlapping_replies_keep_their_own_prompt_sources(auth_client, mo
                          owner_id=tester.id),
         ])
         await db.commit()
-    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *a, **k: [])
+    monkeypatch.setattr("backend.api_routes.chat_stream_routes.retrieve_relevant_chunks", lambda *_a, **_k: [])
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda model:
                         ModelInfo(model, "Fixture", "ollama", "Fixture"))
     entered = asyncio.Event()

@@ -80,8 +80,8 @@ async def test_only_run_owner_can_stop_specialist_and_closing_stream_cleans_up(m
         finally:
             finished.add(spec.id)
 
-    monkeypatch.setattr(streaming, "is_enabled", lambda feature: True)
-    monkeypatch.setattr(teams_routes, "is_enabled", lambda feature: True)
+    monkeypatch.setattr(streaming, "is_enabled", lambda _feature: True)
+    monkeypatch.setattr(teams_routes, "is_enabled", lambda _feature: True)
     monkeypatch.setattr(streaming, "_stream_specialist", specialist)
     monkeypatch.setattr(streaming, "_LIVE_TASKS", {})
     stream = streaming.stream_team_run("research", "Review two sources", "fixture", None,

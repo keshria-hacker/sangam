@@ -139,7 +139,7 @@ def test_automation_agent_failure_still_records_notification(tmp_path, monkeypat
 
     async def _boom(*args, **kwargs):
         raise RuntimeError("boom from fixture agent")
-        yield  # noqa: unreachable — makes this an async generator
+        yield  # unreachable — makes this an async generator
 
     with patch("backend.code_agent.run_agent", _boom):
         r = client.post(f"/api/automations/{auto_id}/run", headers=h)

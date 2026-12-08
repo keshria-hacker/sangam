@@ -156,7 +156,7 @@ def _media_dir(tmp_path):
     return tmp_path / "uploads" / "media"
 
 
-def _seed_sidecar(media_id, filename, owner_id=None, with_bytes=False,
+def _seed_sidecar(media_id, filename, *, owner_id=None, with_bytes=False,
                   tmp_path=None, raw_json=None):
     """Write a legacy (ownerless unless told otherwise) sidecar
     directly on disk. With bytes, writes the real media file
