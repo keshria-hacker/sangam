@@ -14,6 +14,7 @@ import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] library.js loaded');
@@ -925,7 +926,12 @@ async function loadMyPrompts(container) {
           form.elements.title.focus();
         });
         card.querySelector('[data-prompt-del]')?.addEventListener('click', async () => {
-          if (!confirm(`Delete prompt "${prompt.title}"?`)) return;
+          const approvedDelete = await showConfirmDialog({
+            title: `Delete prompt "${prompt.title}"?`,
+            message: 'This prompt will be permanently removed.',
+            confirmLabel: 'Delete',
+          });
+          if (!approvedDelete) return;
           try {
             await apiDelete(`/prompts/${encodeURIComponent(prompt.id)}`);
             showToast({ type: 'success', title: 'Prompt deleted' });

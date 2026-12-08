@@ -1,4 +1,5 @@
 import { apiFetch } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getDraftRecoveryPreference, setDraftRecoveryEnabled } from '../chat/draft_recovery.js';
 import { getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
@@ -93,7 +94,12 @@ function wireChatShareReview(details) {
     if (read || revoking) return;
     // SG-0384 (D-SN-2): revoking kills the published URL permanently
     // (re-publish mints a new link), so it confirms first.
-    if (!window.confirm('Revoke this public link? Anyone with the link will lose access. You can publish a new link later.')) return;
+    const approvedRevoke = await showConfirmDialog({
+      title: 'Revoke this public link?',
+      message: 'Anyone with the link will lose access. You can publish a new link later.',
+      confirmLabel: 'Revoke link',
+    });
+    if (!approvedRevoke) return;
     const hadFocus = document.activeElement === button;
     revoking = true;
     details.setAttribute('data-workspace-pending-action', '');

@@ -8,6 +8,7 @@ import { downloadBlob } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 
@@ -305,8 +306,15 @@ export function renderDesignTab(bodyEl) {
   genBtn.addEventListener('click', () => runAgent(briefEl));
   refineBtn.addEventListener('click', () => runAgent(refineEl, true));
   stopBtn.addEventListener('click', () => abort?.abort());
-  newBtn.addEventListener('click', () => {
-    if (bodyEl.dataset.workspaceDraft === 'true' && !window.confirm('Discard unsaved design changes?')) return;
+  newBtn.addEventListener('click', async () => {
+    if (bodyEl.dataset.workspaceDraft === 'true') {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved design changes?',
+        message: 'Your unsaved design changes will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     previewRequest?.abort();
     previewRequest = null;
     downloadRequest?.abort();

@@ -5,6 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiPost } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount } from '../../shared/settings_store.js';
 import { openSettings } from '../settings/open.js';
@@ -174,7 +175,13 @@ export function initProfilePopup() {
   // Logout button
   elements.logoutBtn?.addEventListener('click', async () => {
     hideProfilePopup();
-    if (confirm('Are you sure you want to logout?')) {
+    const approvedLogout = await showConfirmDialog({
+      title: 'Log out?',
+      message: 'Are you sure you want to log out?',
+      confirmLabel: 'Log out',
+      danger: false,
+    });
+    if (approvedLogout) {
       await logout();
     }
   }, { signal: sig });

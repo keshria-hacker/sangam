@@ -9,6 +9,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] notebooks.js loaded');
@@ -158,8 +159,13 @@ async function loadNotebooks(bodyEl) {
       const id = btn.dataset.nbDel;
       const key = `delete:${id}`;
       btn.disabled = noteDraftStates.get(bodyEl).pending.has(key);
-      btn.addEventListener('click', () => {
-        if (!confirm('Delete this notebook and its sources, notes, and transforms?')) return;
+      btn.addEventListener('click', async () => {
+        const approvedDelete = await showConfirmDialog({
+          title: 'Delete this notebook?',
+          message: 'This notebook and its sources, notes, and transforms will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
         return withNotebookWrite(bodyEl, key, async () => {
           try {
             await apiFetch(`/notebooks/${encodeURIComponent(id)}`, { method: 'DELETE' });

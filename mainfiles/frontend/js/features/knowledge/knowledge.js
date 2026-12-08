@@ -9,6 +9,7 @@
  *   5. Memory browser
  */
 import { apiFetch } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
 import { downloadBlob, downloadText } from '../../shared/downloads.js';
@@ -1226,8 +1227,14 @@ function wireForgetButtons(bodyEl, box, reload) {
   box.querySelectorAll('.kn-mem-del').forEach((button) => {
     const id = button.closest('.kn-mem').dataset.id;
     button.disabled = actions.has(id);
-    button.addEventListener('click', () => {
-      if (actions.has(id) || !confirm('Forget this memory?')) return;
+    button.addEventListener('click', async () => {
+      if (actions.has(id)) return;
+      const approvedForget = await showConfirmDialog({
+        title: 'Forget this memory?',
+        message: 'This memory will be permanently removed.',
+        confirmLabel: 'Forget',
+      });
+      if (!approvedForget) return;
       return runMemoryAction(bodyEl, id, button, async () => {
         try {
           await apiFetch(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -1333,7 +1340,12 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
 async function tidyMemories(bodyEl) {
   const button = bodyEl.querySelector('#knTidy');
   if (button.disabled) return;
-  if (!confirm('Clean up old memories? Memories that are no longer used will be permanently removed.')) return;
+  const approvedCleanup = await showConfirmDialog({
+    title: 'Clean up old memories?',
+    message: 'Memories that are no longer used will be permanently removed.',
+    confirmLabel: 'Clean up',
+  });
+  if (!approvedCleanup) return;
   return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
     try {
       const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
