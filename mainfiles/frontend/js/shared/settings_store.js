@@ -70,6 +70,46 @@ export function getSetting(key) {
   return settings[key];
 }
 
+// REF-4 (D-REF-12): the thinking-display pref is the same store as the
+// showThinking setting. When the Tune popover writes the pref (via
+// setThinkingDisplayPref in core/state.js), persist it as the setting;
+// the equality guard stops the settings-changed echo (state.js listens
+// for it and applies it back to the live pref) from looping.
+document.addEventListener('sangam:thinking-display-changed', (e) => {
+  const v = e.detail?.value;
+  if (!v || settings.showThinking === v) return;
+  settings.showThinking = v;
+  cacheSettings();
+  document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key: 'showThinking', value: v } }));
+  queueSettingsSave();
+});
+
+/**
+ * REF-4 (D-REF-12): reconcile the server showThinking value with the live
+ * thinking-display pref after a settings load. The pref is the control the
+ * user actually used (Tune popover); when it exists it wins and is
+ * persisted back to the server. When it does not exist, the server value
+ * is adopted as the live pref (via the settings-changed event state.js
+ * listens for). A stored boolean never reaches here: it fails select
+ * validation in mergeServerSettings / migrate_settings and becomes the
+ * 'collapse' default, which is also the behaviour the dead boolean
+ * always produced.
+ */
+function syncThinkingDisplayPref() {
+  let localPref = null;
+  try { localPref = localStorage.getItem('sangam:thinking-display'); } catch {}
+  const valid = (v) => v === 'expand' || v === 'collapse' || v === 'hide';
+  if (valid(localPref)) {
+    if (settings.showThinking !== localPref) {
+      settings.showThinking = localPref;
+      cacheSettings();
+      queueSettingsSave();
+    }
+    return;
+  }
+  if (valid(settings.showThinking)) emitSettingsChanged('showThinking');
+}
+
 export function getAllSettings() {
   return { ...settings };
 }
@@ -267,6 +307,7 @@ export async function loadSettings() {
     serverSettings = data.settings || {};
     serverRead = true;
     mergeServerSettings(serverSettings);
+    syncThinkingDisplayPref();
     cacheSettings();
   } catch (e) {
     if (signal.aborted) return getAllSettings();
