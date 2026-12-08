@@ -5,9 +5,14 @@
  * provider, capability). Enable/disable via POST /api/extensions/{name}/enable|disable.
  * There is currently no backend install/delete endpoint, so those actions are
  * honestly unavailable (not fake buttons).
+ * REF-4 (D-REF-14): capability rows are read-only status, not toggles —
+ * their on/off state is enforced by feature_flags only, so the registry
+ * toggle in this list could never change anything. Flag-backed
+ * capabilities link to Settings → Features; the others are always on.
  */
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 
@@ -29,7 +34,7 @@ let changeRevision = 0;
 
 function createLibraryState(activeTab) {
   return {
-    activeTab, extensions: [], kindFilter: 'all',
+    activeTab, extensions: [], kindFilter: 'all', features: {},
     versionDrafts: new Map(), confirmedVersions: new Map(), pendingWrites: new Set(),
   };
 }
@@ -147,6 +152,9 @@ async function loadExtensions(bodyEl, state) {
     if (!ownsHost()) return;
     if (!Array.isArray(data?.extensions)) throw new Error('Invalid extensions response');
     state.extensions = data.extensions;
+    // REF-4 (D-REF-14): the enforced flag map for the capability rows'
+    // read-only status (the registry enabled flag is not enforcement).
+    state.features = await getFeatures();
     // A snapshot requested before a confirmed toggle must not undo that toggle.
     for (const ext of state.extensions) {
       const change = confirmedChanges.get(ext.name);
@@ -709,6 +717,46 @@ function renderMcp(wrap, state) {
 
 const KIND_OPTIONS = ['all', 'tool', 'skill', 'provider', 'capability', 'mcp_server'];
 
+// REF-4 (D-REF-14): capability extensions whose on/off state is enforced
+// by feature_flags and toggled in Settings → Features — the only place a
+// capability toggle has an effect. The remaining capabilities
+// (memory, response_quality) have no flag-backed toggle: their code runs
+// unconditionally (memory extraction, response post-processing), so they
+// are always on and not toggleable anywhere.
+const FEATURE_MANAGED_CAPABILITIES = new Set(['voice', 'image_gen', 'multi_agent', 'learning', 'analytics']);
+
+/**
+ * Read-only status for a capability row: the *enforced* state, never the
+ * extension registry's enabled flag (nothing enforces that flag, so a
+ * toggle here used to flip a value with no observable effect — M-P06).
+ * Flag-backed capabilities show On/Off from /features plus a link to the
+ * one place that manages them; the rest are always on.
+ */
+function capabilityControl(ext, state) {
+  const flag = ext.name.replace(/^capability:/, '');
+  if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
+    const on = Boolean(state.features?.[flag]);
+    return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link>Managed in Settings → Features</button>`;
+  }
+  return `<span class="lib-status on">Always on</span>
+    <span class="settings-hint">Not toggleable</span>`;
+}
+
+/** Re-read the enforced flag state into the visible capability statuses. */
+function refreshCapabilityStatuses(wrap, state) {
+  getFeatures().then((features) => {
+    if (!wrap.isConnected) return;
+    state.features = features;
+    wrap.querySelectorAll('[data-capability-flag]').forEach((el) => {
+      const on = Boolean(features[el.dataset.capabilityFlag]);
+      el.textContent = on ? 'On' : 'Off';
+      el.classList.toggle('on', on);
+      el.classList.toggle('off', !on);
+    });
+  });
+}
+
 function renderExtensions(wrap, state) {
   const { extensions, kindFilter } = state;
   const kinds = [...new Set(extensions.map((e) => e.kind).filter(Boolean))];
@@ -730,14 +778,20 @@ function renderExtensions(wrap, state) {
             <span class="settings-hint">${escapeHtml(e.description || '')}</span>
           </div>
           <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>
-          ${toggleSwitch(e)}
+          ${e.kind === 'capability' ? capabilityControl(e, state) : toggleSwitch(e)}
         </div>`).join('') || '<p class="settings-hint">No extensions.</p>'}
     </div>`;
   wrap.querySelector('#libKindFilter')?.addEventListener('change', (ev) => {
     state.kindFilter = ev.target.value;
     renderExtensions(wrap, state);
   });
+  wrap.querySelectorAll('[data-lib-features-link]').forEach((b) => {
+    b.addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'features')).catch(() => {});
+    });
+  });
   wireToggles(wrap);
+  refreshCapabilityStatuses(wrap, state);
 }
 
 // --- Templates ---
