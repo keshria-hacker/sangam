@@ -114,7 +114,9 @@ per-project equivalent: `GET /projects/{id}/plan`, `POST /projects/{id}/plan`,
 and project tasks live at `POST /projects/{id}/tasks` (owner-only create,
 members read; delete detaches the task). In the UI, the Agents page has a Tasks
 sub-view (tasks across goals and projects, with per-row status advance — changing
-a status never starts a run), and project plans render in the Knowledge project
+a status never starts a run) with a Goals list/create section inside it (list
+goals with open/total task counts, create a goal, select a goal to see only its
+tasks; each task row links its goal to that goal), and project plans render in the Knowledge project
 view. See `docs/planning/RESUME.md` for the goal model; the API contract is
 `ARCHITECTURE.md` §13.2.
 

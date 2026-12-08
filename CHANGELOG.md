@@ -5,6 +5,12 @@
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
 
+### Phase 2C batch REF-12 — Goals, minimally (2026-12-08, M-P10 / D-REF-11)
+
+- Goals are findable now: Agents › Tasks carries a Goals list/create section on the existing `/goals` API — list goals (status, "N open of M tasks", description), create a goal (title + optional description), select a goal to see only its tasks, and every task row links its goal to that goal. No backend change, no new destination, no goal analytics. Verified with real-browser before/after screenshots (fresh DB, mock provider), a 7-PASS browser check (non-vacuous on the stashed baseline), 33 affected tests passed via the isolated runner, responsive `work.agents` clean at three widths, design-slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). No push attempted.
+- Deliberately left: goal edit/delete/status, creating a task under a goal, the sub-goal tree UI, and goal analytics — beyond the minimal surface, deferred as new Goals capabilities.
+
+
 ### Phase 2B batch OPT-10 (2026-12-08) — final deep verification
 
 - Full isolated suite reconciled in sixths + integration: **3,595 passed / 108 skipped / 0 unreconciled failures** (3,703 collected; +63 vs OPT-5). The 6 in-split failures (3 slop + 1 duplication audit + 1 loop-yield + 1 executor warning) were all genuine regressions fixed in-batch and re-proven in clean re-runs; no single green full run is claimed. The batch-sum expectation was 3,704 — one net test removed by an in-batch edit, no failure involved.
