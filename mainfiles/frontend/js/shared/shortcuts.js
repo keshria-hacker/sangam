@@ -29,7 +29,7 @@
 export const SHORTCUT_ACTIONS = [
   { id: 'new-chat', label: 'New chat', defaultBinding: 'ctrl+k', description: 'Start a new chat.' },
   { id: 'open-palette', label: 'Open command palette', defaultBinding: 'ctrl+p', description: 'Open the command palette.' },
-  { id: 'search-content', label: 'Search saved content', defaultBinding: 'ctrl+shift+f', description: 'Open the palette in saved-content search mode.' },
+  { id: 'search-content', label: 'Search everything', defaultBinding: 'ctrl+shift+f', description: 'Open the palette in everything search mode.' },
   { id: 'open-settings', label: 'Open settings', defaultBinding: 'ctrl+,', description: 'Open Settings.' },
   { id: 'switch-model', label: 'Switch model', defaultBinding: 'ctrl+m', description: 'Open the model selector.' },
   { id: 'copy-last', label: 'Copy last response', defaultBinding: 'ctrl+shift+c', description: 'Copy the last assistant message.' },

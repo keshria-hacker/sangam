@@ -15,6 +15,9 @@ import { listPaletteCommands } from './contributions.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
+import {
+  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, searchNoResults,
+} from '../../shared/search.js';
 console.log('[Module] palette.js loaded');
 
 let flags = {};
@@ -28,6 +31,7 @@ let contentActions = [];
 let contentStatus = '';
 let contentSources = [];
 const CONTENT_SEARCH_TIMEOUT_MS = 12_000;
+let contentQuery = '';
 let returnFocus;
 let openRequest = 0;
 
@@ -44,7 +48,7 @@ function buildActions() {
   const a = app();
   const actions = [
     { id: 'new-chat', label: 'New chat', hint: 'Ctrl+K', run: () => a.startNewChat?.() },
-    { id: 'search-content', label: 'Search saved content', hint: 'Ctrl+Shift+F', run: () => openPalette({ searchContent: true }) },
+    { id: 'search-content', label: 'Search everything', hint: 'Ctrl+Shift+F', run: () => openPalette({ searchContent: true }) },
     { id: 'skills', label: 'Open Library', run: () => a.openSkillsTab?.() },
     { id: 'settings', label: 'Open Settings', hint: 'Ctrl+,', run: () => a.openSettings?.() },
     {
@@ -183,7 +187,7 @@ function ensurePalette() {
   paletteEl.innerHTML = `
     <div class="modal palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="palette-modes" role="group" aria-label="Search mode">
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Saved content</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Everything</button>
         <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">Commands</button>
       </div>
       <div class="palette-input-wrap">
@@ -294,9 +298,13 @@ function queueContentSearch(value) {
   contentActions = [];
   contentSources = [];
   const query = value.trim();
-  contentStatus = query.length < 2 ? 'Enter at least two characters.' : 'Searching saved content…';
+  contentQuery = query;
+  // REF-8: one minimum-length rule across the overlapping searches.
+  contentStatus = query.length < SEARCH_MIN_LENGTH
+    ? (query ? SEARCH_MIN_LENGTH_PROMPT : '')
+    : 'Searching everything…';
   renderList();
-  if (query.length < 2) return;
+  if (query.length < SEARCH_MIN_LENGTH) return;
 
   contentDelay = setTimeout(() => {
     const encoded = encodeURIComponent(query);
@@ -330,14 +338,16 @@ function queueContentSearch(value) {
 
 function reportContentSearch() {
   const active = contentActions[selectedIndex]?.id;
-  contentActions = contentSources.flatMap((source) => source.results || []);
+  // REF-8 (M-P21): the same document/chat can arrive from two sources —
+  // show it once, with one label and one click behaviour.
+  contentActions = dedupeContentSearchActions(contentSources.flatMap((source) => source.results || []));
   const restored = contentActions.findIndex((item) => item.id === active);
   if (restored >= 0) selectedIndex = restored;
   const failed = contentSources.filter((source) => source.state === 'failed').length;
-  contentStatus = contentSources.some((source) => source.state === 'pending') ? 'Searching saved content…'
-    : failed === contentSources.length ? 'Could not search saved content.'
+  contentStatus = contentSources.some((source) => source.state === 'pending') ? 'Searching everything…'
+    : failed === contentSources.length ? 'Could not search everything.'
       : failed ? 'Some results could not be loaded.'
-        : contentActions.length ? '' : 'No saved content matches.';
+        : contentActions.length ? '' : searchNoResults(contentQuery);
   renderList();
   paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
 }
@@ -410,8 +420,8 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   const input = paletteEl.querySelector('#paletteInput');
   input.value = '';
   input.maxLength = contentSearch ? 150 : 200;
-  input.placeholder = contentSearch ? 'Search saved content…' : 'Type a command…';
-  input.setAttribute('aria-label', contentSearch ? 'Search saved content' : 'Command search');
+  input.placeholder = contentSearch ? 'Search everything…' : 'Type a command…';
+  input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Command search');
   if (contentSearch) queueContentSearch('');
   else renderList('');
   input.focus();

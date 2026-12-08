@@ -2,6 +2,7 @@ import { apiDelete, apiFetch, apiPatch, apiPost, apiPostForm, apiPut, getApiBase
 import { originalFileDownload } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 
 let nextFilesWorkspace = 0;
 
@@ -19,7 +20,7 @@ export async function renderFilesWorkspace(body) {
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
-        <label>Search files <input class="provider-key-input" type="search" maxlength="150"></label>
+        <label>Search files <input class="provider-key-input" type="search" maxlength="150" placeholder="Search files…" aria-label="Search files"></label>
         <button class="btn-secondary">Search files</button>
       </form>
       <p class="settings-hint">Searches filenames and file text.</p>
@@ -475,9 +476,10 @@ export async function renderFilesWorkspace(body) {
       list.replaceChildren(...data.files.map((file) => fileRow(file, projectId)));
       const count = data.files.length;
       status.textContent = count ? `Page ${page + 1} · ${count} ${count === 1 ? 'file' : 'files'}`
-        // OPT-7 (D-OPT7-3): the empty state says what was searched, so a
-        // content search that finds nothing is never a silent empty.
-        : activeQuery ? 'No matching files. Searches filenames and file text.' : projectId ? 'No files linked to this project.' : 'No uploaded files.';
+        // REF-8 (D-REF-18): one empty-state wording across the overlapping
+        // searches. The scope ("Searches filenames and file text.") stays
+        // as the hint under the search form, not in the empty state.
+        : activeQuery ? searchNoResults(activeQuery) : projectId ? 'No files linked to this project.' : 'No uploaded files.';
       previous.disabled = page === 0;
       next.disabled = !pageStarts[page + 1];
       if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
@@ -508,7 +510,15 @@ export async function renderFilesWorkspace(body) {
   }
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    activeQuery = input.value.trim();
+    const query = input.value.trim();
+    // REF-8: one minimum-length rule across the overlapping searches — an
+    // empty query still lists all files; a 1-character query prompts
+    // instead of searching.
+    if (query && query.length < SEARCH_MIN_LENGTH) {
+      status.textContent = SEARCH_MIN_LENGTH_PROMPT;
+      return;
+    }
+    activeQuery = query;
     browse();
   });
   scope.addEventListener('change', () => {

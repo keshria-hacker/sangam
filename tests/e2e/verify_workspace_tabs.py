@@ -939,7 +939,7 @@ def verify_palette_search_ownership(page, url):
         };
         await palette.openPalette({searchContent: true});
     }''')
-    search = page.get_by_role('combobox', name='Search saved content')
+    search = page.get_by_role('combobox', name='Search everything')
     search.fill('older query')
     page.wait_for_function("pendingSearch.has('/api/knowledge/search:older query')")
     search.fill('newer query')
@@ -950,7 +950,7 @@ def verify_palette_search_ownership(page, url):
     }''')
     memory = page.get_by_role('option', name='New memory Saved memory')
     expect(memory).to_have_attribute('aria-selected', 'true')
-    expect(page.get_by_role('status')).to_contain_text('Searching saved content')
+    expect(page.get_by_role('status')).to_contain_text('Searching everything')
     page.evaluate('''() => {
         pendingSearch.get('/api/artifacts:newer query')(new Response(
             '{"artifacts":[{"id":"art-000000000001","title":"New search result"}]}'));
@@ -1002,7 +1002,7 @@ def verify_palette_retry(page, url):
                 .resolve(new Response(JSON.stringify(response), {status}));
             await palette.openPalette({searchContent:true});
         }''')
-        search = page.get_by_role('combobox', name='Search saved content')
+        search = page.get_by_role('combobox', name='Search everything')
         search.fill('source timeout')
         page.clock.run_for(200)
         page.evaluate('''finishSearch(1, {artifacts:[]});
@@ -1025,9 +1025,66 @@ def verify_palette_retry(page, url):
         expect(page.locator('#returnFocus')).to_be_focused()
         page.clock.resume()
         assert not errors, errors
-        print('PASS: Saved-content search times out an individual source, retries it and retains the selected result')
+        print('PASS: Everything search times out an individual source, retries it and retains the selected result')
     finally:
         ctx.close()
+
+
+def verify_ref8_one_search(page, url):
+    # REF-8 (D-REF-18, M-P19 UI part, M-P21): the palette global search is
+    # labelled "Search everything", dedupes the same document/chat across
+    # its three sources to one row, and shares the one minimum-length rule
+    # and one empty-state wording with the other overlapping searches.
+    page.goto(url)
+    page.set_content('<button id="previousFocus">Active workspace control</button>')
+    page.locator('#previousFocus').focus()
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.palette = await import('/js/features/palette/palette.js');
+        window.pendingSearch = new Map();
+        window.fetch = (url) => {
+            const target = new URL(url);
+            const key = target.pathname + ':' + (target.searchParams.get('q') || '');
+            return new Promise(resolve => pendingSearch.set(key, resolve));
+        };
+        await palette.openPalette({searchContent: true});
+    }''')
+    search = page.get_by_role('combobox', name='Search everything')
+    expect(page.get_by_role('button', name='Everything', exact=True)).to_be_visible()
+    search.fill('Ref8 Test Doc')
+    page.wait_for_function("pendingSearch.has('/api/knowledge/search:Ref8 Test Doc')")
+    page.evaluate('''() => {
+        pendingSearch.get('/api/chats:Ref8 Test Doc')(new Response(
+            JSON.stringify([{id:'chat-1', title:'Ref8 Test Doc chat'}])));
+        pendingSearch.get('/api/artifacts:Ref8 Test Doc')(new Response(
+            JSON.stringify({artifacts:[{id:'art-1', title:'Ref8 Test Doc'}]})));
+        pendingSearch.get('/api/knowledge/search:Ref8 Test Doc')(new Response(JSON.stringify({results:[
+            {type:'document', id:'file-1', label:'Ref8 Test Doc.txt'},
+            {type:'chat', id:'chat-1', label:'Ref8 Test Doc chat'},
+            {type:'memory', id:'mem-1', label:'Ref8 Test Doc note'},
+        ]})));
+    }''')
+    # Same document twice (artifact + Knowledge file) -> one Document row,
+    # keeping the artifact row; same chat twice -> one Conversation row.
+    expect(page.get_by_role('option', name='Ref8 Test Doc Document')).to_have_count(1)
+    expect(page.get_by_role('option', name='Ref8 Test Doc chat Conversation')).to_have_count(1)
+    expect(page.get_by_role('option', name='Ref8 Test Doc note Saved memory')).to_have_count(1)
+    expect(page.locator('#paletteList').get_by_role('option')).to_have_count(3)
+    # One minimum-length rule: a 1-character query prompts, never searches.
+    search.fill('x')
+    expect(page.get_by_role('status')).to_contain_text('Type at least 2 characters to search.')
+    assert page.evaluate("![...pendingSearch.keys()].some(k => k.endsWith(':x'))")
+    # One empty-state wording: a query with no hits anywhere says so once.
+    search.fill('zzz-no-match')
+    page.wait_for_function("pendingSearch.has('/api/knowledge/search:zzz-no-match')")
+    page.evaluate('''() => {
+        pendingSearch.get('/api/chats:zzz-no-match')(new Response('[]'));
+        pendingSearch.get('/api/artifacts:zzz-no-match')(new Response('{"artifacts":[]}'));
+        pendingSearch.get('/api/knowledge/search:zzz-no-match')(new Response('{"results":[]}'));
+    }''')
+    expect(page.get_by_role('status')).to_have_text('No results for "zzz-no-match".')
+    expect(page.locator('#paletteList').get_by_role('option')).to_have_count(0)
+    print('PASS: Everything search shows each document and chat once, shares the 2-character rule and the one empty-state wording')
 
 
 def verify_offline_banner(page, url):
@@ -2179,7 +2236,7 @@ def verify_files_recovery(page, url):
     scope.select_option('project')
     assert page.evaluate("fileCalls[8].url.searchParams.get('project_id')") == 'project'
     page.evaluate("finishRead(8, {files:[],has_more:false})")
-    expect(status).to_have_text('No matching files. Searches filenames and file text.')
+    expect(status).to_have_text('No results for "latest.txt".')
     destination = files.get_by_role('combobox', name='Upload destination')
     expect(destination).to_have_value('project')
     document = files.get_by_label('Choose a document')
@@ -2236,7 +2293,7 @@ def verify_files_recovery(page, url):
     page.wait_for_function('fileCalls.length === 20')
     assert page.evaluate("fileCalls[19].url.searchParams.get('offset')") == '0'
     page.evaluate('finishRead(19, {files:[],has_more:false})')
-    expect(status).to_have_text('No matching files. Searches filenames and file text.')
+    expect(status).to_have_text('No results for "keyset".')
     print('PASS: Files browses by stable cursors, keeps the last page on error, and backs up from an empty page')
     page.set_viewport_size(viewport)
     print('PASS: Files retries independent failures, preserves the latest query and fits a narrow viewport')
@@ -9045,7 +9102,7 @@ def verify_knowledge_state(page, url):
     }''')
     expect(b.locator('#knSearchResults')).to_be_hidden()
     print('PASS: Knowledge ignores stale graph/search responses and debounces each mount independently')
-    search = a.get_by_role('searchbox', name='Search memories, documents, chats')
+    search = a.get_by_role('searchbox', name='Search knowledge (memories, documents, chats)')
     search.fill('retry')
     search.press('Enter')
     expect(a.get_by_role('region', name='Knowledge search results')).to_contain_text('Searching')
@@ -14968,6 +15025,7 @@ def main():
             verify_offline_banner(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_retry(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ref8_one_search(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_scroll_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_autoscroll_reduced_motion(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_attachment_drop(page, f'http://127.0.0.1:{server.server_port}/package.json')

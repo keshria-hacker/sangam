@@ -7,6 +7,7 @@ import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';
+import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import {
   getChats, setChats, getActiveChatId, beginChatHistoryLoad,
   getSidebarCollapsed, setSidebarCollapsed
@@ -549,9 +550,12 @@ export function renderChatHistory(filter) {
   if (!shownAny && !pinnedChats.length) {
     var empty = document.createElement('div');
     empty.className = 'no-results';
-    empty.textContent = q ? 'No chats match "' + filter + '"'
-      : Object.keys(historyFilters).length ? 'No conversations match the filters.'
-      : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
+    // REF-8: one minimum-length prompt and one empty-state wording across
+    // the overlapping searches. (Sidebar box already says "Search chats…".)
+    empty.textContent = status === 'short' ? SEARCH_MIN_LENGTH_PROMPT
+      : q ? searchNoResults(q)
+        : Object.keys(historyFilters).length ? 'No conversations match the filters.'
+          : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
     container.appendChild(empty);
   }
   const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
@@ -578,6 +582,14 @@ async function searchHistory() {
   historySearchRequest = controller;
   const accountSignal = getSettingsAccount()?.signal;
   const signal = accountSignal ? AbortSignal.any([controller.signal, accountSignal]) : controller.signal;
+  // REF-8: one minimum-length rule across the overlapping searches — a
+  // 1-character query shows the shared prompt instead of hitting /chats.
+  // (An empty query with filters/archived set still searches, as before.)
+  if (query && query.length < SEARCH_MIN_LENGTH) {
+    historySearch = { query, archived, key: '', accountSignal, status: 'short', chats: [] };
+    renderChatHistory(query);
+    return;
+  }
   const params = new URLSearchParams({ q: query, archived: String(archived), ...historyFilters });
   const key = params.toString();
   const previous = historySearch.key === key && historySearch.accountSignal === accountSignal
