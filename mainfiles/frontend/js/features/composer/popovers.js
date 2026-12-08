@@ -29,11 +29,11 @@ export const MODES = [
   { id: 'agent',    label: 'Agent',    icon: 'fa-robot',              desc: 'Uses tools to get things done' },
   { id: 'research', label: 'Research', icon: 'fa-magnifying-glass',   desc: 'Web research with citations' },
   { id: 'analyze',  label: 'Analyze',  icon: 'fa-chart-simple',      desc: 'Examine evidence, assumptions and uncertainty' },
-  { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Open the Code workspace to run a coding task and review the result', tool: 'work.code' },
-  { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Open Documents for drafting and revision', tool: 'create.documents' },
-  { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Open the creation workspace', tool: 'create' },
-  { id: 'image',    label: 'Image', icon: 'fa-image',          desc: 'Open image generation and editing', tool: 'create.image' },
-  { id: 'council',  label: 'Council (multi-model discussion)',  icon: 'fa-users',              desc: 'One-off multi-model discussion, not a team: several AI helpers discuss your question and vote — you get the agreed answer plus any disagreements' },
+  { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Opens the Code workspace (Work › Code) to run a coding task and review the result', tool: 'work.code' },
+  { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Opens Documents (Create › Documents) for drafting and revision', tool: 'create.documents' },
+  { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Opens the Create hub — documents, diagrams, images, voice, design, media and data', tool: 'create' },
+  { id: 'image',    label: 'Image', icon: 'fa-image',          desc: 'Opens Create › Image to generate and edit images', tool: 'create.image' },
+  { id: 'council',  label: 'Council (multi-model discussion)',  icon: 'fa-users', desc: 'One-off multi-model discussion, not a team — several AI helpers discuss your question and vote; the agreed answer lands in this chat' },
 ];
 
 let currentMode = 'chat';
@@ -684,7 +684,15 @@ export function setToolEnabled(id, on) {
 function renderToolsButton() {
   const btn = document.getElementById('toolsBtn');
   if (btn) {
-    btn.innerHTML = `<i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools${isToolEnabled('web_search') ? ' · Web' : ''}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
+    // REF-13 (M-P26/C6): web search is one-shot, so the composer strip says so
+    // while it is on — "Web once" is the persistent indicator, and the title
+    // states the one-shot rule in plain language. The "Tools · Web" prefix is
+    // kept so existing checks for the enabled state still match.
+    const webOn = isToolEnabled('web_search');
+    btn.innerHTML = `<i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools${webOn ? ' · Web once' : ''}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
+    btn.title = webOn
+      ? 'Web search is on for the next reply only. It turns off after that reply — open Tools to turn it on again.'
+      : 'Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off.';
   }
 }
 
@@ -789,7 +797,7 @@ export function initPopovers() {
     closeAllPopovers();
     if (wasHidden) {
       const allowed = webSearchAvailable();
-      const description = allowed ? 'Search the web for the next Chat reply.'
+      const description = allowed ? 'One-shot: searches the web for the next Chat reply only, then turns off.'
         : getSetting('webSearchEnabled') === false ? 'Enable web search in Research settings.'
           : 'This mode uses its own tools.';
       toolsPop.innerHTML = `
@@ -871,7 +879,7 @@ export function initPopovers() {
       // modes, and the old sentence implied tunable settings that do not exist.
       const agentSteps = Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8));
       const outsideChatHint = getMode() === 'council'
-        ? 'Council uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
+        ? 'Council is a one-off multi-model discussion, not a team. It uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
         : `Agent mode uses provider-default temperature and reply limit. Fixed: up to ${agentSteps} tool steps; tools web search, read/list files, run code, code map.`;
       tunePop.innerHTML = `
         ${runsOutsideChat ? `<p class="settings-hint">${outsideChatHint}</p>` : ''}

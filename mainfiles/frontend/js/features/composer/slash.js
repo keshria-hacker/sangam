@@ -26,7 +26,7 @@ const MODE_COMMANDS = [
   { cmd: 'research', label: 'Research', desc: 'Web research with citations',
     available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
   { cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence, assumptions and uncertainty', run: () => setMode('analyze') },
-  { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer',
+  { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer — a one-off discussion, not a team',
     available: () => !modeUnavailableReason('council'), run: () => setMode('council') },
   { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',
     available: () => !modeUnavailableReason('research'), run: () => setMode('research') },

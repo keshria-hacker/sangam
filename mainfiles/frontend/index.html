@@ -364,7 +364,7 @@ if (location.protocol === 'file:') {
 
         <div class="composer-controls">
           <div class="model-selector" id="modelSelector">
-            <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown">
+            <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown" title="Model — the AI that answers your next message. Click to switch models or providers.">
               <span class="provider-dot" style="--dot-color:#D97757"></span>
               <span class="model-name">Loading models…</span>
               <span class="model-provider">Checking providers</span>
@@ -385,25 +385,25 @@ if (location.protocol === 'file:') {
           </div>
 
           <div class="composer-popover-wrap">
-            <button type="button" class="pill-control" id="modeBtn" title="Composer mode" aria-expanded="false" aria-controls="modePopover">
+            <button type="button" class="pill-control" id="modeBtn" title="Mode — how the next reply is made: plain chat, reasoning, tools, research, or open another workspace" aria-expanded="false" aria-controls="modePopover">
               <i class="fa-solid fa-comment" aria-hidden="true"></i><span>Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="toolsBtn" title="Tools for this message" aria-controls="toolsPopover" aria-expanded="false">
+            <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="tuneBtn" title="Tune generation" aria-controls="tunePopover" aria-expanded="false">
+            <button class="pill-control" id="tuneBtn" title="Tune generation — reply length, creativity and style for the next reply" aria-controls="tunePopover" aria-expanded="false">
               <i class="fa-solid fa-sliders" aria-hidden="true"></i><span data-tune-summary>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="runsBtn" title="Open Runs" aria-label="Open Runs">
+            <button class="pill-control" id="runsBtn" title="Runs — see your finished and running jobs" aria-label="Open Runs">
               <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Runs</span>
             </button>
           </div>

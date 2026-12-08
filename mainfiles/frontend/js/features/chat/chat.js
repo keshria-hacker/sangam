@@ -2904,8 +2904,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!tokenCounter || !messageInput) return;
     const draft = composePrompt(messageInput.value, getAttachedFiles());
     const draftTokens = estimateTextTokens(draft);
-    const details = [`~${draftTokens.toLocaleString()} tokens`];
+    // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
+    // so the counter says so in place instead of leaving the user to guess.
+    const details = [draftTokens === 0 ? '~0 tokens — nothing typed yet' : `~${draftTokens.toLocaleString()} tokens`];
     const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
+    if (draftTokens === 0) notes.push('Nothing typed yet — type a message to see an estimate of its size.');
     tokenCounter.classList.remove('warning', 'danger');
     const model = getWorkspaceModel();
     syncReplyMediaControl(model);
