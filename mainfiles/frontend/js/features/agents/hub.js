@@ -1053,15 +1053,37 @@ async function renderTasksView(container) {
   await loadTasks();
 }
 
-/** Runs sub-view: no duplicate list — Runs (Work > Runs) is the
- *  single runs centre, so this is just a link there. */
-function renderRunsHistory(container) {
+/** Runs sub-view (REF-2, D-REF-1 + D-REF-17): a labelled filtered view
+ *  of Runs — agent runs only, read from the same GET /runs endpoint the
+ *  Runs tab's history uses (kind=agent), so the state shown here can
+ *  never drift from Runs. The full history lives in Runs; this view
+ *  links there. */
+async function renderRunsHistory(container) {
   container.innerHTML = `
-    <p class="settings-hint">All runs — agents, teams, code, media jobs, and workflow runs — live in one place: Runs.</p>
-    <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs</button>`;
+    <h3>Agent runs</h3>
+    <p class="settings-hint">Agent runs — filtered view of Runs. Agent runs only; the full run history lives in Runs.</p>
+    <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs</button>
+    <div data-agent-runs role="region" aria-label="Agent runs"><p class="settings-hint">Loading agent runs…</p></div>`;
   container.querySelector('#hubSeeAllRuns')?.addEventListener('click', () => {
     import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'activity'));
   });
+  const list = container.querySelector('[data-agent-runs]');
+  try {
+    const data = await (await apiFetch('/runs?kind=agent&limit=20')).json();
+    if (!container.isConnected) return;
+    const runs = Array.isArray(data.runs) ? data.runs : [];
+    if (!runs.length) {
+      list.innerHTML = '<p class="settings-hint">No agent runs yet — run an agent to see it here.</p>';
+      return;
+    }
+    list.innerHTML = `<ul role="list">${runs.map((run) => {
+      const when = run.created_at ? new Date(run.created_at) : null;
+      const date = when && Number.isFinite(when.getTime()) ? ` · ${escapeHtml(when.toLocaleString())}` : '';
+      return `<li role="listitem"><strong>${escapeHtml(run.title || 'Untitled run')}</strong> <span class="lib-kind">${escapeHtml(run.status || 'unknown')}</span>${date}</li>`;
+    }).join('')}</ul>`;
+  } catch (err) {
+    if (container.isConnected) list.innerHTML = `<p class="settings-hint" role="status">Could not load agent runs: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
 }
 
 /** Approvals: policy overview + the async "Needs you" tray (Batch 10).
