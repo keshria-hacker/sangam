@@ -1533,7 +1533,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#fileChips')).to_contain_text('early.txt')
             page.get_by_role('button', name='Remove early.txt').click()
             page.locator('[data-nav="library"]').click()
-            expect(page.locator('[data-nav="home"]')).to_have_count(0)
+            # REF-15: REF-10 added the Overview rail item (id 'home',
+            # D-REF-16-A "Overview is first"), so a bare
+            # [data-nav="home"] now matches the rail button and this
+            # assertion — written when no such element existed — fails
+            # (identical failure at base cc3bfb17). The intent is that
+            # clicking Library creates no Home *tab*: scope it to the
+            # tab strip, where a stray Home tab would appear.
+            expect(page.locator('#toolTabList [data-nav="home"]')).to_have_count(0)
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'false')
             page.locator('[data-nav="library"]').click()
@@ -1549,7 +1556,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             print('PASS: early startup draft and sidebar/tab identity, selection, close and draft retention', flush=True)
             page.locator('#tabAdd').click()
-            expect(page.locator('[data-tab-page="home"]')).to_have_count(0)
+            # REF-15: REF-10 (D-REF-16-A) made Overview a TOOL_DEFS page
+            # ("Overview is a visible rail entry again"), so the '+'
+            # picker lists it — this count-0 assertion, written when
+            # 'home' was no page at all, fails at base too. Assert the
+            # intended design instead: Overview is offered once.
+            expect(page.locator('[data-tab-page="home"]')).to_have_count(1)
             page.locator('[data-tab-tool="library.templates"]').click()
             expect(page.locator('#toolView')).to_contain_text('Prompt templates')
             page.locator('#mainTab').click()
