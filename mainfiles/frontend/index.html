@@ -580,6 +580,7 @@ if (location.protocol === 'file:') {
     <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
     <label for="authPassword">Password</label>
     <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
+    <p class="auth-note hidden" id="authPasswordRules">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
     <label class="auth-confirm hidden" id="authConfirmWrap" for="authConfirmPassword">Confirm password
       <input id="authConfirmPassword" type="password" autocomplete="new-password" minlength="10">
     </label>
@@ -620,6 +621,7 @@ if (location.protocol === 'file:') {
     <input id="authResetToken" required>
     <label for="authResetPassword">New password</label>
     <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required>
+    <p class="auth-note">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
     <label for="authResetConfirm">Confirm new password</label>
     <input id="authResetConfirm" type="password" minlength="10" required>
     <p class="auth-error hidden" id="authResetError" role="alert"></p>

@@ -23,7 +23,7 @@ import {
   samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
-import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
+import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
   modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, switchTab } from '../tabs/tabs.js';
 import {
@@ -957,10 +957,35 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+  // REF-3 (D-REF-19a): when no model is available at all, the composer
+  // is disabled in place with its own explanation — send is not the
+  // moment of discovery. "No model" means the catalogue has settled
+  // and lists zero models; a model merely unselected (or still loading)
+  // does not disable typing, so a draft can still be written.
+  const NO_MODEL_MESSAGE = 'Chat can\'t answer yet — connect a provider or start Ollama';
+
+  function updateComposerNoModelState() {
+    const input = elements.messageInput;
+    if (!input) return;
+    const noModel = getModelCatalogState() !== 'loading' && getModels().length === 0;
+    if (noModel) {
+      if (input.dataset.origPlaceholder === undefined) input.dataset.origPlaceholder = input.placeholder;
+      input.disabled = true;
+      input.placeholder = NO_MODEL_MESSAGE;
+      input.setAttribute('aria-disabled', 'true');
+    } else if (input.dataset.origPlaceholder !== undefined) {
+      input.disabled = false;
+      input.placeholder = input.dataset.origPlaceholder;
+      delete input.dataset.origPlaceholder;
+      input.removeAttribute('aria-disabled');
+    }
+  }
+
   function updateSendAvailability() {
     if (!elements.sendBtn) return;
     elements.sendBtn.disabled = getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
-      || (!isPinned && !getWorkspaceModel());
+      || !getWorkspaceModel();
+    updateComposerNoModelState();
   }
 
   /**
@@ -2887,13 +2912,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (providerNotice) {
       const provider = model && getProviderDisplayInfo(model.provider).label;
       const mode = getAgentModeEnabled() ? 'Agent' : isPinned && getMode() === 'council' ? 'Council' : '';
-      providerNotice.hidden = !provider;
+      // REF-3: with no model at all, the notice itself carries the
+      // explanation (the composer is disabled alongside it).
+      const noModelAvailable = !provider && getModelCatalogState() !== 'loading' && getModels().length === 0;
+      providerNotice.hidden = !provider && !noModelAvailable;
       const projectTools = !mode && !projectAllowsModelTools ? ' · Model tools disabled by project' : '';
       const memoryOn = getActiveChatId() ? chatUsesSavedMemory : getSetting('newChatUsesSavedMemory') !== false;
       const projectMemory = mode ? '' : !memoryOn ? ' · Saved memory off'
         : projectUsesMemory ? ' · Includes project memory' : '';
       const mediaCharges = replyMediaChoice ? ' · Media charges may apply' : '';
-      providerNotice.textContent = !provider ? '' : mode ? `${mode} sends to ${provider}`
+      providerNotice.textContent = noModelAvailable ? NO_MODEL_MESSAGE : !provider ? '' : mode ? `${mode} sends to ${provider}`
         : `Sends to ${provider}${projectTools}${projectMemory}${mediaCharges}`;
     }
     if (model && !getAgentModeEnabled() && (!isPinned || getMode() !== 'council')) {
@@ -3101,6 +3129,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       signal.addEventListener('abort', subscribeReasoningEffort(updateTokenCounter), { once: true });
       document.addEventListener('sangam:mode-changed', updateTokenCounter, { signal });
     }
+    // REF-3: re-evaluate the composer's no-model state when the model
+    // catalogue settles or changes (provider linked, Ollama up, key saved).
+    const refreshComposerForModelChange = () => { updateTokenCounter(); updateSendAvailability(); };
+    signal.addEventListener('abort', subscribeModels(refreshComposerForModelChange), { once: true });
+    window.addEventListener('sangam:model-catalog-state', refreshComposerForModelChange, { signal });
+    window.addEventListener('sangam:model-changed', refreshComposerForModelChange, { signal });
     updateTokenCounter();
     const updateCompareBar = () => { if (elements.compareBar) elements.compareBar.hidden = !getActiveChatId(); };
     elements.instructionsBtn?.addEventListener('click', (event) => openChatInstructions(event.currentTarget), { signal });

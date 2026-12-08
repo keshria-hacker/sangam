@@ -38,6 +38,7 @@ export function initElements() {
     authDescription: $('#authDescription'),
     authUsername: $('#authUsername'),
     authPassword: $('#authPassword'),
+    authPasswordRules: $('#authPasswordRules'),
     authConfirmWrap: $('#authConfirmWrap'),
     authConfirmPassword: $('#authConfirmPassword'),
     authError: $('#authError'),
@@ -402,6 +403,9 @@ export async function initializeAuth() {
     : 'Use your local account to access your providers and conversations.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
+  // REF-3 (M-P22): the password rules are visible on the form before
+  // submit, not discovered from the first failed submit.
+  elements.authPasswordRules?.classList.toggle('hidden', !registering);
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
   elements.authSubmit.textContent = registering ? 'Create account' : 'Sign in';
   elements.authForm.dataset.mode = registering ? 'register' : 'login';

@@ -6,8 +6,12 @@
  *  1. Guided setup is stepped: Step 1 shows one choice (three path
  *     buttons + skip), Step 2 shows only the chosen path's single action,
  *     Back returns to Step 1, Skip leaves the dismissible banner.
- *  2. Composer slash menu: typing "/" lists real commands; Escape closes
- *     it; typing "/runs" filters to the Runs command.
+ *  2. Composer with no model: the input and send are disabled in place
+ *     with the "Chat can't answer yet" explanation (REF-3, M-P01). The
+ *     old journey 2 (slash menu typing) cannot run on a no-provider
+ *     backend — typing into a disabled composer is the behaviour under
+ *     test — so slash-menu typing is covered by the mock-provider specs
+ *     instead; this spec asserts the disabled state that replaces it.
  *  3. Message actions: an assistant message seeded via the API carries
  *     Save / Workflow / Inspect buttons; Inspect opens the Inspector
  *     showing the message's tool-call evidence in place (no tab hop).
@@ -110,11 +114,22 @@ test('Setup is stepped: one choice, then one action, with Back and Skip', async 
   await expect(page.locator('#setupKey')).toHaveCount(0);
 
   // Cloud path: Step 2 shows only that path's single action + Back.
+  // REF-3: the key is tested before it is saved, the step links to the
+  // provider's keys page, and it explains what a key is.
   await page.getByRole('button', { name: 'Use a cloud provider' }).click();
   await expect(page.locator('#setupStepLabel')).toContainText('Step 2 of 2');
   await expect(page.locator('#setupKey')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save key & test it' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Test key & save it' })).toBeVisible();
   await expect(page.getByRole('button', { name: '← Back' })).toBeVisible();
+  await expect(page.locator('#setupStepBody')).toContainText('tests it before saving it');
+  await expect(page.locator('#setupKeyLink a')).toBeVisible();
+
+  // Ollama path: failure text names the in-app path (REF-3, M-P58).
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: 'Use a free local model' }).click();
+  await expect(page.locator('#setupStepLabel')).toContainText('Step 2 of 2');
+  await expect(page.getByRole('button', { name: 'Download a model in Sangam' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check connection' })).toBeVisible();
 
   // Back returns to Step 1; Skip leaves the banner, not a dead chat.
   await page.getByRole('button', { name: '← Back' }).click();
@@ -122,30 +137,39 @@ test('Setup is stepped: one choice, then one action, with Back and Skip', async 
   await page.getByRole('button', { name: "I'll configure later" }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.locator('#setupBanner')).toBeVisible();
+
+  // REF-3: one persisted dismissal — the banner × ends setup and it
+  // never returns, even after a reload.
+  await page.locator('#setupBannerDismiss').click();
+  await expect(page.locator('#setupBanner')).toHaveCount(0);
+  await page.reload();
+  await page.waitForFunction(
+    () => {
+      const overlay = document.querySelector('#authOverlay');
+      return overlay && overlay.classList.contains('hidden');
+    },
+    { timeout: 20000 },
+  );
+  await expect(page.locator('#setupBanner')).toHaveCount(0);
+  await expect(page.locator('#firstRunSetup')).toHaveCount(0);
   assertClean();
 });
 
-test('Slash menu lists real commands and filters', async ({ page }) => {
+test('Composer is disabled in place with no model (REF-3, M-P01)', async ({ page }) => {
   test.setTimeout(180000);
   attachGuards(page);
   await register(page);
 
+  // No provider is configured on this backend, so the catalogue settles
+  // with zero models: the composer must be disabled in place with its
+  // own explanation — typing "/" for the slash menu is not possible
+  // here. (Slash-menu typing is covered by the mock-provider specs;
+  // see the header note.)
   const input = page.locator('#messageInput');
-  await input.click();
-  await input.fill('/');
-  await expect(page.locator('.slash-menu:not(.hidden)')).toBeVisible({ timeout: 10000 });
-  await expect(page.locator('.slash-item[data-cmd="runs"]')).toBeVisible();
-  await expect(page.locator('.slash-item[data-cmd="settings"]')).toBeVisible();
-  await expect(page.locator('.slash-item[data-cmd="research"]')).toBeVisible();
-
-  // Filtering narrows to the matching command.
-  await input.fill('/run');
-  await expect(page.locator('.slash-item[data-cmd="runs"]')).toBeVisible();
-  await expect(page.locator('.slash-item[data-cmd="settings"]')).toHaveCount(0);
-
-  // Escape closes without sending anything.
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.slash-menu:not(.hidden)')).toHaveCount(0);
+  await expect(input).toBeDisabled({ timeout: 20000 });
+  await expect(input).toHaveAttribute('placeholder', "Chat can't answer yet — connect a provider or start Ollama");
+  await expect(page.locator('#sendBtn')).toBeDisabled();
+  await expect(page.locator('#chatProviderNotice')).toContainText("Chat can't answer yet — connect a provider or start Ollama");
   await expect(page.locator('#messages .msg')).toHaveCount(0);
   assertClean();
 });
