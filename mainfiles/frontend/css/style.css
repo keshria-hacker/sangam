@@ -3611,7 +3611,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .lib-card-head{display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); font-size:var(--text-sm);}
 .lib-card-head i{color:var(--text-tertiary);}
 .lib-desc{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.5; margin:0; flex:1;}
-.lib-card-foot{display:flex; align-items:center; justify-content:space-between; gap:var(--space-4);}
+/* REF-7 (M-P27): the one line on a skill/pack card stating what turning it
+   on changes. Same type treatment as the description; the wording does the
+   work, not the styling. */
+.lib-effect{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.5; margin:0;}
+.lib-card-foot{display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap;}
 .lib-kind{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.04em; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); color:var(--text-tertiary);}
 .lib-section{margin-top:var(--space-10);}
 .lib-section h4{font-size:var(--text-sm); margin:0 0 var(--space-5); display:flex; align-items:center; gap:var(--space-4);}
