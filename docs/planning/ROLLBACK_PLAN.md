@@ -13,10 +13,14 @@ the last push to the OLD branch `integration/full-program` is the successful
 `integration/full-program-2026-12-05` holds two Dec-5 pushes (565/168/0, then
 637/96/0, head `1871a756`) and the Dec-6 third push (729/4/0 + stabilisation
 batch 1, head `45377c9f` — the current remote head of the new branch; 9 e2e
-visual-baseline PNGs were excluded and stay local-only). Local and remote
+visual-baseline PNGs were excluded and stay local-only). **Update (2026-12-08,
+Phase 2D FIN-9, Pass 1):** the Dec-7 fourth push to the same new branch
+succeeded (Phase 2 COMPLETE, 729/4/0, head `83eef064` — the current remote
+head; sync record `~/workspace/sangam.muse-github-snapshot-sync.json` now
+31 entries). Phase 2B/2C/2D work since then is local-only, no push. Local and remote
 histories have diverged on both branches — never pull/merge/rebase; a future
 snapshot push uses the sync record as its base. The sync record
-`~/workspace/sangam.muse-github-snapshot-sync.json` (21 entries) must never
+`~/workspace/sangam.muse-github-snapshot-sync.json` (31 entries) must never
 be deleted or overwritten. Never use destructive resets, force pushes or rebases. Before any
 significant change, copy the live SQLite file and record its SHA-256 (the
 inventory/quarantine precedent: a read-only review proves nothing changed by

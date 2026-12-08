@@ -34,6 +34,30 @@ the fault-tolerant driver (`test-results/opt10-workspace-tabs2.log`), fresh-DB
 walkthrough 30/30 (`test-results/opt10-walkthrough.log`), adversarial probe
 41/41 (`test-results/opt10-adversarial-probe.log`).
 
+At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
+suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739
+collected)** — sixths + integration, logs
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`. The single
+in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone.
+Caveat (recorded in `docs/planning/RESUME.md`, REF-15 section): splits S2–S5
+ran on intermediate snapshots predating the last e2e-only fixes; no single
+green run is claimed. End-to-end in the same batch: workspace-tabs `main()`
+349 PASS, app smoke 103 PASS then the known pre-existing Tune failure,
+fresh-DB walkthrough 30/30, adversarial probe 41/41, offline CDN probe 11/11,
+new-user walkthrough 15/15, no-provider first-run 9/9.
+
+Phase 2D batches FIN-1 and FIN-8 ran affected + neighbour tests only (no full
+suite — that is FIN-10's job): FIN-1 **155 passed** (new derivation/drift
+tests + extensibility + design tokens + export/import; log
+`test-results/isolated-pytest-20261208-150344.log`, copy in
+`~/workspace/sangam-final/logs/fin1/isolated-fin1-tests.log`), gate tests 19
+passed, `verify_theme_tokens` browser check 5 PASS; FIN-8 **46 passed**
+(feature flags, JSON-store race, phone round-trip, frontend perf, extension
+contract; log `test-results/isolated-pytest-20261208-150440.log`, copy in
+`~/workspace/sangam-final/logs/fin8/isolated-fin8-final.log`). Phase 2D
+evidence (theme probes, FIN-10 full-suite reconciliation) is added by FIN-9's
+final pass / FIN-10.
+
 ## 2. Layout of `test-results/`
 
 `test-results/` holds 2,000+ files (logs, JSONs, bench scripts, fixtures). The
@@ -125,8 +149,8 @@ regression until proven otherwise.
 - `tests/e2e/verify_app_smoke.py` + `tests/e2e/visual-baselines/README.md` —
   smoke + visual baselines (desktop/tablet/mobile × light/dark/high-contrast,
   0.4% threshold, `--update-visual-baselines`).
-- `tests/e2e/verify_responsive.py` — 29 surfaces + project-delete dialog at
-  1280/768/390 (batch 10 gate).
+- `tests/e2e/verify_responsive.py` — 30 surfaces + project-delete dialog at
+  1280/768/390 (REF-10 added `create.data`; was 29 — corrected 2026-12-08, FIN-9).
 - The **Browser release checks** CI job (`.github/workflows/ci.yml`,
   `browser-release`) runs two isolated Chromium suites; the gate fails if either
   suite fails or skips a check.

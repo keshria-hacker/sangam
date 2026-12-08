@@ -6,8 +6,8 @@ invocation: both
 description: "Severity-tiered code review: report every finding as blocker, suggestion, or nit on one shared scale, so reviews from different reviewers are comparable and blockers can never hide in prose. Use when reviewing a change and findings must be severity-tiered and comparable."
 tags: [review, checklist, severity, code-review]
 triggers: ["review this", "check this change", "review the diff"]
-version: 1.1.0
-last_reviewed: 2026-12-07
+version: 1.2.0
+last_reviewed: 2026-12-08
 ---
 
 # Review Checklist
@@ -59,3 +59,24 @@ just read them:
   missing at the narrow width; dialogs fit the viewport.
 - A change that passes the tests but looks wrong in the rendered page
   still fails — behaviour wins over counts. Read the rendered page.
+
+## Theme rules (Phase 2D, FIN-1 — 2026-12-08)
+
+A UI change that touches theming is also judged on these (contract:
+`docs/extensions/CONTRACT.md`; token set: `shared/theme_tokens.js`):
+
+- A theme-token change outside the 41-token allowlist is a
+  🔴 blocker — the allowlist is the customisation boundary; type/spacing/
+  layout tokens, shadows and the syntax-highlight palette stay internal.
+- A derived accent pair (`--accent` → `--accent-soft` / `--on-accent`)
+  that fails WCAG AA (4.5:1) on the computed-style probe is a
+  🔴 blocker — the guard guarantees derived pairs by construction, so a
+  failing probe means the derivation itself is broken, not the choice.
+- An explicit `--on-accent` override with low contrast is a
+  🟡 suggestion, never a blocker — the guard covers derived pairs only
+  and an explicit override is the user's own choice (D-FIN-1-3).
+- Any free-form stylesheet field / arbitrary CSS injection is a
+  🔴 blocker (D-FIN-4) — stored styles run in every surface and make
+  breakage unreproducible. The token set is the boundary.
+- The theme-contrast check as an 8th finish-gate item is FIN-2's, not
+  this skill's — the gate still has seven items until it lands.

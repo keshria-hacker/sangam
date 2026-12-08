@@ -1,13 +1,34 @@
 # DESIGN.md — Sangam Design Systems
 
 **Date:** 2026-12-07 (rewritten from `mainfiles/frontend/css/style.css` — stabilisation batch 13, D-STAB13-10; the 2026-10-09 version predated the SG-0031 token migration and the batch-10 radius work)
+**Updated:** 2026-12-08 (Phase 2D batch FIN-9, Pass 1 — token section rewritten from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px. The Theme Studio (visual editor, saved themes, import/export) and free accent picker are FIN-2/FIN-3 work and are named as pending below, not claimed.)
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
 
-All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark).
+All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Four modes: Dark, Light, System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Dark. The header toggle cycles all four in stored-value order with a toast naming the new theme.
 
-### Colors
+### Overridable tokens (41, Phase 2D FIN-1)
+
+An advanced user overrides these in Settings → Appearance → Theme tokens (text inputs today; FIN-2 rebuilds the editor with colour pickers, grouped sections and plain-language labels). Overrides apply as inline custom properties on the document root, so they survive theme switches; the server validates the same rules and 422s invalid maps (`backend/schema_migration.py::validate_custom_theme_tokens`; the drift test pins JS ↔ Python key-for-key). Every other custom property in `style.css` is internal — including the syntax-highlight palette (`--hljs-*`, linked to the code theme), the type/spacing/layout scales, shadows, and the derived `--accent-rgb` / `--danger-strong` / `--on-danger` variants. Full contract: `docs/extensions/CONTRACT.md`.
+
+| Group | Tokens |
+|---|---|
+| Accent (3) | `--accent`, `--accent-soft`, `--on-accent` |
+| Surfaces (7) | `--bg-base`, `--bg-surface`, `--bg-elevated`, `--bg-elevated-2`, `--bg-elevated-3`, `--bg-hover`, `--bg-active` |
+| Text (4) | `--text-primary`, `--text-secondary`, `--text-tertiary`, `--text-disabled` |
+| Borders (3) | `--border`, `--border-strong`, `--border-soft` |
+| Semantic (10) | `--success`, `--success-soft`, `--warning`, `--warning-soft`, `--danger`, `--danger-soft`, `--info`, `--info-soft`, `--reasoning`, `--reasoning-soft` |
+| Code chrome (5) | `--code-block-bg`, `--code-block-border-hover`, `--code-block-header-bg`, `--code-block-header-border`, `--code-block-btn-hover-bg` |
+| Corner radius (9) | `--radius-xs`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`, `--radius-4`, `--radius-10`, `--radius-12`, `--radius-pill` |
+
+Validation: colours `#rgb` / `#rrggbb` / `#rrggbbaa` / `rgb()` / `rgba()` / `hsl()` / `hsla()` (named colours refused, unknown tokens refused); lengths (radius only) `px`/`rem`, 0–999px (the cap moved from 64px in FIN-1 because `--radius-pill`'s own theme value is 999px); a token given the wrong kind of value is refused.
+
+### Accent derivation + contrast guard (FIN-1)
+
+The accent setting offers 3 fixed choices today (amber / blue / teal, default amber — `accentColor`); a free accent picker is FIN-3 work, not in this build yet. When `--accent` is overridden and `--accent-soft` / `--on-accent` are not explicitly overridden, they are derived: `--accent-soft` shifts HSL lightness 10 points away from the theme background (darker in light, lighter in dark), same hue/saturation, clamped to [5%, 95%]; `--on-accent` is `#FFFFFF` or `#000000`, whichever contrasts higher — the better of the two always clears WCAG AA (4.5:1; worst case 4.58:1 over a 17-step RGB grid). An explicit `--accent-soft` / `--on-accent` always wins, and derivation applies only to fully-opaque accents. A parseable `--accent` also derives `--accent-rgb` (focus ring). Measured in real Chromium: light `#96501A` → soft `#6B3912`, on-accent `#FFFFFF` (house pair 5.80:1); dark `#D99A62` → soft `#E3B48B`, on-accent `#000000` (house pair 7.10:1). Explicit `--on-accent` overrides are accepted as-is — the guard guarantees derived pairs, it does not second-guess an explicit user choice. High-contrast mode ignores accent overrides (existing rule, kept).
+
+### Colours
 - `--bg-base`: page ground — light `#F4F1EA` (`style.css:120`), dark `#1E1D1B` (`style.css:190`). The old `--bg` dark `#121315` / light `#ffffff` values from the Oct version no longer exist.
 - `--surface-page: var(--bg-base)` — page ground alias (`style.css:100`).
 - `--surface`: Card/panel background; `--bg-elevated`: hover/focus states.
@@ -18,9 +39,10 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - `--focus-ring`: Focus outline (2px, consistent).
 
 ### Typography
-- Font scale: 9px to 24px (whole numbers only)
+- Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:53-63`)
 - `--font-mono`: Monospace for code
 - System font stack for UI
+- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density comfortable / compact (a third Roomy step is FIN-2 work); code theme auto / github / github-dark (auto follows the effective theme)
 
 ### Spacing & Radii
 - **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:75`; `--space-16:32px`). The Oct "Consistent 8px grid" line was wrong after the token migration.
@@ -29,7 +51,7 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 
 ### Gates
 - Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-07; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
-- Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (29 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
+- Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (30 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
 - Seven-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10).
 
 ## Components
