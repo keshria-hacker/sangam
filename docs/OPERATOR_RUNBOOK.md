@@ -182,11 +182,20 @@ was unknown to the next):
   `SANGAM_PHONE_APPROVAL_PATH`. The file holds token *hashes* only, never raw
   tokens. A token is single-use and bound to one approval + request
   fingerprint; a consume that passes the token check but fails the queue
-  decide (stale head) burns the token — the phone re-issues for the new head.
+  decide (empty queue, stale head) **releases the token — it is reusable for
+  the next head, not burned** (Phase 2D FIN-8, D-FIN8-3: both failure shapes
+  probed, second consume with the same token succeeds, single-use intact).
+  The only unrecoverable window is a process crash between consume and
+  decide (recorded in D-OPT5-3).
 - Both files live in `mainfiles/history/` (gitignored, next to `sangam.db`).
-  Two concurrent writers can interleave read-modify-write on the JSON file
-  (same class as `hive/breaker.json`); the writes are atomic replaces, so the
-  file is never torn — worst case one approval/token is lost and the agent or
-  phone re-issues.
+  All three JSON stores (`hook_queue.json`, `phone_approval_tokens.json`,
+  and `feature_flags.json`) go through `backend/json_store.py::atomic_update`
+  (re-read fresh inside the lock, tmp+fsync+rename), so concurrent writers
+  cannot lose each other's updates — the cross-process repro loses **0 of
+  200** enqueues/toggles (Phase 2B OPT-9 for the queue/phone stores, Phase 2D
+  FIN-8 D-FIN8-1/D-FIN8-2 for `feature_flags.json`, whose `_load` also
+  re-reads when the file's stat changes, so a reader process sees another
+  process's toggles). The file is never torn, and no approval/token is lost
+  to interleaving.
 - The `hook_approvals` / `phone_approval_tokens` DB tables exist as the
   durable-row fallback (batch 6); the live path is the shared files above.

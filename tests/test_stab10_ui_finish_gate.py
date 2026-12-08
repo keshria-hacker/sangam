@@ -101,7 +101,7 @@ def test_responsive_checker_lists_all_twelve_surface_groups():
 def test_review_checklist_skill_carries_the_gate():
     text = SKILL.read_text()
     assert "Design-slop gate" in text, "review-checklist SKILL.md has no Design-slop gate section"
-    assert "version: 1.1.0" in text, "review-checklist skill version was not bumped to 1.1.0"
+    assert "version: 1.2.0" in text, "review-checklist skill version was not bumped to 1.2.0 (FIN-9, D-FIN9-1)"
     assert "design-slop-check.py" in text
     assert "docs/planning/UI_FINISH_GATE.md" in text
     assert len(text.splitlines()) <= 500, "SKILL.md exceeds the 500-line cap"

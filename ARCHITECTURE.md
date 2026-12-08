@@ -520,7 +520,7 @@ below names the feature areas, not every file).
 | `work/` | Work destination sections (Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA) |
 | `workflows/` | Workflow builder: step-by-step workflows, replay, per-workflow runs |
 
-**Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 13 overridable theme tokens live in `shared/theme_tokens.js` (the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme tokens under Appearance).
+**Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 41 overridable theme tokens live in `shared/theme_tokens.js` (grouped: Accent 3, Surfaces 7, Text 4, Borders 3, Semantic 10, Code chrome 5, Corner radius 9 — Phase 2D FIN-1, expanded from the original 13; the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`, with accent auto-derivation + WCAG AA contrast guard — see §4.5 and `docs/extensions/CONTRACT.md`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme tokens under Appearance).
 
 **Boot sequence (`app.js` `init()`):**
 1. Initialize DOM references
@@ -578,19 +578,29 @@ Workspace draft and pending-action markers are DOM attributes, not store state: 
 
 ### 4.5 Design System
 
-Sangam uses a **Paper / Ink** design language — a monochrome "premium electronic paper" chrome for a high-end desktop productivity tool. Two themes are applied via the `data-theme` attribute on `<html>` (`light` / `dark`, or `system` resolved at runtime). The chrome is intentionally monochrome: `--accent` is *ink*, not a brand hue, and there are **no user-selectable accent swatches**.
+*(Rewritten 2026-12-08, Phase 2D batch FIN-9, Pass 1 — D-FIN9-2. The previous version of this section predated stabilisation batch 13: its token values, "no user-selectable accent swatches", "two themes" and font-size mapping all contradicted `style.css` / `settings_schema.js`. Values below are read from `style.css:15-278`.)*
+
+Sangam uses a **Paper / Ink** design language — a monochrome "premium electronic paper" chrome for a high-end desktop productivity tool. Four theme modes (`theme` setting, default Dark): Dark (Ink), Light (Paper), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — applied in `features/settings/appearance.js`, live with no reload; the header toggle cycles all four in stored-value order with a toast naming the new theme. The chrome is intentionally monochrome: the default accent is a warm amber, not a brand hue.
+
+Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirrored in `backend/schema_migration.py`): `theme` (dark/light/system/contrast), `accentColor` (amber/blue/teal, default amber — the 3 fixed accents; a free accent picker is FIN-3 work), `fontFamily` (Sangam/system/serif, default Sangam), `fontSize` 11–20 (default 14, applied as `--font-scale = size/15`), `density` (comfortable/compact, default comfortable — a third Roomy step is FIN-2 work), `codeTheme` (auto/github/github-dark, default auto), `reduceMotion` (boolean), `customThemeTokens` (JSON map of token overrides, default `'{}'`).
 
 | Token | INK (dark) | PAPER (light) |
 |-------|------------|---------------|
-| `--bg-base` (page ground) | `#121315` | `#F4F2ED` |
-| `--bg-surface` (chrome) | `#191A1D` | `#FBFAF7` |
-| `--bg-elevated` (raised cards) | `#202125` | `#FEFDF9` |
-| `--bg-elevated-2` (wells/insets) | `#28292E` | `#EDEAE3` |
-| `--accent` (ink) | `#E6E4DE` | `#3A342B` |
-| `--text-primary` | `#EAE9E4` | `#201D17` |
+| `--bg-base` (page ground) | `#1E1D1B` | `#F4F1EA` |
+| `--bg-surface` (chrome) | `#242321` | `#F8F6F1` |
+| `--bg-elevated` (raised cards) | `#292825` | `#FBFAF6` |
+| `--bg-elevated-2` (wells/insets) | `#34322C` | `#E8E2D3` |
+| `--accent` | `#D99A62` | `#96501A` |
+| `--accent-soft` | `#E7B889` | `#7A4212` |
+| `--on-accent` | `#241A12` | `#FFF9F0` |
+| `--text-primary` | `#ECE8DF` | `#201D17` |
+| `--text-secondary` | `#AAA397` | `#5F594F` |
+| `--text-tertiary` | `#A8A294` | `#5F594D` |
 | `--font-display` | Sora | Sora |
 | `--font-body` | Inter | Inter |
 | `--font-mono` | JetBrains Mono | JetBrains Mono |
+
+**Overridable tokens: 41** (Phase 2D FIN-1, expanded from the original 13 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 7 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active`), Text 4, Borders 3, Semantic 10 (5 base + 5 softs), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is text inputs today (FIN-2 rebuilds it as the visual Theme Studio with colour pickers, preview strip, named saved themes and import/export). No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal.
 
 Semantic surface aliases keep raised/sunken layering consistent across the chrome, cards, popovers and dialogs:
 
@@ -605,7 +615,7 @@ Design rules:
 
 - **No pure `#FFF` / `#000`** — surfaces are warm off-whites (`#FEFDF9`) and deep charcoals; white/black are never used as surface fills.
 - **Color is rare and semantic** — `--success` / `--warning` / `--danger` / `--info` / `--reasoning` exist only for status/state, never for chrome.
-- **Typography** — Sora (display), Inter (body), JetBrains Mono (code); the Settings font-size maps to a `--font-scale` multiplier (`sm .92` / `md 1` / `lg 1.1`) applied to messages, composer, suggestion cards and welcome copy.
+- **Typography** — Sora (display), Inter (body), JetBrains Mono (code); the Settings font size (11–20, default 14) maps to a `--font-scale` multiplier (`size/15`) applied to messages, composer, suggestion cards and welcome copy.
 - **Interaction states** — every control defines default / hover / focus-visible / active / disabled; micro-interactions run at 120 ms (fast) / 200 ms (medium) on `cubic-bezier(.4,0,.2,1)`.
 - **Motion & contrast** — `prefers-reduced-motion` collapses animation; `forced-colors` keeps focus rings visible under Windows High Contrast. JS smooth scrolling honours the same preference through the shared `prefersReducedMotion()` helper (OS preference or the in-app reduce-motion setting), including chat autoscroll, which jumps instantly instead of animating while a reply streams.
 
@@ -1259,7 +1269,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (239 test files: unit,
+The test suite is a single unified tree at `tests/` (240 test files: unit,
 `integration/`, `e2e/`, `manual/`). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
@@ -1270,7 +1280,9 @@ the OPT-6 loop-yield test's timing floor, Alembic `fileConfig` disabling existin
 loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
 — each re-proven in the clean re-runs, see `docs/planning/RESUME.md` OPT-10) — so the reconciled total is 3,595 in-split
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
-single green run is claimed. The backend package is importable via the path setup in
+single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
+suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:

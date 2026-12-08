@@ -36,6 +36,11 @@ Legend: ✅ Implemented (Sangam evidence cited) · ◐ Partial (see note) ·
 
 ## Evidence and gaps summary
 
+## Corrections since generation (2026-12-08, Phase 2D batch FIN-9, Pass 1 — dated note; the generated table above stays as written)
+
+- **SG-0045 Hub run-panel model picker: CLOSED 2026-12-06** (P0 leftovers batch, D-P0X-5–D-P0X-8 — model select with owner-scoped models, tool-less models disabled, pre-check blocking invalid starts). The matrix rows saying "Hub run-panel model picker (SG-0045 stays Partial)" and the open-gap list entry for it are stale; SG-0045 is Implemented in `FEATURE_TRACEABILITY.json` (live Agent tool-call acceptance on a hosted tool-capable model remains BLOCKED, as the row's decision text records).
+- **SG-0134 error-state remainder: superseded by the programme close-out coverage map.** The "323 Implemented rows name neither interaction nor error state" figure is the Dec-5 count; the regenerated `ACCEPTANCE_TEST_COVERAGE.md` (enforced by `tests/test_cluster_d_records.py`) counts **348 rows naming neither state and 468 naming no error state** (interaction named 280, error named 261, both 160, of 729 Implemented; 726 name an executed acceptance test, 3 carry a recorded reason, 0 unresolved). The counts remain a lower bound over recorded prose, not a claim of untested behaviour.
+
 - Sangam evidence is traceable: every ✅/◐ cell cites a file, test or
   traceability row. The inventory of all 733 requirements with their
   inspection state is `docs/planning/FEATURE_INVENTORY.md`.

@@ -1,5 +1,7 @@
 # UI usability audit — 2026-12-05 (SG-0161, SG-0233, SG-0258)
 
+> **Status note (2026-12-08, Phase 2D batch FIN-9, Pass 1):** this is the Dec-5 record; its findings are marked below, not rewritten. Tab count is now **24** (REF-10 promoted Data analysis to `create.data`; the §1 list of 23 was true on Dec 5). "Runs centre" / "Activity Tray" labels are now **Runs** (D-REF-1, Phase 2C REF-1/REF-2); the underlying surfaces are unchanged. Closed since Dec 5: `devices.js` `window.confirm` (Revoke all / cert regeneration), the palette focus trap + mousemove re-render, and the workflows-canvas mobile handling — all fixed Oct-29 (`FIX_LOG.md` rows 17–18); native `prompt()`/`confirm()` calls are now **0** in frontend JS (REF-9 canonical confirm overlay; only a comment in `shared/confirm.js` mentions `window.confirm`). Settings is now **12 categories × 19 custom sections** (was 9 categories) and Knowledge is an **11-section tablist** (was one scrolling page). Still true, re-checked 2026-12-08: §2 "Save as Markdown file" accessible name is in `message_view.js`, and `verify_response_action_parity` still pins the 18-button action set. §3's progress displays were not re-probed in FIN-9 — the cited surfaces still exist under their new (Runs) labels.
+
 Recorded audit for the remaining UI-polish batch (D-UIP2-2, D-UIP2-3,
 D-UIP2-5). Method: the real message renderer + the real tab registry
 in headless Chromium (temporary probe check, deleted after the probe),
