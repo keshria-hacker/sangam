@@ -65,8 +65,10 @@ export const SETTINGS_SCHEMA = [
   { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
     options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
     default: 'auto', category: 'appearance' },
-  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Theme tokens section below is the easier way to edit these.', type: 'string',
+  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Theme Studio below is the easier way to edit these.', type: 'string',
     default: '{}', category: 'appearance' },
+  { key: 'savedThemes', label: 'Saved themes', description: 'Named saved themes as JSON ({"version": 1, "themes": [...]}). The Theme Studio below is the easier way to edit these.', type: 'string',
+    default: '{"version":1,"themes":[]}', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
 
@@ -175,7 +177,7 @@ export const SETTINGS_SCHEMA = [
  * JSON escape hatch.
  */
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
-  'customShortcuts', 'customThemeTokens', 'routingCostCapUsd',
+  'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
 ]);
 
 /** Get the default value for a key. */

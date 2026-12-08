@@ -13818,6 +13818,103 @@ def verify_theme_tokens(page, url):
         assert page.evaluate(
             "document.documentElement.style.getPropertyValue('--accent')") == '#2F6FB3'
         print('PASS: invalid token value is refused and the live value is unchanged')
+
+        # FIN-2 (D-FIN-2-6/7): the Theme Studio — 32 colour pickers + 9
+        # radius sliders, plain-language labels (no raw --variable
+        # labels), a live preview strip, saved themes, import/export.
+        expect(root.locator('[data-token-picker]')).to_have_count(32)
+        expect(root.locator('[data-token-range]')).to_have_count(9)
+        assert not root.locator('.sp-setting-label code').count(), \
+            'Studio still shows raw CSS variable names as labels'
+        preview = root.locator('[data-studio-preview]')
+        expect(preview.locator('.btn-primary')).to_have_count(1)
+        expect(preview.locator('.studio-preview-card')).to_have_count(1)
+        expect(preview.locator('.studio-preview-bubble')).to_have_count(1)
+        expect(preview.locator('.studio-preview-code')).to_have_count(1)
+        expect(preview.locator('.studio-preview-badge')).to_have_count(1)
+        print('PASS: Studio has 32 colour pickers, 9 radius sliders, plain-language labels and a 5-part preview strip')
+
+        # Colour picker change applies live (input event, no re-render).
+        page.evaluate("""() => {
+            const picker = document.querySelector('[data-token-picker="--accent"]');
+            picker.value = '#7FB069';
+            picker.dispatchEvent(new Event('input', {bubbles: true}));
+        }""")
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
+        assert root.locator('[data-token-input="--accent"]').input_value() == '#7FB069'
+        print('PASS: colour picker change applies live and syncs the hex field')
+
+        # Saved theme: create from current settings, then apply restores it.
+        root.locator('[data-saved-name]').fill('Probe theme')
+        root.locator('[data-saved-create]').click()
+        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        assert puts, 'no settings PUT captured after saving a theme'
+        saved = json.loads(puts[-1]['settings']['savedThemes'])
+        assert len(saved['themes']) == 1 and saved['themes'][0]['name'] == 'Probe theme', saved
+        assert saved['themes'][0]['tokens']['--accent'] == '#7FB069', saved
+        print('PASS: saved theme created from current settings (name, mode, tokens)')
+        accent.fill('#111111')
+        accent.dispatch_event('change')
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#111111'")
+        root.locator('[data-saved-apply]').click()
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
+        print('PASS: applying the saved theme restores its accent')
+
+        # Duplicate name is refused with a named error (D-FIN-2-2).
+        root.locator('[data-saved-name]').fill('probe theme')
+        root.locator('[data-saved-create]').click()
+        expect(root.locator('[data-saved-error]')).to_contain_text('Duplicate saved theme name: probe theme.')
+        print('PASS: duplicate saved-theme name refused with a named error')
+
+        # Import: unknown extra field refused with a named error (D-FIN-2-5).
+        root.locator('[data-import-paste]').fill(json.dumps({
+            'kind': 'sangam-theme', 'version': 1, 'name': 'Bad import',
+            'theme': 'dark', 'tokens': {}, 'surprise': True}))
+        root.locator('[data-import-paste-btn]').click()
+        expect(root.locator('[data-import-status]')).to_contain_text('Unknown theme field: surprise.')
+        # ... and a valid import lands as a second saved theme.
+        root.locator('[data-import-paste]').fill(json.dumps({
+            'kind': 'sangam-theme', 'version': 1, 'name': 'Imported theme',
+            'theme': 'dark', 'tokens': {'--accent': '#2F6FB3'}}))
+        root.locator('[data-import-paste-btn]').click()
+        expect(root.locator('[data-saved-row]')).to_have_count(2)
+        page.wait_for_timeout(1500)
+        saved = json.loads(puts[-1]['settings']['savedThemes'])
+        assert {t['name'] for t in saved['themes']} == {'Probe theme', 'Imported theme'}, saved
+        print('PASS: theme import refuses an unknown field by name and accepts a valid theme')
+
+        # Contrast warning (gate item 8, D-FIN-2-3): an explicit
+        # low-contrast on-accent pair warns live instead of rejecting.
+        on_accent = root.locator('[data-token-input="--on-accent"]')
+        on_accent.fill('#2F6FB3')
+        on_accent.dispatch_event('change')
+        expect(root.locator('[data-contrast-warnings]')).to_contain_text('below the 4.5:1 WCAG AA minimum')
+        print('PASS: explicit low-contrast accent pair warns live (gate item 8)')
+
+        # Group reset clears one group's overrides and leaves the rest.
+        bg = root.locator('[data-token-input="--bg-base"]')
+        bg.fill('#202020')
+        bg.dispatch_event('change')
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--bg-base') === '#202020'")
+        root.locator('[data-group-reset="surfaces"]').click()
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--bg-base') === ''")
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent')") == '#7FB069'
+        print('PASS: per-group reset clears Surfaces only, Accent override survives')
+
+        # Whole-theme reset (confirm dialog) clears every override.
+        root.locator('[data-tokens-reset-all]').click()
+        page.locator('[data-confirm-ok]').click()
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === ''")
+        page.wait_for_timeout(1500)
+        assert json.loads(puts[-1]['settings']['customThemeTokens']) == {}, puts[-1]
+        print('PASS: whole-theme reset clears all token overrides after confirming')
     finally:
         page.unroute('**/api/**', route_settings)
 

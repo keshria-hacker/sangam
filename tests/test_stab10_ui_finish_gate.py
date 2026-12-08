@@ -1,6 +1,7 @@
 """Tests enforcing the checkable parts of the UI finish gate (batch 10, D-STAB10-6).
 
-The gate itself is docs/planning/UI_FINISH_GATE.md (seven items). The
+The gate itself is docs/planning/UI_FINISH_GATE.md (eight items since
+FIN-2 added the theme contrast check, D-FIN-2-3). The
 parts a test can judge are asserted here; focus order and empty/error/
 loading states are checklist items verified by reading the rendered page,
 not by assertion — a test that pretended to judge them would be fixture
@@ -48,7 +49,7 @@ def test_slop_checker_runs_clean():
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
-def test_gate_doc_exists_and_names_all_seven_items():
+def test_gate_doc_exists_and_names_all_eight_items():
     text = GATE_DOC.read_text()
     for phrase in (
         "Design-slop checker clean",
@@ -58,8 +59,20 @@ def test_gate_doc_exists_and_names_all_seven_items():
         "Focus order sane",
         "Empty / error / loading states present",
         "Recorded with browser evidence",
+        "Theme contrast check",
     ):
         assert phrase in text, f"gate doc is missing item: {phrase}"
+
+
+def test_gate_item_eight_contrast_probe_exists():
+    """FIN-2 (D-FIN-2-3): the gate's 8th item names the probe function,
+    and the shared module exports it."""
+    text = GATE_DOC.read_text()
+    assert "checkThemeContrastPairs()" in text
+    module = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
+    assert "export function checkThemeContrastPairs" in module
+    assert "export function checkSavedThemeContrast" in module
+    assert "CONTRAST_AA_MIN = 4.5" in module
 
 
 def test_exactly_one_reduced_motion_block_and_attribute_rule():
