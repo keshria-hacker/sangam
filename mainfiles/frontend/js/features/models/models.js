@@ -43,6 +43,11 @@ function setCatalogState(state) {
   window.dispatchEvent(new Event('sangam:model-catalog-state'));
 }
 
+/** REF-3: current model-catalog load state ('loading' | 'ready' | 'partial' | 'stale' | 'error'). */
+export function getModelCatalogState() {
+  return catalogState;
+}
+
 /**
  * Initialize DOM element references.
  */

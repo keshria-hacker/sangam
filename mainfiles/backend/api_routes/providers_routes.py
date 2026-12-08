@@ -99,6 +99,84 @@ async def set_provider_key(
     return ProviderKeyOut(provider_id=provider_id, label=static[provider_id]["label"], linked=True, masked_key=mask_key(api_key))
 
 
+@router.post("/settings/providers/{provider_id}/key/test", response_model=RefreshModelsOut)
+async def test_provider_key(
+    provider_id: str, payload: ProviderKeyIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Test a candidate provider key WITHOUT persisting it (REF-3 / D-REF-19d).
+
+    First-run honesty: a key that fails its test must not be stored. The
+    wizard calls this endpoint first and only PUTs the key after a
+    successful test, so a rejected key never lands in the database and
+    never writes a ``provider_key.set`` audit row. The probe logic is the
+    same as the refresh endpoint's (SG-0397): an empty catalogue fetch is
+    followed by a key probe so a rejected key is distinguishable from an
+    empty catalogue or an unreachable provider.
+    """
+    from ..providers.config_validation import validate_provider_configuration
+
+    # Same validation order as the PUT (SG-0541): unknown provider 404,
+    # local runtimes 400, blank key 422.
+    api_key = (payload.api_key or "").strip()
+    report = validate_provider_configuration(provider_id, api_key=api_key)
+    if not report.checks.get("registered"):
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    if report.checks.get("local"):
+        raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
+
+    if not api_key:
+        raise HTTPException(status_code=422, detail="API key cannot be blank")
+
+    config = llm.registry.get_config(provider_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail="Provider not found")
+
+    try:
+        models = await llm.fetch_models_from_provider(
+            api_key=api_key,
+            endpoint_url=config.model_endpoint,
+            provider_id=provider_id,
+            provider_label=config.label,
+            auth_type=config.auth_type,
+            auth_header_name=config.auth_header_name or "x-api-key",
+            query_key=config.query_key,
+            json_path=config.json_path,
+            id_field=config.id_field,
+            strip_prefix=config.strip_prefix or "",
+            extra_headers=config.extra_headers,
+            timeout_seconds=20.0,
+        )
+        if not models:
+            from ..providers.model_discovery import probe_provider_key
+
+            probe = await probe_provider_key(api_key, config)
+            if probe.outcome == "invalid_key":
+                return RefreshModelsOut(
+                    provider_id=provider_id, success=False, count=0, models=[],
+                    key_invalid=True,
+                )
+            if probe.outcome != "valid":
+                # Unreachable provider or any other failure: the key was
+                # NOT proven valid, so the test fails. (Unlike the
+                # refresh endpoint, which reports success for a stored
+                # key with an empty catalogue, a test must prove the key
+                # before anything is persisted.)
+                return RefreshModelsOut(
+                    provider_id=provider_id, success=False, count=0, models=[],
+                )
+        return RefreshModelsOut(
+            provider_id=provider_id,
+            success=True,
+            count=len(models),
+            models=[ProviderModelEntry(**m) for m in models],
+        )
+    except Exception as exc:  # noqa: BLE001 — never 5xx on a transient blip
+        logger.warning("test_provider_key(%s) failed: %s", provider_id, exc)
+        return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
+
+
 @router.delete("/settings/providers/{provider_id}/key", status_code=204)
 async def delete_provider_key(
     provider_id: str,
