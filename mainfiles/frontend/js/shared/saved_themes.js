@@ -7,8 +7,13 @@
  * (validated by `shared/theme_tokens.js`), `theme` is the stored mode
  * (`dark` / `light` / `system` / `contrast`) captured when the theme was
  * created, so applying a saved theme restores the mode as well as the
- * overrides. `accentColor` is NOT captured here — FIN-3 owns accent
- * freedom (D-FIN-2-1).
+ * overrides. Since FIN-3 (D-FIN-3-4) a saved theme may also carry an
+ * optional `accent` field — the `accentColor` preset name
+ * (`amber` / `blue` / `teal`) active when the theme was saved. A custom
+ * accent needs no extra field: it already lives in `tokens['--accent']`
+ * and wins over the preset on apply exactly as FIN-1 explicit-wins
+ * dictates. A theme without `accent` (every FIN-2 theme) says nothing
+ * about the accent: applying it leaves the current preset untouched.
  *
  * Storage is the `savedThemes` setting (a JSON string, default
  * `'{"version":1,"themes":[]}'`), same user_preferences row as every
@@ -18,7 +23,9 @@
  * sides. Import/export uses the `sangam-theme` envelope
  * `{ kind: "sangam-theme", version: 1, name, theme, tokens }` — an
  * unknown or extra field is refused with a named error, never silently
- * dropped (D-FIN-2-5).
+ * dropped (D-FIN-2-5). Since FIN-3 (D-FIN-3-4) the envelope may also
+ * carry the optional `accent` preset name, carried through import and
+ * export exactly like the saved-theme field.
  *
  * Contrast probe (gate item 8, D-FIN-2-3 — extends D-FIN-1-3): the
  * validator accepts explicit values as-is, so a low-contrast explicit
@@ -42,6 +49,7 @@ export const SAVED_THEMES_VERSION = 1;
 export const MAX_SAVED_THEMES = 50;
 export const MAX_THEME_NAME_LENGTH = 64;
 export const THEME_MODES = ['dark', 'light', 'system', 'contrast'];
+export const ACCENT_PRESETS = ['amber', 'blue', 'teal'];
 export const THEME_IMPORT_KIND = 'sangam-theme';
 export const MAX_THEME_IMPORT_BYTES = 256 * 1024;
 
@@ -93,7 +101,7 @@ function checkNoExtraFields(obj, allowed, what) {
  */
 export function validateSavedThemeObject(value, existingNames = new Set()) {
   if (!isPlainObject(value)) return { ok: false, error: 'Saved theme must be an object.' };
-  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens']), 'saved-theme');
+  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens', 'accent']), 'saved-theme');
   if (!extra.ok) return extra;
   if (typeof value.id !== 'string' || !ID_RE.test(value.id)) {
     return { ok: false, error: 'Saved theme id must be 1-64 letters, digits, "-" or "_".' };
@@ -109,9 +117,17 @@ export function validateSavedThemeObject(value, existingNames = new Set()) {
   if (!THEME_MODES.includes(value.theme)) {
     return { ok: false, error: 'Saved theme "theme" must be one of dark, light, system, contrast.' };
   }
+  // D-FIN-3-4: the optional accent preset, captured at save time. A
+  // missing field is not an error — every FIN-2 theme lacks it, and
+  // applying such a theme leaves the current preset untouched.
+  if (value.accent !== undefined && !ACCENT_PRESETS.includes(value.accent)) {
+    return { ok: false, error: 'Saved theme "accent" must be one of amber, blue, teal.' };
+  }
   const tokens = validateThemeTokens(value.tokens);
   if (!tokens.ok) return tokens;
-  return { ok: true, theme: { id: value.id, name, theme: value.theme, tokens: tokens.map } };
+  const theme = { id: value.id, name, theme: value.theme, tokens: tokens.map };
+  if (value.accent !== undefined) theme.accent = value.accent;
+  return { ok: true, theme };
 }
 
 /**
@@ -163,15 +179,20 @@ export function parseStoredSavedThemes(stored) {
   return validateSavedThemes(parsed);
 }
 
-/** The export envelope for one saved theme (D-FIN-2-5). */
+/** The export envelope for one saved theme (D-FIN-2-5, D-FIN-3-4). */
 export function themeExportObject(theme) {
-  return {
+  const exported = {
     kind: THEME_IMPORT_KIND,
     version: SAVED_THEMES_VERSION,
     name: theme.name,
     theme: theme.theme,
     tokens: theme.tokens,
   };
+  // The accent preset rides along only when the theme captured one —
+  // a FIN-2 theme (or one without an accent) exports without the field
+  // and imports back without it.
+  if (theme.accent !== undefined) exported.accent = theme.accent;
+  return exported;
 }
 
 /**
@@ -181,7 +202,7 @@ export function themeExportObject(theme) {
  */
 export function validateThemeImport(value) {
   if (!isPlainObject(value)) return { ok: false, error: 'Theme import must be an object.' };
-  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens']), 'theme');
+  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens', 'accent']), 'theme');
   if (!extra.ok) return extra;
   if (value.kind !== THEME_IMPORT_KIND) {
     return { ok: false, error: `Theme import kind must be "${THEME_IMPORT_KIND}".` };
@@ -194,6 +215,7 @@ export function validateThemeImport(value) {
     name: value.name,
     theme: value.theme,
     tokens: value.tokens,
+    ...(value.accent !== undefined ? { accent: value.accent } : {}),
   });
   if (!checked.ok) return checked;
   return { ok: true, theme: checked.theme };

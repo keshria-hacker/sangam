@@ -144,10 +144,16 @@ second-guess an explicit user choice. Old `customThemeTokens` maps migrate
 forward unchanged: the original 13 tokens keep their names, kinds and
 rules, and the new tokens are purely additive.
 
-**Saved themes + import/export (FIN-2).** A saved theme is
+**Saved themes + import/export (FIN-2, FIN-3).** A saved theme is
 `{ id, name, theme, tokens }` — `tokens` is a token map validated by
-the rules above, `theme` is the stored mode captured at creation.
-Saved themes live in the `savedThemes` setting (JSON string,
+the rules above, `theme` is the stored mode captured at creation —
+plus the optional `accent` field (FIN-3, D-FIN-3-4): the `accentColor`
+preset name (`amber` / `blue` / `teal`) active when the theme was
+saved. A theme without `accent` (every FIN-2 theme) is valid and
+applying it leaves the current accent preset untouched; a custom
+accent needs no extra field — it already lives in `tokens['--accent']`
+and wins over the preset on apply. Saved themes live in the
+`savedThemes` setting (JSON string,
 `{"version":1,"themes":[...]}`, at most 50, names unique
 case-insensitively), validated server-side by
 `backend/schema_migration.py::validate_saved_themes`, which 422s an
@@ -155,7 +161,9 @@ invalid store; the drift test `tests/test_saved_themes.py` pins the
 frontend and server validators. Import/export uses the envelope
 `{"kind":"sangam-theme","version":1,"name","theme","tokens"}` — an
 unknown or extra field is refused with a named error, never silently
-dropped. The Studio also probes every saved theme's effective
+dropped — and the envelope may also carry the optional `accent`
+preset name, carried through import and export exactly like the
+saved-theme field. The Studio also probes every saved theme's effective
 accent/on-accent and text/background pairs against WCAG AA (4.5:1)
 and warns live on an explicit low-contrast pair; it never rejects an
 explicit value.

@@ -13918,6 +13918,10 @@ def verify_theme_tokens(page, url):
     # tokens; setting --accent applies it live as an inline custom
     # property (and derives --accent-rgb); an invalid value is refused
     # with a message and the live value is unchanged.
+    # FIN-3 (D-FIN-3-2): the --accent row moved into the dedicated
+    # Accent section above the token groups, so the token list has 40
+    # inputs / 31 pickers and the accent is driven through
+    # [data-accent-picker] / [data-accent-input] / [data-accent-swatch].
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="toastContainer"></div>
@@ -13951,10 +13955,10 @@ def verify_theme_tokens(page, url):
             renderThemeTokensSection(document.querySelector('#tokensTest'));
         }''')
         root = page.locator('#tokensTest')
-        expect(root.locator('[data-token-input]')).to_have_count(41)
-        print('PASS: Theme tokens section lists all 41 overridable tokens')
+        expect(root.locator('[data-token-input]')).to_have_count(40)
+        print('PASS: Theme tokens section lists 40 overridable token inputs (the --accent row lives in the Accent section)')
 
-        accent = root.locator('[data-token-input="--accent"]')
+        accent = root.locator('[data-accent-input]')
         accent.fill('#2F6FB3')
         accent.dispatch_event('change')
         page.wait_for_function(
@@ -14011,10 +14015,10 @@ def verify_theme_tokens(page, url):
             "document.documentElement.style.getPropertyValue('--accent')") == '#2F6FB3'
         print('PASS: invalid token value is refused and the live value is unchanged')
 
-        # FIN-2 (D-FIN-2-6/7): the Theme Studio — 32 colour pickers + 9
+        # FIN-2 (D-FIN-2-6/7): the Theme Studio — 31 colour pickers + 9
         # radius sliders, plain-language labels (no raw --variable
         # labels), a live preview strip, saved themes, import/export.
-        expect(root.locator('[data-token-picker]')).to_have_count(32)
+        expect(root.locator('[data-token-picker]')).to_have_count(31)
         expect(root.locator('[data-token-range]')).to_have_count(9)
         assert not root.locator('.sp-setting-label code').count(), \
             'Studio still shows raw CSS variable names as labels'
@@ -14024,17 +14028,17 @@ def verify_theme_tokens(page, url):
         expect(preview.locator('.studio-preview-bubble')).to_have_count(1)
         expect(preview.locator('.studio-preview-code')).to_have_count(1)
         expect(preview.locator('.studio-preview-badge')).to_have_count(1)
-        print('PASS: Studio has 32 colour pickers, 9 radius sliders, plain-language labels and a 5-part preview strip')
+        print('PASS: Studio has 31 colour pickers, 9 radius sliders, plain-language labels and a 5-part preview strip')
 
         # Colour picker change applies live (input event, no re-render).
         page.evaluate("""() => {
-            const picker = document.querySelector('[data-token-picker="--accent"]');
+            const picker = document.querySelector('[data-accent-picker]');
             picker.value = '#7FB069';
             picker.dispatchEvent(new Event('input', {bubbles: true}));
         }""")
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
-        assert root.locator('[data-token-input="--accent"]').input_value() == '#7FB069'
+        assert root.locator('[data-accent-input]').input_value() == '#7FB069'
         print('PASS: colour picker change applies live and syncs the hex field')
 
         # Saved theme: create from current settings, then apply restores it.
@@ -14045,7 +14049,9 @@ def verify_theme_tokens(page, url):
         saved = json.loads(puts[-1]['settings']['savedThemes'])
         assert len(saved['themes']) == 1 and saved['themes'][0]['name'] == 'Probe theme', saved
         assert saved['themes'][0]['tokens']['--accent'] == '#7FB069', saved
-        print('PASS: saved theme created from current settings (name, mode, tokens)')
+        # FIN-3 (D-FIN-3-4): the saved theme captures the accent preset.
+        assert saved['themes'][0]['accent'] == 'amber', saved
+        print('PASS: saved theme created from current settings (name, mode, tokens, accent preset)')
         accent.fill('#111111')
         accent.dispatch_event('change')
         page.wait_for_function(
@@ -14054,6 +14060,115 @@ def verify_theme_tokens(page, url):
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
         print('PASS: applying the saved theme restores its accent')
+
+        # FIN-3 (D-FIN-3-1/2): the Accent section — preset swatches,
+        # free picker (incl. an extreme colour), hex/rgb input, and
+        # the derived-values readout.
+        # A swatch selects the preset and clears the custom accent:
+        # light Blue is #255C9E straight from the preset rules.
+        root.locator('[data-accent-swatch="blue"]').click()
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === ''")
+        assert page.evaluate(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent')").strip() == '#255C9E'
+        assert root.locator('[data-accent-swatch="blue"]').get_attribute('aria-pressed') == 'true'
+        assert root.locator('[data-accent-swatch="amber"]').get_attribute('aria-pressed') == 'false'
+        assert 'Preset: Blue' in root.locator('[data-accent-state]').inner_text()
+        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        assert any(p['settings'].get('accentColor') == 'blue' for p in puts), puts[-1]
+        print('PASS: Blue swatch selects the preset and clears the custom accent (computed #255C9E)')
+
+        # Save the blue-preset theme, switch to Teal, apply it back.
+        root.locator('[data-saved-name]').fill('Blue preset')
+        root.locator('[data-saved-create]').click()
+        page.wait_for_timeout(1500)
+        saved = json.loads(puts[-1]['settings']['savedThemes'])
+        assert saved['themes'][1]['name'] == 'Blue preset', saved
+        assert saved['themes'][1]['accent'] == 'blue', saved
+        assert '--accent' not in saved['themes'][1]['tokens'], saved
+        root.locator('[data-accent-swatch="teal"]').click()
+        page.wait_for_function(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#006B62'")
+        root.locator('[data-saved-apply]').nth(1).click()
+        page.wait_for_function(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#255C9E'")
+        print('PASS: saved theme captures the accent preset; applying it restores Blue after a Teal switch')
+
+        # Free picker, extreme colour: pure yellow derives black
+        # on-accent and clears AA by a wide margin (guard D-FIN-1-3).
+        # The FIN-1 step left an explicit --accent-soft override
+        # (#7A4212) in force, and explicit wins over derived — clear
+        # it first so the derived value for the new accent is visible
+        # again. (The Blue swatch deliberately clears only --accent,
+        # not a user's explicit --accent-soft.)
+        page.evaluate("""() => {
+            const input = document.querySelector('[data-token-input="--accent-soft"]');
+            input.value = '';
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+        }""")
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent-soft') !== '#7A4212'")
+        page.evaluate("""() => {
+            const picker = document.querySelector('[data-accent-picker]');
+            picker.value = '#FFFF00';
+            picker.dispatchEvent(new Event('input', {bubbles: true}));
+        }""")
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#FFFF00'")
+        assert root.locator('[data-accent-input]').input_value() == '#FFFF00'
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--on-accent')") == '#000000'
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent-soft')") == '#CCCC00'
+        guard_yellow = page.evaluate("""() => {
+            const cs = getComputedStyle(document.documentElement);
+            const hex = (v) => { const m = v.trim().match(/^#([0-9a-fA-F]{6})$/);
+                return [parseInt(m[1].slice(0,2),16), parseInt(m[1].slice(2,4),16), parseInt(m[1].slice(4,6),16)]; };
+            const lum = ([r,g,b]) => { const f = (c) => { c /= 255;
+                return c <= 0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); };
+                return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b); };
+            const a = hex(cs.getPropertyValue('--accent'));
+            const o = hex(cs.getPropertyValue('--on-accent'));
+            const l1 = lum(a), l2 = lum(o);
+            return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
+        }""")
+        assert guard_yellow >= 4.5, f'pure-yellow on-accent contrast {guard_yellow:.2f} < 4.5 (AA)'
+        expect(root.locator('[data-accent-derived]')).to_contain_text('WCAG AA')
+        print(f'PASS: free picker applies pure yellow, derives #000000 on-accent (contrast {guard_yellow:.2f}:1, AA)')
+
+        # Hex/rgb text input: rgb() applies and the picker shows its
+        # opaque hex; an invalid value is refused with the same message.
+        accent.fill('rgb(47, 111, 179)')
+        accent.dispatch_event('change')
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === 'rgb(47, 111, 179)'")
+        assert page.evaluate(
+            "document.querySelector('[data-accent-picker]').value") == '#2f6fb3'
+        accent.fill('red')
+        accent.dispatch_event('change')
+        expect(root.locator('[data-tokens-error]')).to_contain_text('Invalid value for --accent')
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent')") == 'rgb(47, 111, 179)'
+        print('PASS: accent rgb() input applies and syncs the picker; an invalid value is refused')
+
+        # FIN-3 (D-FIN-3-4): a legacy theme (no accent field) applies
+        # without touching the preset — Teal survives a mode switch.
+        root.locator('[data-import-paste]').fill(json.dumps({
+            'kind': 'sangam-theme', 'version': 1, 'name': 'Legacy plain',
+            'theme': 'dark', 'tokens': {}}))
+        root.locator('[data-import-paste-btn]').click()
+        expect(root.locator('[data-saved-row]')).to_have_count(3)
+        root.locator('[data-accent-swatch="teal"]').click()
+        page.wait_for_function(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#006B62'")
+        root.locator('[data-saved-apply]').nth(2).click()
+        page.wait_for_function(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#72DEC8'")
+        print('PASS: legacy saved theme (no accent) applies and the Teal preset survives the dark-mode switch')
+        # Restore the Probe theme so the checks below see their state.
+        root.locator('[data-saved-apply]').nth(0).click()
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
 
         # Duplicate name is refused with a named error (D-FIN-2-2).
         root.locator('[data-saved-name]').fill('probe theme')
@@ -14072,10 +14187,10 @@ def verify_theme_tokens(page, url):
             'kind': 'sangam-theme', 'version': 1, 'name': 'Imported theme',
             'theme': 'dark', 'tokens': {'--accent': '#2F6FB3'}}))
         root.locator('[data-import-paste-btn]').click()
-        expect(root.locator('[data-saved-row]')).to_have_count(2)
+        expect(root.locator('[data-saved-row]')).to_have_count(4)
         page.wait_for_timeout(1500)
         saved = json.loads(puts[-1]['settings']['savedThemes'])
-        assert {t['name'] for t in saved['themes']} == {'Probe theme', 'Imported theme'}, saved
+        assert {t['name'] for t in saved['themes']} == {'Probe theme', 'Blue preset', 'Legacy plain', 'Imported theme'}, saved
         print('PASS: theme import refuses an unknown field by name and accepts a valid theme')
 
         # Contrast warning (gate item 8, D-FIN-2-3): an explicit
@@ -14107,6 +14222,20 @@ def verify_theme_tokens(page, url):
         page.wait_for_timeout(1500)
         assert json.loads(puts[-1]['settings']['customThemeTokens']) == {}, puts[-1]
         print('PASS: whole-theme reset clears all token overrides after confirming')
+
+        # FIN-3 (D-FIN-3-3): high-contrast mode still ignores the preset
+        # accent overrides — Blue is #8bdcff there, and returns to Blue
+        # when high contrast is switched off.
+        root.locator('[data-accent-swatch="blue"]').click()
+        page.wait_for_function(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#255C9E'")
+        page.evaluate("document.documentElement.toggleAttribute('data-high-contrast', true)")
+        assert page.evaluate(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent')").strip() == '#8bdcff'
+        page.evaluate("document.documentElement.toggleAttribute('data-high-contrast', false)")
+        assert page.evaluate(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent')").strip() == '#255C9E'
+        print('PASS: high-contrast mode ignores the Blue preset accent override (#8bdcff), preset returns after')
     finally:
         page.unroute('**/api/**', route_settings)
 
