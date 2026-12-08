@@ -31,10 +31,10 @@ the tooling around them. Everything lives behind one browser-style tab system:
 - **Chat** is the pinned home tab — streaming, every provider, RAG, web search, voice,
   images, multi-model compare, Council deliberation mode, agent and team runs.
 - **Independent feature tabs** — every tool is its own closable tab (like browser tabs):
-  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*, *Activity*,
+  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*, *Runs*,
   *Security*, *Engineering*, *Dev & QA*, *Documents*, *Diagrams*, *Image*, *Voice*,
-  *Design*, *Media jobs*, *Studio*, *Skills*, *MCP*, *Extensions*, *Prompts* — each one
-  directly, mounted once, state surviving switches. Plus destination pages (Home, Work,
+  *Design*, *Media jobs*, *Pipeline*, *Data*, *Skills*, *MCP Servers*, *Extensions*, *Prompts* — each one
+  directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
 - **"+" new-tab picker** groups all features by destination, plus destination pages.
 - Middle-click closes tabs; the pinned Chat tab never closes.
@@ -203,8 +203,8 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Activity → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
-| Saved memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
+| Saved artifact | Work → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
+| Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 
 New documents uploaded through Files or Chat can be downloaded with their original bytes under **Download original**. Older uploads without a recorded owner still offer their extracted-text preview.

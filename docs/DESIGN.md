@@ -81,11 +81,11 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - Features: Style presets, prompt enhancement, gallery
 - Backend: `/api/image/*` (FEATURE_IMAGE_GEN)
 
-### Voice Studio
-- Entry: Create Hub → "Voice studio" template
+### Voice
+- Entry: Create → Voice tab
 - Features: TTS, STT, mic dictation
 - Backend: `/api/voice/*` (FEATURE_VOICE)
-- The Dec-6 voice endpoints (`POST /voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) have no Voice Studio UI yet — API-only; see README.
+- The Dec-6 voice endpoints (`POST /voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) have no Voice UI yet — API-only; see README.
 
 ## Layout
 - Chat-focused sidebar with searchable history and compact collapsed state
@@ -93,4 +93,4 @@ All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the light Pap
 - Tool tabs for side-by-side work
 - Settings is opened from the profile menu or command palette
 - Right Inspector panel (Ctrl+Shift+I)
-- Activity Tray for background jobs
+- Runs tab for background jobs
