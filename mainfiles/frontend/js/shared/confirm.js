@@ -1,0 +1,83 @@
+/**
+ * One confirmation pattern (Phase 2C D-REF-20, M-P42).
+ *
+ * The styled overlay used for chat delete is the ONLY confirmation
+ * pattern: every user-facing confirm — delete, discard-unsaved,
+ * revoke, remove, stop/abandon, and the consent prompts that used to
+ * be native `window.confirm()` dialogs — goes through
+ * showConfirmDialog(). It returns a Promise<boolean>: true only when
+ * the user presses the confirm button. Cancel, Escape, and clicking
+ * the backdrop all resolve false and restore focus to the opener.
+ *
+ * The overlay is a fresh element per open (same markup/CSS classes as
+ * the old chat-delete singleton), so two callers can never fight over
+ * one dialog's buttons. Focus is trapped inside while open and the
+ * body scroll lock is held while any confirm is open.
+ *
+ * Wording family for destructive actions: "permanently removed"
+ * (see the call sites). Non-destructive confirms keep their own
+ * explanatory message and use a btn-primary confirm button.
+ */
+import { trapFocus } from './focus_trap.js';
+import { lockBodyScroll, unlockBodyScroll } from './utils.js';
+
+let confirmNumber = 0;
+
+export function showConfirmDialog({ title, message, confirmLabel = 'Delete', cancelLabel = 'Cancel', danger = true }) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-overlay';
+    const id = ++confirmNumber;
+    overlay.innerHTML = `
+      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle-${id}">
+        <h3 id="confirmTitle-${id}"></h3>
+        <p></p>
+        <div class="confirm-actions">
+          <button class="btn-secondary" type="button" data-confirm-cancel></button>
+          <button class="${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-confirm-ok></button>
+        </div>
+      </div>`;
+    overlay.querySelector('h3').textContent = title;
+    const messageEl = overlay.querySelector('p');
+    // Multi-line messages keep their line breaks (native confirm()
+    // rendered \n as breaks; plain textContent would collapse them).
+    for (const [index, line] of String(message).split('\n').entries()) {
+      if (index) messageEl.append(document.createElement('br'));
+      messageEl.append(document.createTextNode(line));
+    }
+    const cancelButton = overlay.querySelector('[data-confirm-cancel]');
+    const okButton = overlay.querySelector('[data-confirm-ok]');
+    cancelButton.textContent = cancelLabel;
+    okButton.textContent = confirmLabel;
+    let settled = false;
+    const close = (value) => {
+      if (settled) return;
+      settled = true;
+      releaseTrap();
+      overlay.remove();
+      unlockBodyScroll();
+      resolve(value);
+    };
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) close(false);
+    });
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close(false);
+      }
+    });
+    cancelButton.addEventListener('click', () => close(false));
+    okButton.addEventListener('click', () => close(true));
+    lockBodyScroll();
+    document.body.appendChild(overlay);
+    // SG-0033: trap Tab inside the dialog (shared/focus_trap.js, not
+    // the weaker utils.js trapFocus which has no restore) and restore
+    // focus to the opener on every close path — all three funnel
+    // through close(). The trap focuses the first control (Cancel) on
+    // open; keep the explicit focus too so it lands synchronously.
+    const releaseTrap = trapFocus(overlay);
+    cancelButton.focus();
+  });
+}
