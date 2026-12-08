@@ -13737,7 +13737,9 @@ def verify_theme_tokens(page, url):
         path = route.request.url.split('/api', 1)[1]
         method = route.request.method
         if path == '/user/settings' and method == 'GET':
-            route.fulfill(json={'settings': {}, 'migrated': False, 'migration': None})
+            # FIN-1: the check probes the LIGHT derivation (soft darkens),
+            # so the mocked settings resolve the light theme.
+            route.fulfill(json={'settings': {'theme': 'light'}, 'migrated': False, 'migration': None})
         elif path == '/user/settings' and method == 'PUT':
             puts.append(route.request.post_data_json)
             route.fulfill(json={'ok': True, 'migrated': False, 'migration': None})
@@ -13757,8 +13759,8 @@ def verify_theme_tokens(page, url):
             renderThemeTokensSection(document.querySelector('#tokensTest'));
         }''')
         root = page.locator('#tokensTest')
-        expect(root.locator('[data-token-input]')).to_have_count(13)
-        print('PASS: Theme tokens section lists all 13 overridable tokens')
+        expect(root.locator('[data-token-input]')).to_have_count(41)
+        print('PASS: Theme tokens section lists all 41 overridable tokens')
 
         accent = root.locator('[data-token-input="--accent"]')
         accent.fill('#2F6FB3')
@@ -13767,11 +13769,48 @@ def verify_theme_tokens(page, url):
             "document.documentElement.style.getPropertyValue('--accent') === '#2F6FB3'")
         assert page.evaluate(
             "document.documentElement.style.getPropertyValue('--accent-rgb')") == '47, 111, 179'
+        # FIN-1 (D-FIN-1-2): --accent-soft / --on-accent are auto-derived
+        # from the accent when not explicitly overridden. Expected soft:
+        # #2F6FB3 in HSL, lightness -10 points (light theme).
+        import colorsys
+        _h, _l, _s = colorsys.rgb_to_hls(0x2F / 255, 0x6F / 255, 0xB3 / 255)
+        _r2, _g2, _b2 = colorsys.hls_to_rgb(_h, max(0.05, min(0.95, _l - 0.10)), _s)
+        expected_soft = (f"#{int(_r2 * 255 + 0.5):02X}"
+                         f"{int(_g2 * 255 + 0.5):02X}{int(_b2 * 255 + 0.5):02X}")
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--accent-soft')") == expected_soft, (
+            f"derived --accent-soft, expected {expected_soft}")
+        assert page.evaluate(
+            "document.documentElement.style.getPropertyValue('--on-accent')") == '#FFFFFF'
+        # Computed-style probe for the AA guard (D-FIN-1-3): read the
+        # *computed* values and measure the contrast in-page.
+        guard = page.evaluate("""() => {
+            const cs = getComputedStyle(document.documentElement);
+            const hex = (v) => { const m = v.trim().match(/^#([0-9a-fA-F]{6})$/);
+                return [parseInt(m[1].slice(0,2),16), parseInt(m[1].slice(2,4),16), parseInt(m[1].slice(4,6),16)]; };
+            const lum = ([r,g,b]) => { const f = (c) => { c /= 255;
+                return c <= 0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); };
+                return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b); };
+            const a = hex(cs.getPropertyValue('--accent'));
+            const o = hex(cs.getPropertyValue('--on-accent'));
+            const l1 = lum(a), l2 = lum(o);
+            return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
+        }""")
+        assert guard >= 4.5, f"derived --on-accent contrast {guard:.2f} < 4.5 (AA)"
+        print(f'PASS: accent override applies live, derives --accent-rgb, '
+              f'--accent-soft {expected_soft} and --on-accent #FFFFFF (contrast {guard:.2f}:1, AA)')
+        # Explicit override wins over derivation (D-FIN-1-2).
+        soft = root.locator('[data-token-input="--accent-soft"]')
+        soft.fill('#7A4212')
+        soft.dispatch_event('change')
+        page.wait_for_function(
+            "document.documentElement.style.getPropertyValue('--accent-soft') === '#7A4212'")
+        print('PASS: explicit --accent-soft override wins over the derived value')
         page.wait_for_timeout(1500)  # settings save debounce (800 ms)
         assert puts, 'no settings PUT captured after token override'
         saved = puts[-1]['settings']['customThemeTokens']
-        assert json.loads(saved) == {'--accent': '#2F6FB3'}, saved
-        print('PASS: accent override applies live, derives --accent-rgb, and is saved')
+        assert json.loads(saved) == {'--accent': '#2F6FB3', '--accent-soft': '#7A4212'}, saved
+        print('PASS: token overrides are saved')
 
         accent.fill('red')
         accent.dispatch_event('change')
