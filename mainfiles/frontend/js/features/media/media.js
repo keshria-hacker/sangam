@@ -24,7 +24,7 @@ export async function renderMediaTab(bodyEl) {
         <div class="kn-mem-controls">
           <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
             <option value="tts">Text to speech</option>
-            <option value="dub">Voice a script (subtitles are in Studio)</option>
+            <option value="dub">Voice a script (subtitles are in Pipeline)</option>
             <option value="transcribe">Transcribe audio</option>
             <option value="image">Generate image</option>
           </select>

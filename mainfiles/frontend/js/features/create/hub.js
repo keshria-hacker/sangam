@@ -32,6 +32,17 @@ const CODE_LANGUAGES = [
   'json', 'bash', 'sql', 'java', 'go', 'rust', 'cpp', 'yaml', 'markdown',
 ];
 
+// REF-13 (M-P31/C11): the editor used to show raw markdown with no guidance.
+// One line per editable type that needs it, shown above the editor.
+const EDITOR_HINTS = {
+  doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
+  diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
+};
+const EDITOR_PLACEHOLDERS = {
+  doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
+  diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
+};
+
 const TEMPLATES = [
   {
     name: 'Meeting notes', icon: 'fa-clipboard-list', type: 'doc',
@@ -192,8 +203,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       <div class="create-hub">
         <div class="hub-header create-hub-header">
           <div class="create-new-wrap">
-            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New <i class="fa-solid fa-chevron-down"></i></button>
+            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New blank <i class="fa-solid fa-chevron-down"></i></button>
             <div class="create-new-menu hidden" id="createNewMenu" role="menu">
+              <div class="settings-hint create-new-menu-head">Blank — start empty. Templates below are pre-filled starters.</div>
               ${Object.entries(TYPE_META).map(([k, m]) => `
                 <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
             </div>
@@ -203,7 +215,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         <div id="createListWrap">
           <h4 class="hub-section-title">Start from a template</h4>
           <div class="hub-grid" id="createTemplates"></div>
-          <h4 class="hub-section-title">My artifacts</h4>
+          <h4 class="hub-section-title">My documents</h4>
           <div class="hub-grid" id="createGrid"><p class="settings-hint">Loading…</p></div>
         </div>
       </div>`;
@@ -237,25 +249,18 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const wrap = root.querySelector('#createTemplates');
     wrap.innerHTML = TEMPLATES.map((t, i) => {
       const label = escapeHtml(TYPE_META[t.type].label);
-      // Diagram starter is a link to the Diagrams tab, not a document:
-      // its template content is kept in TEMPLATES (above) but no artifact
-      // is created from this card.
-      const isDiagramStarter = t.name === 'Diagram starter';
       return `
       <button type="button" class="hub-card create-tpl" data-tpl="${i}">
         <div class="hub-card-head"><i class="fa-solid ${t.icon}"></i><strong>${escapeHtml(t.name)}</strong></div>
-        <span class="settings-hint">${label}${isDiagramStarter ? ' · Opens the Diagrams tab' : ''}</span>
+        <span class="settings-hint">${label}</span>
       </button>`;
     }).join('');
     wrap.querySelectorAll('[data-tpl]').forEach((b) => {
       b.addEventListener('click', () => {
+        // REF-13 (M-P30/C10): every template creates its thing, including
+        // Diagram starter — it used to navigate to the Diagrams tab instead,
+        // and its card described itself by pointing at that tab.
         const t = TEMPLATES[Number(b.dataset.tpl)];
-        if (t.name === 'Diagram starter') {
-          // Navigate to the Diagrams subview on this same Create page;
-          // fall back to creating the starter artifact if that tab is absent.
-          const diagramsTab = root.closest('.create-page')?.querySelector('[data-createsub="diagrams"]');
-          if (diagramsTab) { diagramsTab.click(); return; }
-        }
         createArtifact(t.type, t.title, t.content);
       });
     });
@@ -268,11 +273,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       artifacts = data.artifacts || [];
     } catch {
       artifacts = [];
-      grid.innerHTML = '<p class="settings-hint">Could not load artifacts.</p>';
+      grid.innerHTML = '<p class="settings-hint">Could not load documents.</p>';
       return;
     }
     if (!artifacts.length) {
-      grid.innerHTML = '<p class="settings-hint">No artifacts yet — create one or start from a template.</p>';
+      grid.innerHTML = '<p class="settings-hint">No documents yet — create one or start from a template.</p>';
       return;
     }
     grid.innerHTML = artifacts.map((a) => {
@@ -297,7 +302,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         title: title || TYPE_META[type].placeholder,
         type, content, language: type === 'code' ? 'plaintext' : null,
       })).json();
-      showToast({ type: 'success', title: 'Artifact created' });
+      // REF-13 (M-P31/D-REF-7): the toast names the thing by its type, so a
+      // document template says "Document created" — the same name the
+      // Documents view and its heading use.
+      showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
       await loadArtifacts();
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
         await openEditor(data.id, request);
@@ -332,7 +340,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       renderEditor();
     } catch (err) {
       if (request !== navigationRequest || !root.isConnected) return;
-      showToast({ type: 'error', title: 'Could not open artifact', message: err?.message || String(err) });
+      showToast({ type: 'error', title: 'Could not open document', message: err?.message || String(err) });
     }
   }
 
@@ -356,7 +364,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button class="btn-secondary btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'artifact')}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.type === 'code' ? `
@@ -377,10 +385,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         ${a.restoreUndo && !viewVersion ? `<div class="create-ver-banner" data-restore-draft>
           <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
+        ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
         <div class="create-ed-split">
           <textarea id="ceContent" class="create-ed-input" spellcheck="false"
             aria-label="${m.label} source"
-            placeholder="Write here…">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
+            placeholder="${EDITOR_PLACEHOLDERS[a.type] || 'Write here…'}">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
           <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
         </div>
       </div>`;
@@ -693,13 +702,29 @@ const CREATE_SUBVIEWS = [
   { id: 'media',     label: 'Media jobs', icon: 'fa-photo-film' },
   // Batch 11: Studio is a SECTION inside Create (not a destination):
   // one pipeline panel for image/audio/diagram/design stages.
-  { id: 'studio',    label: 'Studio',     icon: 'fa-clapperboard' },
+  // REF-13 (D-REF-8): the tab is labelled "Pipeline" — "Studio" named five
+  // different things, and the panel itself already calls its work pipeline jobs.
+  { id: 'studio',    label: 'Pipeline',   icon: 'fa-clapperboard' },
   // Data-analysis workspace (SG-0701–SG-0710): a SECTION inside Create
   // (not a registry tab) so code, document and data editing share one
   // hub; datasets, cleaning, statistics and charts live next to the
   // document/code editors.
   { id: 'data',      label: 'Data',       icon: 'fa-table' },
 ];
+
+// REF-13 (M-P30/C10): one line per making-surface, stating the job it does,
+// so a new user can tell Diagrams from Design from Pipeline from Media jobs
+// from Data without opening each one.
+const CREATE_SUBVIEW_JOBS = {
+  documents: 'Write and edit documents, code, pages and diagrams.',
+  diagrams: 'Draw flowcharts and system diagrams — pick a type, edit the source, check the lint.',
+  image: 'Generate images from a prompt, then edit and keep them in the gallery.',
+  voice: 'Turn text into speech, and speech into text.',
+  design: 'Describe a page and generate it, then refine it from the live preview.',
+  media: 'Create long media work as background jobs and collect the results here.',
+  studio: 'Run a staged pipeline — image, audio, diagram and design steps in one job.',
+  data: 'Explore CSV data — clean it, analyse it and chart it.',
+};
 
 /** Merged Create page — the rail 'Create' entry renders this. */
 export async function renderCreateHub(bodyEl) {
@@ -712,6 +737,7 @@ export async function renderCreateHub(bodyEl) {
             <i class="fa-solid ${t.icon}"></i> ${t.label}
           </button>`).join('')}
       </div>
+      <p class="settings-hint create-subview-job" id="createSubviewJob">${CREATE_SUBVIEW_JOBS.documents}</p>
       <div class="create-subbody" id="createSubBody"></div>
     </div>`;
   const subBody = bodyEl.querySelector('#createSubBody');
@@ -748,6 +774,8 @@ export async function renderCreateHub(bodyEl) {
     }
     current = id;
     tabs.select(id);
+    const jobLine = bodyEl.querySelector('#createSubviewJob');
+    if (jobLine) jobLine.textContent = CREATE_SUBVIEW_JOBS[id] || '';
     if (!sections.has(id)) mount(id);
   };
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'createsub', show);

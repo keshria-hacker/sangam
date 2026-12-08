@@ -3506,6 +3506,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-new-menu button:hover{background:var(--bg-hover);}
 .create-new-menu button.selected{background:var(--bg-active);}
 .create-new-menu button i{width:18px; color:var(--accent);}
+/* REF-13: header inside the "+ New blank" menu stating it makes blank things. */
+.create-new-menu-head{padding:var(--space-3) var(--space-5) var(--space-4); border-bottom:1px solid var(--border); margin-bottom:var(--space-3);}
+/* REF-13: one-line job statement under the Create tablist; editor hint above the source. */
+.create-subview-job{margin:var(--space-4) 0 0;}
+.create-ed-hint{margin:var(--space-4) 0 0;}
 .create-tpl{cursor:pointer; text-align:left; color:var(--text-primary); font:inherit;}
 .create-card{cursor:pointer; text-align:left; color:var(--text-primary); font:inherit;}
 .create-card:hover, .create-tpl:hover{border-color:var(--accent);}
