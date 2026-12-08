@@ -78,8 +78,58 @@ passed / 1 skipped; logs `~/workspace/sangam-final/logs/fin6/`); FIN-7
 isolated-runner chunks 185 passed / 106 skipped + 46 + 88 + 282 + 91 passed /
 0 failed; logs in `~/workspace/sangam-final/logs/fin7/`). FIN-9's final pass
 re-ran the docs-affected set (see `docs/planning/RESUME.md`, FIN-9 final-pass
-entry). FIN-10's full-suite reconciliation on the final tree is still pending
-at the time of writing — this paragraph is updated when it lands, not before.
+entry). FIN-10 (final deep verification, this batch, branch
+`fin-10-final-verification`, base `007309f5`): full suite reconciled in sixths
++ integration, `--cached-embeddings`, runner `scripts/run_isolated_tests.py`
+— S1 780 passed / 1 skipped / 2 failed, S2 744 passed, S3 537 passed / 6
+skipped / 7 subtests, S4 682 passed / 100 skipped / 50 subtests / 1 failed,
+S5 535 passed / 14 subtests / 1 failed, S6 415 passed / 1 skipped / 1 failed,
+INT 42 passed / 4 subtests — **reconciled 3,735 passed / 108 skipped / 75
+subtests passed / 3,848 collected, 0 unreconciled**; the 5 in-split failures
+were all re-proven standalone 3/3 (2× `test_api.py` provider-key deletions,
+`test_provider_resilience_contracts` catalog retry count,
+`test_skill_discovery` tree inventory, `test_workflow_task_controls`
+pause/resume checkpoint — all known split-ordering/timing families, none a
+regression). No single green full run is claimed (reconciled sixths +
+integration, per plan §6.2). Real-Chromium evidence on the final tree, mock
+provider, fresh DB: app smoke **154 PASS, 0 FAIL** (incl. Tune checks and the
+model-tool-switch check — the line-3827 intermittent did not recur);
+workspace-tabs `main()` **366 PASS, 0 FAIL** ("zero uncaught browser errors";
+above the FIN-6 baseline of 349 — the count grew with FIN-2/FIN-3/FIN-5
+checks added to the file); fresh-DB walkthrough 30/30; adversarial probe
+41/41; offline CDN 11/11; new-user walkthrough 15/15; no-provider first-run
+23/23 (the task's "9/9" shorthand covers its first 9 core honesty checks);
+theme re-proof 8/8 (free accent `#7C3AED`, on-accent contrast 5.7:1). Gates:
+design-slop 0 FAIL / 1 WARN (SLOP-07 pre-existing), gate-test set 28 passed /
+1 skipped (incl. item-8 theme-contrast check), responsive checker "OK: 31
+surface checks passed, 0 failures", `count_docs_numbers.py --check-arch`
+exit 0, frontend modules ALL 112 PARSE + LINK, vendor 71 files match. One
+genuine regression found + fixed in-batch (D-FIN10-1): FIN-7's ruff PLW0108
+unsafe auto-fix inlined 25 recording lambdas in `verify_app_smoke.py` (19)
+and `verify_workspace_tabs.py` (6) to bare `list.append`; Playwright 1.64's
+`wrap_handler` raises `AttributeError` on builtin bound methods, so the
+smoke run died at startup before any PASS — fixed with a plain-function
+`_route_collector` helper at all 25 sites, plus catching test
+`tests/test_smoke_route_handlers.py` (fails on the pre-fix tree, passes
+after). `ruff check tests/` 0; backend ruff re-measured 2,890 (was 2,894 at
+plan time, carried). Backend coverage re-measured on the final tree:
+**79.46%** (35,626 / 44,837 statements over 314 files, `mainfiles/backend`)
+— union of executed lines across sixths + integration JSON reports
+(`cov-s{1..6,int}.json`, combine script `combine_cov.py`, combined
+`cov-combined.json`; independently verified by the never-executed
+intersection: 9,211 lines never executed), up from the Oct-7 66.27% dated
+figure and above the pyproject `fail_under=66`; per-sixth S1 51.78%, S2
+46.66%, S3 39.32%, S4 38.65%, S5 34.64%, S6 38.09%, INT 25.33%; the cov runs
+re-prove the suite (pass/fail counts identical to the plain run per sixth).
+All FIN-10 logs in `~/workspace/sangam-final/logs/fin10/`
+(suite `isolated-pytest-fin10-{s1..s6,int}.log`, reproofs
+`isolated-pytest-fin10-reproof{1,2,3}.log`, `smoke-full.log`,
+`workspace-tabs-main.log`, `walk8001.log`, `cdn.log`, `newuser.log`,
+`noprovider.log`, `theme-reproof.log`, `startup-migrations.log`,
+`isolated-pytest-fin10-gates.log`, `responsive.log`,
+`check-frontend-modules.log`, `vendor-check.log`,
+`count-docs-numbers.log`, `ruff-tests-final.log`,
+`isolated-pytest-fin10-catchtest-final.log`).
 
 ## 2. Layout of `test-results/`
 
