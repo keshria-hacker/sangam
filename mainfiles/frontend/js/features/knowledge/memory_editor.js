@@ -38,7 +38,8 @@ export function mountMemoryEditor(bodyEl, refresh) {
     original = read();
     status.textContent = '';
     update();
-    bodyEl.querySelector('#knMemToolsAdvanced').open = true;
+    // REF-6: the editor is no longer inside a collapsed block — it is
+    // the Tools tab, and knowledge.js switches to it before calling here.
     controls[field].focus();
   }
 

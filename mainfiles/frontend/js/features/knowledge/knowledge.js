@@ -16,8 +16,10 @@ import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
 import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from './research.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { registerSectionActivator } from '../tabs/tabs.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] knowledge.js loaded');
 
@@ -28,6 +30,26 @@ const TYPE_COLORS = {
   code: '#22c55e',
   chat: '#f59e0b',
 };
+
+// REF-6: Knowledge sub-tabs — the same sub-tab treatment Work/Create
+// have. Every capability that was a section of one long scrolling page is
+// a labelled tab; nothing is removed, only moved. Files/Research/Projects
+// mount the same leaf renderers the knowledge.* feature tabs use, so
+// there is exactly one implementation of each (the features.js pattern).
+const SECTIONS = [
+  { id: 'graph', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
+  { id: 'memories', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
+  { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
+  { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
+  { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
+  { id: 'research', label: 'Research', desc: 'Browse research jobs, sources and cited notes.' },
+  { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
+  { id: 'tools', label: 'Tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
+  { id: 'deep-research', label: 'Deep research', desc: 'Start a research report — ask a question and get a cited report back.' },
+  { id: 'catalogue', label: 'Reference catalogue', desc: 'Reference entries for MCP servers and AI app patterns.' },
+  { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
+  { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
+];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
 const knowledgeStates = new WeakMap();
@@ -60,12 +82,13 @@ export async function renderKnowledgeTab(bodyEl) {
           <input type="checkbox" id="knIncludeCode"> Include code graph
         </label>
       </div>
+      <p class="settings-hint kn-mcp-link" id="knMcp"></p>
       <div class="kn-graph-row">
         <div class="kn-graph-wrap">
           <div class="kn-graph-controls">
-            <button class="icon-btn" id="knZoomIn" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
-            <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
-            <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="knZoomIn" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Zoom in</span></button>
+            <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i><span>Zoom out</span></button>
+            <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i><span>Reset zoom</span></button>
           </div>
           <svg id="knGraph" class="kn-graph" role="group" aria-label="Knowledge graph. Tab to enter the graph. Left and Right arrows move between connected nodes, Up and Down arrows move through all nodes, Home and End jump to the first and last node, Enter selects a node."></svg>
           <div class="kn-tooltip hidden" id="knTooltip"></div>
@@ -74,11 +97,6 @@ export async function renderKnowledgeTab(bodyEl) {
       </div>
       <div id="knGraphText" class="kn-graph-text"></div>
       <div id="knGraphEmpty"></div>
-      <section class="kn-section">
-        <h3><i class="fa-solid fa-plug"></i> MCP tools</h3>
-        <p class="settings-hint">MCP servers connect outside tools to Sangam. Manage them in Library → MCP Servers.</p>
-        <div id="knMcp"></div>
-      </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-brain"></i> Memories</h3>
         <div class="kn-mem-controls">
@@ -145,8 +163,6 @@ export async function renderKnowledgeTab(bodyEl) {
       <section class="kn-section">
         <h3><i class="fa-solid fa-brain"></i> Memory tools</h3>
         <p class="settings-hint">On-demand AI fact-finding, reflection over recalled memories, entity timelines, verbatim transcripts, and memory updates. AI tools need a configured model.</p>
-        <details class="advanced-section" id="knMemToolsAdvanced">
-          <summary>Advanced memory tools</summary>
         <form class="kn-mem-controls" id="memv2ExtractForm">
           <textarea id="memv2ExtractText" class="provider-key-input flex-1" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" required></textarea>
           <button type="submit" class="btn-secondary" id="memv2ExtractBtn">Extract facts</button>
@@ -179,7 +195,6 @@ export async function renderKnowledgeTab(bodyEl) {
           </div>
           <div role="status" class="settings-hint"></div>
         </form>
-        </details>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
@@ -206,15 +221,12 @@ export async function renderKnowledgeTab(bodyEl) {
           ${RESEARCH_RECIPIENT_DISCLOSURE}
         </form>
         <div id="mrResearchStatus" class="kn-mem-list" role="status"></div>
-        <details class="advanced-section">
-          <summary>Reference catalogue</summary>
         <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
         <div class="kn-mem-controls">
           <input type="text" id="mrCatQ" class="provider-key-input flex-1" placeholder="Search the catalogue…" aria-label="Catalogue search">
           <button class="btn-secondary" id="mrCatBtn">Search</button>
         </div>
         <div id="mrCatList" class="kn-mem-list"></div>
-        </details>
         <h4>Workspace pack</h4>
         <p class="settings-hint">Bundle a folder inside your workspace into one AI-ready text pack (file tree + contents, token estimate). Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
@@ -228,12 +240,161 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
     </div>`;
 
-  // Batch 1: Learn section + section activator for palette/aliases.
-  import('../tabs/tabs.js').then((m) => m.registerSectionActivator('knowledge', bodyEl, (section) => {
-    if (section === 'study') {
-      bodyEl.querySelector('[data-study-section]')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  // REF-6: tablist + panels. The sections above are moved into the
+  // wireSectionTabs panels (the shared helper Work/Create use); the
+  // Memory & Research section is split across Memories / Deep research /
+  // Reference catalogue / Workspace pack. Nothing is removed.
+  const tabListHTML = `<div class="library-tabs" role="tablist" aria-label="Knowledge sections">
+        ${SECTIONS.map((s, i) => `
+          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
+            data-knsection="${s.id}" aria-selected="${i === 0}">
+            ${escapeHtml(s.label)}
+          </button>`).join('')}
+      </div>
+      <p class="settings-hint" id="knSectionDesc">${escapeHtml(SECTIONS[0].desc)}</p>
+      <div id="knSubBody"></div>`;
+  bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
+  const subBody = bodyEl.querySelector('#knSubBody');
+  const descEl = bodyEl.querySelector('#knSectionDesc');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
+  const mountedSections = new Set();
+
+  const LOADERS = {
+    files: async () => (await import('./files.js')).renderFilesWorkspace,
+    research: async () => (await import('./research.js')).renderResearchWorkspace,
+    projects: async () => (await import('./projects.js')).renderProjectsWorkspace,
+  };
+
+  async function loadSection(container, section) {
+    container.setAttribute('aria-busy', 'true');
+    const loading = document.createElement('p');
+    loading.className = 'settings-hint';
+    loading.textContent = `Loading ${section.label}…`;
+    container.replaceChildren(loading);
+    try {
+      const render = await LOADERS[section.id]();
+      if (!container.isConnected) return;
+      await render(container);
+    } catch (err) {
+      if (!container.isConnected) return;
+      const error = document.createElement('p');
+      error.className = 'team-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = `Could not load ${section.label}: ${err?.message || String(err)}`;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.textContent = `Retry ${section.label}`;
+      retry.addEventListener('click', () => loadSection(container, section));
+      container.replaceChildren(error, retry);
+    } finally {
+      container.setAttribute('aria-busy', 'false');
     }
-  })).catch(() => {});
+  }
+
+  async function show(id) {
+    const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
+    tabs.select(section.id);
+    descEl.textContent = section.desc;
+    if (mountedSections.has(section.id)) return;
+    mountedSections.add(section.id);
+    if (!LOADERS[section.id]) return;
+    await loadSection(tabs.panel(section.id).querySelector('[data-kn-mount]'), section);
+  }
+  state.showSection = show;
+
+  // Move the template's sections into their panels.
+  const panel = (id) => tabs.panel(id);
+  const graphPanel = panel('graph');
+  const graphHint = document.createElement('p');
+  graphHint.className = 'settings-hint';
+  graphHint.textContent = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file. Include code graph adds code symbols from your workspace files to the graph.';
+  graphPanel.append(graphHint, bodyEl.querySelector('.kn-graph-row'),
+    bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'));
+  const templateSections = [...bodyEl.querySelectorAll('.knowledge-view > .kn-section')];
+  const sectionBy = (test) => templateSections.find(test);
+  const memoriesSection = sectionBy((s) => s.querySelector('#knMemories'));
+  const retrieveSection = sectionBy((s) => s.querySelector('#knRetrieveQ'));
+  const learnSection = sectionBy((s) => s.querySelector('#knStudyBody'));
+  const ingestSection = sectionBy((s) => s.querySelector('#knIngestForm'));
+  const crawlSection = sectionBy((s) => s.querySelector('#knCrawlForm'));
+  const notebooksSection = sectionBy((s) => s.querySelector('#nbList'));
+  const toolsSection = sectionBy((s) => s.querySelector('#memv2ExtractForm'));
+  const mrSection = sectionBy((s) => s.querySelector('#mrObsForm'));
+  // Split the old Memory & Research section across its new homes. Nodes
+  // after the research status (catalogue hint, search, list) belong to
+  // the catalogue; the section heading and intro hint are dissolved —
+  // each tab carries its own one-line description instead.
+  const buckets = { obs: [], research: [], catalogue: [], pack: [], notes: [] };
+  let currentBucket = null;
+  let afterResearchStatus = false;
+  for (const child of [...mrSection.children]) {
+    if (child.tagName === 'H4') {
+      const heading = child.textContent.trim();
+      currentBucket = heading === 'Observations' ? 'obs'
+        : heading === 'Start a research report' ? 'research'
+        : heading === 'Workspace pack' ? 'pack'
+        : heading === 'Memory notes' ? 'notes' : null;
+      afterResearchStatus = false;
+      if (currentBucket) buckets[currentBucket].push(child);
+      continue;
+    }
+    if (child.tagName === 'H3') continue;
+    if (currentBucket === 'research' && afterResearchStatus) {
+      buckets.catalogue.push(child);
+      continue;
+    }
+    if (child.id === 'mrResearchStatus') afterResearchStatus = true;
+    if (currentBucket) buckets[currentBucket].push(child);
+  }
+  mrSection.remove();
+  const wrapSection = (heading, nodes, { keepHeadings = false } = {}) => {
+    const section = document.createElement('section');
+    section.className = 'kn-section';
+    if (heading) {
+      const h3 = document.createElement('h3');
+      h3.textContent = heading;
+      section.append(h3);
+    }
+    for (const node of nodes) {
+      if (!keepHeadings && node.tagName === 'H4') continue;
+      section.append(node);
+    }
+    return section;
+  };
+  panel('memories').append(memoriesSection,
+    wrapSection(null, buckets.obs, { keepHeadings: true }),
+    wrapSection(null, buckets.notes, { keepHeadings: true }));
+  panel('learn').append(learnSection);
+  panel('notebooks').append(notebooksSection);
+  panel('tools').append(toolsSection);
+  panel('deep-research').append(wrapSection('Start a research report', buckets.research));
+  panel('catalogue').append(wrapSection('Reference catalogue', buckets.catalogue));
+  panel('pack').append(wrapSection('Workspace pack', buckets.pack));
+  panel('crawl').append(crawlSection);
+  const filesPanel = panel('files');
+  const filesMount = document.createElement('div');
+  filesMount.setAttribute('data-kn-mount', '');
+  filesPanel.append(filesMount, retrieveSection, ingestSection);
+  const researchMount = document.createElement('div');
+  researchMount.setAttribute('data-kn-mount', '');
+  panel('research').append(researchMount);
+  const projectsMount = document.createElement('div');
+  projectsMount.setAttribute('data-kn-mount', '');
+  panel('projects').append(projectsMount);
+
+  // REF-6: section activator for palette/aliases/deep links. 'study' is
+  // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
+  // mode"); every tab id resolves here too.
+  // REF-6: section activator for palette/aliases/deep links. 'study' is
+  // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
+  // mode"); every tab id resolves here too.
+  registerSectionActivator('knowledge', bodyEl, (section) => show(section === 'study' ? 'learn' : section));
+  // REF-6: select the default tab without awaiting — renderKnowledgeTab
+  // must fire its graph/memory reads synchronously during this call (the
+  // workspace-tabs fixtures resolve them immediately after calling it);
+  // an await here would suspend the function before loadGraph runs.
+  void show('graph');
   import('../learn/learn.js').then((m) => {
     const studyBody = bodyEl.querySelector('#knStudyBody');
     if (!studyBody) return;
@@ -245,10 +406,16 @@ export async function renderKnowledgeTab(bodyEl) {
     if (studyBody) studyBody.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
   });
 
-  state.editMemory = mountMemoryEditor(bodyEl, () => {
+  const rawEditMemory = mountMemoryEditor(bodyEl, () => {
     loadMemories(bodyEl);
     loadGraph(bodyEl);
   });
+  // REF-6: the editor lives in the Tools tab; editing from Memories
+  // switches there first so the focused field is visible.
+  state.editMemory = (record, field) => {
+    show('tools');
+    rawEditMemory(record, field);
+  };
 
   // Batch 4: Notebooks + Memory tools sections (same dynamic-import
   // pattern as the Learn section above).
@@ -390,6 +557,8 @@ export async function openCodeFile(path) {
   }
   if (!bodyEl) return false;
   const state = knowledgeStates.get(bodyEl);
+  // REF-6: the graph lives in the Graph tab now.
+  state.showSection?.('graph');
   if (!state.includeCode) {
     state.includeCode = true;
     const checkbox = bodyEl.querySelector('#knIncludeCode');
@@ -546,9 +715,9 @@ function layoutAndRender(bodyEl) {
     if (emptyBox) {
       emptyBox.innerHTML = `<button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>`;
       emptyBox.querySelector('#knEmptyAdd').addEventListener('click', () => {
-        const input = bodyEl.querySelector('#knIngestUrl');
-        input?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-        input?.focus();
+        // REF-6: the ingest form lives in the Files tab now.
+        knowledgeStates.get(bodyEl)?.showSection?.('files');
+        bodyEl.querySelector('#knIngestUrl')?.focus();
       });
     }
     return;
@@ -955,7 +1124,10 @@ async function openSearchResult(type, id, label, bodyEl) {
 function loadMcp(bodyEl) {
   const box = bodyEl.querySelector('#knMcp');
   if (!box) return;
-  box.innerHTML = `<button class="btn-secondary" id="knMcpOpenLibrary" type="button">
+  // REF-6: MCP is a pointer, not a section — one line linking to the
+  // canonical home in Library. The button keeps its id.
+  box.innerHTML = `MCP servers are managed in Library.
+    <button class="btn-secondary btn-sm" id="knMcpOpenLibrary" type="button">
     <i class="fa-solid fa-plug"></i> Open MCP Servers in Library
   </button>`;
   box.querySelector('#knMcpOpenLibrary').addEventListener('click', () => {
@@ -1152,7 +1324,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
 async function tidyMemories(bodyEl) {
   const button = bodyEl.querySelector('#knTidy');
   if (button.disabled) return;
-  if (!confirm('Clean up old memories? This decays stale ones and prunes dead entries.')) return;
+  if (!confirm('Clean up old memories? Memories that are no longer used will be permanently removed.')) return;
   return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
     try {
       const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();

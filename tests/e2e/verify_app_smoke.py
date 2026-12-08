@@ -2740,6 +2740,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # cross-file Python symbol and a JS symbol both appear.
             expect(graph).to_contain_text('compute')
             expect(graph).to_contain_text('formatPrice')
+            # REF-6: notebooks live in the Notebooks tab.
+            knowledge.locator('[data-knsection="notebooks"]').click()
             knowledge.get_by_role('textbox', name='Notebook name').fill('Smoke notebook')
             knowledge.get_by_role('button', name='Create notebook').click()
             knowledge.get_by_role('textbox', name='Note title').fill('Smoke note')
@@ -2774,6 +2776,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(knowledge_tab).not_to_have_attribute('data-unsaved-note', '')
             expect(knowledge).not_to_have_attribute('data-workspace-pending-action', '')
             print('PASS: Knowledge warns before closing during a real notebook chat import', flush=True)
+            # REF-6: Learn lives in the Learn tab.
+            knowledge.locator('[data-knsection="learn"]').click()
             study = knowledge.locator('.learn-tab')
             study_topic = study.get_by_role('textbox', name='Topic')
             study_topic.fill('Explain the isolated fixture lesson')
@@ -5189,6 +5193,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: a Documents draft stays intact beside Prompts during keyboard pane swaps', flush=True)
             page.locator('[data-nav="knowledge"]').click()
             knowledge_tab = page.locator('[data-tab-id="tool-knowledge"]')
+            # REF-6: notebook rows live in the Notebooks tab.
+            knowledge.locator('[data-knsection="notebooks"]').click()
             knowledge.locator('[data-nb-open]').first.click()
             knowledge.get_by_role('textbox', name='Note title').fill('Unsaved split notebook note')
             expect(knowledge_tab).to_have_attribute('data-unsaved-note', '')
