@@ -270,6 +270,8 @@ def validate_custom_theme_tokens(value) -> bool:
 
 _SAVED_THEME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SAVED_THEME_MODES = ("dark", "light", "system", "contrast")
+# FIN-3 (D-FIN-3-4): the optional accent preset captured in a saved theme.
+_SAVED_THEME_ACCENTS = ("amber", "blue", "teal")
 
 
 def _parse_json_object(value):
@@ -304,7 +306,7 @@ def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
     duplicate name or id fails here."""
     if not isinstance(theme, dict):
         return False
-    if set(theme) - {"id", "name", "theme", "tokens"}:
+    if set(theme) - {"id", "name", "theme", "tokens", "accent"}:
         return False
     theme_id = theme.get("id")
     name = theme.get("name")
@@ -318,6 +320,12 @@ def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
         and len(name.strip()) <= 64
         and name.strip().lower() not in seen_names
         and theme.get("theme") in _SAVED_THEME_MODES
+        # D-FIN-3-4: the accent preset is optional — every FIN-2 theme
+        # lacks the key, and a missing key must stay valid. When the
+        # key is present (even as null) it must be a known preset, so
+        # the check is key presence, not a None default — the JS side
+        # rejects an explicit null the same way.
+        and ("accent" not in theme or theme["accent"] in _SAVED_THEME_ACCENTS)
         and isinstance(tokens, dict)
         and _theme_tokens_map_valid(tokens)
     )
@@ -333,7 +341,10 @@ def validate_saved_themes(value) -> bool:
     Envelope ``{"version": 1, "themes": [...]}``, at most 50 themes,
     each ``{id, name, theme, tokens}`` with a unique id, a unique
     (case-insensitive) 1-64 character name, a known mode, and a token
-    map valid by the same rules as ``customThemeTokens``. Mirrors
+    map valid by the same rules as ``customThemeTokens`` — plus the
+    optional ``accent`` preset name (``amber`` / ``blue`` / ``teal``,
+    FIN-3 D-FIN-3-4; a missing field stays valid, a present one must be
+    a known preset). Mirrors
     shared/saved_themes.js::validateSavedThemes (FIN-2, D-FIN-2-1/2).
     """
     parsed = _parse_json_object(value)

@@ -100,6 +100,23 @@ class TestValidateSavedThemesPython(unittest.TestCase):
             theme = dict(GOOD_THEME, theme=mode)
             assert validate_saved_themes(json.dumps({"version": 1, "themes": [theme]})) is False, mode
 
+    def test_accent_field_rules_fin3(self):
+        """FIN-3 (D-FIN-3-4): the optional accent preset name."""
+        # Missing accent stays valid — every FIN-2 theme lacks it.
+        assert validate_saved_themes(_good_store_json()) is True
+        # Each preset name is valid and survives migration untouched.
+        for preset in ("amber", "blue", "teal"):
+            theme = dict(GOOD_THEME, accent=preset)
+            store = json.dumps({"version": 1, "themes": [theme]})
+            assert validate_saved_themes(store) is True, preset
+            migrated, _ = migrate_settings({"savedThemes": store})
+            assert json.loads(migrated["savedThemes"])["themes"][0]["accent"] == preset
+        # A present accent must be a known preset name.
+        for bad in ("sepia", "", "#2F6FB3", 42, None, "BLUE"):
+            theme = dict(GOOD_THEME, accent=bad)
+            assert validate_saved_themes(
+                json.dumps({"version": 1, "themes": [theme]})) is False, bad
+
     def test_token_rules_mirror_custom_theme_tokens(self):
         bad_token = dict(GOOD_THEME, tokens={"--hljs-keyword": "#d73a49"})
         assert validate_saved_themes(json.dumps({"version": 1, "themes": [bad_token]})) is False
@@ -205,6 +222,42 @@ class TestSavedThemesJs(unittest.TestCase):
         assert out["roundTrip"] is True
         assert out["badJson"]["ok"] is False
 
+    def test_accent_field_fin3(self):
+        """FIN-3 (D-FIN-3-4): the optional accent preset, carried or absent."""
+        out = self._run("""
+            const withAccent = {version: 1, themes: [{id: 't1', name: 'Ocean', theme: 'dark', tokens: {}, accent: 'blue'}]};
+            const badAccent = {version: 1, themes: [{id: 't1', name: 'Ocean', theme: 'dark', tokens: {}, accent: 'sepia'}]};
+            const legacy = {version: 1, themes: [{id: 't1', name: 'Ocean', theme: 'dark', tokens: {'--accent': '#2F6FB3'}}]};
+            const exportedWith = themeExportObject({name: 'Ocean', theme: 'dark', tokens: {}, accent: 'teal'});
+            const exportedLegacy = themeExportObject({name: 'Ocean', theme: 'dark', tokens: {}});
+            const imported = validateThemeImport({kind: 'sangam-theme', version: 1, name: 'In', theme: 'light', tokens: {}, accent: 'amber'});
+            const importedBad = validateThemeImport({kind: 'sangam-theme', version: 1, name: 'In', theme: 'light', tokens: {}, accent: 'red'});
+            const importedLegacy = validateThemeImport({kind: 'sangam-theme', version: 1, name: 'In', theme: 'light', tokens: {}});
+            console.log(JSON.stringify({
+              withAccent: validateSavedThemes(withAccent),
+              badAccent: validateSavedThemes(badAccent),
+              legacy: validateSavedThemes(legacy),
+              exportedWith,
+              exportedLegacy,
+              roundTripWith: validateThemeImport(exportedWith).ok,
+              imported: imported.ok ? imported.theme : imported,
+              importedBad,
+              importedLegacy: importedLegacy.ok ? importedLegacy.theme : importedLegacy,
+            }));
+        """)
+        assert out["withAccent"]["ok"] is True
+        assert out["withAccent"]["store"]["themes"][0]["accent"] == "blue"
+        assert out["badAccent"]["error"] == 'Saved theme "accent" must be one of amber, blue, teal.'
+        # A FIN-2 theme (no accent) normalises without the field.
+        assert out["legacy"]["ok"] is True
+        assert "accent" not in out["legacy"]["store"]["themes"][0]
+        assert out["exportedWith"]["accent"] == "teal"
+        assert "accent" not in out["exportedLegacy"]
+        assert out["roundTripWith"] is True
+        assert out["imported"]["accent"] == "amber"
+        assert out["importedBad"]["error"] == 'Saved theme "accent" must be one of amber, blue, teal.'
+        assert "accent" not in out["importedLegacy"]
+
     def test_picker_hex_conversion(self):
         out = self._run("""
             console.log(JSON.stringify({
@@ -278,6 +331,9 @@ class TestSavedThemesJs(unittest.TestCase):
 DRIFT_CASES = [
     '{"version":1,"themes":[]}',
     '{"version":1,"themes":[{"id":"t1","name":"Ocean","theme":"dark","tokens":{"--accent":"#2F6FB3"}}]}',
+    '{"version":1,"themes":[{"id":"t1","name":"Ocean","theme":"dark","tokens":{},"accent":"blue"}]}',
+    '{"version":1,"themes":[{"id":"t1","name":"Ocean","theme":"dark","tokens":{},"accent":"sepia"}]}',
+    '{"version":1,"themes":[{"id":"t1","name":"Ocean","theme":"dark","tokens":{},"accent":null}]}',
     '{"version":1,"themes":[{"id":"t1","name":"Ocean","theme":"dark","tokens":{"--radius-pill":"999px"}}]}',
     '{"version":1,"themes":[{"id":"t1","name":"Ocean","theme":"contrast","tokens":{}}]}',
     'not json',

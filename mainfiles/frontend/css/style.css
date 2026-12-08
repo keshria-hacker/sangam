@@ -306,6 +306,23 @@ a{color:var(--accent);}
 .studio-preview-code{background:var(--code-block-bg); color:var(--text-secondary); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
 .studio-preview-badge{background:var(--accent); color:var(--on-accent); border-radius:var(--radius-pill); padding:var(--space-2) var(--space-4); font-size:var(--text-sm); font-weight:600;}
 .studio-warning{color:var(--warning); font-weight:600;}
+/* FIN-3 (D-FIN-3-1/2): the Accent section — free picker + hex/rgb field
+   + preset swatches. A swatch shows its preset's own shade: the dot
+   colour is a custom-property definition (token definitions, never a
+   hardcoded usage), light shade by default, dark shade under
+   [data-theme="dark"]. The pressed swatch is the active preset. */
+.studio-accent{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
+.studio-accent-row{align-items:center;}
+.studio-accent-swatches{display:inline-flex; flex-wrap:wrap; gap:var(--space-2);}
+.studio-swatch{display:inline-flex; align-items:center; gap:var(--space-2);}
+.studio-swatch::before{content:''; width:1em; height:1em; border-radius:50%; background:var(--swatch-color); border:1px solid var(--border);}
+:root [data-accent-swatch="amber"]{--swatch-color:#96501A;}
+:root[data-theme="dark"] [data-accent-swatch="amber"]{--swatch-color:#D99A62;}
+:root [data-accent-swatch="blue"]{--swatch-color:#255C9E;}
+:root[data-theme="dark"] [data-accent-swatch="blue"]{--swatch-color:#8EC0FF;}
+:root [data-accent-swatch="teal"]{--swatch-color:#006B62;}
+:root[data-theme="dark"] [data-accent-swatch="teal"]{--swatch-color:#72DEC8;}
+:root [data-accent-swatch][aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); border-color:var(--accent);}
 .studio-group{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .studio-group-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-4);}
 .studio-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); margin-top:var(--space-4);}

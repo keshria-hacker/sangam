@@ -10,6 +10,17 @@
  * JSON, and a labelled reset ladder (one token, one group, whole theme
  * to its preset, everything to defaults).
  *
+ * Accent freedom (FIN-3, D-FIN-3-1…D-FIN-3-5): the Accent section at
+ * the top is the single `--accent` control — a free colour picker plus
+ * a hex/rgb field, with Amber / Blue / Teal as one-click preset
+ * swatches (a swatch selects the preset and clears the custom accent).
+ * It writes the same `--accent` token the old token row wrote, so
+ * FIN-1's auto-derivation and AA guard apply unchanged; the section
+ * also shows the derived soft/on-accent values and their measured
+ * contrast ratio live. Saved themes capture the accent preset in an
+ * optional `accent` field (D-FIN-3-4); a theme without one leaves the
+ * current preset untouched on apply.
+ *
  * Persistence is the `customThemeTokens` setting (JSON string) for the
  * live overrides and the `savedThemes` setting for named themes — same
  * user_preferences row, server-validated (422 on an invalid map). Old
@@ -36,6 +47,7 @@ import {
   validateThemeTokens,
 } from '../../shared/theme_tokens.js';
 import {
+  ACCENT_PRESETS,
   MAX_THEME_IMPORT_BYTES,
   SAVED_THEMES_VERSION,
   checkThemeContrastPairs,
@@ -54,6 +66,7 @@ import { downloadText } from '../../shared/downloads.js';
 console.log('[Module] settings/theme_tokens.js loaded');
 
 const THEME_MODE_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast' };
+const ACCENT_PRESET_LABELS = { amber: 'Amber', blue: 'Blue', teal: 'Teal' };
 const GROUP_LABELS = new Map(THEME_TOKEN_GROUPS.map((g) => [g.id, g.label]));
 
 function readStoredMap() {
@@ -91,6 +104,20 @@ export function renderThemeTokensSection(container) {
       <pre class="studio-preview-code">code block</pre>
       <span class="studio-preview-badge">Badge</span>
     </div>
+    <div class="studio-accent" data-accent-section>
+      <h4 class="sp-section-subtitle">Accent</h4>
+      <p class="settings-hint">Pick any accent colour — it applies everywhere, in both themes. Its softer variant and the text on it are derived automatically and always clear the WCAG AA contrast minimum. Or pick a preset: Amber, Blue or Teal, each with its own light and dark shade.</p>
+      <div class="studio-row studio-accent-row">
+        <input type="color" data-accent-picker aria-label="Pick accent colour" class="studio-picker">
+        <input type="text" data-accent-input aria-label="Accent colour (hex or rgb)"
+          placeholder="#2F6FB3" spellcheck="false" autocomplete="off" class="theme-token-input">
+        <span class="studio-accent-swatches" role="group" aria-label="Accent presets">
+          ${ACCENT_PRESETS.map((preset) => `<button type="button" class="btn-secondary btn-sm studio-swatch" data-accent-swatch="${preset}" aria-label="${ACCENT_PRESET_LABELS[preset]} accent preset">${ACCENT_PRESET_LABELS[preset]}</button>`).join('')}
+        </span>
+        <span class="settings-hint" data-accent-state></span>
+      </div>
+      <p class="settings-hint" data-accent-derived></p>
+    </div>
     <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     <div data-saved-themes></div>
     <div class="studio-import-export">
@@ -122,6 +149,10 @@ export function renderThemeTokensSection(container) {
   const savedEl = wrap.querySelector('[data-saved-themes]');
   const importStatusEl = wrap.querySelector('[data-import-status]');
   const warningsEl = wrap.querySelector('[data-contrast-warnings]');
+  const accentPicker = wrap.querySelector('[data-accent-picker]');
+  const accentInput = wrap.querySelector('[data-accent-input]');
+  const accentStateEl = wrap.querySelector('[data-accent-state]');
+  const accentDerivedEl = wrap.querySelector('[data-accent-derived]');
 
   // Live picker/slider writes must not trigger a full re-render while
   // the user is still dragging (it would rebuild the control under
@@ -171,9 +202,96 @@ export function renderThemeTokensSection(container) {
       return false;
     }
     showError('');
+    // FIN-3: a write that changes nothing must not dispatch. Text
+    // inputs fire a native `change` on blur when their value changed
+    // since focus — so moving focus from the accent field into a token
+    // field re-fires the accent handler with the already-stored value.
+    // Dispatching then would re-render and rebuild the token field
+    // under the user's (or a probe's) pointer mid-fill. The map is
+    // already stored, so skipping the dispatch is a pure no-op.
+    const current = readStoredMap();
+    const nextKeys = Object.keys(checked.map);
+    const same = nextKeys.length === Object.keys(current).length
+      && nextKeys.every((key) => current[key] === checked.map[key]);
+    if (same) return true;
     setSetting('customThemeTokens', JSON.stringify(checked.map));
     return true;
   }
+
+  // FIN-3 (D-FIN-3-1/2): the Accent section is the single --accent
+  // control. It mirrors the effective accent into the picker + text
+  // field, marks the active preset (or Custom), and shows the derived
+  // soft/on-accent values with their measured contrast ratio, so the
+  // AA guard is visible as well as probed. It only updates values —
+  // the section DOM is static, so its listeners (wired once below)
+  // survive every render.
+  function renderAccent() {
+    const stored = readStoredMap();
+    const isCustom = Object.prototype.hasOwnProperty.call(stored, '--accent');
+    const preset = getSetting('accentColor') || 'amber';
+    const accent = effectiveValue('--accent');
+    const soft = effectiveValue('--accent-soft');
+    const onAccent = effectiveValue('--on-accent');
+    accentPicker.value = colorToPickerHex(isCustom ? stored['--accent'] : accent) || '#000000';
+    accentInput.value = isCustom ? stored['--accent'] : '';
+    accentInput.placeholder = accent || '#2F6FB3';
+    for (const btn of wrap.querySelectorAll('[data-accent-swatch]')) {
+      btn.setAttribute('aria-pressed', (!isCustom && btn.dataset.accentSwatch === preset) ? 'true' : 'false');
+    }
+    accentStateEl.textContent = isCustom
+      ? 'Custom accent'
+      : `Preset: ${ACCENT_PRESET_LABELS[preset] || preset}`;
+    const [pair] = checkThemeContrastPairs({ accent, onAccent });
+    accentDerivedEl.textContent = pair
+      ? `Soft ${soft || '—'} · Text on accent ${onAccent || '—'} · Contrast ${pair.ratio.toFixed(2)}:1${pair.passes ? ' (WCAG AA)' : ' — below the 4.5:1 WCAG AA minimum'}`
+      : '';
+  }
+
+  // Picker drag: live write without a re-render (see
+  // suppressRenderOnce) so the picker keeps working while dragged;
+  // the derived readout updates directly.
+  accentPicker.addEventListener('input', () => {
+    const hex = accentPicker.value.toUpperCase();
+    accentInput.value = hex;
+    const next = readStoredMap();
+    next['--accent'] = hex;
+    const checked = validateThemeTokens(next);
+    if (!checked.ok) { showError(checked.error); return; }
+    showError('');
+    suppressRenderOnce = true;
+    setSetting('customThemeTokens', JSON.stringify(checked.map));
+    updateWarnings();
+    renderAccent();
+  });
+
+  // Precise path: hex, rgb(), hsl() (incl. alpha) — the same forms
+  // the token validator accepts. Empty clears the custom accent and
+  // the preset takes over again.
+  accentInput.addEventListener('change', () => {
+    const raw = accentInput.value.trim();
+    const next = readStoredMap();
+    if (!raw) {
+      delete next['--accent'];
+    } else if (!isValidTokenValue('--accent', raw)) {
+      showError(`Invalid value for --accent: ${JSON.stringify(accentInput.value)}.`);
+      render();
+      return;
+    } else {
+      next['--accent'] = raw;
+    }
+    writeTokens(next);
+  });
+
+  // Preset swatch: select the preset and clear the custom accent, so
+  // the preset's own light/dark shades apply (D-FIN-3-1).
+  wrap.querySelectorAll('[data-accent-swatch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setSetting('accentColor', btn.dataset.accentSwatch);
+      const next = readStoredMap();
+      delete next['--accent'];
+      writeTokens(next);
+    });
+  });
 
   // Returns '' on success, the named error on failure (no re-render on
   // failure, so the name field keeps its value and the caller can show
@@ -213,7 +331,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Named themes are saved with your settings. Applying one restores its colours, radii and theme mode.</p>
+      <p class="settings-hint">Named themes are saved with your settings. Applying one restores its colours, radii, theme mode and accent preset (a theme saved before accent capture leaves your preset alone).</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -234,7 +352,10 @@ export function renderThemeTokensSection(container) {
         return;
       }
       const next = { version: SAVED_THEMES_VERSION, themes: [...store.themes, {
-        id: newSavedThemeId(), name, theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
+        id: newSavedThemeId(), name, theme: getSetting('theme') || 'dark',
+        // D-FIN-3-4: capture the accent preset; the custom accent (if
+        // any) already rides along in tokens['--accent'].
+        accent: getSetting('accentColor') || 'amber', tokens: readStoredMap(),
       }] };
       const err = writeThemes(next);
       if (!err) {
@@ -252,6 +373,10 @@ export function renderThemeTokensSection(container) {
         const theme = readStoredThemes().themes.find((t) => t.id === btn.dataset.savedApply);
         if (!theme) return;
         setSetting('theme', theme.theme);
+        // D-FIN-3-4: restore the captured preset — but only when the
+        // theme captured one. A FIN-2 theme (no accent field) leaves
+        // the current preset untouched, never resets it.
+        if (theme.accent !== undefined) setSetting('accentColor', theme.accent);
         setSetting('customThemeTokens', JSON.stringify(theme.tokens));
         showToast({ type: 'success', title: `Theme "${theme.name}" applied` });
         render();
@@ -271,6 +396,8 @@ export function renderThemeTokensSection(container) {
         while (taken.has(name.toLowerCase())) name = `${theme.name} copy (${n++})`;
         const next = { version: SAVED_THEMES_VERSION, themes: [...storeNow.themes, {
           id: newSavedThemeId(), name, theme: theme.theme, tokens: { ...theme.tokens },
+          // D-FIN-3-4: a duplicate carries the accent preset too.
+          ...(theme.accent !== undefined ? { accent: theme.accent } : {}),
         }] };
         const err = writeThemes(next);
         if (!err) {
@@ -374,7 +501,11 @@ export function renderThemeTokensSection(container) {
   function renderTokens() {
     const stored = readStoredMap();
     body.innerHTML = THEME_TOKEN_GROUPS.map((group) => {
-      const tokens = THEME_TOKENS.filter((t) => t.group === group.id);
+      // FIN-3 (D-FIN-3-2): the --accent row lives in the Accent section
+      // above — it is the single accent control. The group's token set
+      // is unchanged (group reset still clears --accent); only this
+      // row's rendering moved.
+      const tokens = THEME_TOKENS.filter((t) => t.group === group.id && t.name !== '--accent');
       const rows = tokens.map((token) => {
         const isCustom = Object.prototype.hasOwnProperty.call(stored, token.name);
         const current = effectiveValue(token.name);
@@ -419,6 +550,7 @@ export function renderThemeTokensSection(container) {
           <h4 class="sp-section-subtitle">${escapeHtml(group.label)}</h4>
           <button type="button" class="btn-secondary btn-sm" data-group-reset="${escapeHtml(group.id)}">Reset ${escapeHtml(group.label)} to preset</button>
         </div>
+        ${group.id === 'accent' ? '<p class="settings-hint">The accent colour itself is picked in the Accent section above; its softer variant and text colour are set here.</p>' : ''}
         ${rows}
       </section>`;
     }).join('');
@@ -502,12 +634,14 @@ export function renderThemeTokensSection(container) {
   function render() {
     renderSavedThemes();
     renderTokens();
+    renderAccent();
     updateWarnings();
   }
 
   wrap.querySelector('[data-export-current-download]').addEventListener('click', () => {
     const exported = themeExportObject({
       name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
+      accent: getSetting('accentColor') || 'amber',
     });
     downloadText(JSON.stringify(exported, null, 2), 'sangam-theme-my-theme.json', 'application/json');
     showToast({ type: 'success', title: 'Current theme downloaded' });
@@ -515,6 +649,7 @@ export function renderThemeTokensSection(container) {
   wrap.querySelector('[data-export-current-copy]').addEventListener('click', async () => {
     const exported = themeExportObject({
       name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
+      accent: getSetting('accentColor') || 'amber',
     });
     try {
       await navigator.clipboard.writeText(JSON.stringify(exported, null, 2));
@@ -576,7 +711,7 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (key === 'customThemeTokens' || key === 'savedThemes' || key === 'theme' || key === '*') render();
+    if (key === 'customThemeTokens' || key === 'savedThemes' || key === 'theme' || key === 'accentColor' || key === '*') render();
   });
 
   render();
