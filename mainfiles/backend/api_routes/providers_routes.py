@@ -443,7 +443,14 @@ async def get_providers(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Return providers that are currently reachable (key linked + endpoint up)."""
+    """Providers currently reachable (key linked + endpoint up).
+
+    REF-11 (D-REF-11-A4): this is the *reachability* list — which
+    providers can answer right now. It says nothing about
+    circuit-breaker or quota state; that is GET /providers/status,
+    a different payload under a near-identical path, and the two must
+    not be confused when building provider UI.
+    """
     return await llm.list_provider_status(db, user_id=user.id)
 
 
@@ -453,7 +460,20 @@ async def get_provider_status(
     db=Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Get circuit breaker + quota status for all providers."""
+    """Circuit-breaker + quota state for all providers.
+
+    REF-11 (D-REF-11-A4): this is *health* state per provider
+    (circuit open/closed, failures, hourly quota used/remaining) —
+    not the reachability list. A provider can be listed here with a
+    closed circuit and full quota while still unreachable (no key
+    linked); for which providers can answer right now, see
+    GET /providers.
+    """
     from ..providers.fallback_chain import get_fallback_chain
     chain = get_fallback_chain()
-    return {"providers": chain.get_states()}
+    return {
+        "providers": chain.get_states(),
+        "note": ("Circuit-breaker and quota state for all providers — "
+                 "not the reachability list. For providers currently "
+                 "reachable (key linked + endpoint up), see GET /providers."),
+    }

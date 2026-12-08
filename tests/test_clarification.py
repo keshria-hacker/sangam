@@ -3180,7 +3180,11 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     snapshot = exported.json()
     assert snapshot["version"] == 1
     assert [row["id"] for row in snapshot["conversations"]] == [chat["id"]]
-    assert {"role": "assistant", "content": "Fixture answer"} in snapshot["conversations"][0]["messages"]
+    # Project-export messages now carry the shared transcript shape
+    # (REF-11 / D-REF-11-A7: id/model/created_at/file_ids/media alongside
+    # role/content), so match on role+content instead of the whole dict.
+    assert any(row["role"] == "assistant" and row["content"] == "Fixture answer"
+               for row in snapshot["conversations"][0]["messages"])
     assert snapshot["files"] == [{"id": "000000000093", "filename": "glossary.txt"}]
     assert snapshot["documents"] == matching_documents
     assert snapshot["notes"] == candidates["notes"]
@@ -3298,7 +3302,13 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     reexport = (await auth_client.get(f"/api/projects/{imported['id']}/export")).json()
     assert reexport["conversations"][0]["id"] != chat["id"]
     assert reexport["conversations"][0]["instructions"] == conversation_instructions
-    assert reexport["conversations"][0]["messages"] == snapshot["conversations"][0]["messages"]
+    # Round-trip preserves the messages' content, not their server-generated
+    # identity: import mints new ids/created_at (REF-11 / D-REF-11-A7 —
+    # project-export messages now carry the shared transcript shape), so
+    # compare role+content rather than the whole dict.
+    assert [(m["role"], m["content"]) for m in reexport["conversations"][0]["messages"]] == [
+        (m["role"], m["content"]) for m in snapshot["conversations"][0]["messages"]
+    ]
     assert all(not reexport[key] for key in ("files", "documents", "notes", "webpages"))
     copied = await auth_client.post("/api/projects/import", content=portable.content)
     assert copied.status_code == 201, copied.text

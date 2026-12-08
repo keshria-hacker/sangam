@@ -876,7 +876,7 @@ class FileUploadTestsCoverage(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as upload_dir,
             patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
-            patch("backend.api_routes.files_routes._get_magic", return_value=None),
+            patch("backend.api_routes.common._get_magic", return_value=None),
         ):
             with patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)):
                 with self.assertRaises(HTTPException) as error:
@@ -939,7 +939,7 @@ class FileUploadTestsCoverage(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as upload_dir,
             patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
-            patch("backend.api_routes.files_routes._get_magic", return_value=None),
+            patch("backend.api_routes.common._get_magic", return_value=None),
             patch("backend.api_routes.files_routes.extract_text", return_value="extracted"),
             patch("backend.api_routes.files_routes.index_document", return_value=-1) as indexer,
         ):

@@ -24,7 +24,7 @@ from ..document import extract_text, truncate_preview
 from ..models import Message, Project, ProjectFile, UploadedFile
 from ..rag import delete_document_chunks, index_document
 from ..schemas import FileUploadOut
-from .common import ALLOWED_MIME_TYPES, _get_magic, router
+from .common import ALLOWED_MIME_TYPES, router, validate_upload_file
 from .projects_routes import lock_owned_project
 
 logger = logging.getLogger(__name__)
@@ -101,11 +101,7 @@ async def preview_file(file_id: str, response: Response, db: AsyncSession = Depe
 
 
 async def read_file_preview(file_id: str, db: AsyncSession, user_id: str) -> FileUploadOut:
-    record = await db.scalar(select(UploadedFile).where(
-        UploadedFile.id == file_id, UploadedFile.visible_to(user_id),
-    ))
-    if record is None:
-        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    record = await _load_visible_upload(db, file_id, user_id)
     return FileUploadOut(
         file_id=record.id, filename=record.filename, extension=record.extension,
         size_bytes=record.size_bytes, preview=truncate_preview(record.extracted_text) if record.extracted_text else None,
@@ -128,45 +124,104 @@ _VIEWABLE_MIME_TYPES = {
 }
 
 
+async def _load_visible_upload(db: AsyncSession, file_id: str, user_id: str) -> UploadedFile:
+    """One visible-to lookup for preview + view (REF-11, D-REF-11-A3).
+
+    The ``visible_to`` gate is the decided single-owner rule
+    (SG-0094/SG-0147): legacy files are listable/previewable by every
+    account; a missing or invisible id is 404 "Uploaded file not found".
+    """
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.visible_to(user_id),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    return record
+
+
+async def _load_owned_upload(db: AsyncSession, file_id: str, user_id: str) -> UploadedFile:
+    """One owner-only lookup for download (REF-11, D-REF-11-A3).
+
+    Download is owner-only by the same decided rule, and excludes rows
+    pending deletion. A wrong-owner, missing, or deleting id is 404
+    "Original file is unavailable" — deliberately the same wording as a
+    missing original, so a wrong-owner id is indistinguishable from a
+    nonexistent one.
+    """
+    record = await db.scalar(select(UploadedFile).where(
+        UploadedFile.id == file_id, UploadedFile.owner_id == user_id,
+        UploadedFile.deletion_pending.is_(False),
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Original file is unavailable")
+    return record
+
+
+async def _serve_original_upload(record: UploadedFile, *, inline: bool) -> FileResponse:
+    """One serve-original helper for view + download (REF-11, D-REF-11-A3).
+
+    Gate table (the ONE documented place — the handlers only pick
+    which lookup ran):
+    - view (``inline=True``): record came from ``_load_visible_upload``
+      (``visible_to`` — legacy files viewable by every account, the
+      same content the text preview already exposes); only PDF + image
+      types are served inline, every other type is 400 pointing at the
+      text preview / download (an HTML/TXT file served inline
+      same-origin would execute scripts in the app origin — stored
+      XSS via an uploaded file another account previews).
+    - download (``inline=False``): record came from ``_load_owned_upload``
+      (``owner_id`` + not deletion-pending); bytes go out as
+      ``application/octet-stream`` with an attachment disposition.
+
+    Both resolve the on-disk path through ``_original_path`` (a row
+    with no stored bytes is 404 "Original file is unavailable") and
+    set ``Cache-Control: private, no-store`` + ``nosniff``.
+    """
+    media_type = "application/octet-stream"
+    if inline:
+        media_type = _VIEWABLE_MIME_TYPES.get(record.extension)
+        if media_type is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No rendered view for .{record.extension} files. Use the text preview or download the original.",
+            )
+    path = await run_in_threadpool(_original_path, record)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Original file is unavailable")
+    if inline:
+        # No `filename=` argument: Starlette would turn that into
+        # `Content-Disposition: attachment`. The header below keeps the
+        # inline disposition so the browser renders instead of downloading.
+        # The filename is sanitised to [a-zA-Z0-9._-] at upload/rename, so
+        # it is safe to quote here.
+        return FileResponse(
+            path, media_type=media_type,
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": f'inline; filename="{record.filename}"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+    return FileResponse(
+        path, media_type="application/octet-stream", filename=record.filename,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.get("/files/{file_id}/view", response_class=FileResponse)
 async def view_original_upload(
     file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ) -> FileResponse:
     """Serve the original bytes inline for a rendered preview.
 
-    Same visibility as the text preview (``visible_to`` — legacy files
-    are listable/previewable by every account by the single-owner
-    decision, and the rendered view shows the same content the preview
-    already exposes). Only PDF + image types are served inline; every
-    other type gets a 400 pointing at the text preview / download.
+    Visibility and the inline/attachment split live in
+    ``_serve_original_upload`` (REF-11, D-REF-11-A3): view uses the
+    ``visible_to`` lookup (same as the text preview) and only PDF +
+    image types are served inline; every other type gets a 400
+    pointing at the text preview / download.
     """
-    record = await db.scalar(select(UploadedFile).where(
-        UploadedFile.id == file_id, UploadedFile.visible_to(user.id),
-    ))
-    if record is None:
-        raise HTTPException(status_code=404, detail="Uploaded file not found")
-    media_type = _VIEWABLE_MIME_TYPES.get(record.extension)
-    if media_type is None:
-        raise HTTPException(
-            status_code=400,
-            detail=f"No rendered view for .{record.extension} files. Use the text preview or download the original.",
-        )
-    path = await run_in_threadpool(_original_path, record)
-    if path is None:
-        raise HTTPException(status_code=404, detail="Original file is unavailable")
-    # No `filename=` argument: Starlette would turn that into
-    # `Content-Disposition: attachment`. The header below keeps the
-    # inline disposition so the browser renders instead of downloading.
-    # The filename is sanitised to [a-zA-Z0-9._-] at upload/rename, so
-    # it is safe to quote here.
-    return FileResponse(
-        path, media_type=media_type,
-        headers={
-            "Cache-Control": "private, no-store",
-            "Content-Disposition": f'inline; filename="{record.filename}"',
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    record = await _load_visible_upload(db, file_id, user.id)
+    return await _serve_original_upload(record, inline=True)
 
 
 class RenameFileIn(BaseModel):
@@ -290,19 +345,14 @@ def _original_path(record: UploadedFile, *, allow_missing: bool = False) -> Path
 async def download_original_upload(
     file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ) -> FileResponse:
-    """Download the original bytes of an owned upload."""
-    record = await db.scalar(select(UploadedFile).where(
-        UploadedFile.id == file_id, UploadedFile.owner_id == user.id, UploadedFile.deletion_pending.is_(False),
-    ))
-    if record is None:
-        raise HTTPException(status_code=404, detail="Original file is unavailable")
-    path = await run_in_threadpool(_original_path, record)
-    if path is None:
-        raise HTTPException(status_code=404, detail="Original file is unavailable")
-    return FileResponse(
-        path, media_type="application/octet-stream", filename=record.filename,
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    """Download the original bytes of an owned upload.
+
+    Owner-only (``owner_id`` + not deletion-pending) — see
+    ``_serve_original_upload`` (REF-11, D-REF-11-A3) for the gate
+    table shared with view.
+    """
+    record = await _load_owned_upload(db, file_id, user.id)
+    return await _serve_original_upload(record, inline=False)
 
 
 @router.delete("/files/{file_id}", status_code=204, response_class=Response)
@@ -469,59 +519,16 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         Project.id == project_id, Project.user_id == user.id,
     )) is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    filename = Path(file.filename or "upload").name
-    if not filename or filename == ".":
-        raise HTTPException(status_code=400, detail="A valid filename is required")
-    # Prevent path traversal via ..\ or ../ sequences in the filename
-    filename = re.sub(r'[^a-zA-Z0-9._-]', '_', filename)
-
-    extension = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
-    if extension not in settings.ALLOWED_UPLOAD_EXTENSIONS:
+    filename, extension, contents, _detected = await validate_upload_file(
+        request, file,
+        allowed_extensions=settings.ALLOWED_UPLOAD_EXTENSIONS,
+        allowed_mimes=ALLOWED_MIME_TYPES,
+        surface="Files", kind="file", max_mb=settings.MAX_UPLOAD_SIZE_MB,
         # OPT-7 (D-OPT7-1): a bare "Unsupported file type: .zip" tells the
         # user nothing. Name what Files accepts; archives have no viewer
         # and are not stored as files.
-        accepted = ", ".join(f".{ext}" for ext in sorted(settings.ALLOWED_UPLOAD_EXTENSIONS))
-        raise HTTPException(
-            status_code=415,
-            detail=(f"Unsupported file type: .{extension}. Files accepts {accepted}. "
-                    "Archives (.zip) are not supported as files."),
-        )
-
-    # Early size check via Content-Length — reject before reading into memory
-    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    content_length = request.headers.get("content-length")
-    if content_length:
-        # D-STAB6-4: a malformed (non-numeric or negative) Content-Length
-        # is a client error — 400, not a silent fall-through to the
-        # read-based check (which would accept a request whose declared
-        # length disagrees with its body). Oversize stays 413.
-        try:
-            declared = int(content_length)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer") from None
-        if declared < 0:
-            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer")
-        if declared > max_bytes:
-            raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit")
-
-    contents = await file.read(max_bytes + 1)
-    if len(contents) > max_bytes:
-        raise HTTPException(status_code=413, detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit")
-
-    # Magic byte validation — skipped gracefully when libmagic is unavailable.
-    _magic = _get_magic()
-    if _magic:
-        try:
-            detected_mime = _magic.from_buffer(contents)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="Could not determine file type") from exc
-
-        allowed_mimes = ALLOWED_MIME_TYPES.get(extension, [])
-        if allowed_mimes and detected_mime not in allowed_mimes:
-            raise HTTPException(
-                status_code=415,
-                detail=f"File content does not match extension .{extension}. Detected: {detected_mime}",
-            )
+        hint="Archives (.zip) are not supported as files.",
+    )
 
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     file_id = uuid.uuid4().hex[:12]

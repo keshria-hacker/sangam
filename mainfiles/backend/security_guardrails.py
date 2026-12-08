@@ -498,12 +498,11 @@ _download_magic = None
 def _magic_blocked(path: Path) -> str | None:
     """Magic-sniff a saved file; return the detected MIME type when it
     is one of the blocked types, else None. Tries api_routes/common.py
-    _get_magic() first, then a direct python-magic import: _get_magic()
-    never returns an instance today (its lazy-init guard returns early
-    while MAGIC_AVAILABLE is False, which is also its initial state —
-    pre-existing, out of scope here since upload validation depends on
-    its current behaviour). Degrades to None when neither is available
-    (extension + Content-Type gates still apply)."""
+    _get_magic() first, then a direct python-magic import (the direct
+    import stays as a belt-and-braces fallback — REF-11 fixed
+    _get_magic's lazy init, which used to never return an instance).
+    Degrades to None when neither is available (extension +
+    Content-Type gates still apply)."""
     global _download_magic
     try:
         from .api_routes.common import _get_magic

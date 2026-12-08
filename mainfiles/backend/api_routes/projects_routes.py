@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
+from ..transcript import serialise_transcript_message
 from ..goal_models import TASK_STATUSES, Task, _new_id as _new_task_id_base, task_out
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectMember,
@@ -992,7 +993,13 @@ async def export_project(project_id: str, include_source_text: bool = False,
     ).order_by(Chat.updated_at.desc(), Chat.id).limit(MAX_PROJECT_CONVERSATIONS + 1))).mappings().all()
     if len(chats) > MAX_PROJECT_CONVERSATIONS:
         raise HTTPException(status_code=413, detail="Project export supports up to 100 conversations.")
-    message_scope = select(Message.chat_id, Message.role, Message.content).where(
+    # REF-11 (D-REF-11-A7): the transcript columns are the shared
+    # serialiser's input — the same message serialises identically
+    # here and in chat export. The caps still run on content only.
+    message_scope = select(
+        Message.id, Message.chat_id, Message.role, Message.content,
+        Message.model, Message.created_at, Message.file_ids, Message.media_json,
+    ).where(
         Message.chat_id.in_([chat.id for chat in chats])
     )
     scope = message_scope.subquery()
@@ -1006,7 +1013,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
         raise HTTPException(status_code=413, detail="Project export exceeds the transcript size limit.")
     by_chat: dict[str, list[dict]] = {}
     for message in messages:
-        by_chat.setdefault(message.chat_id, []).append({"role": message.role, "content": message.content})
+        by_chat.setdefault(message.chat_id, []).append(serialise_transcript_message(message))
     files = select(UploadedFile.id, UploadedFile.filename).join(
         ProjectFile, ProjectFile.file_id == UploadedFile.id
     ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id))
