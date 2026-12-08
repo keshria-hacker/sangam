@@ -63,7 +63,15 @@ async def get_models(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Get all selectable models from every linked provider."""
+    """Get all selectable models from every linked provider.
+
+    REF-11 (D-REF-11-A4): this is the *live* list — models your linked
+    providers can actually serve right now (with live capabilities and
+    context windows). It is not the static catalogue: for fit advice
+    and hardware estimates from public model-card sizes, see
+    GET /models/catalogue, whose numbers are estimates, not live
+    measurements.
+    """
     incomplete: set[str] = set()
     models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user.id)]
     if incomplete:

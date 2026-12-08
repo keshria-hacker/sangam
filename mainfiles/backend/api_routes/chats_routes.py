@@ -25,6 +25,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
+from ..transcript import serialise_transcript_message
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
     ChatTurnFailure, Message, Project,
@@ -455,19 +456,7 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
         separator = b""
         try:
             async for row in rows:
-                entry = {
-                    "id": row.id, "role": row.role, "content": row.content, "model": row.model,
-                    "created_at": row.created_at.isoformat() if row.created_at else None,
-                    "file_ids": [
-                        value for value in (row.file_ids or "").split(",") if re.fullmatch(r"[a-f0-9]{12}", value)
-                    ],
-                    "media": [
-                        {key: item[key] for key in ("id", "kind", "filename", "mime_type") if isinstance(item.get(key), str)}
-                        for item in read_media_items(row.media_json)
-                        if item.get("kind") in ("image", "audio") and isinstance(item.get("id"), str)
-                        and re.fullmatch(r"[a-f0-9]{12}", item["id"])
-                    ],
-                }
+                entry = serialise_transcript_message(row)
                 chunk.extend(separator)
                 chunk.extend(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
                 separator = b","

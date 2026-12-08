@@ -25,7 +25,7 @@ from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
 from ..schemas import MediaAttachment
-from .common import _get_magic, router
+from .common import router, validate_upload_file
 
 MEDIA_DIR_NAME = "media"
 _MEDIA_ID = re.compile(r"[a-f0-9]{12}")
@@ -251,43 +251,28 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
     The attachment id can then be passed as `media_ids` on /chat/stream and
     is persisted on the message's media_json column. Video attachments are
     for the media-job frame-analysis kinds; chat image parts only ever
-    carry kind == "image" attachments.
+    carry kind == "image" attachments. Validation (filename, allowlist,
+    Content-Length, size, image-header, magic bytes) is the shared
+    ``validate_upload_file`` pipeline (REF-11, D-REF-11-A6) — the same
+    file gets the same verdict as POST /files.
     """
-    filename = Path(file.filename or "upload").name
-    filename = re.sub(r"[^a-zA-Z0-9._-]", "_", filename)
-    extension = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
+    def _image_header_check(contents: bytes, extension: str) -> str | None:
+        # Images get the fast header check first (it already 415s a
+        # text file renamed .png); the shared magic-byte check runs
+        # after it for every kind, including audio/video.
+        kind = ALLOWED_MEDIA.get(extension, (None, []))[0]
+        if kind == "image" and not _matches_image_header(contents, extension):
+            return "Image content does not match its file extension"
+        return None
 
-    if extension not in ALLOWED_MEDIA:
-        raise HTTPException(status_code=415, detail=f"Unsupported media type: .{extension}")
-
+    filename, extension, contents, detected_mime = await validate_upload_file(
+        request, file,
+        allowed_extensions=set(ALLOWED_MEDIA),
+        allowed_mimes={ext: mimes for ext, (_kind, mimes) in ALLOWED_MEDIA.items()},
+        surface="Media", kind="media", max_mb=settings.MAX_UPLOAD_SIZE_MB,
+        reject_empty=True, content_check=_image_header_check,
+    )
     kind, allowed_mimes = ALLOWED_MEDIA[extension]
-
-    content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            if int(content_length) / (1024 * 1024) > settings.MAX_UPLOAD_SIZE_MB:
-                raise HTTPException(status_code=413, detail="File exceeds size limit")
-        except ValueError:
-            pass
-
-    contents = await file.read(settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1)
-    if len(contents) / (1024 * 1024) > settings.MAX_UPLOAD_SIZE_MB:
-        raise HTTPException(status_code=413, detail="File exceeds size limit")
-    if not contents:
-        raise HTTPException(status_code=400, detail="Empty file")
-    if kind == "image" and not _matches_image_header(contents, extension):
-        raise HTTPException(status_code=415, detail="Image content does not match its file extension")
-
-    # Magic-byte validation when libmagic is available.
-    magic = _get_magic()
-    detected_mime = None
-    if magic:
-        try:
-            detected_mime = (magic.from_buffer(contents) or "").split(";")[0].strip()
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="Could not determine file type") from exc
-        if detected_mime not in allowed_mimes:
-            raise HTTPException(status_code=415, detail=f"MIME mismatch: {detected_mime}")
 
     return await run_in_threadpool(
         save_media_file, contents, filename, detected_mime or allowed_mimes[0], owner_id=current_user.id,
