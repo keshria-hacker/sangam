@@ -4066,14 +4066,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 else:
                     route.continue_()
 
+            # REF-9 (D-REF-20): the close confirm is the styled
+            # overlay now — its text is appended to close_messages
+            # directly below, not via a dialog handler.
             close_messages = []
-
-            def choose_save_close(dialog, *, accept=False):
-                close_messages.append(dialog.message)
-                if accept:
-                    dialog.accept()
-                else:
-                    dialog.dismiss()
 
             page.route(document_pattern, hold_document_request)
             try:
@@ -4094,7 +4090,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 close_messages.append(overlay.inner_text())
                 overlay.get_by_role('button', name='Close').click()
                 expect(saving_tab).to_have_count(0)
-                assert close_messages == ['Leave submitted server requests running and close this workspace?'] * 2
+                # REF-9: the overlay text carries the title too, so
+                # assert containment on both close attempts, not equality.
+                assert len(close_messages) == 2 and all(
+                    'Leave submitted server requests running and close this workspace?' in m
+                    for m in close_messages)
                 assert len(held_requests) == 1
                 with page.expect_response(lambda response: response.url.endswith(document_route)
                                           and response.request.method == 'POST') as completed_save:
