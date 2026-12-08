@@ -136,3 +136,44 @@ def test_docs_table_matches_live_routes():
     assert not missing and not stale, (
         "ARCHITECTURE.md §13.2 drifted from the code:\n" + detail
     )
+
+
+def test_ia_counts_match_architecture():
+    """Phase 2C REF-14: the ARCHITECTURE.md §4.2 IA-map counts must match
+    the tree. The numbers come from scripts/count_docs_numbers.py
+    (count_ia — rail destinations, destination sections, Settings
+    categories/sections, read off the same arrays the UI renders from),
+    so a doc edit never hand-invents them and a UI change that moves a
+    count fails here until the doc AND this pin are updated together —
+    the same pinning as the 24-tab assertion in
+    verify_workspace_tabs.py (REF-10, D-REF-16-B)."""
+    scripts_dir = _ROOT / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    import count_docs_numbers
+
+    numbers = count_docs_numbers.count()
+    # 6 rail destinations (Overview, Work, Create, Knowledge, Library +
+    # Settings at the bottom; Chat is the pinned tab, not a rail item);
+    # 24 feature tabs; 8 Work sections; 8 Create sub-views; 12 Knowledge
+    # sections; 12 Settings categories (REF-5 added `usage` + `writing`
+    # to the plan-time 10); 19 Settings custom sections (REF-5 added
+    # `eval-tasks` to the plan-time 18); 111 frontend JS files (REF-8's
+    # shared/search.js + REF-9's shared/confirm.js on top of the 109
+    # the plan counted — the doc pin was 107, re-pinned here).
+    expected = {
+        "rail_destinations": 6,
+        "feature_tabs": 24,
+        "work_sections": 8,
+        "create_subviews": 8,
+        "knowledge_sections": 12,
+        "settings_categories": 12,
+        "settings_custom_sections": 19,
+        "frontend_js_files": 111,
+    }
+    for key, want in expected.items():
+        assert numbers[key] == want, (
+            f"IA count {key}: count_docs_numbers.py says {numbers[key]}, "
+            f"ARCHITECTURE.md §4.2 says {want} — update the doc and this "
+            "pin together"
+        )

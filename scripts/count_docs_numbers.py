@@ -54,6 +54,46 @@ def count_endpoint_rows() -> int:
     return len(rows)
 
 
+def _count_array_ids(path: Path, marker: str) -> int:
+    """Count ``{ id: '...' }`` entries in the JS array that starts at
+    ``marker`` (REF-14: pins the IA counts the same way the tab count
+    is pinned — rail destinations, destination sections, Knowledge
+    sections, Settings categories/sections). The array ends at the
+    first ``];`` after the marker."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index(marker)
+    end = text.index("];", start)
+    return len(re.findall(r"\{\s*id: '", text[start:end]))
+
+
+def count_ia() -> dict:
+    """Phase 2C REF-14: the information-architecture counts (rail,
+    destination sections, Settings) — all read off the same arrays
+    the UI renders from, so a doc edit never hand-invents them."""
+    js = ROOT / "mainfiles" / "frontend" / "js"
+    rail = _count_array_ids(js / "core" / "nav.js", "export const NAV_ITEMS = [")
+    rail += _count_array_ids(js / "core" / "nav.js", "export const NAV_BOTTOM = [")
+    return {
+        # 6 rail destinations: Overview, Work, Create, Knowledge,
+        # Library + Settings at the bottom (Chat is the pinned tab,
+        # not a rail item — REF-10, D-REF-16-A).
+        "rail_destinations": rail,
+        "work_sections": _count_array_ids(
+            js / "features" / "work" / "work.js", "const SECTIONS = ["),
+        "create_subviews": _count_array_ids(
+            js / "features" / "create" / "hub.js", "const CREATE_SUBVIEWS = ["),
+        "knowledge_sections": _count_array_ids(
+            js / "features" / "knowledge" / "knowledge.js", "const SECTIONS = ["),
+        # 12 categories (REF-5 added `usage` + `writing` to the
+        # plan-time 10) and 19 custom sections (REF-5 added
+        # `eval-tasks` to the plan-time 18).
+        "settings_categories": _count_array_ids(
+            js / "shared" / "settings_schema.js", "export const SETTING_CATEGORIES = ["),
+        "settings_custom_sections": _count_array_ids(
+            js / "features" / "settings" / "settings_page.js", "const CUSTOM_SECTIONS = ["),
+    }
+
+
 def count() -> dict:
     route_modules = sorted(
         p.name
@@ -85,7 +125,7 @@ def count() -> dict:
     )
     features_js = (ROOT / "mainfiles" / "frontend" / "js" / "features" / "tabs" / "features.js").read_text(encoding="utf-8")
     tabs = len(re.findall(r"\{\s*id: '", features_js))
-    return {
+    numbers = {
         "route_modules": len(route_modules),
         "route_module_names": route_modules,
         "test_files": len(test_files),
@@ -99,6 +139,8 @@ def count() -> dict:
         "feature_tabs": tabs,
         "endpoint_rows": count_endpoint_rows(),
     }
+    numbers.update(count_ia())
+    return numbers
 
 
 def check_arch(numbers: dict) -> list[str]:
