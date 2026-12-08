@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -20,6 +20,7 @@ without an explicit `--confirm`.
 
 | Thing | Path |
 | --- | --- |
+| Stable version | v1.0.0 — `APP_VERSION` in `mainfiles/backend/config.py` (currently `1.0.0`, the same value `GET /api/about` reports). A self-hosted deployment can set `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to announce a newer approved release. See §8 for theme troubleshooting on the stable build. |
 | Start the app | `python start.py` from the repo root — creates `.env`/venv, installs deps, launches the backend + the frontend (frontend via `scripts/serve_frontend.py`, gzip; see README.md) |
 | SQLite database | `mainfiles/history/sangam.db` (gitignored) |
 | Uploads | `mainfiles/uploads/` (plain uploads at the root; `media/` sidecars; `design-systems/` contracts) |
@@ -199,3 +200,50 @@ was unknown to the next):
   to interleaving.
 - The `hook_approvals` / `phone_approval_tokens` DB tables exist as the
   durable-row fallback (batch 6); the live path is the shared files above.
+
+## 8. Theme troubleshooting (Phase 2D Theme Studio — stable v1.0.0)
+
+Appearance lives in Settings → Appearance → Theme Studio. Everything below
+is per-account, stored in `user_preferences.settings_json`, and applied live
+with no reload (`sangam:settings-changed`); there is no theme state on disk
+to repair by hand.
+
+- **A theme import is refused.** Import refuses the whole file with a named
+  error, never silently drops a field: the envelope must be
+  `{"kind":"sangam-theme","version":1,"name","theme","tokens"}` (plus the
+  optional `accent` preset name) — a wrong `kind`/`version`, an unknown or
+  extra field, an unknown token, or a value of the wrong kind is refused.
+  Fix the named field in the JSON and import again; nothing is stored from
+  a refused import. The same rules apply to a saved theme created in the
+  Studio (`docs/extensions/CONTRACT.md`).
+- **A saved theme applies with the wrong accent.** A saved theme carries the
+  optional `accent` preset name active when it was saved; a theme without
+  it (every FIN-2 theme) leaves the current preset untouched on apply —
+  that is by design, not a failed apply. A custom accent travels inside
+  `tokens['--accent']` and wins over the preset. To change the accent of
+  an old theme, apply it, pick the accent, and save it again under a new
+  name (names are unique case-insensitively).
+- **The contrast guard "refuses" a colour.** It never rejects anything:
+  derived `--accent-soft` / `--on-accent` pairs always clear WCAG AA
+  (4.5:1) by construction, and an explicit low-contrast pair only shows a
+  live warning in the Studio ("below the 4.5:1 WCAG AA minimum"). The
+  finish gate's item 8 probes every saved theme the same way. If a user
+  reports a warning they cannot clear, the value is theirs — point them
+  at the per-token reset, not at the validator.
+- **Reset path.** Per-token (the token's reset control), per-group ("Reset
+  \<Group\> to preset"), whole theme to its preset (confirm dialog naming
+  what it restores), everything to defaults (confirm dialog; resets the 8
+  appearance settings including tokens). Saved themes are user data and
+  are KEPT by "everything to defaults" — delete them one by one in the
+  Studio if they must go.
+- **A stored theme value is corrupt.** An invalid `savedThemes` store is
+  reset to the empty envelope (`{"version":1,"themes":[]}`) on
+  read-migration, and an invalid `customThemeTokens` map is refused with
+  422 on `PUT /user/settings` — neither path guesses or silently repairs
+  a value. If a user lost saved themes this way, they are gone; the
+  export file (if they kept one) re-imports.
+- **Density does nothing.** Known limitation, not a broken theme:
+  comfortable/compact is stored and applied as `body[data-density]`, but
+  no stylesheet rule reads the attribute yet, so neither step changes
+  spacing (D-FIN9-F-2). Do not "fix" it by hand-editing `style.css` —
+  the Roomy third step and any density rules are a later batch's work.

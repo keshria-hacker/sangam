@@ -41,7 +41,7 @@ non-overwriting, not a claim:
 
 | Surface | Code | Kind | Browser check |
 | --- | --- | --- | --- |
-| Chat export button | `downloads.js::downloadConversationExport` (palette, chat sharing) | Browser download | `verify_export_download_surfaces` |
+| Chat export button | `downloads.js::downloadConversationExport` (palette, chat sharing) — one palette entry "Export current chat" opening a Markdown/JSON format-choice dialog (FIN-5, M-P41; the two old per-format entries are gone, the download path is unchanged) | Browser download | `verify_export_download_surfaces` |
 | Project snapshot export | `projects.js` Export button — shows the canonical confirm overlay ("Review the downloaded file before sharing it.", `features/knowledge/projects.js:1314`) first | Browser download + pre-export sharing confirm | `verify_export_download_surfaces` (confirm accepted, file downloaded) |
 | Original file download | `downloads.js::originalFileDownload` (chat attachments, Files) | Browser download | `verify_export_download_surfaces` |
 | Code block download | `markdown.js` "Download code" | Browser download | `verify_rich_chat_replies` (existing) |
