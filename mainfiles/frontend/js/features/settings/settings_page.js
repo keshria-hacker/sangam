@@ -26,6 +26,9 @@ import {
   renderPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
+// REF-5 (D-REF-5-A4): eval tasks live in their own Settings section now;
+// the Routes tab keeps a labelled link to it.
+import { renderEvalTasksSection } from '../routing/routes.js';
 // Batch 7: Model Fit section (Settings > Providers & routing).
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
@@ -59,6 +62,11 @@ const CUSTOM_SECTIONS = [
     description: 'Set the address and key for a gateway that provides models.', terms: 'Smart gateway endpoint sync models' },
   { id: 'routes', category: 'models', label: 'Routing rules and model combinations', render: renderRoutesSection,
     description: 'Choose models automatically based on the message.', terms: 'combos fallback providers rules' },
+  // REF-5 (D-REF-5-A4): eval approvals used to live inside Routing rules;
+  // they have their own home now (linked from the Home suggestion).
+  { id: 'eval-tasks', category: 'models', label: 'Evaluation tasks', render: renderEvalTasksSection,
+    description: 'Approve tasks that score models on the same prompt, and see the scores.',
+    terms: 'eval evaluation approve approval score benchmark test models' },
   { id: 'doctor', category: 'models', label: 'Connection diagnostics', render: renderDoctorSection,
     description: 'Check which model providers can connect.', terms: 'doctor health troubleshoot' },
   { id: 'model-fit', category: 'models', label: 'Model Fit', render: renderModelFitSection,
@@ -67,11 +75,12 @@ const CUSTOM_SECTIONS = [
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice settings', render: renderVoiceSection,
     description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'microphone transcribe speech playback TTS STT engine' },
-  { id: 'quality-preview', category: 'voice_output', label: 'Writing cleanup preview', render: renderQualityPreview,
+  { id: 'quality-preview', category: 'writing', label: 'Writing cleanup preview', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
     description: 'Enable or disable optional capabilities.', terms: 'feature flags analytics voice gateway safety' },
-  { id: 'usage', category: 'agents', label: 'Usage', render: renderInsightsSection,
+  // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
+  { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
     description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
@@ -82,6 +91,20 @@ const CUSTOM_SECTIONS = [
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention' },
+];
+
+// REF-5 (D-REF-5-A1): the most-used custom sections as first-class
+// sidebar entries. Each jumps straight to its section (same path as a
+// search result); the sections themselves stay in their categories, so
+// search, deep links and the category list keep working unchanged.
+const QUICK_LINKS = [
+  { section: 'provider-keys', label: 'Provider API keys', icon: 'fa-key' },
+  { section: 'doctor', label: 'Doctor', icon: 'fa-stethoscope' },
+  { section: 'usage', label: 'Usage', icon: 'fa-chart-line' },
+  { section: 'model-fit', label: 'Model Fit', icon: 'fa-microchip' },
+  { section: 'shortcuts', label: 'Shortcuts', icon: 'fa-keyboard' },
+  { section: 'eval-tasks', label: 'Evaluation tasks', icon: 'fa-clipboard-check' },
+  { section: 'quality-preview', label: 'Writing cleanup', icon: 'fa-wand-magic-sparkles' },
 ];
 
 // Search routes target the existing controls. Results never open a connection or submit a form.
@@ -348,6 +371,7 @@ document.addEventListener('sangam:settings-save-state', renderSaveStatus);
 /** Render the Settings page into bodyEl. */
 export function renderSettingsPage(bodyEl) {
   let activeCategory = 'general';
+  let activeSection = null;
   let query = '';
   let connectorSearch;
   const sectionReady = new WeakMap();
@@ -369,7 +393,7 @@ export function renderSettingsPage(bodyEl) {
             <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download"></i> Export</button>
             <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload"></i> Import</button>
             <input type="file" id="spImportFile" accept="application/json" hidden>
-            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to defaults"><i class="fa-solid fa-rotate-left"></i> Reset all</button>
+            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left"></i> Reset all settings</button>
           </div>
         </div>
         <div class="sp-save-row">
@@ -400,8 +424,30 @@ export function renderSettingsPage(bodyEl) {
   }
 
   function renderCats() {
-    const focusedCategory = catsEl.contains(document.activeElement) ? document.activeElement.dataset.cat : undefined;
+    const focused = catsEl.contains(document.activeElement) ? document.activeElement : null;
+    const focusedCategory = focused?.dataset.cat;
+    const focusedQuick = focused?.dataset.quick;
     catsEl.innerHTML = '';
+    // REF-5 (D-REF-5-A1): most-used sections first, as their own entries.
+    {
+      const quickLabel = document.createElement('div');
+      quickLabel.className = 'sp-quick-label';
+      quickLabel.textContent = 'Most used';
+      catsEl.appendChild(quickLabel);
+      for (const link of QUICK_LINKS) {
+        const target = CUSTOM_SECTIONS.find((section) => section.id === link.section);
+        if (!target) continue;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sp-cat sp-quick-link' + (link.section === activeSection ? ' active' : '');
+        b.dataset.quick = link.section;
+        if (link.section === activeSection) b.setAttribute('aria-current', 'page');
+        b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}"></i><span>${escapeHtml(link.label)}</span>`;
+        b.addEventListener('click', () => showCategory(target.category, target.id));
+        catsEl.appendChild(b);
+        if (focusedQuick === link.section) b.focus({ preventScroll: true });
+      }
+    }
     for (const c of SETTING_CATEGORIES) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -419,6 +465,7 @@ export function renderSettingsPage(bodyEl) {
 
   function showCategory(category, sectionId, selector) {
     activeCategory = category;
+    activeSection = sectionId || null;
     query = '';
     searchInput.value = '';
     renderCats();
@@ -646,7 +693,7 @@ export function renderSettingsPage(bodyEl) {
         <p>All settings return to their defaults. This cannot be undone.</p>
         <div class="confirm-actions">
           <button class="btn-secondary" type="button" data-sp-cancel>Cancel</button>
-          <button class="btn-danger" type="button" data-sp-confirm>Reset all</button>
+          <button class="btn-danger" type="button" data-sp-confirm>Reset all settings</button>
         </div>
       </div>`;
     const close = () => {
@@ -681,13 +728,13 @@ export function renderSettingsPage(bodyEl) {
     renderList();
   });
 
-  // Batch 1: section activator for palette/alias deep-links. 'usage' opens
-  // the Agents & Safety category and scrolls to the Usage section (or the
-  // Features toggles, with a hint, when analytics is off). 'models' opens
+  // Batch 1: section activator for palette/alias deep-links. 'models' opens
   // the Providers & routing category (provider keys) — the first-run target.
+  // Every other section resolves through CUSTOM_SECTIONS, so a moved
+  // section (REF-5: Usage, Evaluation tasks, Writing cleanup) lands on its
+  // new home without a special case here.
   registerSectionActivator('settings', bodyEl, (section) => {
-    if (section === 'usage') showCategory('agents', 'usage');
-    else if (section === 'models') showCategory('models', 'provider-keys');
+    if (section === 'models') showCategory('models', 'provider-keys');
     else {
       const target = CUSTOM_SECTIONS.find(({ id }) => id === section);
       if (target) showCategory(target.category, target.id);

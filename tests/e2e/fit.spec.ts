@@ -121,7 +121,8 @@ test('Writing preview: detect leaves text unchanged, edit shows what changed', a
   await register(page);
   await openSettings(page);
 
-  await page.locator('[data-cat="voice_output"]').click();
+  // REF-5 (D-REF-5-A5): Writing cleanup moved from Voice & Output to Writing.
+  await page.locator('[data-cat="writing"]').click();
   await page.waitForTimeout(2000);
   await expect(page.getByRole('heading', { name: 'Writing cleanup preview' })).toBeVisible({ timeout: 20000 });
 

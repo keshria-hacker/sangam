@@ -179,13 +179,16 @@ export function initProfilePopup() {
     }
   }, { signal: sig });
 
-  // Account settings (stub)
+  // REF-5 (D-REF-5-A6): one Settings destination. Account Settings opens
+  // rail Settings at the most account-like home — Privacy & Data's Data
+  // overview (your data, connected services, draft retention). There is
+  // no account/profile editor anywhere to link to instead.
   elements.accountSettingsBtn?.addEventListener('click', () => {
     hideProfilePopup();
-    showToast({ type: 'info', message: 'Account settings would open here' });
+    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'privacy-overview')).catch(() => {});
   }, { signal: sig });
 
-  // Preferences opens the schema-driven Settings page.
+  // Preferences opens the schema-driven Settings page (General category).
   elements.preferencesBtn?.addEventListener('click', () => {
     hideProfilePopup();
     openSettings();

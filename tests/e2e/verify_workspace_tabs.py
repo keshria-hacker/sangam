@@ -6596,13 +6596,13 @@ def verify_zoom_beyond_chat_projects(page, url):
             const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
             renderSettingsPage(document.getElementById('settings-test'));
         }''')
-        reset_all = page.locator('#settings-test').get_by_role('button', name='Reset all', exact=True)
+        reset_all = page.locator('#settings-test').get_by_role('button', name='Reset all settings', exact=True)
         expect(reset_all).to_be_visible()
-        assert_fits_right(reset_all, 'Settings Reset all button')
+        assert_fits_right(reset_all, 'Settings Reset all settings button')
         reset_all.focus()
         expect(reset_all).to_be_focused()
         assert_no_page_overflow('Settings at 640px')
-        print('PASS: Settings fits at 200% zoom width with Reset all reachable by keyboard')
+        print('PASS: Settings fits at 200% zoom width with Reset all settings reachable by keyboard')
 
         # Knowledge graph: long node labels, Read graph text view open.
         page.goto(url)
@@ -8222,11 +8222,11 @@ def verify_settings_reset_confirm_traps_focus(page, url):
         renderSettingsPage(document.getElementById('settings-test'));
     }''')
     settings = page.locator('#settings-test')
-    reset_all = settings.get_by_role('button', name='Reset all', exact=True)
+    reset_all = settings.get_by_role('button', name='Reset all settings', exact=True)
     reset_all.click()
     dialog = page.locator('.confirm-dialog')
     cancel = dialog.get_by_role('button', name='Cancel', exact=True)
-    confirm = dialog.get_by_role('button', name='Reset all', exact=True)
+    confirm = dialog.get_by_role('button', name='Reset all settings', exact=True)
     expect(cancel).to_be_focused()
     # Tab wraps inside the dialog instead of leaving it. Drive the keys
     # through the focused control (locator.press) — page.keyboard.press
@@ -8243,11 +8243,11 @@ def verify_settings_reset_confirm_traps_focus(page, url):
     page.keyboard.press('Escape')
     expect(dialog).to_have_count(0)
     expect(reset_all).to_be_focused()
-    print('PASS: the Settings reset-all confirm traps Tab focus and restores focus to Reset all on Escape')
+    print('PASS: the Settings reset-all confirm traps Tab focus and restores focus to Reset all settings on Escape')
     # The confirm path still resets and reports it.
     reset_all.click()
     expect(dialog.get_by_role('button', name='Cancel', exact=True)).to_be_focused()
-    dialog.get_by_role('button', name='Reset all', exact=True).click()
+    dialog.get_by_role('button', name='Reset all settings', exact=True).click()
     expect(dialog).to_have_count(0)
     expect(reset_all).to_be_focused()
     assert page.evaluate("store.getSetting('fontFamily')") == 'default'
@@ -9808,15 +9808,25 @@ def verify_routing_rule_edits(page, url):
     # exercised against the same stub.
     expect(routes.locator('#routePresets')).to_contain_text('No presets available.')
     expect(routes.locator('#routePerformance')).to_contain_text('No recorded Chat runs yet')
-    expect(routes.locator('#routeEvalTasks')).to_contain_text('No evaluation tasks yet.')
-    expect(routes.locator('#routeEvalResults')).to_contain_text('No evaluation runs yet.')
+    # REF-5 (D-REF-5-A4): eval tasks moved out of the Routes tab — the tab
+    # keeps a labelled link to their new Settings home, and the section
+    # itself renders its empty states there.
+    expect(routes.locator('#routeEvalTasks')).to_have_count(0)
+    expect(routes).to_contain_text('Evaluation tasks now live in Settings')
+    page.evaluate('''() => {
+        document.querySelector('#route-test').insertAdjacentHTML('beforeend', '<div id="eval-test"></div>');
+        routing.renderEvalTasksSection(document.querySelector('#eval-test'));
+    }''')
+    evals = page.locator('#eval-test')
+    expect(evals.locator('#routeEvalTasks')).to_contain_text('No evaluation tasks yet.')
+    expect(evals.locator('#routeEvalResults')).to_contain_text('No evaluation runs yet.')
     cap_input = routes.locator('#routeCostCap')
     expect(cap_input).to_be_visible()
     cap_input.fill('0.05')
     cap_input.dispatch_event('change')
     assert page.evaluate('routing.getRoutingCostCap()') == 0.05
-    routes.get_by_role('button', name='+ Add evaluation task').click()
-    eval_form = routes.locator('[data-eval-task-form]')
+    evals.get_by_role('button', name='+ Add evaluation task').click()
+    eval_form = evals.locator('[data-eval-task-form]')
     eval_form.get_by_role('textbox', name='Evaluation task name').fill('Smoke capital check')
     eval_form.get_by_role('textbox', name='Evaluation task prompt').fill('What is the capital of France?')
     eval_form.get_by_role('button', name='Save task').click()

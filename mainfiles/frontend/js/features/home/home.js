@@ -158,7 +158,9 @@ export async function renderHome(bodyEl) {
             if (suggestion?.action?.type === 'open_workflow_run') {
               showTool('work.workflows');
             } else if (suggestion?.action?.type === 'open_eval_task') {
-              showTool('work.agents');
+              // REF-5 (D-REF-5-A4): eval approvals live in Settings →
+              // Providers & routing → Evaluation tasks, not in Agents.
+              showToolSection('settings', 'eval-tasks');
             } else {
               const chat = await import('../chat/chat.js');
               await chat.startNewChatWithText(`Continue this task: ${suggestion?.title || ''}`);
