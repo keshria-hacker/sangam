@@ -41,7 +41,7 @@ export const FEATURES = [
 
   // --- Knowledge ---
   { id: 'knowledge.files',    dest: 'knowledge', title: 'Files', icon: 'fa-folder-open', desc: 'Search and inspect uploaded documents.', load: async () => (await import('../knowledge/files.js')).renderFilesWorkspace },
-  { id: 'knowledge.research', dest: 'knowledge', title: 'Research', icon: 'fa-magnifying-glass', desc: 'Browse research jobs, sources and cited notes.', load: async () => (await import('../knowledge/research.js')).renderResearchWorkspace },
+  { id: 'knowledge.research', dest: 'knowledge', title: 'Research', icon: 'fa-magnifying-glass', desc: 'Start a research report and browse research jobs, sources and cited notes.', load: async () => (await import('../knowledge/research.js')).renderResearchWorkspace },
   { id: 'knowledge.projects', dest: 'knowledge', title: 'Projects', icon: 'fa-folder-tree', desc: 'Organize project instructions, conversations and files.', load: async () => (await import('../knowledge/projects.js')).renderProjectsWorkspace },
 
   // --- Settings ---

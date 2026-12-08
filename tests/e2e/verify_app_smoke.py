@@ -1533,7 +1533,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#fileChips')).to_contain_text('early.txt')
             page.get_by_role('button', name='Remove early.txt').click()
             page.locator('[data-nav="library"]').click()
-            expect(page.locator('[data-nav="home"]')).to_have_count(0)
+            # REF-15: REF-10 added the Overview rail item (id 'home',
+            # D-REF-16-A "Overview is first"), so a bare
+            # [data-nav="home"] now matches the rail button and this
+            # assertion — written when no such element existed — fails
+            # (identical failure at base cc3bfb17). The intent is that
+            # clicking Library creates no Home *tab*: scope it to the
+            # tab strip, where a stray Home tab would appear.
+            expect(page.locator('#toolTabList [data-nav="home"]')).to_have_count(0)
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
             expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'false')
             page.locator('[data-nav="library"]').click()
@@ -1549,7 +1556,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             print('PASS: early startup draft and sidebar/tab identity, selection, close and draft retention', flush=True)
             page.locator('#tabAdd').click()
-            expect(page.locator('[data-tab-page="home"]')).to_have_count(0)
+            # REF-15: REF-10 (D-REF-16-A) made Overview a TOOL_DEFS page
+            # ("Overview is a visible rail entry again"), so the '+'
+            # picker lists it — this count-0 assertion, written when
+            # 'home' was no page at all, fails at base too. Assert the
+            # intended design instead: Overview is offered once.
+            expect(page.locator('[data-tab-page="home"]')).to_have_count(1)
             page.locator('[data-tab-tool="library.templates"]').click()
             expect(page.locator('#toolView')).to_contain_text('Prompt templates')
             page.locator('#mainTab').click()
@@ -5584,26 +5596,38 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
                 "async () => (await import('/js/features/tabs/tabs.js'))"
                 ".setWorkspaceMemoryEnabled(true)")
             page.locator('[data-tab-tool="create.documents"]').click()
-            page.get_by_role('button', name='Smoke document').click()
+            # REF-15: REF-9 (D-REF-17) removed the "My documents" grid
+            # from the Documents view — Work › Artifacts is the canonical
+            # list now, so the seeded artifact is no longer a button
+            # here and this click timed out (same failure at base
+            # cc3bfb17). Reach it the supported way: the view's link to
+            # Artifacts, then "Open in Documents" for the seeded row.
+            page.get_by_role('button', name='See all artifacts in Artifacts').click()
+            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
-            documents = page.locator('[data-tab-id="feat-create.documents"]')
+            # "Open in Documents" opens a NEW Documents instance for the
+            # artifact (tabs.js openArtifactWorkspace) — the editor tab is
+            # feat-create.documents--1 ("Documents (2)"), not the hub tab
+            # the picker opened. Pin/duplicate/split that editor tab.
+            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Pin tab').click()
-            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Duplicate Documents tab').click()
             documents.click()
             documents.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Documents (2) beside current tab').press('Enter')
+            page.get_by_role('menuitem', name='Show Documents (3) beside current tab').press('Enter')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
 
         with open_profile() as context:
             page = context.pages[0]
             page.goto(frontend_url)
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
-            documents = page.locator('[data-tab-id="feat-create.documents"]')
+            # The pinned tab restored is the editor instance, not the hub.
+            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
             expect(documents).to_have_attribute('aria-selected', 'true')
-            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
             expect(page.locator('[data-split-pane="primary"] #ceContent')).to_have_value('Saved from the first editor.')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
             print('PASS: a new Chromium process restores pinned Documents panes and their saved selections', flush=True)
@@ -5612,7 +5636,9 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             pinned_chat = page.locator('#mainTab')
             pinned_chat.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Documents beside current tab', exact=True).press('Enter')
+            # Show the pinned editor instance beside Chat (not the hub —
+            # "Show Documents beside current tab" is the hub tab).
+            page.get_by_role('menuitem', name='Show Documents (2) beside current tab', exact=True).press('Enter')
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'primary')
             documents.click()
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -5620,7 +5646,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(documents).to_have_attribute('aria-selected', 'true', timeout=30000)
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:', timeout=30000)
-            restored_editor = page.locator('[id="tabbody-feat-create.documents"]')
+            restored_editor = page.locator('[id="tabbody-feat-create.documents--1"]')
             expect(restored_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             secondary_reply = page.locator('#messages .msg.assistant').last
             secondary_reply.get_by_role('button', name='More message actions').press('Enter')

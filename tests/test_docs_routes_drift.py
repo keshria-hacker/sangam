@@ -155,8 +155,9 @@ def test_ia_counts_match_architecture():
     numbers = count_docs_numbers.count()
     # 6 rail destinations (Overview, Work, Create, Knowledge, Library +
     # Settings at the bottom; Chat is the pinned tab, not a rail item);
-    # 24 feature tabs; 8 Work sections; 8 Create sub-views; 12 Knowledge
-    # sections; 12 Settings categories (REF-5 added `usage` + `writing`
+    # 24 feature tabs; 8 Work sections; 8 Create sub-views; 11 Knowledge
+    # sections (REF-15 merged the "Deep research" tab into Research per
+    # the D-REF-2 amendment — was 12); 12 Settings categories (REF-5 added `usage` + `writing`
     # to the plan-time 10); 19 Settings custom sections (REF-5 added
     # `eval-tasks` to the plan-time 18); 111 frontend JS files (REF-8's
     # shared/search.js + REF-9's shared/confirm.js on top of the 109
@@ -166,7 +167,7 @@ def test_ia_counts_match_architecture():
         "feature_tabs": 24,
         "work_sections": 8,
         "create_subviews": 8,
-        "knowledge_sections": 12,
+        "knowledge_sections": 11,
         "settings_categories": 12,
         "settings_custom_sections": 19,
         "frontend_js_files": 111,

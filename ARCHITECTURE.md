@@ -434,7 +434,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
-| **Knowledge** | `knowledge.*` | 12 tabs: Graph, Memories, Learn, Notebooks, Files, Research, Projects, Tools, Deep research, Reference catalogue, Workspace pack, Crawl. |
+| **Knowledge** | `knowledge.*` | 11 tabs: Graph, Memories, Learn, Notebooks, Files, Research, Projects, Tools, Reference catalogue, Workspace pack, Crawl. |
 | **Library** | `library.*` | 4 tabs: Skills, MCP Servers, Extensions, Prompts. |
 | **Settings** | `settings.*` | 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …). |
 | **Chat** (pinned tab, not a rail item) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |

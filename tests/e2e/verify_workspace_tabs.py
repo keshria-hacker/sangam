@@ -660,6 +660,12 @@ def verify_chat_history_ordering(page, url):
         window.chat = await import('/js/features/chat/chat.js');
         window.chatState = await import('/js/core/state.js');
         chat.initChatEvents();
+        // REF-15: REF-3 made Send require a selected model
+        // (updateSendAvailability), so the history assertions below need
+        // one selected — otherwise Send stays disabled for the model
+        // reason and the history-invalidation assertions cannot be read.
+        // Same fixture model the council steps select later.
+        chatState.setSelectedModel({id:'fixture::test-model',name:'Test model',provider:'fixture',capabilities:{tools:true}});
         window.historyLoads = {};
         window.fetch = url => new Promise(resolve => {
             const id = new URL(url).pathname.split('/').pop();
@@ -2371,53 +2377,68 @@ def verify_ref9_one_confirmation(page, url):
     # Non-vacuous: on the pre-REF-9 baseline the overlay never appears
     # and native dialogs fire, so every expect below fails there.
     dialogs = []
-    page.on('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
-    _ref9_open_shell(page, url, True)
-    body = page.locator('#toolViewBody')
-    overlay = page.locator('.confirm-overlay')
 
-    def confirm_overlay(expected, button):
-        expect(overlay).to_be_visible()
-        text = overlay.inner_text()
-        for fragment in expected:
-            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
-        overlay.get_by_role('button', name=button).click()
+    def on_dialog(dialog):
+        dialogs.append(dialog.message)
+        dialog.dismiss()
 
-    def dismiss_overlay(expected):
-        expect(overlay).to_be_visible()
-        text = overlay.inner_text()
-        for fragment in expected:
-            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
-        overlay.get_by_role('button', name='Cancel').click()
+    # D-STAB2-15: a page.on('dialog') listener disables Playwright's
+    # default auto-dismiss for the rest of the run, so it must not leak
+    # past this check — a later goto on a dirty draft hits the
+    # beforeunload dialog and the leaked dismiss aborts the navigation
+    # (net::ERR_ABORTED). That is what killed main() in
+    # verify_project_member_drafts after verify_projects_recovery left
+    # unsaved edits; this check's listener leaked (never removed).
+    page.on('dialog', on_dialog)
+    try:
+        _ref9_open_shell(page, url, True)
+        body = page.locator('#toolViewBody')
+        overlay = page.locator('.confirm-overlay')
 
-    page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
-    page.wait_for_timeout(600)
-    page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-    dismiss_overlay(['REF-9 probe document', 'permanently removed'])
-    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
-    page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-    confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
-    page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
-    page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
-    page.get_by_role('button', name='Delete stale artifacts').click()
-    confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
-    page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
-    assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
-    page.evaluate("tabs.openToolTab('work.agents')")
-    expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
-    page.wait_for_timeout(600)
-    page.get_by_role('button', name='Delete REF-9 probe agent').click()
-    dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
-    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
-    page.evaluate("tabs.openToolTab('work.workflows')")
-    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
-    page.wait_for_timeout(600)
-    page.get_by_role('button', name='Delete workflow').first.click()
-    dismiss_overlay(['This workflow and its runs', 'permanently removed'])
-    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
-    assert dialogs == [], f'native dialogs fired: {dialogs}'
-    print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
+        def confirm_overlay(expected, button):
+            expect(overlay).to_be_visible()
+            text = overlay.inner_text()
+            for fragment in expected:
+                assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+            overlay.get_by_role('button', name=button).click()
+
+        def dismiss_overlay(expected):
+            expect(overlay).to_be_visible()
+            text = overlay.inner_text()
+            for fragment in expected:
+                assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+            overlay.get_by_role('button', name='Cancel').click()
+
+        page.evaluate("tabs.openToolTab('work.artifacts')")
+        expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+        page.wait_for_timeout(600)
+        page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
+        dismiss_overlay(['REF-9 probe document', 'permanently removed'])
+        assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
+        page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
+        confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
+        page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
+        page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
+        page.get_by_role('button', name='Delete stale artifacts').click()
+        confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
+        page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
+        assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
+        page.evaluate("tabs.openToolTab('work.agents')")
+        expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
+        page.wait_for_timeout(600)
+        page.get_by_role('button', name='Delete REF-9 probe agent').click()
+        dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
+        assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
+        page.evaluate("tabs.openToolTab('work.workflows')")
+        expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+        page.wait_for_timeout(600)
+        page.get_by_role('button', name='Delete workflow').first.click()
+        dismiss_overlay(['This workflow and its runs', 'permanently removed'])
+        assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
+        assert dialogs == [], f'native dialogs fired: {dialogs}'
+        print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
+    finally:
+        page.remove_listener('dialog', on_dialog)
 
 
 def verify_files_recovery(page, url):
@@ -2747,6 +2768,80 @@ def verify_project_member_drafts(page, url):
     cancel('Discard unsaved workspace changes')
     assert snapshot.evaluate('node => node.files[0].name') == 'snapshot.json'
     print('PASS: Projects preserves file, conversation title and import drafts through refresh, retry and canceled close')
+
+
+def verify_project_source_option_preserved(page, url):
+    # REF-15: loadSourceOptions used to empty a source select before its
+    # async fetch, so a reload landing between picking a webpage and
+    # clicking Add silently dropped the choice — changeMembership no-ops
+    # on an empty value (no POST, no feedback) and the REF-6 smoke run
+    # lost a webpage membership that way. The selection must survive the
+    # reload, and Add must POST the kept id.
+    page.goto(url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
+        <div id="chatView"></div><div id="toolView" class="hidden">
+          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+        </div>''')
+    page.evaluate('''async () => {
+      window.$ = selector => document.querySelector(selector);
+      window.webpageLoads = [];
+      window.projectPuts = [];
+      const tabs = await import('/js/features/tabs/tabs.js');
+      const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');
+      window.fetch = (url, options) => {
+        const path = new URL(url, location.href).pathname.replace('/api/', '/');
+        const method = options?.method || 'GET';
+        if (path === '/projects') return Promise.resolve(Response.json({projects: [
+          {id:'one', name:'One project'},
+        ]}));
+        if (path === '/projects/one' && method === 'GET') {
+          return Promise.resolve(Response.json({id:'one', name:'One project',
+            default_model:null, chats:[], files:[], documents:[], notes:[], webpages:[]}));
+        }
+        if (path === '/projects/one/webpage-options') {
+          return new Promise(resolve => webpageLoads.push(resolve));
+        }
+        if (path === '/projects/one/webpages/page-1' && method === 'PUT') {
+          return new Promise(resolve => projectPuts.push(resolve));
+        }
+        if (path === '/chats') return Promise.resolve(Response.json([]));
+        if (path === '/files') return Promise.resolve(Response.json({
+          files:[{id:'existing', filename:'An earlier file.txt'}],
+        }));
+        return Promise.resolve(Response.json({items:[], files:[], artifacts:[], notes:[], webpages:[]}));
+      };
+      tabs.initTabs();
+      tabs.registerTabRenderer('knowledge', renderProjectsWorkspace);
+      tabs.openToolTab('knowledge');
+    }''')
+    root = page.locator('#tabbody-tool-knowledge')
+    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker.select_option('one')
+    page.wait_for_function('webpageLoads.length === 1')
+    page.evaluate('''webpageLoads[0](Response.json({webpages: [
+      {id:'page-1', url:'https://example.com/a', notebook:'nb'},
+      {id:'page-2', url:'https://example.com/b', notebook:'nb'},
+    ], has_more: false}))''')
+    webpages = root.get_by_role('combobox', name='Add saved webpage')
+    webpages.select_option('page-1')
+    # Reload the options while a selection is made (the filter submit is
+    # the user-visible trigger); the select empties, then repopulates.
+    root.get_by_role('button', name='Find webpages').click()
+    page.wait_for_function('webpageLoads.length === 2')
+    expect(webpages).to_have_value('')
+    page.evaluate('''webpageLoads[1](Response.json({webpages: [
+      {id:'page-1', url:'https://example.com/a', notebook:'nb'},
+      {id:'page-2', url:'https://example.com/b', notebook:'nb'},
+    ], has_more: false}))''')
+    expect(webpages).to_have_value('page-1')
+    print('PASS: a picked webpage survives a source-options reload')
+    root.get_by_role('button', name='Add webpage', exact=True).click()
+    page.wait_for_function('projectPuts.length === 1')
+    page.evaluate("projectPuts[0](Response.json({}))")
+    page.wait_for_function('webpageLoads.length === 3')
+    page.evaluate("webpageLoads[2](Response.json({webpages: [], has_more: false}))")
+    print('PASS: Add posts the preserved webpage id after the reload')
 
 
 def verify_projects_recovery(page, url):
@@ -4052,6 +4147,13 @@ def verify_media_job_draft(page, url):
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         input_field.fill('Keep my second media script')
         requests[0].fulfill(json={'id': 'media-one', 'status': 'pending'})
+        # REF-15: REF-9 (D-REF-17) switches to the Track tab when a job
+        # is created ("a created job opens on the Track tab so the user
+        # watches it where it lives") — the Create form's button is on
+        # the Create sub-tab now, and this assertion failed identically
+        # at base cc3bfb17. Go back to Create; the draft and the
+        # re-enabled button are what this check asserts.
+        body.get_by_role('tab', name='Create').click()
         expect(create).to_be_enabled()
         expect(input_field).to_have_value('Keep my second media script')
         expect(body).to_have_attribute('data-workspace-draft', 'true')
@@ -4980,6 +5082,14 @@ def verify_browser_br2_controls(page, url):
         expect(pause).to_be_visible()
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/pause')):
             pause.click()
+        # REF-15: the route handler records asynchronously; an immediate
+        # assert races it (a loaded main() run saw len 0 here). Poll
+        # like _await_tracker_requests — page.wait_for_timeout pumps
+        # the sync driver; time.sleep would starve the handler.
+        import time
+        deadline = time.time() + 5.0
+        while len(pause_requests) < 1 and time.time() < deadline:
+            page.wait_for_timeout(50)
         assert len(pause_requests) == 1
         server_runs[0]['browser_pause_requested'] = True
         page.evaluate('activityTick()')
@@ -5009,6 +5119,10 @@ def verify_browser_br2_controls(page, url):
         resume = live.get_by_role('button', name='Resume browser run Security browser run')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             resume.click()
+        # Same handler race as the Pause assert above.
+        deadline = time.time() + 5.0
+        while len(resume_requests) < 1 and time.time() < deadline:
+            page.wait_for_timeout(50)
         assert resume_requests == [{}]
         server_runs.pop(0)
         page.evaluate('activityTick()')
@@ -7304,6 +7418,11 @@ def verify_chat_comparison_metadata(page, url):
         trigger.click();
     }''')
     dialog = page.get_by_role('dialog', name='Compare conversations')
+    # REF-15 (M-P57): the dialog states what it does — a deterministic
+    # comparison of two saved conversations, no model call — so it no
+    # longer promises a model comparison it never makes.
+    expect(dialog.locator(':scope > .settings-hint').first).to_contain_text(
+        'No model call; nothing is generated here.')
     status = dialog.locator(':scope > [role="status"]')
     selector = dialog.get_by_role('combobox', name='Compare with')
     expect(status).to_have_text('Attachments differ at message 21.')
@@ -8187,6 +8306,15 @@ def verify_devqa_draft_protection(page, url):
         address.fill('http://127.0.0.1:3334/health')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/platform/services')):
             address.press('Enter')
+        # The route handler appends asynchronously; expect_request can
+        # resolve before it runs — a loaded main() run flaked here with
+        # IndexError on service_requests[0]. Poll like
+        # _await_tracker_requests (page.wait_for_timeout pumps the sync
+        # driver; time.sleep would starve the handler).
+        import time
+        deadline = time.time() + 5.0
+        while not service_requests and time.time() < deadline:
+            page.wait_for_timeout(50)
         service_requests[0].fulfill(status=503, json={'detail': 'Fixture registration failed'})
         expect(root.locator('#dqSvcStatus')).to_contain_text('Registration failed.')
         expect(name).to_have_value('First registration')
@@ -8195,6 +8323,10 @@ def verify_devqa_draft_protection(page, url):
         expect(root).to_have_attribute('data-workspace-pending-action', '')
         name.fill('Newer registration draft')
         fail_service_read = True
+        # Same handler race as above, for the second capture.
+        deadline = time.time() + 5.0
+        while len(service_requests) < 2 and time.time() < deadline:
+            page.wait_for_timeout(50)
         service_requests[1].fulfill(status=201, json={'id': 'created'})
         expect(root.locator('#dqSvcStatus')).to_contain_text('Service registered. Could not refresh')
         expect(root.locator('#dqSvcOut')).to_contain_text('Existing fixture service')
@@ -8410,6 +8542,12 @@ def verify_media_job_completion_announced(page, url):
         page.wait_for_function(
             "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
+        # REF-15: REF-9 switches to the Track tab on create, so the
+        # Create panel's live region is hidden and get_by_role('status')
+        # finds nothing — this failed identically at base cc3bfb17.
+        # Go back to Create to read the announcement (same staleness as
+        # verify_media_job_draft).
+        body.get_by_role('tab', name='Create').click()
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('succeeded')
@@ -8467,6 +8605,12 @@ def verify_media_job_failure_announced(page, url):
         page.wait_for_function(
             "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
+        # REF-15: REF-9 switches to the Track tab on create, so the
+        # Create panel's live region is hidden — go back to Create to
+        # read the announcement (same staleness as
+        # verify_media_job_completion_announced; fails identically at
+        # base cc3bfb17).
+        body.get_by_role('tab', name='Create').click()
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('failed')
@@ -8523,6 +8667,11 @@ def verify_media_job_awaiting_approval_announced(page, url):
         page.wait_for_function(
             "() => document.querySelector('#tabbody-feat-create\\\\.media #mjCreateStatus')?.textContent.includes('awaiting approval')",
             timeout=15000)
+        # REF-15: REF-9 switches to the Track tab on create, so the
+        # Create panel's live region is hidden — go back to Create to
+        # read the announcement (same staleness as the completion and
+        # failure announcement checks; fails identically at base).
+        body.get_by_role('tab', name='Create').click()
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('awaiting approval')
@@ -8558,6 +8707,10 @@ def verify_media_job_refresh_keeps_focus(page, url):
           await renderMediaTab(document.getElementById('mediaTest'));
         }''')
         body = page.locator('#mediaTest')
+        # REF-15: REF-9 split the Media tab into Create/Track sub-tabs
+        # — the job list (and its Refresh buttons) lives on Track, and
+        # the tab opens on Create. This failed identically at base.
+        body.get_by_role('tab', name='Track').click()
         old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
         expect(old_refresh).to_be_visible()
         old_refresh.focus()
@@ -9292,10 +9445,16 @@ def verify_knowledge_state(page, url):
             }
             if (path.endsWith('/knowledge/ingest-url') || path.endsWith('/memory/extract') ||
                 (path.endsWith('/memory/observations') && options?.method === 'POST') ||
-                path.endsWith('/research/jobs') || path.endsWith('/research/jobs/rj-fixture/run')) {
+                // REF-15 (D-REF-2 amendment): the Research tab now mounts
+                // the jobs workspace too, whose list GET /research/jobs
+                // must not land in knowledgeWrites — only the create
+                // POST and the run POST are writes. The GET answers an
+                // empty job list so the mount renders instead of erroring.
+                (path.endsWith('/research/jobs') && options?.method === 'POST') || path.endsWith('/research/jobs/rj-fixture/run')) {
                 const payload = options?.body ? JSON.parse(options.body) : null;
                 return new Promise(resolve => knowledgeWrites.push({path:new URL(path).pathname, payload, resolve}));
             }
+            if (path.endsWith('/research/jobs')) return Promise.resolve(Response.json({jobs: []}));
             if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
             return original(url, options);
         };
@@ -9607,8 +9766,10 @@ def verify_knowledge_state(page, url):
     expect(observation).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: An observation draft retains a later kind change and stays available after a failed save')
 
-    # REF-6: the inline research form lives in the Deep research tab.
-    a.locator('[data-knsection="deep-research"]').click()
+    # REF-6: the inline research form lives in the Research tab.
+    # REF-15 (D-REF-2 amendment): the retired "Deep research" tab merged
+    # into Research — the form sits above the jobs browser.
+    a.locator('[data-knsection="research"]').click()
     research = a.locator('#mrResearchForm')
     expect(research.locator('[data-search-provider]')).to_contain_text('Tavily receives your question')
     question = research.get_by_role('textbox', name='Research question')
@@ -13509,8 +13670,10 @@ def verify_custom_shortcuts(page, url):
 def verify_palette_contributions(page, url):
     # D-EXT-6 (SG-0175b): commands contributed through
     # registerPaletteCommand appear in the palette and run; a duplicate
-    # id or a missing run is refused; the built-in "Open Extensions"
-    # command (contributed from outside palette.js) is listed.
+    # id or a missing run is refused; the "Open Extensions" entry is
+    # listed exactly once — D-REF-21 (REF-15): it comes from the REF-10
+    # registry action now, the old builtin contribution was removed
+    # as a duplicate of it (two entries, same destination).
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="toastContainer"></div>''')
@@ -15546,6 +15709,7 @@ def main():
             verify_files_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_projects_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_member_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_project_source_option_preserved(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_project_deletion_review(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_workspace(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_research_report_keyboard_scroll(page, f'http://127.0.0.1:{server.server_port}/package.json')

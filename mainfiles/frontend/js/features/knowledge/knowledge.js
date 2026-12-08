@@ -44,10 +44,9 @@ const SECTIONS = [
   { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
   { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
   { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
-  { id: 'research', label: 'Research', desc: 'Browse research jobs, sources and cited notes.' },
+  { id: 'research', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
   { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
   { id: 'tools', label: 'Tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
-  { id: 'deep-research', label: 'Deep research', desc: 'Start a research report — ask a question and get a cited report back.' },
   { id: 'catalogue', label: 'Reference catalogue', desc: 'Reference entries for MCP servers and AI app patterns.' },
   { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
   { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
@@ -244,7 +243,7 @@ export async function renderKnowledgeTab(bodyEl) {
 
   // REF-6: tablist + panels. The sections above are moved into the
   // wireSectionTabs panels (the shared helper Work/Create use); the
-  // Memory & Research section is split across Memories / Deep research /
+  // Memory & Research section is split across Memories / Research /
   // Reference catalogue / Workspace pack. Nothing is removed.
   const tabListHTML = `<div class="library-tabs" role="tablist" aria-label="Knowledge sections">
         ${SECTIONS.map((s, i) => `
@@ -370,7 +369,11 @@ export async function renderKnowledgeTab(bodyEl) {
   panel('learn').append(learnSection);
   panel('notebooks').append(notebooksSection);
   panel('tools').append(toolsSection);
-  panel('deep-research').append(wrapSection('Start a research report', buckets.research));
+  // REF-15 (D-REF-2 amendment): one Research tab — the "Start a research
+  // report" form sits above the jobs browser instead of a second
+  // "Deep research" tab. The form is appended before the mount div, and
+  // loadSection() only replaces the mount div's children, so the form
+  // survives the lazy load.
   panel('catalogue').append(wrapSection('Reference catalogue', buckets.catalogue));
   panel('pack').append(wrapSection('Workspace pack', buckets.pack));
   panel('crawl').append(crawlSection);
@@ -380,7 +383,8 @@ export async function renderKnowledgeTab(bodyEl) {
   filesPanel.append(filesMount, retrieveSection, ingestSection);
   const researchMount = document.createElement('div');
   researchMount.setAttribute('data-kn-mount', '');
-  panel('research').append(researchMount);
+  panel('research').append(
+    wrapSection('Start a research report', buckets.research), researchMount);
   const projectsMount = document.createElement('div');
   projectsMount.setAttribute('data-kn-mount', '');
   panel('projects').append(projectsMount);
@@ -388,10 +392,11 @@ export async function renderKnowledgeTab(bodyEl) {
   // REF-6: section activator for palette/aliases/deep links. 'study' is
   // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
   // mode"); every tab id resolves here too.
-  // REF-6: section activator for palette/aliases/deep links. 'study' is
-  // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
-  // mode"); every tab id resolves here too.
-  registerSectionActivator('knowledge', bodyEl, (section) => show(section === 'study' ? 'learn' : section));
+  // REF-15 (D-REF-2 amendment): 'deep-research' is the retired section
+  // id for the merged Research tab — it resolves to 'research' so old
+  // deep links keep working (never a visible label).
+  registerSectionActivator('knowledge', bodyEl, (section) => show(
+    section === 'study' ? 'learn' : section === 'deep-research' ? 'research' : section));
   // REF-6: select the default tab without awaiting — renderKnowledgeTab
   // must fire its graph/memory reads synchronously during this call (the
   // workspace-tabs fixtures resolve them immediately after calling it);
