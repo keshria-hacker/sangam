@@ -11417,7 +11417,9 @@ def verify_all_registered_tabs_open(page, url):
         window.__featureIds = FEATURES.map((f) => f.id);
     }''')
     feature_ids = page.evaluate('window.__featureIds')
-    assert len(feature_ids) == 23, feature_ids
+    # REF-10 (D-REF-16-B / OQ-3): 23 -> 24 — Data analysis is a registry
+    # tab now (create.data), so the SG-0017 audit covers it too.
+    assert len(feature_ids) == 24, feature_ids
     dead = []
     for feature_id in feature_ids:
         tab_id = f'feat-{feature_id}'
@@ -11442,6 +11444,86 @@ def verify_all_registered_tabs_open(page, url):
     # The main Chat tab is still there alongside the feature tabs.
     expect(page.locator('#mainTab')).to_be_visible()
     print(f'PASS: all {len(feature_ids)} registered feature tabs open with functional content and enabled tab buttons')
+
+
+def verify_ref10_one_navigation(page, url):
+    # REF-10 (D-REF-16-C/D): one navigation model — focus, never duplicate.
+    # Opening a feature whose destination tab is already open focuses the
+    # destination at its section instead of opening a second tab; legacy
+    # ids resolve the same way; closing a tab says what it does.
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.goto(url)
+    page.set_content(_TAB_SHELL + '<div id="toastContainer" role="status"></div>')
+    page.evaluate('''async () => {
+        window.$ = (selector) => document.querySelector(selector);
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        const { renderWorkPage } = await import('/js/features/work/work.js');
+        const { renderKnowledgeTab } = await import('/js/features/knowledge/knowledge.js');
+        tabs.registerTabRenderer('work', renderWorkPage);
+        tabs.registerTabRenderer('knowledge', renderKnowledgeTab);
+    }''')
+
+    def strip():
+        # _TAB_SHELL's #mainTab carries no role="tab" (the real index.html
+        # does), so select it explicitly alongside the rendered tool tabs.
+        return page.evaluate(
+            "() => [...document.querySelectorAll('#mainTab, #toolTabList [role=\"tab\"]')]"
+            ".map((e) => e.textContent.trim())")
+
+    assert strip() == ['Chat'], strip()
+    page.evaluate("tabs.openToolTab('work')")
+    page.wait_for_selector('[data-worksection="agents"]', timeout=20000)
+    assert strip() == ['Chat', 'Work'], strip()
+    # A feature whose destination is open focuses the destination section.
+    page.evaluate("tabs.openToolTab('work.agents')")
+    expect(page.locator('[data-worksection="agents"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work'], strip()
+    assert page.locator('[data-tab-id="feat-work.agents"]').count() == 0
+    page.evaluate("tabs.openToolTab('work.code')")
+    expect(page.locator('[data-worksection="code"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work'], strip()
+    # Legacy ids resolve through LEGACY_MAP to the same focus behaviour.
+    page.evaluate("tabs.openToolTab('agents')")
+    expect(page.locator('[data-worksection="agents"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work'], strip()
+    page.evaluate("tabs.showToolSection('work', 'activity')")
+    expect(page.locator('[data-worksection="activity"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work'], strip()
+    # A feature whose destination is NOT open still opens its own tab.
+    page.evaluate("tabs.openToolTab('knowledge.files')")
+    page.wait_for_function(
+        "() => (document.getElementById('tabbody-feat-knowledge.files')"
+        "?.textContent.trim().length || 0) > 0", timeout=20000)
+    assert strip() == ['Chat', 'Work', 'Files'], strip()
+    # The destination page is a different surface from any single feature,
+    # so opening it after its feature tab is not a duplicate.
+    page.evaluate("tabs.openToolTab('knowledge')")
+    page.wait_for_selector('[data-knsection="research"]', timeout=20000)
+    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge'], strip()
+    page.evaluate("tabs.openToolTab('knowledge.research')")
+    expect(page.locator('[data-knsection="research"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge'], strip()
+    assert page.locator('[data-tab-id="feat-knowledge.research"]').count() == 0
+    # The promoted Data tab (D-REF-16-B) opens with real content, once.
+    page.evaluate("tabs.openToolTab('create.data')")
+    data_body = page.locator('#tabbody-feat-create\\.data')
+    expect(data_body).to_contain_text('Data analysis')
+    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge', 'Data'], strip()
+    page.evaluate("tabs.openToolTab('create.data')")
+    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge', 'Data'], strip()
+    # Close controls state their meaning; split view is advertised where
+    # the tab supports it (Work is split-capable at this width).
+    close_title = page.locator('[data-tab-id="feat-create.data"] .tab-close').get_attribute('title')
+    assert close_title and 'closes this view' in close_title, close_title
+    work_title = page.locator('[data-tab-id="tool-work"]').get_attribute('title')
+    assert work_title and 'split the view' in work_title, work_title
+    expect(page.locator('#toolViewClose')).to_have_attribute('aria-label', 'Close Data tab')
+    # Closing says what happened and where to reopen.
+    page.evaluate("tabs.closeTab('feat-create.data')")
+    expect(page.locator('#toastContainer')).to_contain_text('Closed Data.')
+    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge'], strip()
+    print('PASS: focus-never-duplicate across rail, feature, legacy and section entry points; close states its meaning')
 
 
 def verify_app_shell_tabs_topbar(page, url):
@@ -14975,16 +15057,20 @@ def main():
             expect(first_item).to_be_focused()
             expect(add_tab).to_have_attribute('aria-expanded', 'true')
             page.keyboard.press('ArrowDown')
-            expect(picker.get_by_role('menuitem', name='Agents', exact=True)).to_be_focused()
+            # REF-10 (D-REF-16-G): the picker is new-chat, pages, features —
+            # the second item is now the Overview page, not Agents.
+            expect(picker.get_by_role('menuitem', name='Overview', exact=True)).to_be_focused()
             page.keyboard.press('End')
-            expect(picker.get_by_role('menuitem', name='Settings', exact=True)).to_be_focused()
+            # REF-10 (D-REF-16-G): the last item is now the last feature
+            # (Prompts), not the last page (Settings).
+            expect(picker.get_by_role('menuitem', name='Prompts', exact=True)).to_be_focused()
             page.keyboard.press('Home')
             expect(first_item).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()
             add_tab.press('ArrowUp')
-            expect(picker.get_by_role('menuitem', name='Settings', exact=True)).to_be_focused()
+            expect(picker.get_by_role('menuitem', name='Prompts', exact=True)).to_be_focused()
             page.keyboard.press('Shift+Tab')
             expect(picker).to_have_count(0)
             add_tab.press('Enter')
@@ -15014,7 +15100,10 @@ def main():
             templates_tab = page.get_by_role('tab', name='Prompts', exact=True)
             expect(templates_tab).to_have_attribute('aria-controls', 'tabbody-feat-library.templates')
             templates_tab.click()
-            page.get_by_role('button', name='Close workspace').press('Enter')
+            # REF-10 (D-REF-16-D): the header close button names the visible
+            # tab ("Close Prompts tab"), not the generic "Close workspace".
+            # Locate by id: the strip × for the same tab shares the name.
+            page.locator('#toolViewClose').press('Enter')
             expect(templates_tab).to_have_count(0)
             expect(page.get_by_role('tab', name='Chat', exact=True)).to_be_focused()
             print('PASS: singleton tabs, preserved Chat draft, consecutive arrow keys, Delete and pinned Chat')
@@ -15530,6 +15619,7 @@ def main():
             verify_document_artifact_capability(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_import_picker_no_tab_draft(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_all_registered_tabs_open(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_ref10_one_navigation(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_app_shell_tabs_topbar(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_no_duplicate_nav_destinations(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ink_paper_visual_language(page, f'http://127.0.0.1:{server.server_port}/package.json')

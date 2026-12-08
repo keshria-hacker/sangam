@@ -14,7 +14,9 @@ console.log('[Module] nav.js loaded');
 
 // Chat is always available in its pinned tab. The rail opens the other
 // top-level destinations, with Settings at the bottom.
+// REF-10 (D-REF-16-A / OQ-1): Overview is first — it is the front door.
 export const NAV_ITEMS = [
+  { id: 'home',      label: 'Overview',  icon: 'fa-house',            action: 'view:home' },
   { id: 'work',      label: 'Work',      icon: 'fa-briefcase',        action: 'view:work' },
   { id: 'create',    label: 'Create',    icon: 'fa-wand-magic-sparkles', action: 'view:create' },
   { id: 'knowledge', label: 'Knowledge', icon: 'fa-brain',            action: 'view:knowledge' },

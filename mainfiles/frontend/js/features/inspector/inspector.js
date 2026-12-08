@@ -213,7 +213,9 @@ async function loadReplyFailure(current) {
   }
 }
 
-function toggleInspector(origin = document.activeElement, focusId = 'inspectorTitle') {
+/** REF-10 (D-REF-16-E): exported so the visible Inspector button and the
+ *  palette action can toggle the panel; the keyboard shortcut is unchanged. */
+export function toggleInspector(origin = document.activeElement, focusId = 'inspectorTitle') {
   const panel = document.getElementById('inspectorPanel');
   if (!panel) return;
   visible = !visible;
@@ -375,6 +377,17 @@ export function initInspector() {
   // runs unconditionally in app init; the call is idempotent, so moving
   // it to app.js later is safe. See settings/http-banner.js.
   showGlobalHttpBanner();
+  // REF-10 (D-REF-16-E / M-P35): the Inspector had no visible entry point
+  // (Ctrl+Shift+I only). The sidebar-footer button toggles the panel, and
+  // its aria-expanded tracks the panel via the existing toggled event.
+  const inspectorBtn = document.getElementById('inspectorBtn');
+  if (inspectorBtn && !inspectorBtn.dataset.inspectorWired) {
+    inspectorBtn.dataset.inspectorWired = '1';
+    inspectorBtn.addEventListener('click', () => toggleInspector());
+    document.addEventListener('sangam:inspector-toggled', (event) => {
+      inspectorBtn.setAttribute('aria-expanded', String(Boolean(event.detail?.visible)));
+    });
+  }
   if (document.getElementById('inspectorPanel')) return;
   const panel = document.createElement('aside');
   panel.id = 'inspectorPanel';

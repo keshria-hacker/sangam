@@ -33,6 +33,11 @@ export const FEATURES = [
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
   { id: 'create.media',     dest: 'create', title: 'Media jobs', icon: 'fa-photo-film',         desc: 'Plan audio/video jobs step by step; create and track them here.', load: async () => (await import('../media/media.js')).renderMediaTab },
   { id: 'create.studio',    dest: 'create', title: 'Pipeline',   icon: 'fa-clapperboard',       desc: 'One pipeline panel for image/audio/diagram/design stages.', load: async () => (await import('../media/studio.js')).renderStudioSection },
+  // REF-10 (D-REF-16-B / OQ-3): Data analysis promoted from a Create
+  // sub-view to a registry tab, so the workbench is palette/slash
+  // reachable. The Create destination keeps its Data sub-view on the same
+  // renderer, exactly like every other feature/destination pair.
+  { id: 'create.data',      dest: 'create', title: 'Data',       icon: 'fa-table',               desc: 'Explore CSV data — clean it, analyse it and chart it.', load: async () => (await import('../create/data_analysis.js')).renderDataSection },
 
   // --- Knowledge ---
   { id: 'knowledge.files',    dest: 'knowledge', title: 'Files', icon: 'fa-folder-open', desc: 'Search and inspect uploaded documents.', load: async () => (await import('../knowledge/files.js')).renderFilesWorkspace },

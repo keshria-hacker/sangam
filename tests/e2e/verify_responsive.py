@@ -95,6 +95,8 @@ SURFACES = [
     ("create.design", "/js/features/design/design-studio.js", "renderDesignTab"),
     ("create.media", "/js/features/media/media.js", "renderMediaTab"),
     ("create.studio", "/js/features/media/studio.js", "renderStudioSection"),
+    # REF-10 (D-REF-16-B): the promoted Data tab gets a responsive surface.
+    ("create.data", "/js/features/create/data_analysis.js", "renderDataSection"),
     ("knowledge.files", "/js/features/knowledge/files.js", "renderFilesWorkspace"),
     ("knowledge.research", "/js/features/knowledge/research.js", "renderResearchWorkspace"),
     ("knowledge.projects", "/js/features/knowledge/projects.js", "renderProjectsWorkspace"),

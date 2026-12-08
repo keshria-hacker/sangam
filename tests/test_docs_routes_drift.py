@@ -114,8 +114,13 @@ def test_docs_table_matches_live_routes():
     # /api/workflows/{id}/runs/{run_id}/export — the route landed in
     # OPT-6 but its §13.2 row was missing until the merge; pin moves
     # 587 -> 588, table row added with the pin.
-    assert len(live) == 588, f"expected 588 live routes, found {len(live)}"
-    assert len(table) == 588, f"expected 588 §13.2 rows, found {len(table)}"
+    # REF-10 (2026-12-08): +1 route — POST
+    # /api/settings/providers/{id}/key/test — the route landed in REF-3
+    # (D-REF-19d, test-before-save) but its §13.2 row was missing until
+    # this batch surfaced the drift via the affected-test selection; pin
+    # moves 588 -> 589, table row added with the pin.
+    assert len(live) == 589, f"expected 589 live routes, found {len(live)}"
+    assert len(table) == 589, f"expected 589 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

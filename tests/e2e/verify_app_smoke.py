@@ -5576,7 +5576,13 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
                     ]});
                 }''')
             page.locator('#tabAdd').click()
-            page.get_by_role('menuitemcheckbox', name='Remember open workspaces').click()
+            # REF-10: the "+" picker no longer offers workspace memory
+            # (REF-4 moved it to Settings › Privacy & Data); enable it
+            # through the exported setter — the same store the Settings
+            # checkbox writes, so the restart below restores the tabs.
+            assert page.evaluate(
+                "async () => (await import('/js/features/tabs/tabs.js'))"
+                ".setWorkspaceMemoryEnabled(true)")
             page.locator('[data-tab-tool="create.documents"]').click()
             page.get_by_role('button', name='Smoke document').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
@@ -5678,7 +5684,11 @@ def verify_workspace_browser_zoom(page):
     composer = page.locator('#messageInput')
     page.locator('#tabAdd').click()
     page.locator('[data-tab-tool="knowledge.projects"]').click()
-    project_tab = page.get_by_role('tab', name='Projects')
+    # REF-10: scope to the tab strip — the Projects feature tab's own
+    # content includes the Knowledge section tablist, which has a second
+    # "Projects" tab; both existed at base (masked until now by the
+    # earlier --zoom-only aborts).
+    project_tab = page.locator('#toolTabList').get_by_role('tab', name='Projects')
     project_tab.press('Shift+F10')
     page.get_by_role('menuitem', name='Show Chat beside current tab').press('Enter')
     expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -5705,7 +5715,11 @@ def verify_workspace_browser_zoom(page):
         assert picker_bounds['x'] + picker_bounds['width'] <= page.evaluate('innerWidth')
         assert picker_bounds['y'] + picker_bounds['height'] <= page.evaluate('innerHeight')
         page.keyboard.press('End')
-        expect(picker.get_by_role('menuitemcheckbox', name=re.compile('^Recover Documents drafts on reload'))).to_be_focused()
+        # REF-10 (D-REF-16-G): End jumps to the last picker item, which is
+        # now the last feature (Prompts) — pages come before features, and
+        # the draft-recovery checkboxes REF-4 removed from the picker are
+        # long gone (they live in Settings → Privacy & Data).
+        expect(picker.get_by_role('menuitem', name='Prompts', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(add_tab).to_be_focused()
         project_name = page.get_by_role('tabpanel', name='Projects').get_by_role('textbox', name='Name', exact=True)
@@ -5720,9 +5734,16 @@ def verify_workspace_browser_zoom(page):
         expect(composer).to_be_visible()
         expect(composer).to_have_value('Keep this draft after browser zoom')
         expect(page.locator('#sendBtn')).to_be_in_viewport()
+        # REF-10: the first-run wizard's skip link only exists while no
+        # provider is ready (REF-3 — the wizard disappears once a provider
+        # is ready); with the smoke mock provider ready it is legitimately
+        # absent — proven at base, where --zoom-only failed here identically
+        # (masked until now by the stale 5533 checkbox click). Check it
+        # only when it is shown; the send button is always expected.
         setup_action = page.locator('#chatScroll').get_by_role('button', name="I'll configure later")
-        setup_action.focus()
-        expect(setup_action).to_be_in_viewport()
+        if setup_action.count():
+            setup_action.focus()
+            expect(setup_action).to_be_in_viewport()
         expect(page.locator('#sendBtn')).to_be_in_viewport()
         # SG-0086 200% zoom beyond Chat/Projects: the same zoom level must
         # keep the next highest-value surfaces usable — no page-level

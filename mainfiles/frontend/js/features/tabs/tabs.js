@@ -35,9 +35,13 @@ import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } fro
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
  * main tab and is NOT in this map. Feature tabs go finer: one per section.
+ *
+ * REF-10 (D-REF-16-A / OQ-1): Overview is a visible rail entry again —
+ * it is the front door (recent chats/jobs, suggestions, setup banner) and
+ * the wizard's "Look around first" landing target.
  */
 const TOOL_DEFS = {
-  home:      { title: 'Overview',  icon: 'fa-house', hidden: true, desc: 'Continue where you left off, and see what is ready.' },
+  home:      { title: 'Overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
   work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Runs).' },
   create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
   knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
@@ -338,12 +342,19 @@ function openTabPicker(fromEnd = false) {
   picker.setAttribute('role', 'menu');
   picker.setAttribute('aria-label', 'Open a new tab');
 
-  // Features grouped by destination, then whole destination pages.
+  // REF-10 (D-REF-16-G): new-chat, then pages, then features — pages are
+  // the coarse map, features the fine one. Workspace toggles already moved
+  // out in REF-4 and stay out.
   const groups = featuresByGroup();
   let html = `<div class="tab-picker-group" role="presentation">Chat</div>
     <button type="button" role="menuitem" data-new-chat-workspace>
       <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
     </button>`;
+  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
+  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
+    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
+      <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
+    </button>`).join('');
   for (const { dest, feats } of groups) {
     html += `<div class="tab-picker-group" role="presentation">${GROUP_LABELS[dest] || dest}</div>`;
     html += feats.map((f) => `
@@ -351,11 +362,6 @@ function openTabPicker(fromEnd = false) {
         <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${f.title}</span>
       </button>`).join('');
   }
-  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
-  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
-    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
-      <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
-    </button>`).join('');
   picker.innerHTML = html;
 
   document.body.appendChild(picker);
@@ -557,14 +563,20 @@ function renderTabStrip() {
     el.id = `tab-${t.id}`;
     el.setAttribute('aria-controls', `tabbody-${t.id}`);
     el.setAttribute('aria-keyshortcuts', `Shift+F10 Control+Shift+ArrowLeft Control+Shift+ArrowRight${t.pinned ? '' : ' Delete'}`);
-    el.title = 'Drag to move or use Ctrl+Shift+Arrow. Right-click for tab actions.';
+    // REF-10 (D-REF-16-I): the tooltip advertises split view where the
+    // tab supports it (wide screens only — the menu item is gated the
+    // same way). (D-REF-16-D): the close button says what closing does.
+    const splitHint = wideWorkspace.matches && supportsSplit(t)
+      ? ' Right-click for tab actions, including "Show beside current tab" to split the view.'
+      : ' Right-click for tab actions.';
+    el.title = `Drag to move or use Ctrl+Shift+Arrow.${splitHint}`;
     el.setAttribute('aria-haspopup', 'menu');
     el.setAttribute('aria-expanded', 'false');
     updateTabLabel(t, el);
     el.draggable = true;
     el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
       ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
-        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the rail, the + menu, or the palette"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
     el.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       openTabActions(t, el, event.clientX, event.clientY);
@@ -607,7 +619,18 @@ function renderTabStrip() {
   const mainTab = $('#mainTab');
   const closeButton = $('#toolViewClose');
   if (closeButton) {
-    closeButton.disabled = Boolean(splitTab(visibleToolTabId())?.pinned);
+    // REF-10 (D-REF-16-D): the header close button names the visible tab
+    // and says what closing does. It is disabled when there is no closable
+    // tab visible (the pinned Chat tab cannot be closed).
+    const visible = splitTab(visibleToolTabId());
+    closeButton.disabled = !visible || Boolean(visible.pinned);
+    if (visible && visible !== DEFAULT_CHAT) {
+      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the rail, the + menu, or the palette`;
+      closeButton.setAttribute('aria-label', `Close ${visible.title} tab`);
+    } else {
+      closeButton.title = 'The pinned Chat tab cannot be closed';
+      closeButton.setAttribute('aria-label', 'Close tab');
+    }
   }
   if (mainTab) {
     mainTab.setAttribute('aria-controls', 'chatView');
@@ -780,10 +803,36 @@ export function getChatWorkspaceActions(target) {
 /** Open (or focus) a tool tab. Feature ids (and legacy versions of them)
  *  open independent feature tabs; destination ids open whole-page tabs;
  *  remaining old ids resolve through ALIASES to their destination + section.
+ *
+ *  REF-10 (D-REF-16-C) — one tab model: focus, never duplicate. A feature
+ *  whose tab is already open is focused. A feature whose *destination* tab
+ *  is already open is focused there, at its section, instead of opening a
+ *  second tab or mounting a second copy of the renderer. Only when neither
+ *  is open does a new feature tab appear. Session restore bypasses the
+ *  rule so a saved feature tab is restored exactly as it was saved.
  *  Returns the tab id. */
 export function openToolTab(tool) {
   const feat = resolveFeature(tool);
-  if (feat) return openFeatureTab(feat);
+  if (feat) {
+    if (!restoring) {
+      const existing = openTabs.find((t) => t.id === `feat-${feat.id}`);
+      if (existing) {
+        switchTab(existing.id);
+        return existing.id;
+      }
+      const destTab = openTabs.find((t) => t.tool === feat.dest);
+      if (destTab) {
+        switchTab(destTab.id);
+        // The section id is the part after the destination prefix, and it
+        // already matches the destination's own section ids in every case
+        // (work.agents -> agents, create.data -> data, knowledge.files ->
+        // files, library.templates -> templates, settings.models -> models).
+        activateSection(destTab.id, feat.dest, feat.id.slice(feat.dest.length + 1));
+        return destTab.id;
+      }
+    }
+    return openFeatureTab(feat);
+  }
   const resolved = resolveTool(tool);
   if (!resolved) return null;
   const { dest, section } = resolved;
@@ -891,6 +940,17 @@ async function closeTabs(requested, keep = 'main') {
     renderTabStrip();
   }
   if (restoreFocus) document.getElementById(activeTabId === 'main' ? 'mainTab' : `tab-${activeTabId}`)?.focus();
+  // REF-10 (D-REF-16-D): closing a tab discards its in-tab view state, so
+  // say what happened and where to reopen it. One toast per close action,
+  // however many tabs it closed.
+  const closedNames = closing.map((tab) => tab.title);
+  showToast({
+    type: 'info',
+    title: closedNames.length === 1
+      ? `Closed ${closedNames[0]}.`
+      : `Closed ${closedNames.length} tabs.`,
+    message: 'Reopen from the rail, the + menu, or the command palette.',
+  });
   saveWorkspaceSession();
 }
 
