@@ -5082,6 +5082,14 @@ def verify_browser_br2_controls(page, url):
         expect(pause).to_be_visible()
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/pause')):
             pause.click()
+        # REF-15: the route handler records asynchronously; an immediate
+        # assert races it (a loaded main() run saw len 0 here). Poll
+        # like _await_tracker_requests — page.wait_for_timeout pumps
+        # the sync driver; time.sleep would starve the handler.
+        import time
+        deadline = time.time() + 5.0
+        while len(pause_requests) < 1 and time.time() < deadline:
+            page.wait_for_timeout(50)
         assert len(pause_requests) == 1
         server_runs[0]['browser_pause_requested'] = True
         page.evaluate('activityTick()')
@@ -5111,6 +5119,10 @@ def verify_browser_br2_controls(page, url):
         resume = live.get_by_role('button', name='Resume browser run Security browser run')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             resume.click()
+        # Same handler race as the Pause assert above.
+        deadline = time.time() + 5.0
+        while len(resume_requests) < 1 and time.time() < deadline:
+            page.wait_for_timeout(50)
         assert resume_requests == [{}]
         server_runs.pop(0)
         page.evaluate('activityTick()')
@@ -8294,6 +8306,15 @@ def verify_devqa_draft_protection(page, url):
         address.fill('http://127.0.0.1:3334/health')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/platform/services')):
             address.press('Enter')
+        # The route handler appends asynchronously; expect_request can
+        # resolve before it runs — a loaded main() run flaked here with
+        # IndexError on service_requests[0]. Poll like
+        # _await_tracker_requests (page.wait_for_timeout pumps the sync
+        # driver; time.sleep would starve the handler).
+        import time
+        deadline = time.time() + 5.0
+        while not service_requests and time.time() < deadline:
+            page.wait_for_timeout(50)
         service_requests[0].fulfill(status=503, json={'detail': 'Fixture registration failed'})
         expect(root.locator('#dqSvcStatus')).to_contain_text('Registration failed.')
         expect(name).to_have_value('First registration')
@@ -8302,6 +8323,10 @@ def verify_devqa_draft_protection(page, url):
         expect(root).to_have_attribute('data-workspace-pending-action', '')
         name.fill('Newer registration draft')
         fail_service_read = True
+        # Same handler race as above, for the second capture.
+        deadline = time.time() + 5.0
+        while len(service_requests) < 2 and time.time() < deadline:
+            page.wait_for_timeout(50)
         service_requests[1].fulfill(status=201, json={'id': 'created'})
         expect(root.locator('#dqSvcStatus')).to_contain_text('Service registered. Could not refresh')
         expect(root.locator('#dqSvcOut')).to_contain_text('Existing fixture service')
@@ -8682,6 +8707,10 @@ def verify_media_job_refresh_keeps_focus(page, url):
           await renderMediaTab(document.getElementById('mediaTest'));
         }''')
         body = page.locator('#mediaTest')
+        # REF-15: REF-9 split the Media tab into Create/Track sub-tabs
+        # — the job list (and its Refresh buttons) lives on Track, and
+        # the tab opens on Create. This failed identically at base.
+        body.get_by_role('tab', name='Track').click()
         old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
         expect(old_refresh).to_be_visible()
         old_refresh.focus()
@@ -13641,8 +13670,10 @@ def verify_custom_shortcuts(page, url):
 def verify_palette_contributions(page, url):
     # D-EXT-6 (SG-0175b): commands contributed through
     # registerPaletteCommand appear in the palette and run; a duplicate
-    # id or a missing run is refused; the built-in "Open Extensions"
-    # command (contributed from outside palette.js) is listed.
+    # id or a missing run is refused; the "Open Extensions" entry is
+    # listed exactly once — D-REF-21 (REF-15): it comes from the REF-10
+    # registry action now, the old builtin contribution was removed
+    # as a duplicate of it (two entries, same destination).
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="toastContainer"></div>''')
