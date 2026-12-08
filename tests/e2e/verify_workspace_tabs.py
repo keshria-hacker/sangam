@@ -2377,53 +2377,68 @@ def verify_ref9_one_confirmation(page, url):
     # Non-vacuous: on the pre-REF-9 baseline the overlay never appears
     # and native dialogs fire, so every expect below fails there.
     dialogs = []
-    page.on('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
-    _ref9_open_shell(page, url, True)
-    body = page.locator('#toolViewBody')
-    overlay = page.locator('.confirm-overlay')
 
-    def confirm_overlay(expected, button):
-        expect(overlay).to_be_visible()
-        text = overlay.inner_text()
-        for fragment in expected:
-            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
-        overlay.get_by_role('button', name=button).click()
+    def on_dialog(dialog):
+        dialogs.append(dialog.message)
+        dialog.dismiss()
 
-    def dismiss_overlay(expected):
-        expect(overlay).to_be_visible()
-        text = overlay.inner_text()
-        for fragment in expected:
-            assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
-        overlay.get_by_role('button', name='Cancel').click()
+    # D-STAB2-15: a page.on('dialog') listener disables Playwright's
+    # default auto-dismiss for the rest of the run, so it must not leak
+    # past this check — a later goto on a dirty draft hits the
+    # beforeunload dialog and the leaked dismiss aborts the navigation
+    # (net::ERR_ABORTED). That is what killed main() in
+    # verify_project_member_drafts after verify_projects_recovery left
+    # unsaved edits; this check's listener leaked (never removed).
+    page.on('dialog', on_dialog)
+    try:
+        _ref9_open_shell(page, url, True)
+        body = page.locator('#toolViewBody')
+        overlay = page.locator('.confirm-overlay')
 
-    page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
-    page.wait_for_timeout(600)
-    page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-    dismiss_overlay(['REF-9 probe document', 'permanently removed'])
-    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
-    page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-    confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
-    page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
-    page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
-    page.get_by_role('button', name='Delete stale artifacts').click()
-    confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
-    page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
-    assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
-    page.evaluate("tabs.openToolTab('work.agents')")
-    expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
-    page.wait_for_timeout(600)
-    page.get_by_role('button', name='Delete REF-9 probe agent').click()
-    dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
-    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
-    page.evaluate("tabs.openToolTab('work.workflows')")
-    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
-    page.wait_for_timeout(600)
-    page.get_by_role('button', name='Delete workflow').first.click()
-    dismiss_overlay(['This workflow and its runs', 'permanently removed'])
-    assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
-    assert dialogs == [], f'native dialogs fired: {dialogs}'
-    print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
+        def confirm_overlay(expected, button):
+            expect(overlay).to_be_visible()
+            text = overlay.inner_text()
+            for fragment in expected:
+                assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+            overlay.get_by_role('button', name=button).click()
+
+        def dismiss_overlay(expected):
+            expect(overlay).to_be_visible()
+            text = overlay.inner_text()
+            for fragment in expected:
+                assert fragment in text, f'{fragment!r} not in overlay text: {text!r}'
+            overlay.get_by_role('button', name='Cancel').click()
+
+        page.evaluate("tabs.openToolTab('work.artifacts')")
+        expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+        page.wait_for_timeout(600)
+        page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
+        dismiss_overlay(['REF-9 probe document', 'permanently removed'])
+        assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
+        page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
+        confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
+        page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
+        page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
+        page.get_by_role('button', name='Delete stale artifacts').click()
+        confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
+        page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
+        assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
+        page.evaluate("tabs.openToolTab('work.agents')")
+        expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
+        page.wait_for_timeout(600)
+        page.get_by_role('button', name='Delete REF-9 probe agent').click()
+        dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
+        assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
+        page.evaluate("tabs.openToolTab('work.workflows')")
+        expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+        page.wait_for_timeout(600)
+        page.get_by_role('button', name='Delete workflow').first.click()
+        dismiss_overlay(['This workflow and its runs', 'permanently removed'])
+        assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
+        assert dialogs == [], f'native dialogs fired: {dialogs}'
+        print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
+    finally:
+        page.remove_listener('dialog', on_dialog)
 
 
 def verify_files_recovery(page, url):
@@ -4132,6 +4147,13 @@ def verify_media_job_draft(page, url):
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         input_field.fill('Keep my second media script')
         requests[0].fulfill(json={'id': 'media-one', 'status': 'pending'})
+        # REF-15: REF-9 (D-REF-17) switches to the Track tab when a job
+        # is created ("a created job opens on the Track tab so the user
+        # watches it where it lives") — the Create form's button is on
+        # the Create sub-tab now, and this assertion failed identically
+        # at base cc3bfb17. Go back to Create; the draft and the
+        # re-enabled button are what this check asserts.
+        body.get_by_role('tab', name='Create').click()
         expect(create).to_be_enabled()
         expect(input_field).to_have_value('Keep my second media script')
         expect(body).to_have_attribute('data-workspace-draft', 'true')
@@ -8495,6 +8517,12 @@ def verify_media_job_completion_announced(page, url):
         page.wait_for_function(
             "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
+        # REF-15: REF-9 switches to the Track tab on create, so the
+        # Create panel's live region is hidden and get_by_role('status')
+        # finds nothing — this failed identically at base cc3bfb17.
+        # Go back to Create to read the announcement (same staleness as
+        # verify_media_job_draft).
+        body.get_by_role('tab', name='Create').click()
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('succeeded')
@@ -8552,6 +8580,12 @@ def verify_media_job_failure_announced(page, url):
         page.wait_for_function(
             "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
+        # REF-15: REF-9 switches to the Track tab on create, so the
+        # Create panel's live region is hidden — go back to Create to
+        # read the announcement (same staleness as
+        # verify_media_job_completion_announced; fails identically at
+        # base cc3bfb17).
+        body.get_by_role('tab', name='Create').click()
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('failed')
@@ -8608,6 +8642,11 @@ def verify_media_job_awaiting_approval_announced(page, url):
         page.wait_for_function(
             "() => document.querySelector('#tabbody-feat-create\\\\.media #mjCreateStatus')?.textContent.includes('awaiting approval')",
             timeout=15000)
+        # REF-15: REF-9 switches to the Track tab on create, so the
+        # Create panel's live region is hidden — go back to Create to
+        # read the announcement (same staleness as the completion and
+        # failure announcement checks; fails identically at base).
+        body.get_by_role('tab', name='Create').click()
         status = body.get_by_role('status')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('awaiting approval')
