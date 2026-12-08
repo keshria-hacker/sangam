@@ -16,6 +16,7 @@ import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
 import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from './research.js';
+import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -51,7 +52,7 @@ export async function renderKnowledgeTab(bodyEl) {
       <div class="kn-header">
         <div class="kn-search-wrap">
           <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="search" id="knSearch" placeholder="Search memories, documents, chats…" maxlength="200" autocomplete="off" aria-label="Search memories, documents, chats" aria-controls="knSearchResults">
+          <input type="search" id="knSearch" placeholder="Search knowledge (memories, documents, chats)" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
           <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
         <div class="kn-stats" id="knStats"></div>
@@ -899,6 +900,13 @@ async function doSearch(bodyEl) {
   const isCurrent = () => box.isConnected && knowledgeStates.get(bodyEl) === state
     && state.searchRequest === request;
   if (!q) { box.classList.add('hidden'); return; }
+  // REF-8: one minimum-length rule across the overlapping searches — a
+  // 1-character query shows the shared prompt instead of searching.
+  if (q.length < SEARCH_MIN_LENGTH) {
+    box.innerHTML = `<div class="kn-search-empty" role="status">${SEARCH_MIN_LENGTH_PROMPT}</div>`;
+    box.classList.remove('hidden');
+    return;
+  }
   box.innerHTML = '<div class="kn-search-empty" role="status">Searching…</div>';
   box.classList.remove('hidden');
   try {
@@ -906,7 +914,8 @@ async function doSearch(bodyEl) {
     if (!isCurrent()) return;
     const results = data.results || [];
     if (!results.length) {
-      box.innerHTML = '<div class="kn-search-empty" role="status">No results.</div>';
+      // REF-8: one empty-state wording across the overlapping searches.
+      box.innerHTML = `<div class="kn-search-empty" role="status">${searchNoResults(q)}</div>`;
     } else {
       const byType = Object.create(null);
       for (const r of results) {

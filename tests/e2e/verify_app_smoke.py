@@ -1566,7 +1566,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(files_panel.get_by_role('heading', name='Files')).to_be_visible()
             files_panel.get_by_role('searchbox', name='Search files').fill('not-present.txt')
             files_panel.get_by_role('button', name='Search files').click()
-            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files. Searches filenames and file text.')
+            expect(files_panel.locator('[data-file-status]')).to_have_text('No results for "not-present.txt".')
             project_id = page.evaluate('''async () => {
                 const { apiPost } = await import('/js/shared/http.js');
                 const result = await apiPost('/projects', { name: 'Files workspace fixture' });
@@ -1627,7 +1627,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             project_scope.select_option(project_id)
             row.locator('summary').press('Enter')
             row.get_by_role('button', name='Remove from project').press('Enter')
-            expect(files_panel.locator('[data-file-status]')).to_have_text('No matching files. Searches filenames and file text.')
+            expect(files_panel.locator('[data-file-status]')).to_have_text('No results for "files-workspace.txt".')
             expect(project_scope).to_be_focused()
             project_scope.select_option('')
             expect(row).to_be_visible()
@@ -2813,7 +2813,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             page.locator('[data-tab-id="tool-knowledge"]').click()
             expect(knowledge.locator('#knIncludeCode')).to_be_checked()
-            knowledge_search = knowledge.get_by_role('searchbox', name='Search memories, documents, chats')
+            knowledge_search = knowledge.get_by_role('searchbox', name='Search knowledge (memories, documents, chats)')
             knowledge_search.fill('Follow up without a project source in smoke')
             knowledge_search.press('Enter')
             knowledge_hit = knowledge.get_by_role('region', name='Knowledge search results').get_by_role(
@@ -4694,7 +4694,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
             page.locator('#mobileSidebarToggle').click()
             page.locator('#openContentSearch').click()
-            expect(page.get_by_role('combobox', name='Search saved content')).to_be_focused()
+            expect(page.get_by_role('combobox', name='Search everything')).to_be_focused()
             page.locator('#paletteInput').fill('Smoke test hello')
             expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Conversation')
             page.get_by_role('button', name='Commands', exact=True).click()
