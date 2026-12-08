@@ -2303,7 +2303,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .file-chip-icon{
   width:26px; height:26px; border-radius:var(--radius-sm); display:flex; align-items:center; justify-content:center;
-  font-size:var(--text-xs); color:#fff; flex:0 0 auto;
+  font-size:var(--text-xs); color:var(--text-primary); flex:0 0 auto;
 }
 .file-chip-info{display:flex; flex-direction:column; min-width:0;}
 .file-chip-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; word-break:break-all;}
@@ -3380,7 +3380,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-prov-inferred{background:var(--warning-bg); color:var(--warning);}
 .kn-prov-ambiguous{background:var(--danger-bg); color:var(--danger);}
 .kn-node{stroke:var(--surface-raised); stroke-width:2;}
-.kn-node.selected{stroke:#fff; stroke-width:3;}
+.kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
 .kn-loading{fill:var(--text-tertiary); font-size:var(--text-body);}
 .kn-tooltip{position:absolute; background:var(--bg-elevated); border:1px solid var(--border);
