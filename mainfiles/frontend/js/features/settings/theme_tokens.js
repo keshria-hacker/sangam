@@ -35,7 +35,7 @@ export function renderThemeTokensSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Theme tokens</h3>
-    <p class="settings-hint">Override theme colors and the corner radius. Colors accept #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla(); the radius accepts px or rem (up to 64px). Overrides apply immediately and survive theme switches; clearing one restores the theme default.</p>
+    <p class="settings-hint">Override theme colors and corner radii (41 tokens: accent, surfaces, text, borders, semantic colors, code chrome, radii). Colors accept #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla(); radii accept px or rem (up to 999px). Setting an accent derives its soft variant and text-on-accent automatically unless you set those too. Overrides apply immediately and survive theme switches; clearing one restores the theme default.</p>
     <div class="sp-section-body" data-tokens-body></div>
     <p class="settings-hint" data-tokens-error role="status" hidden></p>
     <button type="button" class="btn-secondary btn-sm" data-tokens-reset-all>Reset all theme tokens</button>`;

@@ -120,13 +120,37 @@ _RESERVED_BINDINGS = frozenset({
 })
 _FKEY_RE = re.compile(r"^f([1-9]|1[0-2])$")
 
+# FIN-1 (D-FIN-1-1): the full grouped set — 41 tokens. Must match
+# shared/theme_tokens.js THEME_TOKENS key-for-key (kind-for-kind); the
+# drift test pins it. Syntax palette (--hljs-*) stays preset-linked
+# (D-FIN-2); type/spacing/layout tokens stay internal (D-P0X-3).
 _THEME_TOKENS = {
+    # Accent
     "--accent": "color", "--accent-soft": "color", "--on-accent": "color",
+    # Surfaces
     "--bg-base": "color", "--bg-surface": "color", "--bg-elevated": "color",
-    "--bg-elevated-2": "color", "--text-primary": "color",
-    "--text-secondary": "color", "--text-tertiary": "color",
-    "--border": "color", "--border-strong": "color",
-    "--radius-md": "length",
+    "--bg-elevated-2": "color", "--bg-elevated-3": "color",
+    "--bg-hover": "color", "--bg-active": "color",
+    # Text
+    "--text-primary": "color", "--text-secondary": "color",
+    "--text-tertiary": "color", "--text-disabled": "color",
+    # Borders
+    "--border": "color", "--border-strong": "color", "--border-soft": "color",
+    # Semantic
+    "--success": "color", "--success-soft": "color",
+    "--warning": "color", "--warning-soft": "color",
+    "--danger": "color", "--danger-soft": "color",
+    "--info": "color", "--info-soft": "color",
+    "--reasoning": "color", "--reasoning-soft": "color",
+    # Code chrome
+    "--code-block-bg": "color", "--code-block-border-hover": "color",
+    "--code-block-header-bg": "color", "--code-block-header-border": "color",
+    "--code-block-btn-hover-bg": "color",
+    # Corner radius
+    "--radius-xs": "length", "--radius-sm": "length", "--radius-md": "length",
+    "--radius-lg": "length", "--radius-xl": "length",
+    "--radius-4": "length", "--radius-10": "length", "--radius-12": "length",
+    "--radius-pill": "length",
 }
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 _RGB_COLOR_RE = re.compile(
@@ -214,7 +238,8 @@ def _is_valid_length(value) -> bool:
         return False
     amount = float(match.group(1))
     px = amount * 16 if match.group(2) == "rem" else amount
-    return 0 <= px <= 64
+    # D-FIN-1-6: 0-999 px (was 0-64) — --radius-pill's own value is 999px.
+    return 0 <= px <= 999
 
 
 def validate_custom_theme_tokens(value) -> bool:
