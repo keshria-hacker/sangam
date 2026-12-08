@@ -474,8 +474,19 @@ export function renderSettingsPage(bodyEl) {
     const target = listEl.querySelector(`[data-settings-section="${CSS.escape(sectionId)}"]`);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'start' });
-    if (!selector || !target) return;
+    // Sections above the target load asynchronously (provider keys,
+    // routes, doctor…); their expansion pushes the target down after
+    // this scroll, so a deep link would land on the wrong section.
+    // Re-scroll once every section on the page has settled — but only
+    // if the user hasn't moved on (focus still on the target).
     const revision = listRevision;
+    const hosts = [...listEl.querySelectorAll('[data-settings-section]')];
+    Promise.all(hosts.map((host) => sectionReady.get(host) || Promise.resolve())).then(() => {
+      if (revision !== listRevision || !target?.isConnected || target.hidden
+        || document.activeElement !== target) return;
+      target.scrollIntoView({ block: 'start' });
+    });
+    if (!selector || !target) return;
     Promise.resolve(sectionReady.get(target)).then(() => {
       // A slow section can finish after the user moves on. Leave their focus alone.
       if (revision !== listRevision || !target.isConnected || target.hidden || document.activeElement !== target) return;
