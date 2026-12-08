@@ -8935,7 +8935,9 @@ def verify_knowledge_state(page, url):
         await secondKnowledge;
     }''')
     a, b = page.locator('#knowledge-a'), page.locator('#knowledge-b')
-    export = a.get_by_role('button', name='Export saved memories')
+    # REF-6: the memories export lives in the Memories tab.
+    a.locator('[data-knsection="memories"]').click()
+    export = a.get_by_role('button', name='Export memories')
     export.press('Enter')
     expect(export).to_have_attribute('aria-disabled', 'true')
     export.press('Enter')
@@ -8995,6 +8997,8 @@ def verify_knowledge_state(page, url):
     assert not interrupted
     page.remove_listener('download', open_download)
     print('PASS: Knowledge reports an interrupted all-memory stream and leaves the download available for retry')
+    # REF-6: the graph controls live in the Graph tab.
+    a.locator('[data-knsection="graph"]').click()
     a.locator('.kn-node').dispatch_event('click')
     expect(a.locator('#knGraph')).to_contain_text('Alpha')
     expect(a.locator('#knGraph')).not_to_contain_text('Beta')
@@ -9087,6 +9091,9 @@ def verify_knowledge_state(page, url):
     document.get_by_role('button', name='Close preview').press('Enter')
     expect(search).to_be_focused()
     print('PASS: Knowledge opens inert memory and file previews, retries failures and returns keyboard focus')
+    # REF-6: Knowledge is a tablist now — the memory rows live in the
+    # Memories tab, the editor they open lives in Tools.
+    a.locator('[data-knsection="memories"]').click()
     a.locator('.kn-mem[data-id="memory-a"]').get_by_role('button', name='Edit memory').click()
     editor = a.get_by_role('form', name='Update saved memory')
     content = editor.get_by_role('textbox', name='New memory content')
@@ -9107,6 +9114,8 @@ def verify_knowledge_state(page, url):
     expect(editor).to_have_attribute('data-workspace-draft', 'true')
     expect(editor).not_to_have_attribute('data-workspace-pending-action', '')
     page.once('dialog', lambda dialog: dialog.dismiss())
+    # REF-6: the first edit switched to the Tools tab; the rows live in Memories.
+    a.locator('[data-knsection="memories"]').click()
     a.locator('.kn-mem[data-id="memory-b"]').get_by_role('button', name='Edit memory').click()
     expect(content).to_have_value('A newer draft')
     editor.get_by_role('button', name='Clear editor').click()
@@ -9114,6 +9123,8 @@ def verify_knowledge_state(page, url):
     print('PASS: Memory editing sends changed fields, retains newer edits and guards switching records')
 
     first_memory = a.locator('.kn-mem[data-id="memory-a"]')
+    # REF-6: editing switched to the Tools tab; the rows live in Memories.
+    a.locator('[data-knsection="memories"]').click()
     first_memory.get_by_role('button', name='Move memory').press('Enter')
     group = editor.get_by_role('textbox', name='New group')
     expect(group).to_be_focused()
@@ -9125,6 +9136,8 @@ def verify_knowledge_state(page, url):
         id:'memory-a',content:'First memory',importance:0.4,room:'Archive',drawer:'Planning'
     })))''')
     expect(editor.get_by_role('status')).to_have_text('Memory saved.')
+    # REF-6: editing switched to the Tools tab; forget/tidy live in Memories.
+    a.locator('[data-knsection="memories"]').click()
     forget = first_memory.get_by_role('button', name='Forget memory')
     page.once('dialog', lambda dialog: dialog.accept())
     forget.press('Enter')
@@ -9144,6 +9157,8 @@ def verify_knowledge_state(page, url):
     expect(a.locator('#knMemories')).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: Knowledge moves memories in the editor and protects independent pending memory actions')
 
+    # REF-6: ingestion lives in the Files tab, fact extraction in Tools.
+    a.locator('[data-knsection="files"]').click()
     ingest = a.locator('#knIngestForm')
     url_field = ingest.get_by_role('textbox', name='URL to ingest')
     url_field.fill('https://example.com/first')
@@ -9151,6 +9166,7 @@ def verify_knowledge_state(page, url):
     url_field.press('Enter')
     expect(ingest).to_have_attribute('data-workspace-pending-action', '')
     url_field.fill('https://example.com/latest')
+    a.locator('[data-knsection="tools"]').click()
     extract = a.locator('#memv2ExtractForm')
     text = extract.get_by_role('textbox', name='Text to extract facts from')
     text.fill('Fixture research text')
@@ -9161,11 +9177,15 @@ def verify_knowledge_state(page, url):
     ]
     page.evaluate("knowledgeWrites[0].resolve(new Response(JSON.stringify({filename:'First page',chunks_indexed:2})))")
     expect(a.locator('#knIngestStatus')).to_have_text('Ingested First page (2 chunks).')
+    # REF-6: to_have_value needs the input visible — back to the Files tab.
+    a.locator('[data-knsection="files"]').click()
     expect(url_field).to_have_value('https://example.com/latest')
     expect(ingest).not_to_have_attribute('data-workspace-pending-action', '')
     expect(extract).to_have_attribute('data-workspace-pending-action', '')
     page.evaluate("knowledgeWrites[1].resolve(new Response(JSON.stringify({model_used:false,saved:0})))")
     expect(a.locator('#memv2ExtractResults')).to_contain_text('No model is configured')
+    # REF-6: to_have_value needs the field visible — back to the Tools tab.
+    a.locator('[data-knsection="tools"]').click()
     expect(text).to_have_value('Fixture research text')
     extract.get_by_role('button', name='Extract facts').press('Enter')
     page.evaluate('''knowledgeWrites[2].resolve(new Response(JSON.stringify({
@@ -9177,6 +9197,8 @@ def verify_knowledge_state(page, url):
     expect(extract).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: Knowledge tracks URL ingestion and fact extraction separately and preserves unacknowledged input')
 
+    # REF-6: observations live in the Memories tab.
+    a.locator('[data-knsection="memories"]').click()
     observation = a.locator('#mrObsForm')
     claim = observation.get_by_role('textbox', name='Observation claim')
     kind = observation.get_by_role('combobox', name='Observation kind')
@@ -9200,6 +9222,8 @@ def verify_knowledge_state(page, url):
     expect(observation).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: An observation draft retains a later kind change and stays available after a failed save')
 
+    # REF-6: the inline research form lives in the Deep research tab.
+    a.locator('[data-knsection="deep-research"]').click()
     research = a.locator('#mrResearchForm')
     expect(research.locator('[data-search-provider]')).to_contain_text('Tavily receives your question')
     question = research.get_by_role('textbox', name='Research question')
@@ -12079,6 +12103,8 @@ def verify_knowledge_crawl_close(page, url):
         tabs.openToolTab('knowledge');
     }''')
     body = page.locator('#toolViewBody .knowledge-view')
+    # REF-6: the crawl form lives in the Crawl tab, not on the landing view.
+    body.locator('[data-knsection="crawl"]').click()
     form = body.locator('#knCrawlForm')
     expect(form.get_by_role('textbox', name='Seed URL to crawl')).to_be_visible()
     # Without the approval tick nothing is sent.
