@@ -86,7 +86,7 @@ function activateSection(tabId, dest, section) {
       try { activator.fn(section); } catch {}
       return true;
     }
-    for (const attr of ['data-worksection', 'data-createsub', 'data-libtab']) {
+    for (const attr of ['data-worksection', 'data-createsub', 'data-libtab', 'data-knsection']) {
       const btn = mount.querySelector(`[${attr}="${CSS.escape(section)}"]`);
       if (btn) { btn.click(); return true; }
     }
