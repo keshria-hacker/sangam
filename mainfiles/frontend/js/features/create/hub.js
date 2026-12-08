@@ -714,10 +714,10 @@ const CREATE_SUBVIEWS = [
   // REF-13 (D-REF-8): the tab is labelled "Pipeline" — "Studio" named five
   // different things, and the panel itself already calls its work pipeline jobs.
   { id: 'studio',    label: 'Pipeline',   icon: 'fa-clapperboard' },
-  // Data-analysis workspace (SG-0701–SG-0710): a SECTION inside Create
-  // (not a registry tab) so code, document and data editing share one
-  // hub; datasets, cleaning, statistics and charts live next to the
-  // document/code editors.
+  // Data-analysis workspace (SG-0701–SG-0710): a registry tab
+  // (create.data, promoted by REF-10/OQ-3) that shares the Create hub
+  // with the document/code editors; datasets, cleaning, statistics
+  // and charts live next to them.
   { id: 'data',      label: 'Data',       icon: 'fa-table' },
 ];
 

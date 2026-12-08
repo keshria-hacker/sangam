@@ -9607,8 +9607,10 @@ def verify_knowledge_state(page, url):
     expect(observation).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: An observation draft retains a later kind change and stays available after a failed save')
 
-    # REF-6: the inline research form lives in the Deep research tab.
-    a.locator('[data-knsection="deep-research"]').click()
+    # REF-6: the inline research form lives in the Research tab.
+    # REF-15 (D-REF-2 amendment): the retired "Deep research" tab merged
+    # into Research — the form sits above the jobs browser.
+    a.locator('[data-knsection="research"]').click()
     research = a.locator('#mrResearchForm')
     expect(research.locator('[data-search-provider]')).to_contain_text('Tavily receives your question')
     question = research.get_by_role('textbox', name='Research question')
