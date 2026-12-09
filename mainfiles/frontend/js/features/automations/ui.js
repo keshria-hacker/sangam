@@ -87,10 +87,210 @@ export async function renderAutomations(bodyEl) {
       <div id="autoFormWrap"></div>
       <div class="hub-grid" id="autoList"><p class="settings-hint">Loading…</p></div>
       <div id="autoDeliveries"></div>
+      <div class="lib-section" id="triggerSection">
+        <h4>Scheduled triggers</h4>
+        <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
+        <button class="btn-primary btn-sm" id="trgNew"><i class="fa-solid fa-plus"></i> New trigger</button>
+        <div id="trgFormWrap"></div>
+        <div class="hub-grid" id="trgList"><p class="settings-hint">Loading…</p></div>
+      </div>
     </div>`;
 
   bodyEl.querySelector('#autoNew')?.addEventListener('click', () => openForm(bodyEl, null));
+  bodyEl.querySelector('#trgNew')?.addEventListener('click', () => openTriggerForm(bodyEl, null));
   await loadAutomations(bodyEl);
+  await loadTriggers(bodyEl);
+}
+
+// P3-3 scheduled triggers: cron / webhook / API, one layer, off by
+// default, visible here with enabled state, last/next fire, an
+// enable toggle and Fire now. Webhook triggers show their token
+// exactly once, at creation — afterwards only that a token is set.
+async function loadTriggers(bodyEl) {
+  const wrap = bodyEl.querySelector('#trgList');
+  if (!wrap) return;
+  try {
+    const data = await (await apiFetch('/run-triggers')).json();
+    const triggers = data.triggers || [];
+    if (!triggers.length) {
+      wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to fire an automation or an agent task on a schedule.</p>';
+      return;
+    }
+    wrap.innerHTML = triggers.map((t) => {
+      const target = t.target_kind === 'automation'
+        ? `automation ${t.target_id || '—'}` : `agent task: ${(t.config?.task || '').slice(0, 60) || '—'}`;
+      const schedule = t.kind === 'cron' ? (t.cron_expr || '—')
+        : t.kind === 'webhook' ? `webhook${t.webhook_token_set ? ' · token set' : ' · no token'}` : 'API call';
+      return `
+      <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
+        <div class="hub-card-head">
+          <i class="fa-solid fa-bolt"></i>
+          <strong>${escapeHtml(t.name)}</strong>
+          <label class="switch auto-toggle" title="${t.enabled ? 'Disable' : 'Enable'}">
+            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger">
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </label>
+        </div>
+        <div class="hub-tools">
+          <span class="auto-badge"><i class="fa-solid fa-clock"></i> ${escapeHtml(schedule)}</span>
+          <span class="auto-badge"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(target)}</span>
+          <span class="auto-badge">concurrency: ${escapeHtml(t.concurrency_policy || 'skip')} · catch-up: ${escapeHtml(t.catchup_policy || 'skip')}</span>
+        </div>
+        <div class="auto-runs">
+          <span title="Last fired"><i class="fa-solid fa-history"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
+          <span title="Next fire"><i class="fa-solid fa-calendar-clock"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
+        </div>
+        <div class="hub-actions">
+          <button class="btn-primary btn-sm" data-act="fire"><i class="fa-solid fa-play"></i> Fire now</button>
+          <button class="btn-secondary btn-sm" data-act="edit"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+        </div>
+      </div>`;
+    }).join('');
+    wrap.querySelectorAll('.hub-card').forEach((card) => {
+      const id = card.dataset.id;
+      const trigger = triggers.find((x) => x.id === id);
+      card.querySelector('[data-act="fire"]')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const fireRes = await apiFetch(`/run-triggers/${encodeURIComponent(id)}/fire`, { method: 'POST' });
+          const result = await fireRes.json().catch(() => ({}));
+          if (!fireRes.ok) throw new Error(result.detail || result.reason || `HTTP ${fireRes.status}`);
+          if (!result.fired) throw new Error(result.reason || 'The trigger did not fire.');
+          showToast({ type: 'success', title: 'Trigger fired', message: `Run ${result.runs?.[0] || ''} started.` });
+          await loadTriggers(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Fire failed', message: err?.message });
+          btn.disabled = false;
+        }
+      });
+      card.querySelector('[data-act="toggle"]')?.addEventListener('change', async (event) => {
+        const toggle = event.currentTarget;
+        const enabled = toggle.checked;
+        toggle.disabled = true;
+        try {
+          await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...trigger, enabled }),
+          });
+          showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused' });
+          await loadTriggers(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          toggle.checked = !enabled;
+          toggle.disabled = false;
+        }
+      });
+      card.querySelector('[data-act="edit"]')?.addEventListener('click', () => openTriggerForm(bodyEl, trigger));
+      card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
+        const approvedDelete = await showConfirmDialog({
+          title: `Delete trigger "${card.querySelector('strong').textContent}"?`,
+          message: 'This trigger will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
+        try {
+          await apiFetch(`/run-triggers/${id}`, { method: 'DELETE' });
+          showToast({ type: 'success', title: 'Trigger deleted' });
+          await loadTriggers(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Delete failed', message: err?.message });
+        }
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = `<p class="settings-hint">Could not load triggers: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+async function openTriggerForm(bodyEl, trigger) {
+  const wrap = bodyEl.querySelector('#trgFormWrap');
+  if (!wrap) return;
+  const isEdit = !!trigger;
+  let autos = [];
+  try {
+    const data = await (await apiFetch('/automations')).json();
+    autos = data.automations || [];
+  } catch {
+    autos = [];
+  }
+  const t = trigger || {};
+  wrap.innerHTML = `
+    <form class="hub-form" id="trgForm">
+      <h4>${isEdit ? 'Edit trigger' : 'New trigger'}</h4>
+      <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(t.name || '')}" class="provider-key-input" placeholder="e.g. Morning brief trigger"></label>
+      <label>Kind
+        <select name="kind" class="provider-key-input">
+          <option value="cron"${t.kind === 'cron' ? ' selected' : ''}>Cron schedule</option>
+          <option value="webhook"${t.kind === 'webhook' ? ' selected' : ''}>Webhook</option>
+          <option value="api"${t.kind === 'api' ? ' selected' : ''}>API call</option>
+        </select>
+      </label>
+      <label>Cron expression (5 fields, for cron triggers)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"></label>
+      <label>Target
+        <select name="target_kind" class="provider-key-input">
+          <option value="automation"${t.target_kind !== 'agent_task' ? ' selected' : ''}>Automation</option>
+          <option value="agent_task"${t.target_kind === 'agent_task' ? ' selected' : ''}>Inline agent task</option>
+        </select>
+      </label>
+      <label>Automation
+        <select name="target_id" class="provider-key-input">
+          ${autos.map((a) => `<option value="${escapeHtml(a.id)}"${t.target_id === a.id ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+        </select>
+      </label>
+      <label>Agent task (for inline agent tasks)<input type="text" name="task" maxlength="500" value="${escapeHtml(t.config?.task || '')}" class="provider-key-input" placeholder="What should the agent do?"></label>
+      <label>Concurrency when a previous fire is still running
+        <select name="concurrency_policy" class="provider-key-input">
+          <option value="skip"${t.concurrency_policy !== 'queue' && t.concurrency_policy !== 'parallel' ? ' selected' : ''}>Skip</option>
+          <option value="queue"${t.concurrency_policy === 'queue' ? ' selected' : ''}>Queue</option>
+          <option value="parallel"${t.concurrency_policy === 'parallel' ? ' selected' : ''}>Run in parallel</option>
+        </select>
+      </label>
+      <label>Catch-up for missed fires
+        <select name="catchup_policy" class="provider-key-input">
+          <option value="skip"${t.catchup_policy !== 'once' && t.catchup_policy !== 'all' ? ' selected' : ''}>Skip missed</option>
+          <option value="once"${t.catchup_policy === 'once' ? ' selected' : ''}>Fire once</option>
+          <option value="all"${t.catchup_policy === 'all' ? ' selected' : ''}>Fire all missed (max 5)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" name="enabled"${t.enabled ? ' checked' : ''}> Enabled (off by default)</label>
+      <div class="hub-actions">
+        <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save trigger' : 'Create trigger'}</button>
+        <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
+      </div>
+    </form>`;
+  wrap.querySelector('[data-cancel]').addEventListener('click', () => { wrap.innerHTML = ''; });
+  wrap.querySelector('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form).entries());
+    const config = {};
+    if (data.target_kind === 'agent_task' && data.task) config.task = data.task;
+    const payload = {
+      name: data.name, kind: data.kind, target_kind: data.target_kind,
+      target_id: data.target_kind === 'automation' ? (data.target_id || null) : null,
+      config, cron_expr: data.cron_expr || null,
+      enabled: form.elements.enabled.checked,
+      concurrency_policy: data.concurrency_policy, catchup_policy: data.catchup_policy,
+    };
+    try {
+      const path = isEdit ? `/run-triggers/${encodeURIComponent(trigger.id)}` : '/run-triggers';
+      const res = await apiFetch(path, {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+      wrap.innerHTML = '';
+      showToast({ type: 'success', title: isEdit ? 'Trigger saved' : 'Trigger created', message: result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '' });
+      await loadTriggers(bodyEl);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not save trigger', message: err?.message });
+    }
+  });
 }
 
 async function loadAutomations(bodyEl) {

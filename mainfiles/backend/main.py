@@ -345,6 +345,16 @@ def create_app() -> FastAPI:
         from .workflows import start_workflow_scheduler
 
         _scheduler_task = _asyncio.create_task(start_workflow_scheduler())
+        # P3-3: run-trigger scheduler loop (opt-in via
+        # SANGAM_RUN_TRIGGERS=1, off by default — no silent scheduled
+        # runs). Best-effort — startup never fails on it.
+        try:
+            from .run_guardrails import start_run_trigger_scheduler
+
+            _trigger_task = _asyncio.create_task(start_run_trigger_scheduler())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Run-trigger scheduler skipped: {exc}")
+            _trigger_task = None
         # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
         # process died are marked ``interrupted`` with their checkpoint
         # preserved for resume. Best-effort — startup never fails on it.
@@ -356,6 +366,18 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
+        # P3-3: agent runs left ``running`` when the process died are
+        # marked ``interrupted`` the same way (run_history), with
+        # their checkpointed steps kept for review / resume.
+        # Best-effort — startup never fails on it.
+        try:
+            from .run_history import reconcile_interrupted_agent_runs
+
+            _interrupted_agents = await reconcile_interrupted_agent_runs()
+            if _interrupted_agents:
+                logger.info("Marked %d agent run(s) interrupted on startup", _interrupted_agents)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Agent-run interruption reconciliation skipped: {exc}")
         # OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation so
         # the first request after startup does not stall ~2 s building
         # route dependants. Best-effort — startup never fails on it.
@@ -384,6 +406,8 @@ def create_app() -> FastAPI:
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()
+        if _trigger_task is not None:  # P3-3 run-trigger scheduler
+            _trigger_task.cancel()
         _ollama_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama

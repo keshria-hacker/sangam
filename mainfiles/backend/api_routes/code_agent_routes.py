@@ -46,6 +46,10 @@ class CodeAgentIn(BaseModel):
     mode: str = "build"
     lifecycle: bool = False
     skip_stages: list[str] | None = Field(default=None, max_length=7)
+    # P3-3: the id of the run this run resumes (from POST
+    # /runs/{id}/resume). Recorded as a RunResumeLink once the new
+    # run starts; the old run keeps its checkpointed steps.
+    resumed_from: str | None = None
 
 
 @router.post("/code-agent/run")
@@ -96,6 +100,20 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             requested_approvals.update(name for name in saved_approvals if isinstance(name, str))
     approval_tools = sorted(requested_approvals.intersection(CODE_AGENT_TOOLS))
 
+    # P3-3: global-budget hard stop, checked BEFORE the stream starts
+    # (a 429 here is a clean refusal). The token cap is closed over
+    # for the build runner below.
+    from ..run_guardrails import (
+        check_budget, record_resume_link, record_run_spend,
+        tightest_token_cap,
+    )
+
+    _verdict = await check_budget(db, user.id, "global", None)
+    if not _verdict.allowed:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=429, detail=_verdict.reason)
+    max_tokens = await tightest_token_cap(db, user.id)
+
     async def _stream():
         # SG-0139: recipient disclosure first — the client learns which
         # provider/model receives the task before any dispatch happens.
@@ -113,10 +131,15 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             run_title = f"Lifecycle: {task}"
         run_id = await begin_run(
             user_id=user.id, kind="code-agent", title=run_title, model=model_id)
+        # P3-3: resume link for the new run.
+        if payload.resumed_from:
+            await record_resume_link(run_id or "", payload.resumed_from,
+                                     user.id)
         steps: list[dict] = []
         status = "done"
         error: str | None = None
         latest_usage: dict = {}
+        checkpoint_at = 0
         try:
             if payload.lifecycle:
                 runner = run_lifecycle_agent(
@@ -143,10 +166,24 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                                         max_iterations=max_iter,
                                         tdd_mode=payload.tdd_mode,
                                         require_approval=approval_tools,
-                                        on_usage_detail=lambda snap: latest_usage.update(snap))
+                                        on_usage_detail=lambda snap: latest_usage.update(snap),
+                                        run_id=run_id,
+                                        max_tokens=max_tokens)
             async for step in runner:
                 data = step_to_dict(step)
                 append_step(steps, data)
+                # P3-3: checkpoint the durable run every 5 steps and
+                # on error/approval steps (never the composer prompt —
+                # D-P33-1).
+                if (len(steps) - checkpoint_at >= 5
+                        or data["kind"] in ("error", "approval_needed")):
+                    checkpoint_at = len(steps)
+                    from backend.run_history import checkpoint_run
+
+                    await checkpoint_run(
+                        run_id, user.id, steps,
+                        tokens=int(latest_usage.get("total_tokens") or 0),
+                        cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
                     error = step.content
@@ -166,6 +203,12 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             await close_run(run_id, user.id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
+            # P3-3: accumulate this run's spend into the global budget
+            # ledger (no-op when no budget row exists).
+            await record_run_spend(
+                user.id, "global", None,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
 
@@ -246,6 +289,19 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                         "Choose a model that supports tool calling to use Agent mode."),
             )
 
+    # P3-3: global-budget hard stop + token cap, checked BEFORE the
+    # stream starts (a 429 here is a clean refusal).
+    from ..run_guardrails import (
+        check_budget as _check_budget,
+        record_run_spend as _record_run_spend,
+        tightest_token_cap as _tightest_token_cap,
+    )
+
+    _verdict = await _check_budget(db, user.id, "global", None)
+    if not _verdict.allowed:
+        raise HTTPException(status_code=429, detail=_verdict.reason)
+    _max_tokens = await _tightest_token_cap(db, user.id)
+
     async def _stream():
         # SG-0139: recipient disclosure first (see code_agent_run above).
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
@@ -259,14 +315,29 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         status = "done"
         error: str | None = None
         latest_usage: dict = {}
+        checkpoint_at = 0
         try:
             async for step in run_agent(message, model_id, db,
                                         user_id=user.id,
                                         tool_names=tool_names,
                                         max_iterations=max_steps,
+                                        run_id=run_id,
+                                        max_tokens=_max_tokens,
                                         on_usage_detail=lambda snap: latest_usage.update(snap)):
                 data = step_to_dict(step)
                 append_step(steps, data)
+                # P3-3: checkpoint the durable run every 5 steps and
+                # on error/approval steps (never the composer prompt —
+                # D-P33-1).
+                if (len(steps) - checkpoint_at >= 5
+                        or data["kind"] in ("error", "approval_needed")):
+                    checkpoint_at = len(steps)
+                    from backend.run_history import checkpoint_run
+
+                    await checkpoint_run(
+                        run_id, user.id, steps,
+                        tokens=int(latest_usage.get("total_tokens") or 0),
+                        cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
                     error = step.content
@@ -286,6 +357,12 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             await close_run(run_id, user.id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
+            # P3-3: accumulate this run's spend into the global budget
+            # ledger (no-op when no budget row exists).
+            await _record_run_spend(
+                user.id, "global", None,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
 
     return StreamingResponse(_stream(), media_type="text/event-stream")
 

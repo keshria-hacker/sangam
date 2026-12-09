@@ -49,6 +49,10 @@ class AgentRunIn(BaseModel):
     # SG-0045 (D-P0X-7): per-run model override from the Hub run-panel
     # picker. None means the agent's saved model (or the default).
     model: str | None = None
+    # P3-3: the id of the run this run resumes (from POST
+    # /runs/{id}/resume). Recorded as a RunResumeLink once the new
+    # run starts; the old run keeps its checkpointed steps.
+    resumed_from: str | None = None
 
 
 def _out(agent: CustomAgent) -> dict:
@@ -381,6 +385,25 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
     max_steps = max(1, min(int(agent.max_steps or 8), 25))
 
+    # P3-3 budget hard stops: the agent-scope and global budgets are
+    # checked BEFORE the stream starts (a 429 here is a clean refusal;
+    # raising inside the generator could not become one). A warn-only
+    # budget is surfaced as a first thought step instead of refusing.
+    from ..run_guardrails import (
+        check_budget, record_resume_link, record_run_spend,
+        tightest_token_cap,
+    )
+
+    budget_warnings: list[str] = []
+    for _scope, _scope_id in (("agent", agent.id), ("global", None)):
+        _verdict = await check_budget(db, current_user.id, _scope, _scope_id)
+        if not _verdict.allowed:
+            raise HTTPException(status_code=429, detail=_verdict.reason)
+        if _verdict.warning:
+            budget_warnings.append(_verdict.warning)
+    max_tokens = await tightest_token_cap(
+        db, current_user.id, agent_id=agent.id)
+
     # SG-0720 (D-WF2-4): the agent's attached knowledge sources are
     # resolved (owner re-checked, bounded) and prepended to the system
     # prompt. The run itself still needs a live model; live-run
@@ -411,9 +434,23 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         run_id = await begin_run(
             user_id=current_user.id, kind="agent",
             title=f"{agent.name} — {task}", model=model_id)
+        # P3-3: resume link + guardrail wiring for the loop. The link
+        # is recorded once the new run actually exists; the loop gets
+        # the run id (approval rows + tool-call journal) and the
+        # tightest token cap from the applicable budgets.
+        if payload.resumed_from:
+            await record_resume_link(run_id or "", payload.resumed_from,
+                                     current_user.id)
+        kwargs["run_id"] = run_id
+        kwargs["max_tokens"] = max_tokens
         steps: list[dict] = []
         status = "done"
         error: str | None = None
+        if budget_warnings:
+            warn_data = {"kind": "thought",
+                         "content": "Budget warning: " + "; ".join(budget_warnings)}
+            yield f"data: {json.dumps(warn_data)}\\n\\n"
+        checkpoint_at = 0
         try:
             async for step in run_agent(task, model_id, db,
                                         user_id=current_user.id,
@@ -422,6 +459,19 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
                                         **kwargs):
                 data = step_to_dict(step)
                 append_step(steps, data)
+                # P3-3: checkpoint the durable run every 5 steps and
+                # on error/approval steps, so a reload loses at most
+                # the steps since the last checkpoint (never the
+                # composer prompt — D-P33-1).
+                if (len(steps) - checkpoint_at >= 5
+                        or data["kind"] in ("error", "approval_needed")):
+                    checkpoint_at = len(steps)
+                    from backend.run_history import checkpoint_run
+
+                    await checkpoint_run(
+                        run_id, current_user.id, steps,
+                        tokens=int(latest_usage.get("total_tokens") or 0),
+                        cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
                     error = step.content
@@ -441,5 +491,13 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
             await close_run(run_id, current_user.id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
+            # P3-3: accumulate this run's spend into the agent + global
+            # budget ledgers (no-op when no budget row exists).
+            _tokens = int(latest_usage.get("total_tokens") or 0)
+            _cost = float(latest_usage.get("cost_usd") or 0.0)
+            await record_run_spend(current_user.id, "agent", agent.id,
+                                   _tokens, _cost)
+            await record_run_spend(current_user.id, "global", None,
+                                   _tokens, _cost)
 
     return StreamingResponse(_stream(), media_type="text/event-stream")

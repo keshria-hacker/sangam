@@ -423,7 +423,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                     approval_policy: str = "default",
                     price_per_1k_usd: float | None = None,
                     on_usage_detail: Any = None,
-                    stop_check_budget_s: float = 120.0):
+                    stop_check_budget_s: float = 120.0,
+                    run_id: str | None = None,
+                    max_tokens: int = 0,
+                    error_storm_limit: int = 5):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -440,12 +443,29 @@ async def run_agent(task: str, model_id: str, db: Any,
     full CostMeter snapshot. ``price_per_1k_usd`` enables USD budget
     enforcement; without it (or without usage) a budget is logged as
     unenforceable, never enforced on a fabricated number.
+
+    P3-3 (run guardrails): ``run_id`` ties the loop to its durable
+    run record — approval rows carry it, and tool calls are journaled
+    under it for exactly-once execution (a completed call is never
+    re-run; a call cut short by a crash is reported as interrupted
+    with an unknown result, never silently re-executed). ``max_tokens``
+    (0 = no cap) is the per-run token ceiling; ``error_storm_limit``
+    is the consecutive-error count that trips the circuit breaker.
+    The breaker (token cap + spend ceiling + error storm + loop trip)
+    stops the run with a plain-language error step, never auto-retries.
+    Shell commands are classified before the policy evaluation:
+    a ``block`` verdict is never executed under any policy, and an
+    ``ask`` verdict forces the approval gate even under "automatic".
     """
-    from .hooks import (LoopDetector, format_stop_report,
+    from .hooks import (format_stop_report,
                         record_approval_row, run_stop_checks,
                         transition_approval_row)
     from .instincts import get_relevant_instincts
     from .permission_policy import DEFAULT_POLICY
+    from .run_guardrails import (
+        CircuitBreaker, classify_shell_command,
+        journal_claim, journal_complete, journal_key,
+    )
 
     allowed_tools = CHAT_AGENT_TOOLS if tool_names is None else tool_names
     tools = _tools_schema(allowed_tools)
@@ -523,7 +543,13 @@ async def run_agent(task: str, model_id: str, db: Any,
     meter = CostMeter(price_per_1k_usd=price_per_1k_usd,
                       input_price_per_token=_input_price,
                       output_price_per_token=_output_price)
-    loop_detector = LoopDetector()
+    # P3-3 circuit breaker: token cap + spend ceiling + error storm +
+    # loop trip (LoopDetector lives inside the breaker now — the trip
+    # message is unchanged, so existing loop tests still match).
+    breaker = CircuitBreaker(max_tokens=max_tokens,
+                             max_cost_usd=max_cost_usd,
+                             error_storm_limit=error_storm_limit)
+    loop_detector = breaker._loop_detector
     touched_files: list[str] = []
     budget_warned = False
 
@@ -554,6 +580,14 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "cost budget $%.2f cannot be enforced: provider usage "
                     "unknown or no price per 1K tokens configured; "
                     "continuing without a USD budget check", max_cost_usd)
+        # P3-3 token cap (checked every iteration, from real usage —
+        # never an estimate). The spend ceiling is covered by the
+        # block above; the breaker also re-checks it when the cost
+        # becomes known mid-run.
+        trip = breaker.check_budgets(meter.total_tokens, meter.cost_usd)
+        if trip is not None:
+            yield AgentStep(kind="error", content=trip)
+            return
         try:
             resp = await _llm_with_tools(model_id, messages, tools, db, user_id=user_id)
         except Exception as exc:
@@ -593,12 +627,17 @@ async def run_agent(task: str, model_id: str, db: Any,
 
         # Truncated output is poison (pi): a `length` finish reason means
         # arguments may be corrupt, so fail every call — never execute.
+        # Repeated truncations trip the error-storm breaker.
         if finish_reason == "length":
+            storm = breaker.record_error()
             yield AgentStep(
                 kind="error",
                 content="Model output was truncated (length limit); tool "
                         "calls from this message were NOT executed because "
                         "their arguments may be corrupt. Re-issue them.")
+            if storm is not None:
+                yield AgentStep(kind="error", content=storm)
+                return
             for tc in tool_calls:
                 fname = _field(_field(tc, "function", {}), "name", "")
                 messages.append({
@@ -641,16 +680,29 @@ async def run_agent(task: str, model_id: str, db: Any,
                 })
                 loop_detector.record(fname, {"_unparseable": str(raw_args)[:200]})
                 continue
-            # Loop detection: 5 identical consecutive calls stop the run
-            # and ask the user — never auto-retry with a new strategy.
-            if loop_detector.record(fname, fargs):
-                yield AgentStep(
-                    kind="error",
-                    content=f"Loop detected: {fname} with identical "
-                            f"arguments was called {loop_detector.threshold} "
-                            "times in a row. Stopping and awaiting user "
-                            "direction instead of retrying.")
+            # Loop detection (P3-3 circuit breaker): 5 identical
+            # consecutive calls stop the run and ask the user — never
+            # auto-retry with a new strategy.
+            trip = breaker.record_tool_call(fname, fargs)
+            if trip is not None:
+                yield AgentStep(kind="error", content=trip)
                 return
+            # P3-3 shell guard: classify the command BEFORE the policy
+            # evaluation. A `block` verdict is never executed and never
+            # gated, under ANY policy. The policy-deny branch below
+            # still wins its own wording when the blacklist ALSO
+            # denies (the existing "Denied by policy
+            # (destructive-bash)" contract); the guard step fires
+            # only for destructive commands the policy would have
+            # allowed (shutdown, curl|sh, ...). An `ask` verdict
+            # forces the approval gate even under the "automatic"
+            # policy, closing the hole where a risky-but-not-
+            # blacklisted shell command ran silently under
+            # "automatic".
+            shell_verdict = None
+            if fname == "run_bash":
+                shell_verdict = classify_shell_command(
+                    str(fargs.get("command") or ""))
             # Risk-tier policy in front of the approval gate. A blacklist
             # denial wins even under the automatic policy, with the rule
             # cited; the call is never executed and never gated. The
@@ -686,7 +738,31 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "content": json.dumps(detail),
                 })
                 continue
-            needs_approval = decision.decision == "ask"
+            # P3-3 shell-guard block: only reached when the policy
+            # did NOT deny — a destructive command the blacklist
+            # misses is still never executed and never gated.
+            if shell_verdict is not None and shell_verdict.tier == "block":
+                detail = {"error": shell_verdict.reason}
+                if shell_verdict.rule_id:
+                    detail["rule"] = shell_verdict.rule_id
+                if shell_verdict.recovery_hint:
+                    detail["recovery_hint"] = shell_verdict.recovery_hint
+                yield AgentStep(
+                    kind="tool_result",
+                    content=f"Blocked by shell guard"
+                            f" ({shell_verdict.rule_id}): "
+                            f"{shell_verdict.reason}"
+                            + (f" {shell_verdict.recovery_hint}"
+                               if shell_verdict.recovery_hint else ""),
+                    tool_name=fname)
+                messages.append({
+                    "role": "tool", "tool_call_id": _field(tc, "id", ""),
+                    "name": fname,
+                    "content": json.dumps(detail),
+                })
+                continue
+            needs_approval = decision.decision == "ask" or (
+                shell_verdict is not None and shell_verdict.tier == "ask")
             if needs_approval:
                 import asyncio, uuid
                 from anyio import move_on_after
@@ -695,7 +771,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                 gate = create_approval_gate(approval_id)
                 try:
                     if db is not None:
-                        await record_approval_row(db, approval_id, fname, fargs)
+                        # P3-3: the durable row carries the run id, so
+                        # the permission inbox can list it after a
+                        # restart even when the live gate is gone.
+                        await record_approval_row(
+                            db, approval_id, fname, fargs, run_id=run_id)
                     yield AgentStep(kind="approval_needed",
                                     content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})",
                                     tool_name=fname, tool_args=fargs,
@@ -767,9 +847,73 @@ async def run_agent(task: str, model_id: str, db: Any,
                             "content": json.dumps(detail),
                         })
                         continue
-            yield AgentStep(kind="tool_call", content=f"{fname}({json.dumps(fargs)[:200]})",
-                            tool_name=fname, tool_args=fargs)
-            result = await _execute_tool(fname, fargs)
+            # P3-3 tool-call journal (exactly-once): claim before
+            # executing, complete after. Active only when the loop
+            # knows its run id and has a db session; a journal
+            # failure degrades to unjournaled execution, never to a
+            # blocked run (the journal is a safety net, not a gate).
+            # A `completed` entry returns the stored result instead
+            # of re-executing; a `started` entry (crash mid-call)
+            # is reported as interrupted with an unknown result and
+            # is NEVER re-executed blindly.
+            tool_call_id = _field(tc, "id", "") or ""
+            journal_entry_key: str | None = None
+            journaled_result: dict | None = None
+            journal_interrupted = False
+            if run_id and tool_call_id and db is not None and user_id:
+                journal_entry_key = journal_key(run_id, tool_call_id)
+                try:
+                    claim = await journal_claim(
+                        db, key=journal_entry_key, run_id=run_id,
+                        user_id=user_id, tool=fname, args=fargs)
+                except Exception:  # noqa: BLE001 — journal never blocks
+                    logger.warning("tool-call journal claim failed for %s",
+                                   journal_entry_key, exc_info=True)
+                    claim = {"first": True}
+                    journal_entry_key = None
+                if not claim.get("first", True):
+                    if claim.get("status") == "completed" \
+                            and claim.get("result_json"):
+                        try:
+                            journaled_result = json.loads(claim["result_json"])
+                        except (ValueError, TypeError):
+                            journaled_result = None
+                    elif claim.get("status") != "completed":
+                        journal_interrupted = True
+            if journal_interrupted:
+                detail = {"error": "Tool call was interrupted by an earlier "
+                          "run (crash or reload); its result is unknown and "
+                          "it was NOT re-executed."}
+                yield AgentStep(kind="tool_result",
+                                content="Tool call interrupted earlier; result "
+                                        "unknown — not re-executed.",
+                                tool_name=fname)
+                messages.append({
+                    "role": "tool", "tool_call_id": tool_call_id,
+                    "name": fname, "content": json.dumps(detail),
+                })
+                storm = breaker.record_error()
+                if storm is not None:
+                    yield AgentStep(kind="error", content=storm)
+                    return
+                continue
+            if journaled_result is not None:
+                result = journaled_result
+            else:
+                yield AgentStep(kind="tool_call", content=f"{fname}({json.dumps(fargs)[:200]})",
+                                tool_name=fname, tool_args=fargs)
+                result = await _execute_tool(fname, fargs)
+                if journal_entry_key is not None and db is not None:
+                    try:
+                        await journal_complete(
+                            db, key=journal_entry_key,
+                            status=("failed" if isinstance(result, dict)
+                                    and result.get("error") else "completed"),
+                            result=result if isinstance(result, dict) else
+                            {"result": str(result)[:500]})
+                    except Exception:  # noqa: BLE001 — journal never blocks
+                        logger.warning("tool-call journal complete failed for %s",
+                                       journal_entry_key, exc_info=True)
             tools_executed += 1
             if fname in ("write_file", "edit_file") and result.get("ok"):
                 path = fargs.get("path")
@@ -778,6 +922,22 @@ async def run_agent(task: str, model_id: str, db: Any,
                 if design_project_id and design_owner_id and db is not None:
                     from .design_ownership import claim_design_project as _claim_design_project
                     await _claim_design_project(db, design_project_id, design_owner_id)
+            # Error-storm accounting: a tool result carrying an error
+            # counts toward the storm; a clean result resets the streak.
+            if isinstance(result, dict) and result.get("error"):
+                storm = breaker.record_error()
+                if storm is not None:
+                    result_str = truncate_tool_result(result)
+                    yield AgentStep(kind="tool_result", content=result_str,
+                                    tool_name=fname)
+                    messages.append({
+                        "role": "tool", "tool_call_id": tool_call_id,
+                        "name": fname, "content": result_str,
+                    })
+                    yield AgentStep(kind="error", content=storm)
+                    return
+            else:
+                breaker.record_success()
             result_str = truncate_tool_result(result)
             yield AgentStep(kind="tool_result", content=result_str,
                             tool_name=fname)
@@ -798,7 +958,10 @@ async def run_code_agent(task: str, model_id: str, db: Any,
                          max_iterations: int = 12, tdd_mode: bool = False,
                          on_usage_detail: Any = None,
                          require_approval: list[str] | None = None,
-                         user_id: str | None = None):
+                         user_id: str | None = None,
+                         run_id: str | None = None,
+                         max_tokens: int = 0,
+                         error_storm_limit: int = 5):
     """Code Agent loop (tab). Yields AgentStep events."""
     from .permission_policy import DEFAULT_APPROVAL_TOOLS
 
@@ -816,6 +979,9 @@ async def run_code_agent(task: str, model_id: str, db: Any,
         extra_system=extra,
         require_approval=approval_tools,
         on_usage_detail=on_usage_detail,
+        run_id=run_id,
+        max_tokens=max_tokens,
+        error_storm_limit=error_storm_limit,
     ):
         # Map 'answer' to 'done' for the code-agent UI
         if step.kind == "answer":

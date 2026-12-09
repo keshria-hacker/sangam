@@ -14,8 +14,12 @@ disconnect is recorded as ``cancelled``.
 Recording never breaks the stream: both helpers swallow their own
 failures (log line, ``begin_run`` returns None) and use their own
 ``AsyncSessionLocal()`` session — the route's request-scoped ``db`` is
-busy inside ``run_agent``. A process crash mid-run leaves a stale
-``running`` row, same as the live plane's in-flight records.
+busy inside ``run_agent``. A process crash mid-run used to leave a
+stale ``running`` row; P3-3 reconciles those on startup to
+``interrupted`` (``reconcile_interrupted_agent_runs``, mirroring
+D-WF-5) and checkpoints steps mid-run (``checkpoint_run``), so the
+last checkpoint survives a reload. The checkpoint covers RUN state
+only — never the unsent composer prompt (D-P33-1).
 """
 from __future__ import annotations
 
@@ -106,6 +110,61 @@ def append_step(steps: list[dict], data: dict) -> None:
     if data.get("stage_status"):
         entry["stage_status"] = data["stage_status"]
     steps.append(entry)
+
+
+async def checkpoint_run(run_id: str | None, user_id: str,
+                       steps: list[dict], tokens: int = 0,
+                       cost_usd: float = 0.0) -> None:
+    """Persist a run's in-flight progress (P3-3 resumable runs).
+
+    Writes the steps seen so far plus the latest token/cost totals
+    onto the durable row, so a reload or a process crash loses at
+    most the steps since the last checkpoint instead of the whole
+    run. Best-effort and silent: recording never breaks the stream.
+    Boundary (D-P33-1): this persists RUN state only — never the
+    unsent composer prompt, which the pinned no-save contract still
+    leaves undecided.
+    """
+    if run_id is None:
+        return
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(AgentRun, run_id)
+            if row is not None and row.user_id == user_id \
+                    and row.status == _RUNNING:
+                row.steps_json = json.dumps(steps or [])[:_STEPS_JSON_CAP]
+                row.tokens = max(0, int(tokens or 0))
+                row.cost_usd = max(0.0, float(cost_usd or 0.0))
+                await db.commit()
+    except Exception:  # noqa: BLE001 — checkpointing never breaks the run
+        logger.warning("Could not checkpoint run %s", run_id, exc_info=True)
+
+
+async def reconcile_interrupted_agent_runs() -> int:
+    """Startup reconciliation (P3-3, mirroring D-WF-5 for workflows):
+    runs left ``running`` when the process died can never still be
+    executing, so mark them ``interrupted`` with a recoverable error
+    instead of letting a stale ``running`` row lie forever. The
+    checkpointed steps stay on the row, so the Runs UI can offer
+    review / resume / cancel. Returns the count reconciled.
+    Best-effort: never raises.
+    """
+    try:
+        from sqlalchemy import select
+
+        async with AsyncSessionLocal() as db:
+            rows = (await db.execute(
+                select(AgentRun).where(AgentRun.status == _RUNNING)
+            )).scalars().all()
+            for run in rows:
+                run.status = "interrupted"
+                run.error = ("Run was interrupted by an application restart; "
+                             "review its checkpointed steps or resume it to "
+                             "run the task again.")
+            await db.commit()
+            return len(rows)
+    except Exception:
+        return 0
 
 
 async def begin_run(*, user_id: str, kind: str, title: str,

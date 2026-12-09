@@ -3,7 +3,10 @@
  *
  * One tab for everything long-running plus the artifacts those runs
  * produced: live runs (Phase 0 RunStore, via GET /api/runs/live),
- * durable run history (GET /api/runs), and artifacts (GET /api/artifacts)
+ * the "Needs you" permission inbox (GET /api/approvals/pending —
+ * durable rows, decidable after a restart), durable run history
+ * (GET /api/runs) with Resume/Cancel for interrupted or failed runs,
+ * and artifacts (GET /api/artifacts)
  * with preview, signed download (POST /artifacts/{id}/signed-url then
  * GET /api/artifacts/download?token=…), delete, and explicit retention
  * pruning. Nothing here invents a run or an artifact: empty states say
@@ -15,7 +18,7 @@
  * #runsLiveStatus region — see diffLiveRuns; a bare 5s poll refresh
  * announces nothing.
  */
-import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -128,6 +131,8 @@ export function renderRunsTab(bodyEl) {
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>
       <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
+      <h3 id="needsYouTitle">Needs you</h3>
+      <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
       <h3 id="historyTitle">Run history</h3>
       <form class="artifact-filters" aria-label="Filter run history" data-history-filter>
         <label>Search run title
@@ -221,8 +226,122 @@ export function renderRunsTab(bodyEl) {
 
 async function loadAll(bodyEl) {
   await Promise.all([
-    loadLive(bodyEl), loadHistory(bodyEl),
+    loadLive(bodyEl), loadNeedsYou(bodyEl), loadHistory(bodyEl),
   ]);
+}
+
+// P3-3 permission inbox: durable AgentApproval rows for runs that
+// asked for a decision. The inbox survives a restart (the rows live
+// in the database, not the in-memory tray); deciding wakes the live
+// gate when the run still waits, and is recorded durably when it
+// does not. Rows with no run link are never listed — they cannot be
+// attributed to this account.
+async function loadNeedsYou(bodyEl) {
+  const wrap = bodyEl.querySelector('#needsYou');
+  if (!wrap) return;
+  try {
+    const data = await (await apiFetch('/approvals/pending')).json();
+    const approvals = Array.isArray(data.approvals) ? data.approvals : [];
+    if (!approvals.length) {
+      wrap.innerHTML = '<p class="settings-hint">Nothing needs your decision right now.</p>';
+      return;
+    }
+    wrap.innerHTML = `<ul role="list">${approvals.map((a) => `
+      <li role="listitem">
+        <strong>${escapeHtml(a.tool || 'Approval')}</strong>
+        ${a.run_title ? ` · run “${escapeHtml(a.run_title)}”` : ''}
+        ${a.args_summary ? `<br><span class="settings-hint">${escapeHtml(String(a.args_summary).slice(0, 300))}</span>` : ''}
+        <button type="button" class="btn-primary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="true">Allow</button>
+        <button type="button" class="btn-secondary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="false">Deny</button>
+      </li>`).join('')}</ul>`;
+    for (const button of wrap.querySelectorAll('[data-approve]')) {
+      button.addEventListener('click', async () => {
+        const approved = button.dataset.approved === 'true';
+        button.disabled = true;
+        try {
+          const res = await apiPost(`/approvals/${encodeURIComponent(button.dataset.approve)}/decide`, { approved });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+          showToast({ type: 'success', title: approved ? 'Allowed' : 'Denied', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded — the run is gone, so nothing was woken.' });
+          await loadNeedsYou(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not record the decision', message: err?.message || String(err) });
+          button.disabled = false;
+        }
+      });
+    }
+  } catch (error) {
+    wrap.innerHTML = `<p class="settings-hint">Could not load approvals: ${escapeHtml(error?.message || error)}</p>`;
+  }
+}
+
+// P3-3 resumable runs: an interrupted / failed run is re-issued as a
+// NEW run (the old run keeps its checkpointed steps and terminal
+// status — resume never mutates it back to live, and never claims to
+// continue mid-loop). The client holds the SSE stream open while the
+// new run executes; progress shows in Live runs above.
+async function resumeRun(bodyEl, runId, button) {
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = 'Resuming…';
+  try {
+    const res = await apiPost(`/runs/${encodeURIComponent(runId)}/resume`, {});
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`);
+    const { kind, task, agent_name: agentName, model } = payload;
+    let url;
+    let body;
+    if (kind === 'code-agent') {
+      url = '/code-agent/run';
+      body = { task, model: model || undefined, resumed_from: runId };
+    } else if (kind === 'agent') {
+      const agents = await (await apiFetch('/agents')).json();
+      const agent = (Array.isArray(agents) ? agents : []).find((a) => a.name === agentName);
+      if (!agent) throw new Error(`Agent “${agentName}” no longer exists — start a fresh run instead.`);
+      url = `/agents/${encodeURIComponent(agent.id)}/run`;
+      body = { task, model: model || undefined, resumed_from: runId };
+    } else {
+      showToast({ type: 'info', title: 'This run cannot be resumed here', message: payload.note || 'Start a fresh run instead.' });
+      return;
+    }
+    const stream = await apiFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!stream.ok) throw new Error(`HTTP ${stream.status}`);
+    let failure = '';
+    let completed = false;
+    for await (const { data } of parseSSE(stream.body)) {
+      if (!data) continue;
+      const step = JSON.parse(data);
+      if (step.kind === 'end') break;
+      if (step.kind === 'answer' || step.kind === 'done') completed = true;
+      if (step.kind === 'error') failure = step.content || 'The resumed run failed.';
+    }
+    if (completed) showToast({ type: 'success', title: 'Resumed run finished' });
+    else showToast({ type: 'error', title: 'Resumed run did not finish', message: failure || 'The stream ended early.' });
+    await loadHistory(bodyEl);
+  } catch (err) {
+    showToast({ type: 'error', title: 'Could not resume run', message: err?.message || String(err) });
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+async function cancelRun(bodyEl, runId, button) {
+  button.disabled = true;
+  try {
+    const res = await apiPost(`/runs/${encodeURIComponent(runId)}/cancel`, {});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    showToast({ type: 'info', title: 'Run cancelled' });
+    await loadHistory(bodyEl);
+  } catch (err) {
+    showToast({ type: 'error', title: 'Could not cancel run', message: err?.message || String(err) });
+    button.disabled = false;
+  }
 }
 
 function listHtml(items, emptyText, row) {
@@ -615,6 +734,8 @@ async function loadRunDetails(details, id, signal) {
     body.innerHTML = `
       ${run.model ? `<p>Model ${escapeHtml(run.model)}</p>` : ''}
       ${run.error ? `<p>Error: ${escapeHtml(String(run.error).slice(0, 500))}</p>` : ''}
+      ${run.resumed_from ? `<p>Resumed from run ${escapeHtml(String(run.resumed_from))} — the original run keeps its checkpointed steps.</p>` : ''}
+      ${Array.isArray(run.resumed_to) && run.resumed_to.length ? `<p>Resumed by ${run.resumed_to.map((id) => escapeHtml(String(id))).join(', ')}</p>` : ''}
       ${bandLine}
       ${stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : ''}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
@@ -690,10 +811,20 @@ async function loadHistory(bodyEl, trigger) {
       (run) => {
         const title = escapeHtml(run.title || 'Untitled run');
         const date = runDate(run.created_at);
+        // P3-3: an interrupted / failed run is resumable (the list
+        // endpoint carries only status, so recoverability is derived
+        // from it here — `interrupted` is written by startup
+        // reconciliation, `error` by a failed run).
+        const resumable = run.status === 'interrupted' || run.status === 'error';
+        const resumeButtons = resumable
+          ? ` <button type="button" class="btn-primary btn-sm" data-run-resume="${escapeHtml(run.id)}" aria-label="Resume run ${title}">Resume</button>`
+            + ` <button type="button" class="btn-secondary btn-sm" data-run-cancel="${escapeHtml(run.id)}" aria-label="Cancel run ${title}">Cancel</button>`
+          : '';
         return `<strong>${title}</strong> ${stateBadge(run.status)} · ${escapeHtml(run.kind || 'run')}
           ${date ? ` · ${date}` : ''}
           ${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} reported tokens` : ''}
           ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)} estimated` : ''}
+          ${resumable ? ' · interrupted — progress was checkpointed' : ''}${resumeButtons}
           <details data-run-detail="${escapeHtml(run.id)}">
             <summary aria-label="Details for ${title}">Details</summary>
             <div data-run-detail-body></div>
@@ -704,6 +835,12 @@ async function loadHistory(bodyEl, trigger) {
       details.addEventListener('toggle', () => {
         if (details.open) void loadRunDetails(details, details.dataset.runDetail, state.detailController.signal);
       });
+    }
+    for (const button of results.querySelectorAll('[data-run-resume]')) {
+      button.addEventListener('click', () => void resumeRun(bodyEl, button.dataset.runResume, button));
+    }
+    for (const button of results.querySelectorAll('[data-run-cancel]')) {
+      button.addEventListener('click', () => void cancelRun(bodyEl, button.dataset.runCancel, button));
     }
     const total = data.pagination?.total || 0;
     if (offset || total > 50) {

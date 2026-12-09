@@ -23,6 +23,7 @@ from ..browser_agent import (
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
 from ..models import AgentRun
+from ..run_guardrails import RunResumeLink
 from .common import router
 
 
@@ -208,9 +209,105 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
         agent_time_s = None
     band = compute_run_band(steps, tokens=run.tokens, cost_usd=run.cost_usd,
                             agent_time_s=agent_time_s)
+    # P3-3 resume edges: what this run resumed from, and what resumed it.
+    resumed_from = None
+    resumed_to: list[str] = []
+    try:
+        link = await db.get(RunResumeLink, run_id)
+        if link is not None and link.user_id == user.id:
+            resumed_from = link.old_run_id
+        links = (await db.execute(
+            select(RunResumeLink).where(
+                RunResumeLink.old_run_id == run_id,
+                RunResumeLink.user_id == user.id)
+        )).scalars().all()
+        resumed_to = [ln.new_run_id for ln in links]
+    except Exception:  # noqa: BLE001 — links never break the read
+        pass
     return {
         "id": run.id, "kind": run.kind, "title": run.title, "model": run.model,
         "status": run.status, "tokens": run.tokens, "cost_usd": run.cost_usd,
         "error": run.error, "steps": steps, "band": band,
+        "recoverable": run.status == "interrupted",
+        "resumed_from": resumed_from, "resumed_to": resumed_to,
         "created_at": run.created_at.isoformat() if run.created_at else None,
+    }
+
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run(run_id: str, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Cancel a run: a live one is marked cancelled (the loop itself
+    stops at its next step boundary via its own abort path; this
+    endpoint records the decision durably), an interrupted one is
+    closed out as cancelled so it stops being offered for resume."""
+    from fastapi import HTTPException
+
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run.status not in ("running", "interrupted"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Run is {run.status}; only running or interrupted runs can be cancelled")
+    run.status = "cancelled"
+    run.error = "Cancelled by user."
+    await db.commit()
+    try:
+        record = run_store.get(run_id)
+        if record is not None and not record.state.is_terminal:
+            if record.state == RunState.PENDING:
+                run_store.transition(run_id, RunState.RUNNING)
+            run_store.transition(run_id, RunState.CANCELLED,
+                                 error="Cancelled by user.")
+    except Exception:  # noqa: BLE001 — live mirror never breaks the cancel
+        pass
+    return {"ok": True, "id": run_id, "status": "cancelled"}
+
+
+@router.post("/runs/{run_id}/resume")
+async def resume_run(run_id: str, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Return the payload that re-issues an interrupted / failed run
+    as a NEW run. A cancelled run cannot be resumed: cancel is the
+    explicit abandon, so it closes the run out for good (start a
+    fresh run instead).
+
+    A resume is deliberately not a mutation of the old row: the old
+    run keeps its checkpointed steps and terminal status, and the new
+    run (started by the client through the normal agent/code-agent
+    run endpoint with ``resumed_from``) is linked to it by a
+    ``RunResumeLink`` row. Resume does not claim to continue
+    mid-loop — the loop transcript is not durably stored — it
+    re-runs the task from the start with the old run's steps
+    attached as context in the new run's title. Team runs cannot be
+    resumed this way (their roster is not in the run record).
+    """
+    from fastapi import HTTPException
+
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run.status not in ("interrupted", "error"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Run is {run.status}; only interrupted or failed runs can be resumed")
+    if run.kind == "code-agent":
+        task = run.title
+        agent_name = None
+    elif run.kind == "agent":
+        # Agent-run titles are "{agent name} — {task}".
+        if " — " in run.title:
+            agent_name, task = run.title.split(" — ", 1)
+        else:
+            agent_name, task = None, run.title
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Runs of kind {run.kind!r} cannot be resumed from the run record")
+    return {
+        "kind": run.kind, "task": task, "agent_name": agent_name,
+        "model": run.model, "resumed_from": run.id,
+        "note": ("Resume re-runs the task from the start as a new run; "
+                 "the interrupted run keeps its checkpointed steps."),
     }
