@@ -669,7 +669,33 @@ export function renderSettingsPage(bodyEl) {
       const ready = getFeatures().then((features) => {
         if (!host.isConnected) return;
         if (!features?.[entry.flag]) {
-          status.textContent = 'Turn on Analytics in Features to see usage.';
+          // D-POL-9 (R-02): the host must NOT stay hidden here — the
+          // status text lives inside it, so a hidden host rendered the
+          // whole Usage page blank when Analytics was off.
+          host.hidden = false;
+          status.textContent = 'Usage analytics is off. Turn on Analytics in Features to see usage.';
+          const enable = document.createElement('button');
+          enable.type = 'button';
+          enable.className = 'btn-secondary btn-sm';
+          enable.textContent = 'Turn on Analytics';
+          enable.addEventListener('click', async () => {
+            enable.disabled = true;
+            try {
+              const { apiPost } = await import('../../shared/http.js');
+              const { updateFeaturesCache } = await import('../../shared/features.js');
+              const data = await (await apiPost('/features/analytics', { enabled: true })).json();
+              updateFeaturesCache(data.features);
+              document.dispatchEvent(new CustomEvent('sangam:features-changed',
+                { detail: { features: data.features || {} } }));
+              status.remove();
+              enable.remove();
+              await safeRender(entry.render, host, entry.label);
+            } catch (err) {
+              status.textContent = `Could not turn on Analytics: ${err?.message || String(err)}`;
+              enable.disabled = false;
+            }
+          });
+          host.append(enable);
           return;
         }
         host.hidden = false;

@@ -3507,6 +3507,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-header > :last-child{margin-left:auto;}
 .hub-header h3{margin:0; font-size:var(--text-title);}
 .hub-section-title{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin:var(--space-10) 0 var(--space-5);}
+/* D-POL-5 (R-20b): the three Pipeline tools are separate sections, not one
+   run-on page; the Diagram/Subtitles textareas are work-sized, not 420px. */
+.studio-panel>.hub-section-title:not(:first-of-type){border-top:1px solid var(--border-soft); padding-top:var(--space-8);}
+.studio-form .create-ed-input{min-height:120px;}
 .hub-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:var(--space-6);}
 .hub-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);}
 .hub-card-head{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-body);}

@@ -10015,37 +10015,40 @@ def verify_knowledge_state(page, url):
     expect(observation).not_to_have_attribute('data-workspace-pending-action', '')
     print('PASS: An observation draft retains a later kind change and stays available after a failed save')
 
-    # REF-6: the inline research form lives in the Research tab.
-    # REF-15 (D-REF-2 amendment): the retired "Deep research" tab merged
-    # into Research — the form sits above the jobs browser.
+    # D-POL-3 (R-04): one research form — the research.js workspace form
+    # is the only form in the Research tab now (the inline mrResearchForm
+    # is deleted). It drives the same POST /research/jobs + /run flow and
+    # the same retry-saved-job behaviour; the question is a textarea, so
+    # the test clicks Run research instead of pressing Enter.
     a.locator('[data-knsection="research"]').click()
-    research = a.locator('#mrResearchForm')
+    question = a.get_by_role('textbox', name='Research question')
+    research = a.locator('form', has=question)
     expect(research.locator('[data-search-provider]')).to_contain_text('Tavily receives your question')
-    question = research.get_by_role('textbox', name='Research question')
     question.fill('First research question')
-    question.press('Enter')
+    research.get_by_role('button', name='Run research').click()
     expect(research).to_have_attribute('data-workspace-pending-action', '')
     question.fill('New draft while researching')
     page.evaluate("knowledgeWrites[5].resolve(new Response(JSON.stringify({id:'rj-fixture'})))")
     page.wait_for_function('knowledgeWrites.length === 7')
+    assert page.evaluate('knowledgeWrites[5].payload') == {'question': 'First research question', 'depth': 2}
     assert page.evaluate('knowledgeWrites[6].path') == '/api/research/jobs/rj-fixture/run'
     assert page.evaluate('knowledgeWrites[6].payload.expected_search_provider') == 'tavily'
     expect(research).to_have_attribute('data-workspace-draft', 'true')
     expect(research).to_have_attribute('data-workspace-pending-action', '')
     page.evaluate("knowledgeWrites[6].resolve(new Response('{}', {status:503}))")
-    expect(a.locator('#mrResearchStatus')).to_contain_text('Research could not complete')
+    expect(research.locator('[role="status"]')).to_contain_text('Research could not complete')
     expect(question).to_have_value('New draft while researching')
     question.fill('First research question')
-    question.press('Enter')
+    research.get_by_role('button', name='Run research').click()
     page.wait_for_function('knowledgeWrites.length === 8')
     assert page.evaluate('knowledgeWrites[7].path') == '/api/research/jobs/rj-fixture/run'
     page.evaluate('''knowledgeWrites[7].resolve(new Response(JSON.stringify({
         status:'done', sources:[{title:'Fixture <source>', curator_score:0.9}]
     })))''')
-    expect(a.locator('#mrResearchStatus')).to_contain_text('Fixture <source> (score 0.9)')
+    expect(a.locator('[data-results]')).to_contain_text('Fixture <source>')
     expect(research).to_have_attribute('data-workspace-draft', 'false')
     expect(research).not_to_have_attribute('data-workspace-pending-action', '')
-    print('PASS: Inline Research tracks creation and execution and retries the saved job without duplicating it')
+    print('PASS: Research tracks creation and execution and retries the saved job without duplicating it')
     page.unroute('**/js/features/learn/learn.js')
 
 

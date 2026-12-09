@@ -95,7 +95,7 @@ function buildActions() {
   });
   actions.push({
     id: 'runs', label: 'Open Runs',
-    run: () => import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'activity')),
+    run: () => import('../tabs/tabs.js').then((m) => m.openToolTab('work.activity')),
   });
   if (flags.learning) {
     // Batch 1: this used to open the bare Settings landing page. Learn now

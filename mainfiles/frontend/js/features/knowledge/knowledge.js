@@ -16,7 +16,6 @@ import { downloadBlob, downloadText } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
-import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from './research.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
@@ -220,14 +219,6 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
         <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
-        <h4>Start a research report</h4>
-        <p class="settings-hint">Ask a question; Sangam searches, curates sources, and writes a report. A report only includes claims that cite a source actually retrieved.</p>
-        <form class="kn-mem-controls" id="mrResearchForm">
-          <input type="text" id="mrResearchQ" class="provider-key-input flex-1" placeholder="What should Sangam research?" aria-label="Research question" maxlength="2000" required>
-          <button type="submit" class="btn-secondary" id="mrResearchBtn" disabled>Start research</button>
-          ${RESEARCH_RECIPIENT_DISCLOSURE}
-        </form>
-        <div id="mrResearchStatus" class="kn-mem-list" role="status"></div>
         <h4>Workspace pack</h4>
         <p class="settings-hint">Bundle a folder inside your workspace into one AI-ready text pack (file tree + contents, token estimate). Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
@@ -331,13 +322,12 @@ export async function renderKnowledgeTab(bodyEl) {
   // Split the old Memory & Research section across its new homes. The
   // section heading and intro hint are dissolved — each tab carries its
   // own one-line description instead.
-  const buckets = { obs: [], research: [], pack: [], notes: [] };
+  const buckets = { obs: [], pack: [], notes: [] };
   let currentBucket = null;
   for (const child of [...mrSection.children]) {
     if (child.tagName === 'H4') {
       const heading = child.textContent.trim();
       currentBucket = heading === 'Observations' ? 'obs'
-        : heading === 'Start a research report' ? 'research'
         : heading === 'Workspace pack' ? 'pack'
         : heading === 'Memory notes' ? 'notes' : null;
       if (currentBucket) buckets[currentBucket].push(child);
@@ -367,11 +357,9 @@ export async function renderKnowledgeTab(bodyEl) {
   panel('learn').append(learnSection);
   panel('notebooks').append(notebooksSection);
   panel('tools').append(toolsSection);
-  // REF-15 (D-REF-2 amendment): one Research tab — the "Start a research
-  // report" form sits above the jobs browser instead of a second
-  // "Deep research" tab. The form is appended before the mount div, and
-  // loadSection() only replaces the mount div's children, so the form
-  // survives the lazy load.
+  // REF-15 (D-REF-2 amendment): one Research tab — the retired
+  // "Deep research" tab merged into Research. D-POL-3 (R-04): the
+  // research workspace (research.js) is the only form here now.
   panel('pack').append(wrapSection('Workspace pack', buckets.pack));
   panel('crawl').append(crawlSection);
   const filesPanel = panel('files');
@@ -380,8 +368,10 @@ export async function renderKnowledgeTab(bodyEl) {
   filesPanel.append(filesMount, retrieveSection, ingestSection);
   const researchMount = document.createElement('div');
   researchMount.setAttribute('data-kn-mount', '');
-  panel('research').append(
-    wrapSection('Start a research report', buckets.research), researchMount);
+  // D-POL-3 (R-04): one research form — renderResearchWorkspace mounts
+  // into researchMount below; the old inline "Start a research report"
+  // form that used to sit above it is deleted.
+  panel('research').append(researchMount);
   const projectsMount = document.createElement('div');
   projectsMount.setAttribute('data-kn-mount', '');
   panel('projects').append(projectsMount);
@@ -1629,7 +1619,6 @@ function initMemoryResearch(bodyEl) {
       obsForm.removeAttribute('data-workspace-pending-action');
     }
   });
-  wireInlineResearch(bodyEl);
   bodyEl.querySelector('#mrPackBtn').addEventListener('click', async () => {
     const box = bodyEl.querySelector('#mrPackStatus');
     box.innerHTML = '<p class="settings-hint">Packing…</p>';
@@ -1650,69 +1639,6 @@ function initMemoryResearch(bodyEl) {
   loadMemoryNotes(bodyEl);
 }
 
-function wireInlineResearch(bodyEl) {
-  const form = bodyEl.querySelector('#mrResearchForm');
-  const input = form.querySelector('#mrResearchQ');
-  const button = form.querySelector('#mrResearchBtn');
-  const box = bodyEl.querySelector('#mrResearchStatus');
-  const recipient = wireResearchRecipient(form);
-  void recipient.refresh();
-  let retry;
-  let savedQuestion = '';
-  const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(input.value.trim()) && input.value.trim() !== savedQuestion);
-  input.addEventListener('input', syncDraft);
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const question = input.value.trim();
-    const expectedProvider = recipient.read();
-    if (!question || !expectedProvider || button.disabled) return;
-    recipient.setPending(true);
-    form.setAttribute('data-workspace-pending-action', '');
-    box.textContent = 'Starting research…';
-    try {
-      const job = retry?.question === question ? retry : await (await apiFetch('/research/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
-      })).json();
-      if (!form.isConnected) return;
-      retry = { id: job.id, question };
-      savedQuestion = question;
-      syncDraft();
-      box.textContent = 'Searching and curating sources…';
-      const done = await (await apiFetch(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expected_search_provider: expectedProvider }),
-      })).json();
-      if (!form.isConnected) return;
-      if (done.status !== 'done') {
-        box.textContent = done.error || 'Research did not complete. Submit the question again to retry.';
-        return;
-      }
-      retry = undefined;
-      const sources = done.sources || [];
-      const list = document.createElement('ul');
-      for (const source of sources) {
-        const item = document.createElement('li');
-        const title = source.title || source.url || source.source_id;
-        const score = source.curator_score;
-        item.textContent = Number.isFinite(score) ? `${title} (score ${score})` : title;
-        list.append(item);
-      }
-      box.textContent = `${sources.length} sources curated.`;
-      if (sources.length) box.append(list);
-    } catch (err) {
-      if (form.isConnected) {
-        box.textContent = `Research could not complete: ${err?.message || String(err)}`;
-        if (err.status === 409 || err.status === 403) await recipient.refresh();
-      }
-    } finally {
-      recipient.setPending(false);
-      form.removeAttribute('data-workspace-pending-action');
-    }
-  });
-}
 
 async function loadObservations(bodyEl) {
   const box = bodyEl.querySelector('#mrObsList');

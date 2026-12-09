@@ -127,7 +127,7 @@ export async function renderHome(bodyEl) {
     });
   });
   recentEl.querySelectorAll('[data-job]').forEach((btn) => {
-    btn.addEventListener('click', () => showToolSection('work', 'activity'));
+    btn.addEventListener('click', () => showTool('work.activity'));
   });
 
   // --- Needs attention (SG-0733): proactive, non-intrusive —

@@ -261,8 +261,8 @@ async function loadLiveRuns() {
       : '<p class="settings-hint">No live runs right now.</p>') +
       `<button type="button" class="btn-secondary" data-insp-open-runs>Open Runs</button>`;
     section.querySelector('[data-insp-open-runs]')?.addEventListener('click', async () => {
-      const { showToolSection } = await import('../tabs/tabs.js');
-      showToolSection('work', 'activity');
+      const { openToolTab } = await import('../tabs/tabs.js');
+      openToolTab('work.activity');
     });
   } catch {
     request.textContent = 'Could not load live runs.';

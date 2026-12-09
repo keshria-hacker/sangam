@@ -17,7 +17,7 @@ export async function renderProjectsWorkspace(body) {
       <label>Project <select class="provider-key-input"></select></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
-      <form data-project-editor>
+      <form data-project-editor class="field-stack">
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
         <label>Default Chat model <select class="provider-key-input" data-project-model></select></label>
@@ -52,7 +52,7 @@ export async function renderProjectsWorkspace(body) {
           <h3>Sharing</h3>
           <p class="settings-hint" data-sharing-status role="status"></p>
           <ul data-sharing-list></ul>
-          <form data-sharing-add>
+          <form data-sharing-add class="field-stack">
             <label>Share with (username) <input class="provider-key-input" maxlength="64" required></label>
             <label>Role <select class="provider-key-input">
               <option value="viewer">Viewer — can read</option>

@@ -42,10 +42,10 @@ const NAVIGATION_COMMANDS = [
   { cmd: 'image', label: 'Open Image', desc: 'Generate and edit images', run: () => openTool('create.image') },
   // REF-10 (D-REF-16-B): the promoted Data tab is slash-reachable too.
   { cmd: 'data', label: 'Open Data', desc: 'Analyse CSVs and tables (Create → Data)', run: () => openTool('create.data') },
-  { cmd: 'runs', label: 'Open Runs', desc: 'Live runs, history, and artifacts (Work → Runs)', run: () => openSection('work', 'activity') },
+  { cmd: 'runs', label: 'Open Runs', desc: 'Live runs, history, and artifacts (Work → Runs)', run: () => openTool('work.activity') },
   { cmd: 'artifacts', label: 'Artifacts', desc: 'Browse and download saved outputs', run: () => openTool('work.artifacts') },
-  { cmd: 'workflows', label: 'Open Workflows', desc: 'Build and run automations (Work → Workflows)', run: () => openSection('work', 'workflows') },
-  { cmd: 'agents', label: 'Open Agents', desc: 'Agent teams and runs (Work → Agents)', run: () => openSection('work', 'agents') },
+  { cmd: 'workflows', label: 'Open Workflows', desc: 'Build and run automations (Work → Workflows)', run: () => openTool('work.workflows') },
+  { cmd: 'agents', label: 'Open Agents', desc: 'Agent teams and runs (Work → Agents)', run: () => openTool('work.agents') },
   { cmd: 'library', label: 'Open Library', desc: 'Skills, tools, extensions, templates', run: () => openTool('library') },
   { cmd: 'templates', label: 'Prompts', desc: 'Browse ready-to-edit prompts', run: () => openTool('library.templates') },
   { cmd: 'knowledge', label: 'Open Knowledge', desc: 'Memory, files, and retrieval', run: () => openTool('knowledge') },
@@ -61,11 +61,6 @@ const COMMANDS = [...MODE_COMMANDS, ...NAVIGATION_COMMANDS];
 async function setMode(mode) {
   const { setMode: apply } = await import('./popovers.js');
   return apply(mode);
-}
-
-async function openSection(tool, section) {
-  const { showToolSection } = await import('../tabs/tabs.js');
-  showToolSection(tool, section);
 }
 
 async function openTool(tool) {

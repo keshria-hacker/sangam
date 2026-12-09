@@ -186,10 +186,31 @@ export async function renderLibrarySection(bodyEl, tabId) {
   const allowed = new Set(TABS.map((t) => t.id));
   const section = allowed.has(tabId) ? tabId : 'skills';
   const state = createLibraryState(section);
+  // D-POL-4 (R-13): a standalone Library section shows the same tablist
+  // renderLibrary shows, so the other four sections are one click away
+  // instead of needing a palette round-trip. Same wireSectionTabs wiring
+  // (automatic activation — Library panels render synchronously).
   bodyEl.innerHTML = `
     <div class="library">
-      <div class="library-body" id="libraryBody"></div>
+      <div class="library-tabs" role="tablist" aria-label="Library sections">
+        ${TABS.map((t) => `
+          <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
+            data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
+            <i class="fa-solid ${t.icon}"></i> ${t.label}
+          </button>`).join('')}
+      </div>
+      <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
     </div>`;
+  const panelHost = bodyEl.querySelector('[data-library-panels]');
+  const content = bodyEl.querySelector('#libraryBody');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), panelHost, 'libtab', (next) => {
+    tabs.select(next);
+    if (state.activeTab === next) return;
+    state.activeTab = next;
+    tabs.panel(next).append(content);
+    renderTab(bodyEl, state);
+  }, { activation: 'automatic' });
+  tabs.panel(state.activeTab).append(content);
   await loadExtensions(bodyEl, state);
 }
 
