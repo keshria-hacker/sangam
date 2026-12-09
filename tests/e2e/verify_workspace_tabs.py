@@ -10688,6 +10688,15 @@ def verify_library_recovery(page, url):
     expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
     expect(root).not_to_contain_text('No MCP')
     mcp_tab.press('End')
+    # D-TAB-4: Reference is the last Library tab now (Skills, MCP Servers,
+    # Extensions, Prompts, Reference), so End lands there; ArrowLeft steps
+    # back to Prompts, which is what the rest of this recovery check
+    # exercises.
+    reference_tab = root.get_by_role('tab', name='Reference')
+    expect(reference_tab).to_be_focused()
+    expect(reference_tab).to_have_attribute('aria-selected', 'true')
+    expect(root.get_by_role('tabpanel', name='Reference')).to_be_visible()
+    reference_tab.press('ArrowLeft')
     prompts_tab = root.get_by_role('tab', name='Prompts')
     expect(prompts_tab).to_be_focused()
     expect(prompts_tab).to_have_attribute('aria-selected', 'true')
