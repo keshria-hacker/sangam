@@ -36,7 +36,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -50,7 +50,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -71,7 +71,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -156,7 +156,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -175,7 +175,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Defer pending source review; origin not recorded — local directory inventoried without a remote",
+  "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "mentioned-only"
@@ -256,7 +256,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -365,11 +365,15 @@
    }
   ],
   "license": "Not legally assessed; presence is not permission to reuse",
-  "purpose": "Not audited",
-  "architecture": "Not audited",
-  "decision": "Defer pending source review",
-  "extracted_ideas": [],
-  "reviewed_from": "reviewed 2026-12-09 (polish round) — ~/workspace/sangam-final/review-polish/SKILLS.md",
+  "purpose": "Diagram design skill: validation pattern (measured overlap + suggested move, 4px grid, clipping check) and editorial style rules for diagrams.",
+  "architecture": "Skill with verify_geometry.py + style guide; validation pattern reimplemented natively over Sangam's typed diagram IR (register A16).",
+  "decision": "Reviewed 2026-12-09 (polish round): validation pattern adopted (A16); editorial rules as playbook P-08/P-17; type roles mapped to Sangam font roles, fonts not imported.",
+  "extracted_ideas": [
+   "measured overlap + suggested move",
+   "render-and-look clipping check",
+   "1px hairlines, no shadows/gradients/glow, radius <= 10px, 4px grid, one accent on 1-2 focal elements"
+  ],
+  "reviewed_from": "reviewed 2026-12-09 (polish round) \u2014 ~/workspace/sangam-final/review-polish/SKILLS.md",
   "review_status": "reviewed"
  },
  {
@@ -414,7 +418,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -476,7 +480,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -498,7 +502,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -538,7 +542,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Defer pending source review; origin not recorded — local directory inventoried without a remote",
+  "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "mentioned-only"
@@ -560,7 +564,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -691,7 +695,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -757,7 +761,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -777,11 +781,16 @@
    }
   ],
   "license": "Not legally assessed; presence is not permission to reuse",
-  "purpose": "Not audited",
-  "architecture": "Not audited",
-  "decision": "Defer pending source review",
-  "extracted_ideas": [],
-  "reviewed_from": "reviewed 2026-12-09 (polish round) — ~/workspace/sangam-final/review-polish/SKILLS.md",
+  "purpose": "Deterministic design-slop checker: 62-rule catalogue, critique/audit P0-P3 ranking, exit-code shape.",
+  "architecture": "CLI + rule catalogue; rule-catalogue shape + exit-code shape + stale-waiver idea reimplemented natively as scripts/design-slop-check.py (register A7).",
+  "decision": "Reviewed 2026-12-09 (polish round): adopted as SLOP extensions + playbook P-01/P-19 (A7); no rule text or code copied.",
+  "extracted_ideas": [
+   "62-rule deterministic catalogue",
+   "critique/audit P0-P3 ranking",
+   "exit codes 0 clean / 2 findings / 1 unscannable",
+   "stale-waiver detection"
+  ],
+  "reviewed_from": "reviewed 2026-12-09 (polish round) \u2014 ~/workspace/sangam-final/review-polish/SKILLS.md",
   "review_status": "reviewed"
  },
  {
@@ -801,7 +810,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -836,7 +845,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -905,7 +914,7 @@
   "decision": "Reviewed 2026-12-05 (see reviewed_from)",
   "extracted_ideas": [
    "Visual builder plus interactive playground for iteration.",
-   "Deploy as API / export JSON / serve as MCP server — three distribution shapes for one flow.",
+   "Deploy as API / export JSON / serve as MCP server \u2014 three distribution shapes for one flow.",
    "Pluggable observability (LangSmith, LangFuse)."
   ],
   "reviewed_from": "integration-program/analysed_md_files_for_implimentation/01-ai-llm-agents.md: 'LangFlow (Visual AI Agent Builder)'",
@@ -927,7 +936,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -981,7 +990,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1050,7 +1059,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Defer pending source review; origin not recorded — local directory inventoried without a remote",
+  "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "mentioned-only"
@@ -1121,7 +1130,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Workflow automation platform: visual workflow building with 1000+ integrations, custom code nodes, conditional logic, error handling/retry and scheduling/triggers.",
   "architecture": "Workflow editor (visual drag-and-drop, 500+ node palette, expression editor, debug/execute panel) over a node execution engine with scheduling and triggers.",
-  "decision": "Reviewed 2026-12-05 (see reviewed_from); origin not recorded — local directory inventoried without a remote",
+  "decision": "Reviewed 2026-12-05 (see reviewed_from); origin not recorded \u2014 local directory inventoried without a remote",
   "extracted_ideas": [
    "Visual workflow editor with a large node palette and expression editor.",
    "Debug/execute panel alongside the canvas.",
@@ -1146,7 +1155,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Defer pending source review; origin not recorded — local directory inventoried without a remote",
+  "decision": "Defer pending source review; origin not recorded \u2014 local directory inventoried without a remote",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "mentioned-only"
@@ -1188,7 +1197,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1209,7 +1218,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1274,11 +1283,15 @@
    }
   ],
   "license": "Not legally assessed; presence is not permission to reuse",
-  "purpose": "Not audited",
-  "architecture": "Not audited",
-  "decision": "Defer pending source review",
-  "extracted_ideas": [],
-  "reviewed_from": "reviewed 2026-12-09 (polish round) — ~/workspace/sangam-final/review-polish/SKILLS.md",
+  "purpose": "Token-sheet / closed-vocabulary design discipline for the Theme Studio editor.",
+  "architecture": "Design-system templates + design-md/design-brief discipline; token grouping/labels reimplemented natively (register A19).",
+  "decision": "Reviewed 2026-12-09 (polish round): discipline adopted as playbook P-18/P-24 (A19); house templates NOT adopted as presets (D-FIN-1).",
+  "extracted_ideas": [
+   "token-sheet closed vocabulary",
+   "design-brief 8-dimension vocabulary",
+   "stitch-design-taste banned-pattern list"
+  ],
+  "reviewed_from": "reviewed 2026-12-09 (polish round) \u2014 ~/workspace/sangam-final/review-polish/SKILLS.md",
   "review_status": "reviewed"
  },
  {
@@ -1297,7 +1310,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1525,7 +1538,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1606,7 +1619,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1668,7 +1681,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1710,7 +1723,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1729,7 +1742,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1771,7 +1784,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1792,7 +1805,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1808,7 +1821,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1827,11 +1840,14 @@
    }
   ],
   "license": "Not legally assessed; presence is not permission to reuse",
-  "purpose": "Not audited",
-  "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
-  "extracted_ideas": [],
-  "reviewed_from": "reviewed 2026-12-09 (polish round) — ~/workspace/sangam-final/review-polish/SKILLS.md — prototype skill (P-23)",
+  "purpose": "Prototype skill (mattpocock/skills): throwaway-variant method for contested visual calls.",
+  "architecture": "Skill folder with SKILL.md (engineering/prototype); process only, no upstream text copied (register A21).",
+  "decision": "Reviewed 2026-12-09 (polish round): process adopted as playbook P-23 (A21); Overview bottom-fill variants A/B/C built, B kept.",
+  "extracted_ideas": [
+   "throwaway variant routes (3-5 radically different UI variations, URL-param switcher)",
+   "playbook rule P-23"
+  ],
+  "reviewed_from": "reviewed 2026-12-09 (polish round) \u2014 ~/workspace/sangam-final/review-polish/SKILLS.md \u2014 prototype skill (P-23)",
   "review_status": "reviewed"
  },
  {
@@ -1849,7 +1865,7 @@
   ],
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Specification workflow: prioritized independently testable stories with acceptance scenarios.",
-  "architecture": "Spec template (spec-template.md) plus README workflow; a process artefact, not a runtime dependency — no templates copied into the product.",
+  "architecture": "Spec template (spec-template.md) plus README workflow; a process artefact, not a runtime dependency \u2014 no templates copied into the product.",
   "decision": "Reviewed 2026-12-05 (see reviewed_from)",
   "extracted_ideas": [
    "Independently testable stories, each with acceptance scenarios.",
@@ -1912,11 +1928,15 @@
    }
   ],
   "license": "Not legally assessed; presence is not permission to reuse",
-  "purpose": "Not audited",
-  "architecture": "Not audited",
-  "decision": "Defer pending source review",
-  "extracted_ideas": [],
-  "reviewed_from": "reviewed 2026-12-09 (polish round) — ~/workspace/sangam-final/review-polish/SKILLS.md",
+  "purpose": "Rendered multi-viewport consistency checker + finish-gate pattern.",
+  "architecture": "consistency.mjs + gate.mjs; checker + gate patterns reimplemented natively in Sangam's Python Playwright stack (register A8).",
+  "decision": "Reviewed 2026-12-09 (polish round): house rules adapted as playbook P-06/P-07/P-10/P-12/P-13/P-16/P-20 (A8); landing-page forms NOT adopted.",
+  "extracted_ideas": [
+   "multi-viewport render checks (PASS/WARN/FAIL per rule)",
+   "finish gate holding until no fixable FAIL remains (max 3 rounds)",
+   "waivers with reason"
+  ],
+  "reviewed_from": "reviewed 2026-12-09 (polish round) \u2014 ~/workspace/sangam-final/review-polish/SKILLS.md",
   "review_status": "reviewed"
  },
  {
@@ -1933,7 +1953,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1954,7 +1974,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -1975,7 +1995,7 @@
   "license": "Not legally assessed; presence is not permission to reuse",
   "purpose": "Not audited",
   "architecture": "Not audited",
-  "decision": "Not reviewed — retained as candidate index only; no code or ideas taken",
+  "decision": "Not reviewed \u2014 retained as candidate index only; no code or ideas taken",
   "extracted_ideas": [],
   "reviewed_from": "",
   "review_status": "not-reviewed"
@@ -2031,7 +2051,7 @@
  {
   "repository": "anthropics-skills",
   "source_url": "https://github.com/anthropics/skills",
-  "commit": "",
+  "commit": null,
   "manifests": [],
   "license_evidence": [
    {
@@ -2039,15 +2059,15 @@
    }
   ],
   "license": "Apache License 2.0 (skill folder LICENSE.txt; parent repo has no root LICENSE)",
-  "purpose": "frontend-design skill: authority hierarchy, 5-dimension aesthetics guidance, named generic-AI tells — adopted as polish-round review guidance (P-05/P-14/P-15/P-22).",
+  "purpose": "frontend-design skill: authority hierarchy, 5-dimension aesthetics guidance, named generic-AI tells \u2014 adopted as polish-round review guidance (P-05/P-14/P-15/P-22).",
   "architecture": "Skill folder with SKILL.md; guidance only, reworded natively, no upstream text copied.",
-  "decision": "Adopted as review guidance (register A20)",
+  "decision": "Reviewed 2026-12-09 (polish round): frontend-design skill adopted as review guidance (register A20); commit origin not recorded \u2014 reviewed from verbatim SKILL.md quotes, no repo revision captured.",
   "extracted_ideas": [
    "authority hierarchy",
    "5-dimension aesthetics",
    "named generic-AI tells"
   ],
-  "reviewed_from": "reviewed 2026-12-09 (polish round) — ~/workspace/sangam-final/review-polish/SKILLS.md — frontend-design skill",
+  "reviewed_from": "reviewed 2026-12-09 (polish round) \u2014 ~/workspace/sangam-final/review-polish/SKILLS.md \u2014 frontend-design skill",
   "review_status": "reviewed"
  }
 ]

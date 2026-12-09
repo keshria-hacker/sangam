@@ -53,13 +53,13 @@ def test_reference_inventory_schema_valid():
 
 def test_reference_inventory_counts():
     entries = json.loads((PLANNING / "REFERENCE_INVENTORY.json").read_text(encoding="utf-8"))
-    assert len(entries) == 94
+    assert len(entries) == 95
     from collections import Counter
 
     counts = Counter(e["review_status"] for e in entries)
-    assert counts["reviewed"] == 17
-    assert counts["mentioned-only"] == 47
-    assert counts["not-reviewed"] == 30
+    assert counts["reviewed"] == 23
+    assert counts["mentioned-only"] == 43
+    assert counts["not-reviewed"] == 29
     assert all(e["extracted_ideas"] for e in entries if e["review_status"] == "reviewed")
 
 
