@@ -8,6 +8,90 @@ import { escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
 import { downloadCsv, downloadText } from './downloads.js';
 
+// ---------------------------------------------------------------------------
+// OPT-8: lazy vendor loading (D-OPT8-2). Mermaid (2.9 MB) and KaTeX
+// (277 KB + fonts) used to load eagerly from index.html on every first
+// load, although most chats never render a diagram or an equation. Both
+// are now fetched on first use only, through these loaders:
+//
+// - One shared in-flight promise each: concurrent renders share one fetch.
+// - A failed load clears the promise, so a later render can retry instead
+//   of caching the failure forever.
+// - Same-origin scripts only (the page CSP is `script-src 'self'`), and the
+//   KaTeX script keeps the SRI hash index.html used to carry.
+// - KaTeX's stylesheet is injected on first math use; its fonts then load
+//   on demand through the stylesheet, as before.
+// - `auto-render.min.js` is NOT loaded: no caller of `renderMathInElement`
+//   exists in app code — markdown.js calls `window.katex.render` directly.
+const KATEX_SCRIPT_INTEGRITY = 'sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8';
+const KATEX_CSS_INTEGRITY = 'sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV';
+
+let mermaidPromise = null;
+let katexPromise = null;
+
+function loadScript(src, { integrity } = {}) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    if (integrity) {
+      script.integrity = integrity;
+      script.crossOrigin = 'anonymous';
+    }
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Could not load ${src}`));
+    document.head.appendChild(script);
+  });
+}
+
+function loadStylesheet(href, { integrity } = {}) {
+  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    if (integrity) {
+      link.integrity = integrity;
+      link.crossOrigin = 'anonymous';
+    }
+    link.onload = () => resolve();
+    link.onerror = () => reject(new Error(`Could not load ${href}`));
+    document.head.appendChild(link);
+  });
+}
+
+function vendorUrl(relativePath) {
+  return new URL(relativePath, document.baseURI).href;
+}
+
+/** Load vendored Mermaid on first use; resolves once `window.mermaid` exists. */
+export function ensureMermaid() {
+  if (window.mermaid?.render) return Promise.resolve();
+  if (!mermaidPromise) {
+    mermaidPromise = loadScript(vendorUrl('js/vendor/mermaid.min.js'))
+      .then(() => {
+        if (!window.mermaid?.render) throw new Error('Mermaid did not initialise.');
+      })
+      .catch((err) => { mermaidPromise = null; throw err; });
+  }
+  return mermaidPromise;
+}
+
+/** Load vendored KaTeX (+ stylesheet) on first use; resolves once `window.katex` exists. */
+export function ensureKaTeX() {
+  if (window.katex?.render) return Promise.resolve();
+  if (!katexPromise) {
+    katexPromise = Promise.all([
+      loadStylesheet(vendorUrl('js/vendor/katex/katex.min.css'), { integrity: KATEX_CSS_INTEGRITY }),
+      loadScript(vendorUrl('js/vendor/katex/katex.min.js'), { integrity: KATEX_SCRIPT_INTEGRITY }),
+    ])
+      .then(() => {
+        if (!window.katex?.render) throw new Error('KaTeX did not initialise.');
+      })
+      .catch((err) => { katexPromise = null; throw err; });
+  }
+  return katexPromise;
+}
+
 let footnoteRenderId = 0;
 
 function parseWithFootnotes(source) {
@@ -612,13 +696,19 @@ export function ensureKnownWorkspaceFiles() {
   knownWorkspaceFilesPromise = (async () => {
     try {
       const { apiFetch } = await import('./http.js');
-      const data = await (await apiFetch('/code-graph/export?format=json')).json();
-      const files = new Set();
-      for (const node of data.nodes || []) {
-        if (node.type === 'file' && node.label) files.add(node.label);
-        if (node.type === 'symbol' && node.file) files.add(node.file);
+      // OPT-1 (D-OPT1-3): the file list is a lightweight endpoint
+      // (~25 KB). The old call fetched the whole 7.3 MB graph export
+      // on every chat render just for these names — and a cold build
+      // wedged the backend for ~100 s behind it.
+      const data = await (await apiFetch('/code-graph/files')).json();
+      if (data.status === 'building') {
+        // No graph yet: the server is building it in the background.
+        // Best-effort as before — reset so a later render retries and
+        // picks the links up then, never a broken render now.
+        knownWorkspaceFilesPromise = null;
+        return knownWorkspaceFiles;
       }
-      setKnownWorkspaceFiles(files);
+      setKnownWorkspaceFiles(data.files || []);
     } catch {
       // The graph is best-effort for linking: an unavailable graph
       // means no links, never a broken render.
@@ -1020,8 +1110,25 @@ function enhanceTables(container) {
   }
 }
 
+function renderEquation(math, source, display) {
+  if (!window.katex?.render) return false;
+  try {
+    window.katex.render(source, math, {
+      displayMode: display,
+      trust: false,
+      maxExpand: 500,
+      maxSize: 20,
+    });
+  } catch {
+    math.textContent = source;
+  }
+  return true;
+}
+
 function enhanceMath(container) {
   const equations = Array.from(container.querySelectorAll('.math-display, .math-inline'));
+  // Equations KaTeX has not rendered yet (the lib loads on first use).
+  const pending = [];
   for (const [index, math] of equations.entries()) {
     if (math.dataset.enhanced || math.children.length) continue;
     const source = math.textContent;
@@ -1043,18 +1150,11 @@ function enhanceMath(container) {
     math.tabIndex = 0;
     math.setAttribute('role', 'region');
     math.setAttribute('aria-label', regionLabel);
-    if (window.katex?.render) {
-      try {
-        window.katex.render(source, math, {
-          displayMode: display,
-          trust: false,
-          maxExpand: 500,
-          maxSize: 20,
-        });
-      } catch {
-        math.textContent = source;
-      }
-    }
+    // OPT-8: KaTeX loads on first use. When it is already loaded the render
+    // is synchronous, as before; otherwise the equation is queued and
+    // upgraded in place once the load lands (the source text stays visible
+    // until then, and stays as the fallback if the load fails).
+    if (!renderEquation(math, source, display)) pending.push([math, source, display]);
     const copy = makeButton('Copy LaTeX', async () => {
       try {
         await navigator.clipboard.writeText(source);
@@ -1066,6 +1166,16 @@ function enhanceMath(container) {
     copy.classList.add('copy-latex-btn');
     copy.setAttribute('aria-label', `Copy LaTeX for equation ${index + 1}: ${labelSource}`);
     math.after(copy);
+  }
+  if (pending.length) {
+    // KaTeX loads on first use (OPT-8): upgrade the queued equations in
+    // place once it lands. A failed load leaves the source text visible —
+    // the same degradation as a missing library.
+    ensureKaTeX().then(() => {
+      for (const [math, source, display] of pending) {
+        if (math.isConnected) renderEquation(math, source, display);
+      }
+    }).catch(() => {});
   }
 }
 
@@ -2177,14 +2287,37 @@ export function mermaidDiagramText(source) {
 }
 
 export async function renderMermaidSvg(source) {
-  if (!window.mermaid?.render || typeof DOMPurify === 'undefined') {
+  if (typeof DOMPurify === 'undefined') {
     throw new Error('Diagram preview is unavailable.');
   }
-  if (source.length > 20_000 || /%%\s*\{|^\s*---/m.test(source)) {
+  // OPT-8: Mermaid loads on first use — the preview button / diagram editor
+  // is the first use, so the 2.9 MB lib is never fetched for plain chats.
+  await ensureMermaid();
+  // D-FIN-5-J: only the `%%{init ...}%%` directive is allowed through.
+  // Mermaid itself denies directive overrides of its secure keys
+  // (securityLevel/startOnLoad/maxTextSize/secure, plus __-prefixed keys),
+  // so an init block cannot weaken the strict level set below, and the
+  // DOMPurify pass after render still strips any markup a directive
+  // re-enables. The shipped diagram catalogue prefixes every template
+  // with an init block (theme + accent/font variables), so rejecting all
+  // `%%{` made every shipped template fail its preview. Frontmatter and
+  // any other directive are still rejected.
+  // D-FIN-5-J, second layer: the shipped catalogue's init blocks carry
+  // the brand slots __ACCENT__ / __FONT__, which Mermaid parses as
+  // colours and rejects ("Unsupported color format"). The render copy
+  // fills them with the guide defaults (backend diagrams.py
+  // DEFAULT_ACCENT / DEFAULT_FONT) — inside init-directive lines only,
+  // so a label that literally says __ACCENT__ is left alone, and the
+  // caller's source keeps its slots for brand application.
+  const rendered = source.split('\n').map((line) =>
+    /^\s*%%\{init:/.test(line)
+      ? line.replaceAll('__ACCENT__', '#3A7BD5').replaceAll('__FONT__', 'Inter, system-ui, sans-serif')
+      : line).join('\n');
+  if (rendered.length > 20_000 || /%%\s*\{(?!\s*init\b)|^\s*---/m.test(rendered)) {
     throw new Error('Diagram source is too long or contains configuration overrides.');
   }
   window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false } });
-  const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, source);
+  const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, rendered);
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
     FORBID_TAGS: ['a', 'image', 'foreignObject', 'style'],

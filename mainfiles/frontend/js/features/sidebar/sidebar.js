@@ -1,19 +1,22 @@
 /**
- * Sidebar module - Chat history, new chat, sidebar collapse, mobile toggle.
- * Enhanced with pin, rename, and context menu.
+ * Sidebar module - Chat history, new chat, mobile drawer, width resize.
+ * D-SB-15: the collapse button is gone (Abhishek keeps only New chat,
+ * Search and the user profile as sidebar buttons) — the 60 px collapsed
+ * rail went with it. Width is still adjustable via #sidebarResize.
  */
 
 import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';
+import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import {
   getChats, setChats, getActiveChatId, beginChatHistoryLoad,
-  getSidebarCollapsed, setSidebarCollapsed
 } from '../../core/state.js';
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
 import { trapFocus } from '../../shared/focus_trap.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { openShareDialog } from './chat_sharing.js';
 console.log('[Module] sidebar.js loaded');
@@ -59,14 +62,18 @@ export function initElements() {
     sidebar: $('#sidebar'),
     sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
-    collapseSidebar: $('#collapseSidebar'),
-    expandSidebar: $('#expandSidebar'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
+    // D-SB-21: the collapse button's mobile role (drawer close) survives
+    // as this dedicated button — mobile-layout only, display:none on
+    // desktop. It is drawer chrome, not a nav destination.
+    drawerClose: $('#sidebarDrawerClose'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
     chatHistory: $('#chatHistory'),
-    archiveToggle: $('#showArchivedChats'),
+    // D-SB-4/5: the Archived pill is gone (its view lives as a checkbox
+    // in the Filters dialog); Filters is the docked icon-button inside
+    // the search field (#chatHistoryFilters, same id, new home).
     filterButton: $('#chatHistoryFilters'),
   };
 }
@@ -79,7 +86,13 @@ export function openMobileSidebar() {
   elements.sidebarScrim?.classList.add('show');
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'true');
   releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
-  elements.collapseSidebar?.focus();
+  // D-SB-21: the drawer-close button is the drawer's first focusable —
+  // the base behaviour (the collapse button, labelled "Close menu" in
+  // mobile layout, took focus on open). This supersedes finding 2's
+  // workaround of focusing the search field: the close button is
+  // visible, first, and closes the drawer. openMobileSidebar only runs
+  // in mobile layout, so no desktop branch is needed.
+  elements.drawerClose?.focus();
 }
 
 export function closeMobileSidebar() {
@@ -93,33 +106,11 @@ export function closeMobileSidebar() {
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
 }
 
-export function toggleSidebarCollapse() {
-  if (mobileSidebarLayout.matches) {
-    closeMobileSidebar();
-    elements.mobileSidebarToggle?.focus();
-    return;
-  }
-  setSidebarCollapsed(!getSidebarCollapsed());
-  renderSidebarCollapse();
-  saveSidebarLayout();
-}
-
-function renderSidebarCollapse() {
-  const next = getSidebarCollapsed() && !mobileSidebarLayout.matches;
-  const label = mobileSidebarLayout.matches ? 'Close menu' : next ? 'Expand navigation rail' : 'Collapse sidebar';
-  elements.sidebar?.classList.toggle('collapsed', next);
-  elements.expandSidebar?.classList.toggle('hidden', !next);
-  elements.collapseSidebar?.setAttribute('aria-expanded', String(!next));
-  elements.collapseSidebar?.setAttribute('aria-label', label);
-  elements.collapseSidebar?.setAttribute('title', label);
-  elements.expandSidebar?.setAttribute('aria-expanded', String(next));
-  elements.expandSidebar?.classList.toggle('rotated', next);
-  elements.collapseSidebar?.classList.toggle('rotated', !next);
-}
-
 function saveSidebarLayout() {
   try {
-    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth, collapsed: getSidebarCollapsed() }));
+    // D-SB-15: width only — the collapsed flag died with the collapse
+    // button. Old stored objects with a `collapsed` key are ignored.
+    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth }));
   } catch { /* Layout still works when browser storage is unavailable. */ }
 }
 
@@ -133,13 +124,10 @@ function initSidebarLayout() {
   try {
     const preference = JSON.parse(localStorage.getItem(sidebarPreference));
     if (Number.isFinite(preference?.width)) updateSidebarWidth(preference.width);
-    if (typeof preference?.collapsed === 'boolean') setSidebarCollapsed(preference.collapsed);
   } catch { /* Use the default layout when the stored value cannot be read. */ }
-  renderSidebarCollapse();
   closeMobileSidebar();
   mobileSidebarLayout.addEventListener('change', () => {
     closeMobileSidebar();
-    renderSidebarCollapse();
   });
 
   const handle = elements.sidebarResize;
@@ -549,10 +537,44 @@ export function renderChatHistory(filter) {
   if (!shownAny && !pinnedChats.length) {
     var empty = document.createElement('div');
     empty.className = 'no-results';
-    empty.textContent = q ? 'No chats match "' + filter + '"'
-      : Object.keys(historyFilters).length ? 'No conversations match the filters.'
-      : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
+    // REF-8: one minimum-length prompt and one empty-state wording across
+    // the overlapping searches. (Sidebar box already says "Search chats…".)
+    // D-SB-7: "Start one below" was factually wrong (New chat is above),
+    // so the empty state was reworded. D-SB-16: the inline "Start a new
+    // chat" button is gone too — it duplicates the New chat button one
+    // screen above; the empty state is plain text now.
+    let showStartsHint = false;
+    if (status === 'short') {
+      empty.textContent = SEARCH_MIN_LENGTH_PROMPT;
+    } else if (q) {
+      empty.textContent = searchNoResults(q);
+    } else if (Object.keys(historyFilters).length) {
+      empty.textContent = 'No conversations match the filters.';
+    } else if (archivedView) {
+      empty.textContent = 'No archived chats.';
+    } else {
+      empty.textContent = 'No conversations yet.';
+      showStartsHint = true;
+    }
     container.appendChild(empty);
+    if (showStartsHint) {
+      // D-POL-19 (R-57): a compact getting-started hint, fresh accounts
+      // only — it renders in the empty branch, so it disappears the
+      // moment the first chat exists. One line + one link, no new chrome.
+      const hint = document.createElement('p');
+      hint.className = 'sidebar-empty-hint';
+      hint.textContent = 'New here? ';
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'sidebar-empty-hint-link';
+      link.textContent = 'See suggested starts in Overview';
+      link.addEventListener('click', () => {
+        import('../tabs/tabs.js').then((m) => m.showTool('home')).catch(() => {});
+      });
+      hint.appendChild(link);
+      hint.appendChild(document.createTextNode('.'));
+      container.appendChild(hint);
+    }
   }
   const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
   if (status === 'ready' && cursor) appendHistoryPageControl(container, useSearchResults, cursor);
@@ -561,6 +583,32 @@ export function renderChatHistory(filter) {
     const button = focused === focusedChat ? replacement : replacement?.querySelector('.chat-item-menu-btn');
     button?.focus({ preventScroll: true });
   }
+  syncFilterButton();
+}
+
+// FIN-5 (M-P43): the power-user filters mean nothing on a zero-chat
+// account — gate the button while the unfiltered history is known-empty,
+// and re-enable it the moment a chat appears. The button stays enabled
+// while loading, on error, while searching, in the archived view, or while
+// filters are applied (so they can always be cleared).
+// D-SB-5: the button is now the funnel icon docked in the search field,
+// so the (n) count rides in its badge + aria-label (accessible name
+// "Filters" / "Filters (n)") instead of its text content.
+function syncFilterButton() {
+  const button = elements.filterButton;
+  if (!button) return;
+  const knownEmpty = historyListStatus === 'ready' && !getChats().length
+    && !Object.keys(historyFilters).length;
+  button.disabled = knownEmpty;
+  button.title = knownEmpty ? 'No conversations to filter yet' : 'Filter chat history';
+  const count = Object.keys(historyFilters).length;
+  button.setAttribute('aria-label', count ? `Filters (${count})` : 'Filters');
+  const badge = button.querySelector('.sidebar-search-filter-count');
+  if (badge) {
+    badge.hidden = !count;
+    badge.textContent = String(count);
+  }
+  button.classList.toggle('has-filters', Boolean(count));
 }
 
 async function searchHistory() {
@@ -578,6 +626,14 @@ async function searchHistory() {
   historySearchRequest = controller;
   const accountSignal = getSettingsAccount()?.signal;
   const signal = accountSignal ? AbortSignal.any([controller.signal, accountSignal]) : controller.signal;
+  // REF-8: one minimum-length rule across the overlapping searches — a
+  // 1-character query shows the shared prompt instead of hitting /chats.
+  // (An empty query with filters/archived set still searches, as before.)
+  if (query && query.length < SEARCH_MIN_LENGTH) {
+    historySearch = { query, archived, key: '', accountSignal, status: 'short', chats: [] };
+    renderChatHistory(query);
+    return;
+  }
   const params = new URLSearchParams({ q: query, archived: String(archived), ...historyFilters });
   const key = params.toString();
   const previous = historySearch.key === key && historySearch.accountSignal === accountSignal
@@ -601,9 +657,33 @@ function openHistoryFilters(trigger) {
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog chat-history-filter-dialog';
   dialog.setAttribute('aria-labelledby', 'chatHistoryFiltersTitle');
+  // FIN-5 (M-P43): backstop for the button gate — a zero-chat account gets
+  // an honest empty state instead of power-user filters for chats that do
+  // not exist.
+  if (historyListStatus === 'ready' && !getChats().length && !Object.keys(historyFilters).length) {
+    dialog.innerHTML = `
+    <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
+    <p>No conversations yet. Filters apply to your chat history — start a chat first, then filter it.</p>
+    <div>
+      <button type="button" data-close class="btn-primary">Close</button>
+    </div>`;
+    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (trigger.isConnected) trigger.focus();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    return;
+  }
   dialog.innerHTML = `
     <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
     <form>
+      <!-- D-SB-4: the Archived pill is gone; its view lives here as a
+           checkbox driving the existing archivedView state. It is a
+           history-list mode, not a filter — so it is read separately on
+           submit and never lands in historyFilters / the /chats query. -->
+      <label class="chat-history-filter-archived"><input type="checkbox" data-archived-toggle> Show archived</label>
       <label>Model ID <input name="model" maxlength="200" autofocus></label>
       <label>Conversation group <input name="group_name" maxlength="80"></label>
       <label>Project <select name="project_id"><option value="">All projects</option></select></label>
@@ -621,6 +701,8 @@ function openHistoryFilters(trigger) {
       </div>
     </form>`;
   const form = dialog.querySelector('form');
+  const archivedToggle = dialog.querySelector('[data-archived-toggle]');
+  if (archivedToggle) archivedToggle.checked = archivedView;
   const projectPicker = form.elements.namedItem('project_id');
   if (historyFilters.project_id) projectPicker.add(new Option('Selected project', historyFilters.project_id));
   for (const [key, value] of Object.entries(historyFilters)) form.elements.namedItem(key).value = value;
@@ -671,7 +753,6 @@ function openHistoryFilters(trigger) {
   retryProjects.addEventListener('click', loadProjects);
   const apply = (filters) => {
     historyFilters = filters;
-    trigger.textContent = Object.keys(filters).length ? `Filters (${Object.keys(filters).length})` : 'Filters';
     dialog.close();
     searchHistory();
   };
@@ -690,6 +771,10 @@ function openHistoryFilters(trigger) {
       dialog.querySelector('[role="status"]').textContent = 'Choose a start date on or before the end date.';
       return;
     }
+    // D-SB-4: the checkbox has no name, so it never lands in FormData /
+    // historyFilters — it flips the archived view, then apply() re-runs
+    // the search with archived=true/false.
+    archivedView = Boolean(archivedToggle?.checked);
     apply(filters);
   });
   document.body.appendChild(dialog);
@@ -754,39 +839,38 @@ export async function openChat(chatId) {
   return chatModule.openConversation(chatId, load);
 }
 
-var pendingDeleteChatId = null;
-
 // Helper functions to access chat module exports
 async function callChatModule(fnName, ...args) {
   const mod = await getChatModule();
   return mod[fnName](...args);
 }
 
-var releaseConfirmTrap = null;
-function showConfirmDelete(chatId) {
-  pendingDeleteChatId = chatId;
-  var titleEl = document.getElementById('confirmTitle');
-  var msgEl = document.getElementById('confirmMessage');
-  var overlayEl = document.getElementById('confirmOverlay');
-  if (titleEl) titleEl.textContent = 'Delete chat?';
-  if (msgEl) msgEl.textContent = 'This conversation will be permanently removed.';
-  if (overlayEl) {
-    overlayEl.classList.remove('hidden');
-    releaseConfirmTrap = trapFocus(overlayEl);
+// REF-9 (D-REF-20): chat delete confirms through the one shared
+// confirmation overlay (shared/confirm.js) — the old #confirmOverlay
+// singleton is gone, so there is no second implementation to drift.
+export async function deleteChat(chatId) {
+  const approved = await showConfirmDialog({
+    title: 'Delete chat?',
+    message: 'This conversation will be permanently removed.',
+    confirmLabel: 'Delete',
+  });
+  if (!approved) return;
+  try {
+    await apiFetch('/chats/' + chatId, { method: 'DELETE' });
+    var pinned = getPinnedIds().filter(function(id) { return id !== chatId; });
+    setPinnedIds(pinned);
+    setChats(getChats().filter(function(c) { return c.id !== chatId; }));
+    historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
+    historySearchRequest?.abort();
+    historyListRequest?.abort();
+    if (getActiveChatId() === chatId) await callChatModule('startNewChat');
+    await callChatModule('discardComposerDraft', chatId);
+    renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
+    void loadChatList();
+    showToast({ type: 'success', message: 'Chat deleted.' });
+  } catch (err) {
+    showToast({ type: 'error', title: 'Could not delete chat', message: err.message });
   }
-  updateBodyScrollLock();
-}
-
-function hideConfirm() {
-  var overlayEl = document.getElementById('confirmOverlay');
-  if (overlayEl) overlayEl.classList.add('hidden');
-  if (releaseConfirmTrap) { releaseConfirmTrap(); releaseConfirmTrap = null; }
-  pendingDeleteChatId = null;
-  updateBodyScrollLock();
-}
-
-export function deleteChat(chatId) {
-  showConfirmDelete(chatId);
 }
 
 export function initSidebar() {
@@ -794,11 +878,12 @@ export function initSidebar() {
 
   elements.newChatBtn?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); });
   elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
-  elements.collapseSidebar?.addEventListener('click', toggleSidebarCollapse);
-  elements.expandSidebar?.addEventListener('click', toggleSidebarCollapse);
   initSidebarLayout();
   elements.mobileSidebarToggle?.addEventListener('click', openMobileSidebar);
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
+  // D-SB-21: the drawer-close button closes the drawer (the collapse
+  // button's mobile role). The topbar toggle stays open-only.
+  elements.drawerClose?.addEventListener('click', closeMobileSidebar);
   document.addEventListener('sangam:tab-changed', closeMobileSidebar);
   elements.sidebarScrim?.addEventListener('click', closeMobileSidebar);
   elements.searchChats?.addEventListener('input', () => {
@@ -811,53 +896,25 @@ export function initSidebar() {
   elements.searchChats?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && !event.repeat) searchHistory();
   });
-  elements.archiveToggle?.addEventListener('click', () => {
-    archivedView = !archivedView;
-    elements.archiveToggle.setAttribute('aria-pressed', String(archivedView));
-    searchHistory();
-  });
   elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
 
-  document.getElementById('confirmCancel')?.addEventListener('click', hideConfirm);
-  document.getElementById('confirmOverlay')?.addEventListener('click', function(e) {
-    if (e.target === document.getElementById('confirmOverlay')) hideConfirm();
-  });
+  // REF-9 (D-REF-20): the chat-delete overlay is gone — deleteChat
+  // confirms through the shared overlay now, which handles its own
+  // Escape / backdrop / focus behaviour.
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
         && elements.sidebar.contains(document.activeElement)) {
       closeMobileSidebar();
       elements.mobileSidebarToggle?.focus();
     }
-    var overlay = document.getElementById('confirmOverlay');
-    if (e.key === 'Escape' && overlay && !overlay.classList.contains('hidden')) hideConfirm();
     if (e.key === 'Escape') closeContextMenu();
-  });
-  document.getElementById('confirmDelete')?.addEventListener('click', async function() {
-    var chatId = pendingDeleteChatId;
-    hideConfirm();
-    if (!chatId) return;
-    try {
-      await apiFetch('/chats/' + chatId, { method: 'DELETE' });
-      var pinned = getPinnedIds().filter(function(id) { return id !== chatId; });
-      setPinnedIds(pinned);
-      setChats(getChats().filter(function(c) { return c.id !== chatId; }));
-      historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
-      historySearchRequest?.abort();
-      historyListRequest?.abort();
-      if (getActiveChatId() === chatId) await callChatModule('startNewChat');
-      await callChatModule('discardComposerDraft', chatId);
-      renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
-      void loadChatList();
-      showToast({ type: 'success', message: 'Chat deleted.' });
-    } catch (err) {
-      showToast({ type: 'error', title: 'Could not delete chat', message: err.message });
-    }
   });
 }
 
 export function updateBodyScrollLock() {
   // Phase 8 B2: settingsOverlay and skillsOverlay are deleted.
-  var anyOpen = !document.getElementById('confirmOverlay')?.classList.contains('hidden') ||
-                document.getElementById('profilePopup')?.classList.contains('show');
+  // REF-9: the #confirmOverlay singleton is deleted too — the shared
+  // confirm overlay (shared/confirm.js) holds its own scroll lock.
+  var anyOpen = document.getElementById('profilePopup')?.classList.contains('show');
   document.body.style.overflow = anyOpen ? 'hidden' : '';
 }

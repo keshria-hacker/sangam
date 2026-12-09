@@ -7,6 +7,7 @@
 import { apiFetch, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
@@ -14,6 +15,7 @@ import { renderDataChart } from '../chat/data_chart.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { wireRevisionDiff } from './revision_diff.js';
+import { registerSectionActivator } from '../tabs/tabs.js';
 
 console.log('[Module] create/hub.js loaded');
 
@@ -31,6 +33,17 @@ const CODE_LANGUAGES = [
   'plaintext', 'javascript', 'typescript', 'python', 'html', 'css',
   'json', 'bash', 'sql', 'java', 'go', 'rust', 'cpp', 'yaml', 'markdown',
 ];
+
+// REF-13 (M-P31/C11): the editor used to show raw markdown with no guidance.
+// One line per editable type that needs it, shown above the editor.
+const EDITOR_HINTS = {
+  doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
+  diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
+};
+const EDITOR_PLACEHOLDERS = {
+  doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
+  diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
+};
 
 const TEMPLATES = [
   {
@@ -154,7 +167,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   if (artifactId && revisionId) return renderSavedRevision(bodyEl, artifactId, revisionId);
   const root = bodyEl;
   const workspace = root.closest('.tool-tab-body')?.id;
-  let artifacts = [];
   let editing = null;   // {id, title, type, language, content, version, dirty}
   let viewVersion = null; // when viewing an old version: {version, content}
   let revision = 0;
@@ -192,8 +204,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       <div class="create-hub">
         <div class="hub-header create-hub-header">
           <div class="create-new-wrap">
-            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New <i class="fa-solid fa-chevron-down"></i></button>
+            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New blank <i class="fa-solid fa-chevron-down"></i></button>
             <div class="create-new-menu hidden" id="createNewMenu" role="menu">
+              <div class="settings-hint create-new-menu-head">Blank — start empty. Templates below are pre-filled starters.</div>
               ${Object.entries(TYPE_META).map(([k, m]) => `
                 <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
             </div>
@@ -203,14 +216,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         <div id="createListWrap">
           <h4 class="hub-section-title">Start from a template</h4>
           <div class="hub-grid" id="createTemplates"></div>
-          <h4 class="hub-section-title">My artifacts</h4>
-          <div class="hub-grid" id="createGrid"><p class="settings-hint">Loading…</p></div>
+          <h4 class="hub-section-title">Saved documents</h4>
+          <p class="settings-hint">Documents and other saved outputs live in Work › Artifacts.</p>
+          <button type="button" class="btn-secondary" id="createSeeArtifacts">See all artifacts</button>
         </div>
       </div>`;
 
     wireNewMenu();
     renderTemplates();
-    await loadArtifacts();
+    root.querySelector('#createSeeArtifacts').addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'artifacts'));
+    });
     if (artifactId && navigationRequest === 0 && root.isConnected) await openEditor(artifactId);
   }
 
@@ -237,59 +253,64 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const wrap = root.querySelector('#createTemplates');
     wrap.innerHTML = TEMPLATES.map((t, i) => {
       const label = escapeHtml(TYPE_META[t.type].label);
-      // Diagram starter is a link to the Diagrams tab, not a document:
-      // its template content is kept in TEMPLATES (above) but no artifact
-      // is created from this card.
-      const isDiagramStarter = t.name === 'Diagram starter';
       return `
       <button type="button" class="hub-card create-tpl" data-tpl="${i}">
         <div class="hub-card-head"><i class="fa-solid ${t.icon}"></i><strong>${escapeHtml(t.name)}</strong></div>
-        <span class="settings-hint">${label}${isDiagramStarter ? ' · Opens the Diagrams tab' : ''}</span>
+        <span class="settings-hint">${label}</span>
       </button>`;
     }).join('');
     wrap.querySelectorAll('[data-tpl]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
+        // REF-13 (M-P30/C10): every template creates its thing, including
+        // Diagram starter — it used to navigate to the Diagrams tab instead,
+        // and its card described itself by pointing at that tab.
+        // FIN-5 (M-P31): the click previews first (below) and only creates
+        // on confirm; the "+ New blank" path has no content to preview and
+        // is unchanged.
         const t = TEMPLATES[Number(b.dataset.tpl)];
-        if (t.name === 'Diagram starter') {
-          // Navigate to the Diagrams subview on this same Create page;
-          // fall back to creating the starter artifact if that tab is absent.
-          const diagramsTab = root.closest('.create-page')?.querySelector('[data-createsub="diagrams"]');
-          if (diagramsTab) { diagramsTab.click(); return; }
-        }
+        if (!await previewTemplate(t)) return;
         createArtifact(t.type, t.title, t.content);
       });
     });
   }
 
-  async function loadArtifacts() {
-    const grid = root.querySelector('#createGrid');
-    try {
-      const data = await (await apiFetch('/artifacts')).json();
-      artifacts = data.artifacts || [];
-    } catch {
-      artifacts = [];
-      grid.innerHTML = '<p class="settings-hint">Could not load artifacts.</p>';
-      return;
-    }
-    if (!artifacts.length) {
-      grid.innerHTML = '<p class="settings-hint">No artifacts yet — create one or start from a template.</p>';
-      return;
-    }
-    grid.innerHTML = artifacts.map((a) => {
-      const m = TYPE_META[a.type] || TYPE_META.doc;
-      return `
-      <button type="button" class="hub-card create-card" data-id="${escapeHtml(a.id)}">
-        <div class="hub-card-head"><i class="fa-solid ${m.icon}"></i><strong>${escapeHtml(a.title || m.placeholder)}</strong></div>
-        <span class="settings-hint">${escapeHtml(m.label)}${a.language ? ` · ${escapeHtml(a.language)}` : ''} · ${escapeHtml(formatTime(a.updated_at))}</span>
-      </button>`;
-    }).join('');
-    grid.querySelectorAll('[data-id]').forEach((b) => {
-      b.addEventListener('click', () => openEditor(b.dataset.id));
+  // FIN-5 (M-P31): a template click previews before it creates — type,
+  // title and the start of the template's content — through the one
+  // confirmation pattern (D-REF-20). Long lines are clipped so the preview
+  // cannot overflow the 380px dialog.
+  const TEMPLATE_PREVIEW_LINES = 6;
+  const TEMPLATE_PREVIEW_LINE_CHARS = 60;
+  function templatePreview(content) {
+    const lines = (content || '').split('\n');
+    const shown = lines.slice(0, TEMPLATE_PREVIEW_LINES).map((line) => (line.length > TEMPLATE_PREVIEW_LINE_CHARS
+      ? `${line.slice(0, TEMPLATE_PREVIEW_LINE_CHARS)}…` : line));
+    if (lines.length > TEMPLATE_PREVIEW_LINES) shown.push('…');
+    return shown.join('\n');
+  }
+
+  async function previewTemplate(template) {
+    const label = TYPE_META[template.type].label;
+    return showConfirmDialog({
+      title: `Create from template "${template.name}"?`,
+      message: `Type: ${label}\nTitle: ${template.title || label}\n\nPreview:\n${templatePreview(template.content)}`,
+      confirmLabel: `Create ${label}`,
+      danger: false,
     });
   }
 
+  // REF-9 (D-REF-17): the "My documents" grid was the artifacts list
+  // mirrored a third time (Work › Artifacts is canonical; the Runs
+  // section was the second). It is gone — the link above is the way
+  // back to the list, and "Open in Documents" there is the way in.
   async function createArtifact(type, title, content) {
-    if (editing?.dirty && !confirm('Discard unsaved changes?')) return;
+    if (editing?.dirty) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved changes?',
+        message: 'Your unsaved changes will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
     const request = ++navigationRequest;
     const startedRevision = revision;
     try {
@@ -297,8 +318,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         title: title || TYPE_META[type].placeholder,
         type, content, language: type === 'code' ? 'plaintext' : null,
       })).json();
-      showToast({ type: 'success', title: 'Artifact created' });
-      await loadArtifacts();
+      // REF-13 (M-P31/D-REF-7): the toast names the thing by its type, so a
+      // document template says "Document created" — the same name the
+      // Documents view and its heading use.
+      showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
         await openEditor(data.id, request);
       }
@@ -332,7 +355,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       renderEditor();
     } catch (err) {
       if (request !== navigationRequest || !root.isConnected) return;
-      showToast({ type: 'error', title: 'Could not open artifact', message: err?.message || String(err) });
+      showToast({ type: 'error', title: 'Could not open document', message: err?.message || String(err) });
     }
   }
 
@@ -356,7 +379,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button class="btn-secondary btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'artifact')}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.type === 'code' ? `
@@ -377,10 +400,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         ${a.restoreUndo && !viewVersion ? `<div class="create-ver-banner" data-restore-draft>
           <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
+        ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
         <div class="create-ed-split">
           <textarea id="ceContent" class="create-ed-input" spellcheck="false"
             aria-label="${m.label} source"
-            placeholder="Write here…">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
+            placeholder="${EDITOR_PLACEHOLDERS[a.type] || 'Write here…'}">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
           <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
         </div>
       </div>`;
@@ -389,8 +413,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const preview = wrap.querySelector('#cePreview');
     const saveBtn = wrap.querySelector('#ceSave');
     saveBtn.disabled = pendingSaves.has(a.id) || !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
-    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', () => {
-      if (confirm('Discard this draft and load the latest saved version?')) openEditor(a.id, undefined, { restoreDraft: false });
+    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async () => {
+      const approvedLoad = await showConfirmDialog({
+        title: 'Discard this draft?',
+        message: 'Your draft will be permanently removed and the latest saved version loaded.',
+        confirmLabel: 'Discard draft',
+      });
+      if (approvedLoad) openEditor(a.id, undefined, { restoreDraft: false });
     });
     if (viewVersion) textarea.setAttribute('readonly', '');
     wrap.querySelector('#ceTitle').readOnly = Boolean(viewVersion);
@@ -411,7 +440,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
     wrap.querySelector('#ceBack').addEventListener('click', async () => {
       if (editing.dirty) {
-        if (!confirm('Discard unsaved changes?')) return;
+        const approvedDiscard = await showConfirmDialog({
+          title: 'Discard unsaved changes?',
+          message: 'Your unsaved changes will be permanently removed.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approvedDiscard) return;
       }
       discardDocumentDraft(workspace, editing.id);
       editing = null; viewVersion = null;
@@ -420,7 +454,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       syncDirty();
       wrap.innerHTML = '';
       listWrap.classList.remove('hidden');
-      await loadArtifacts();
     });
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
@@ -497,7 +530,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
 
     wrap.querySelector('#ceDelete').addEventListener('click', async () => {
-      if (!confirm(`Delete "${editing.title || 'artifact'}" and all its versions?`)) return;
+      const approvedDelete = await showConfirmDialog({
+        title: `Delete "${editing.title || 'artifact'}" and all its versions?`,
+        message: 'This document and all its versions will be permanently removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!approvedDelete) return;
       try {
         await apiDelete(`/artifacts/${a.id}`);
         discardDocumentDraft(workspace, a.id);
@@ -509,7 +547,6 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         syncDirty();
         wrap.innerHTML = '';
         listWrap.classList.remove('hidden');
-        await loadArtifacts();
       } catch (err) {
         showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
       }
@@ -523,8 +560,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const id = openArtifactWorkspace(a.id, { revisionId: viewVersion.revisionId });
       if (id) document.getElementById(`tab-${id}`)?.focus();
     });
-    wrap.querySelector('#ceRestore')?.addEventListener('click', () => {
-      if (pendingSaves.has(a.id) || (a.dirty && !confirm('Replace unsaved source with this saved version?'))) return;
+    wrap.querySelector('#ceRestore')?.addEventListener('click', async () => {
+      if (pendingSaves.has(a.id)) return;
+      if (a.dirty) {
+        const approvedReplace = await showConfirmDialog({
+          title: 'Replace unsaved source?',
+          message: 'Your unsaved source will be permanently removed and replaced with this saved version.',
+          confirmLabel: 'Replace',
+          danger: false,
+        });
+        if (!approvedReplace) return;
+      }
       a.restoreUndo = { content: a.content, dirty: a.dirty, version: viewVersion.version };
       a.content = viewVersion.content;
       viewVersion = null;
@@ -689,17 +735,33 @@ const CREATE_SUBVIEWS = [
   { id: 'image',     label: 'Image',     icon: 'fa-image' },
   { id: 'voice',     label: 'Voice',     icon: 'fa-microphone' },
   { id: 'design',    label: 'Design',    icon: 'fa-palette' },
-  // Batch 1: media-job creation lives in Create; tracking lives in Work > Activity.
+  // Batch 1: media-job creation lives in Create; tracking lives in Work > Runs.
   { id: 'media',     label: 'Media jobs', icon: 'fa-photo-film' },
-  // Batch 11: Studio is a SECTION inside Create (not a destination):
+  // Batch 11: Pipeline is a SECTION inside Create (not a destination):
   // one pipeline panel for image/audio/diagram/design stages.
-  { id: 'studio',    label: 'Studio',     icon: 'fa-clapperboard' },
-  // Data-analysis workspace (SG-0701–SG-0710): a SECTION inside Create
-  // (not a registry tab) so code, document and data editing share one
-  // hub; datasets, cleaning, statistics and charts live next to the
-  // document/code editors.
+  // REF-13 (D-REF-8): the tab is labelled "Pipeline" — "Studio" named five
+  // different things, and the panel itself already calls its work pipeline jobs.
+  { id: 'studio',    label: 'Pipeline',   icon: 'fa-clapperboard' },
+  // Data-analysis workspace (SG-0701–SG-0710): a registry tab
+  // (create.data, promoted by REF-10/OQ-3) that shares the Create hub
+  // with the document/code editors; datasets, cleaning, statistics
+  // and charts live next to them.
   { id: 'data',      label: 'Data',       icon: 'fa-table' },
 ];
+
+// REF-13 (M-P30/C10): one line per making-surface, stating the job it does,
+// so a new user can tell Diagrams from Design from Pipeline from Media jobs
+// from Data without opening each one.
+const CREATE_SUBVIEW_JOBS = {
+  documents: 'Write and edit documents, code, pages and diagrams.',
+  diagrams: 'Draw flowcharts and system diagrams — pick a type, edit the source, check the lint.',
+  image: 'Generate images from a prompt, then edit and keep them in the gallery.',
+  voice: 'Turn text into speech, and speech into text.',
+  design: 'Describe a page and generate it, then refine it from the live preview.',
+  media: 'Create long media work as background jobs and collect the results here.',
+  studio: 'Run a staged pipeline — image, audio, diagram and design steps in one job.',
+  data: 'Explore CSV data — clean it, analyse it and chart it.',
+};
 
 /** Merged Create page — the rail 'Create' entry renders this. */
 export async function renderCreateHub(bodyEl) {
@@ -712,6 +774,7 @@ export async function renderCreateHub(bodyEl) {
             <i class="fa-solid ${t.icon}"></i> ${t.label}
           </button>`).join('')}
       </div>
+      <p class="settings-hint create-subview-job" id="createSubviewJob">${CREATE_SUBVIEW_JOBS.documents}</p>
       <div class="create-subbody" id="createSubBody"></div>
     </div>`;
   const subBody = bodyEl.querySelector('#createSubBody');
@@ -729,7 +792,7 @@ export async function renderCreateHub(bodyEl) {
       else dispose();
     });
   }
-  const show = (id) => {
+  const show = async (id) => {
     if (id === current) {
       tabs.select(id);
       return;
@@ -739,7 +802,15 @@ export async function renderCreateHub(bodyEl) {
       const draft = previous.matches('[data-document-dirty="true"]')
         ? previous : previous.querySelector('[data-document-dirty="true"]');
       if (draft) {
-        if (!confirm('Discard unsaved changes?')) return;
+        // REF-9 (D-REF-20): leaving a dirty document confirms through
+        // the shared overlay. show() is async now; the tab switch
+        // below only happens after the answer, so declining stays.
+        const approvedDiscard = await showConfirmDialog({
+          title: 'Discard unsaved changes?',
+          message: 'Your unsaved changes will be permanently removed.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approvedDiscard) return;
         discardDocumentDraft(bodyEl.closest('.tool-tab-body')?.id, draft.dataset.editingArtifact);
       }
       previous.remove();
@@ -748,9 +819,30 @@ export async function renderCreateHub(bodyEl) {
     }
     current = id;
     tabs.select(id);
+    const jobLine = bodyEl.querySelector('#createSubviewJob');
+    if (jobLine) jobLine.textContent = CREATE_SUBVIEW_JOBS[id] || '';
     if (!sections.has(id)) mount(id);
   };
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'createsub', show);
+  // REF-9 (D-REF-17): the Runs tab links to media tracking, not just
+  // to Media jobs — 'media-track' opens the media sub-view and then
+  // selects its Track tab (the media panel mounts async, so poll for
+  // the tab button the same way tabs.js polls for a section).
+  registerSectionActivator('create', bodyEl, (section) => {
+    if (section === 'media-track') {
+      show('media');
+      let attempts = 0;
+      const tryTrack = () => {
+        const panel = sections.get('media');
+        const button = panel?.querySelector('[data-mediatab="track"]');
+        if (button) { button.click(); return; }
+        if (++attempts <= 25) setTimeout(tryTrack, 120);
+      };
+      tryTrack();
+      return;
+    }
+    show(section);
+  });
   await mount('documents');
   return () => {
     for (const dispose of disposers) dispose();

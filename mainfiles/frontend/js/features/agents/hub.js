@@ -8,6 +8,7 @@ import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 
@@ -186,7 +187,11 @@ async function loadMine(bodyEl) {
   try {
     const agents = await (await apiFetch('/agents')).json();
     if (!agents.length) {
-      wrap.innerHTML = '<p class="settings-hint">No custom agents yet. Create one to get started.</p>';
+      // REF-9 (M-P29, principle 4): the empty state names the job and
+      // carries the one action that fills it, in the empty state itself.
+      wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No custom agents yet. Create one to get started.</p>'
+        + '<button class="btn-primary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
+      wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
     }
     wrap.innerHTML = agents.map((a) => `
@@ -226,7 +231,12 @@ async function loadMine(bodyEl) {
         }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
-        if (!confirm(`Delete agent "${card.querySelector('strong').textContent}"?`)) return;
+        const approvedDelete = await showConfirmDialog({
+          title: `Delete agent "${card.querySelector('strong').textContent}"?`,
+          message: 'This agent will be permanently removed.',
+          confirmLabel: 'Delete',
+        });
+        if (!approvedDelete) return;
         try {
           await apiFetch(`/agents/${id}`, { method: 'DELETE' });
           showToast({ type: 'success', title: 'Agent deleted' });
@@ -249,7 +259,12 @@ async function openForm(bodyEl, agent) {
   if (!wrap?.isConnected) return;
   const previous = wrap.firstElementChild;
   if (previous?.dataset.workspaceDraft === 'true') {
-    if (!confirm('Discard unsaved agent changes?')) return;
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved agent changes?',
+      message: 'Your unsaved agent changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approvedDiscard) return;
     setWorkspaceDraftStatus(previous, false);
   }
   const isEdit = !!agent;
@@ -307,8 +322,14 @@ async function openForm(bodyEl, agent) {
     setWorkspaceDraftStatus(form, false);
     form.remove();
   };
-  cancel.addEventListener('click', () => {
-    if (form.dataset.workspaceDraft !== 'true' || confirm('Discard unsaved agent changes?')) removeForm();
+  cancel.addEventListener('click', async () => {
+    if (form.dataset.workspaceDraft !== 'true') { removeForm(); return; }
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved agent changes?',
+      message: 'Your unsaved agent changes will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (approvedDiscard) removeForm();
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -450,14 +471,25 @@ async function loadAgentKnowledge(container, agentId) {
   await refresh();
 }
 
-function openRunPanel(bodyEl, target) {
+async function openRunPanel(bodyEl, target) {
   const wrap = bodyEl.querySelector('#hubRunWrap');
   const previousRun = activeRunPanels.get(wrap);
   if (previousRun) {
-    if (!window.confirm('Stop the current Agent run and open a new one?')) return;
+    const approvedStop = await showConfirmDialog({
+      title: 'Stop the current Agent run?',
+      message: 'The current Agent run will be stopped and a new one opened.',
+      confirmLabel: 'Stop run',
+    });
+    if (!approvedStop) return;
     previousRun.abort();
-  } else if (wrap.dataset.workspaceDraft === 'true'
-      && !window.confirm('Discard the unsaved Agent task and open a new run?')) return;
+  } else if (wrap.dataset.workspaceDraft === 'true') {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard the unsaved Agent task?',
+      message: 'Your unsaved Agent task will be permanently removed.',
+      confirmLabel: 'Discard task',
+    });
+    if (!approvedDiscard) return;
+  }
   setWorkspaceDraftStatus(wrap, false);
   // SG-0045 (D-P0X-5/D-P0X-6): the run panel picks the model for the run
   // from the caller's own models (GET /models, owner-scoped) and blocks
@@ -688,7 +720,7 @@ function openRunPanel(bodyEl, target) {
 //
 // Sub-views: Agents (hub) | Teams | Compare | Runs | Approvals.
 // Teams and Compare were separate tabs; Runs is now only a link to the
-// Activity runs centre (no duplicate list); Approvals shows the policy.
+// Runs (no duplicate list); Approvals shows the policy.
 // ---------------------------------------------------------------------------
 
 const AGENT_SUBVIEWS = [
@@ -770,6 +802,12 @@ async function renderAgentSubview(container, id) {
 // advance (PATCH /tasks/{id}) and a new-task form that creates into a
 // project (POST /projects/{id}/tasks, SG-0093). Nothing here runs an
 // agent; live-agent execution stays BLOCKED (needs a live model).
+//
+// REF-12 (D-REF-11, M-P10): the Goals list/create view lives inside
+// this sub-view, on the existing /goals API only — list goals, create
+// a goal, select a goal to see its tasks. Each task row links its goal
+// (when it has one) to that goal. No new backend capability, no new
+// destination, no goal analytics.
 
 const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
 
@@ -778,6 +816,22 @@ async function renderTasksView(container) {
     <div class="hub-tasks">
       <h3 class="sp-section-title"><i class="fa-solid fa-list-check"></i> Tasks</h3>
       <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
+      <div class="hub-goals">
+        <h3 class="sp-section-title"><i class="fa-solid fa-bullseye"></i> Goals</h3>
+        <p class="settings-hint">Goals group your tasks. Select a goal to see only its tasks.</p>
+        <form class="lib-prompt-controls" data-goal-create>
+          <label>New goal
+            <input type="text" class="provider-key-input" data-goal-title maxlength="200" required placeholder="Goal title" aria-label="New goal title">
+          </label>
+          <label>Description
+            <input type="text" class="provider-key-input" data-goal-description maxlength="500" placeholder="Optional description" aria-label="New goal description">
+          </label>
+          <button type="submit" class="btn-secondary btn-sm">Add goal</button>
+        </form>
+        <p class="settings-hint" data-goal-status role="status">Loading goals…</p>
+        <ul data-goal-list></ul>
+      </div>
+      <p class="settings-hint" data-goal-filter hidden>Showing tasks for goal “<span data-goal-filter-name></span>”. <button type="button" class="btn-secondary btn-sm" data-goal-clear>Show all tasks</button></p>
       <form class="lib-prompt-controls" data-task-filter>
         <label>Show
           <select class="provider-key-input" data-task-show aria-label="Which tasks to show">
@@ -811,14 +865,89 @@ async function renderTasksView(container) {
   const createForm = container.querySelector('[data-task-create]');
   const titleInput = container.querySelector('[data-task-title]');
   const projectSel = container.querySelector('[data-task-project]');
+  const goalStatusEl = container.querySelector('[data-goal-status]');
+  const goalList = container.querySelector('[data-goal-list]');
+  const goalCreateForm = container.querySelector('[data-goal-create]');
+  const goalTitleInput = container.querySelector('[data-goal-title]');
+  const goalDescInput = container.querySelector('[data-goal-description]');
+  const goalFilterEl = container.querySelector('[data-goal-filter]');
+  const goalFilterName = container.querySelector('[data-goal-filter-name]');
   let tasks = [];
+  let goals = [];
+  let selectedGoalId = null;
   let request = 0;
 
+  function goalById(id) {
+    return goals.find((g) => g.id === id) || null;
+  }
+
   function visibleTasks() {
+    let rows = tasks;
+    if (selectedGoalId) rows = rows.filter((t) => t.goal_id === selectedGoalId);
     const show = showSel.value;
-    if (show === 'all') return tasks;
-    if (show === 'open') return tasks.filter((t) => !['done', 'cancelled'].includes(t.status));
-    return tasks.filter((t) => t.status === show);
+    if (show === 'all') return rows;
+    if (show === 'open') return rows.filter((t) => !['done', 'cancelled'].includes(t.status));
+    return rows.filter((t) => t.status === show);
+  }
+
+  function renderGoalFilter() {
+    const goal = selectedGoalId ? goalById(selectedGoalId) : null;
+    goalFilterEl.hidden = !goal;
+    if (goal) goalFilterName.textContent = goal.title;
+  }
+
+  function selectGoal(goalId) {
+    selectedGoalId = goalId;
+    renderGoalFilter();
+    renderGoals();
+    render();
+  }
+
+  function renderGoals() {
+    if (!goals.length) {
+      goalList.innerHTML = '<li><p class="settings-hint">No goals yet. Create one above to group your tasks.</p></li>';
+      return;
+    }
+    goalList.replaceChildren(...goals.map((goal) => {
+      const item = document.createElement('li');
+      item.className = 'hub-goal-item';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'hub-goal-title';
+      button.textContent = goal.title;
+      button.setAttribute('aria-pressed', String(goal.id === selectedGoalId));
+      button.addEventListener('click', () => selectGoal(
+        goal.id === selectedGoalId ? null : goal.id));
+      const badge = document.createElement('span');
+      badge.className = 'lib-kind';
+      badge.textContent = goal.status;
+      const counts = document.createElement('span');
+      counts.className = 'settings-hint';
+      const total = goal.task_count ?? 0;
+      const open = goal.open_task_count ?? 0;
+      counts.textContent = total ? `${open} open of ${total} task${total === 1 ? '' : 's'}` : 'No tasks yet';
+      item.append(button, ' ', badge, ' ', counts);
+      if (goal.description) {
+        const desc = document.createElement('span');
+        desc.className = 'settings-hint';
+        desc.textContent = goal.description;
+        item.append(' ', desc);
+      }
+      return item;
+    }));
+  }
+
+  async function loadGoals() {
+    goalStatusEl.textContent = 'Loading goals…';
+    try {
+      const data = await (await apiFetch('/goals')).json();
+      if (!container.isConnected) return;
+      goals = data.goals || [];
+      goalStatusEl.textContent = '';
+      renderGoals();
+    } catch (err) {
+      if (container.isConnected) goalStatusEl.textContent = `Could not load goals: ${err?.message || err}`;
+    }
   }
 
   function render() {
@@ -862,7 +991,18 @@ async function renderTasksView(container) {
           select.disabled = false;
         }
       });
-      item.append(title, ' ', badge, ' ', priority, ' ', select);
+      item.append(title, ' ', badge, ' ', priority);
+      const goal = task.goal_id ? goalById(task.goal_id) : null;
+      if (goal) {
+        const goalLink = document.createElement('button');
+        goalLink.type = 'button';
+        goalLink.className = 'hub-goal-link';
+        goalLink.textContent = goal.title;
+        goalLink.setAttribute('aria-label', `Show tasks for goal ${goal.title}`);
+        goalLink.addEventListener('click', () => selectGoal(goal.id));
+        item.append(' ', goalLink);
+      }
+      item.append(' ', select);
       return item;
     }));
   }
@@ -874,7 +1014,7 @@ async function renderTasksView(container) {
       const data = await (await apiFetch('/tasks?open_only=false')).json();
       if (current !== request || !container.isConnected) return;
       tasks = data.tasks || [];
-      statusEl.textContent = tasks.length ? '' : 'No tasks yet. Add one to a project below, or create a goal task from the Work tab.';
+      statusEl.textContent = tasks.length ? '' : 'No tasks yet. Create a goal above to group tasks, or add one to a project below.';
       render();
     } catch (err) {
       if (current === request && container.isConnected) statusEl.textContent = `Could not load tasks: ${err?.message || err}`;
@@ -896,6 +1036,29 @@ async function renderTasksView(container) {
 
   showSel.addEventListener('change', render);
   container.querySelector('[data-task-refresh]')?.addEventListener('click', loadTasks);
+  container.querySelector('[data-goal-clear]')?.addEventListener('click', () => selectGoal(null));
+  goalCreateForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const title = goalTitleInput.value.trim();
+    if (!title) return;
+    const button = goalCreateForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const created = await (await apiFetch('/goals', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, description: goalDescInput.value.trim() }),
+      })).json();
+      goalTitleInput.value = '';
+      goalDescInput.value = '';
+      showToast({ type: 'success', title: 'Goal added' });
+      await loadGoals();
+      selectGoal(created.id);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not add goal', message: err?.message });
+    } finally {
+      button.disabled = false;
+    }
+  });
   createForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const title = titleInput.value.trim();
@@ -918,18 +1081,41 @@ async function renderTasksView(container) {
     }
   });
   await loadProjects();
+  await loadGoals();
   await loadTasks();
 }
 
-/** Runs sub-view: no duplicate list — Activity (Work > Activity) is the
- *  single runs centre, so this is just a link there. */
-function renderRunsHistory(container) {
+/** Runs sub-view (REF-2, D-REF-1 + D-REF-17): a labelled filtered view
+ *  of Runs — agent runs only, read from the same GET /runs endpoint the
+ *  Runs tab's history uses (kind=agent), so the state shown here can
+ *  never drift from Runs. The full history lives in Runs; this view
+ *  links there. */
+async function renderRunsHistory(container) {
   container.innerHTML = `
-    <p class="settings-hint">All runs — agents, teams, code, media jobs, and workflow runs — live in one place: Activity.</p>
-    <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs in Activity</button>`;
+    <h3>Agent runs</h3>
+    <p class="settings-hint">Agent runs — filtered view of Runs. Agent runs only; the full run history lives in Runs.</p>
+    <button type="button" class="btn-primary btn-sm" id="hubSeeAllRuns">See all runs</button>
+    <div data-agent-runs role="region" aria-label="Agent runs"><p class="settings-hint">Loading agent runs…</p></div>`;
   container.querySelector('#hubSeeAllRuns')?.addEventListener('click', () => {
     import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'activity'));
   });
+  const list = container.querySelector('[data-agent-runs]');
+  try {
+    const data = await (await apiFetch('/runs?kind=agent&limit=20')).json();
+    if (!container.isConnected) return;
+    const runs = Array.isArray(data.runs) ? data.runs : [];
+    if (!runs.length) {
+      list.innerHTML = '<p class="settings-hint">No agent runs yet — run an agent to see it here.</p>';
+      return;
+    }
+    list.innerHTML = `<ul role="list">${runs.map((run) => {
+      const when = run.created_at ? new Date(run.created_at) : null;
+      const date = when && Number.isFinite(when.getTime()) ? ` · ${escapeHtml(when.toLocaleString())}` : '';
+      return `<li role="listitem"><strong>${escapeHtml(run.title || 'Untitled run')}</strong> <span class="lib-kind">${escapeHtml(run.status || 'unknown')}</span>${date}</li>`;
+    }).join('')}</ul>`;
+  } catch (err) {
+    if (container.isConnected) list.innerHTML = `<p class="settings-hint" role="status">Could not load agent runs: ${escapeHtml(err?.message || String(err))}</p>`;
+  }
 }
 
 /** Approvals: policy overview + the async "Needs you" tray (Batch 10).

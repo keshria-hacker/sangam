@@ -9,15 +9,18 @@
  *   5. Memory browser
  */
 import { apiFetch } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
 import { downloadBlob, downloadText } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
-import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from './research.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { registerSectionActivator } from '../tabs/tabs.js';
+import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] knowledge.js loaded');
 
@@ -28,6 +31,29 @@ const TYPE_COLORS = {
   code: '#22c55e',
   chat: '#f59e0b',
 };
+
+// REF-6: Knowledge sub-tabs — the same sub-tab treatment Work/Create
+// have. Every capability that was a section of one long scrolling page is
+// a labelled tab; nothing is removed, only moved. Files/Research/Projects
+// mount the same leaf renderers the knowledge.* feature tabs use, so
+// there is exactly one implementation of each (the features.js pattern).
+// D-TAB-2 (2026-12-09): content first, utilities last — Graph, Memories,
+// Files, Research, Projects, Notebooks, Learn, then the tools/utilities
+// (Memory tools, Workspace pack, Crawl). D-TAB-4: the Reference catalogue
+// left Knowledge for Library (library.reference); D-TAB-3: 'Tools' is
+// 'Memory tools', matching the panel heading it already had.
+const SECTIONS = [
+  { id: 'graph', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
+  { id: 'memories', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
+  { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
+  { id: 'research', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
+  { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
+  { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
+  { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
+  { id: 'tools', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
+  { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
+  { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
+];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
 const knowledgeStates = new WeakMap();
@@ -51,21 +77,24 @@ export async function renderKnowledgeTab(bodyEl) {
       <div class="kn-header">
         <div class="kn-search-wrap">
           <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="search" id="knSearch" placeholder="Search memories, documents, chats…" maxlength="200" autocomplete="off" aria-label="Search memories, documents, chats" aria-controls="knSearchResults">
+          <input type="search" id="knSearch" placeholder="Search knowledge (memories, documents, chats)" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
           <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
         <div class="kn-stats" id="knStats"></div>
         <button class="btn-secondary" id="knBundleExport" type="button">Export knowledge</button>
+        <!-- D-TAB-5: staged here, then moved into the Graph tab panel by
+             the panel assembly below (it only affects the graph). -->
         <label class="kn-toggle">
           <input type="checkbox" id="knIncludeCode"> Include code graph
         </label>
       </div>
+      <p class="settings-hint kn-mcp-link" id="knMcp"></p>
       <div class="kn-graph-row">
         <div class="kn-graph-wrap">
           <div class="kn-graph-controls">
-            <button class="icon-btn" id="knZoomIn" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
-            <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
-            <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="knZoomIn" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Zoom in</span></button>
+            <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i><span>Zoom out</span></button>
+            <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i><span>Reset zoom</span></button>
           </div>
           <svg id="knGraph" class="kn-graph" role="group" aria-label="Knowledge graph. Tab to enter the graph. Left and Right arrows move between connected nodes, Up and Down arrows move through all nodes, Home and End jump to the first and last node, Enter selects a node."></svg>
           <div class="kn-tooltip hidden" id="knTooltip"></div>
@@ -74,11 +103,6 @@ export async function renderKnowledgeTab(bodyEl) {
       </div>
       <div id="knGraphText" class="kn-graph-text"></div>
       <div id="knGraphEmpty"></div>
-      <section class="kn-section">
-        <h3><i class="fa-solid fa-plug"></i> MCP tools</h3>
-        <p class="settings-hint">MCP servers connect outside tools to Sangam. Manage them in Library → MCP Servers.</p>
-        <div id="knMcp"></div>
-      </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-brain"></i> Memories</h3>
         <div class="kn-mem-controls">
@@ -93,7 +117,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport" type="button" aria-label="Export saved memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
+          <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
       </section>
@@ -107,8 +131,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section class="kn-section" data-study-section>
-        <h3><i class="fa-solid fa-graduation-cap"></i> Study</h3>
-        <p class="settings-hint">Interactive lessons and a Socratic tutor, over what you know.</p>
+        <h3><i class="fa-solid fa-graduation-cap"></i> Learn</h3>
         <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
       </section>
       <section class="kn-section">
@@ -122,7 +145,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
-        <p class="settings-hint">Follow links from a public seed page and index what is found. Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in the Runs centre.</p>
+        <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Runs.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
           <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
           <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input kn-crawl-max" value="20" min="1" max="200" aria-label="Maximum pages to crawl"></label>
@@ -133,7 +156,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-book"></i> Notebooks</h3>
-        <p class="settings-hint">Group sources, notes, and transforms per project. Retrieval honours each source's context mode.</p>
+        <p class="settings-hint">Retrieval honours each source's context mode.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
           <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description">
@@ -144,29 +167,32 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-brain"></i> Memory tools</h3>
-        <p class="settings-hint">On-demand AI fact-finding, reflection over recalled memories, entity timelines, verbatim transcripts, and memory updates. AI tools need a configured model.</p>
-        <details class="advanced-section" id="knMemToolsAdvanced">
-          <summary>Advanced memory tools</summary>
+        <p class="settings-hint">AI tools need a configured model.</p>
+        <h4 class="kn-mem-label">Extract facts</h4>
         <form class="kn-mem-controls" id="memv2ExtractForm">
           <textarea id="memv2ExtractText" class="provider-key-input flex-1" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" required></textarea>
           <button type="submit" class="btn-secondary" id="memv2ExtractBtn">Extract facts</button>
         </form>
         <div id="memv2ExtractResults" class="kn-mem-list" role="status"></div>
+        <h4 class="kn-mem-label">Reflect</h4>
         <div class="kn-mem-controls">
           <input type="text" id="memv2ReflectQ" class="provider-key-input flex-1" placeholder="Reflect on… e.g. what do I prefer?" aria-label="Reflect query">
           <button class="btn-secondary" id="memv2ReflectBtn">Reflect</button>
         </div>
         <div id="memv2ReflectResults" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Entity timeline</h4>
         <div class="kn-mem-controls">
           <input type="text" id="memv2EntityName" class="provider-key-input" placeholder="Entity name" aria-label="Entity name">
           <button class="btn-secondary" id="memv2TimelineBtn">Show timeline</button>
         </div>
         <div id="memv2Timeline" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Transcripts</h4>
         <div class="kn-mem-controls">
           <input type="text" id="memv2TranscriptChat" class="provider-key-input flex-1" placeholder="Chat id (blank = all)" aria-label="Transcript chat id">
           <button class="btn-secondary" id="memv2TranscriptBtn">List transcripts</button>
         </div>
         <div id="memv2TranscriptList" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Update memory</h4>
         <form data-memory-editor aria-label="Update saved memory">
           <div class="kn-mem-controls">
             <input name="id" type="text" class="provider-key-input" placeholder="Memory ID" aria-label="Memory id to update" required>
@@ -179,11 +205,10 @@ export async function renderKnowledgeTab(bodyEl) {
           </div>
           <div role="status" class="settings-hint"></div>
         </form>
-        </details>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
-        <p class="settings-hint">Consolidated beliefs backed by evidence, deep-research jobs with cited reports, workspace packs, and a catalogue of MCP servers and AI app patterns. Nothing here installs or runs remote code on its own.</p>
+        <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and memory notes. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
         <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
         <form class="kn-mem-controls" id="mrObsForm">
@@ -198,25 +223,8 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
         <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
-        <h4>Deep research</h4>
-        <p class="settings-hint">Ask a question; Sangam searches, curates sources, and writes a report. A report only includes claims that cite a source actually retrieved.</p>
-        <form class="kn-mem-controls" id="mrResearchForm">
-          <input type="text" id="mrResearchQ" class="provider-key-input flex-1" placeholder="What should Sangam research?" aria-label="Research question" maxlength="2000" required>
-          <button type="submit" class="btn-secondary" id="mrResearchBtn" disabled>Start research</button>
-          ${RESEARCH_RECIPIENT_DISCLOSURE}
-        </form>
-        <div id="mrResearchStatus" class="kn-mem-list" role="status"></div>
-        <details class="advanced-section">
-          <summary>Reference catalogue</summary>
-        <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
-        <div class="kn-mem-controls">
-          <input type="text" id="mrCatQ" class="provider-key-input flex-1" placeholder="Search the catalogue…" aria-label="Catalogue search">
-          <button class="btn-secondary" id="mrCatBtn">Search</button>
-        </div>
-        <div id="mrCatList" class="kn-mem-list"></div>
-        </details>
         <h4>Workspace pack</h4>
-        <p class="settings-hint">Bundle a folder inside your workspace into one AI-ready text pack (file tree + contents, token estimate). Files that look like credentials are left out and listed, never included.</p>
+        <p class="settings-hint">Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
           <input type="text" id="mrPackPath" class="provider-key-input flex-1" placeholder="Folder inside the workspace (blank = whole workspace)" aria-label="Pack path">
           <button class="btn-secondary" id="mrPackBtn">Build pack</button>
@@ -228,30 +236,184 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
     </div>`;
 
-  // Batch 1: Study section (Learn) + section activator for palette/aliases.
-  import('../tabs/tabs.js').then((m) => m.registerSectionActivator('knowledge', bodyEl, (section) => {
-    if (section === 'study') {
-      bodyEl.querySelector('[data-study-section]')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  // REF-6: tablist + panels. The sections above are moved into the
+  // wireSectionTabs panels (the shared helper Work/Create use); the
+  // Memory & Research section is split across Memories / Research /
+  // Workspace pack. (D-TAB-4: the Reference catalogue split out of this
+  // section in the same move lives in Library now.) Nothing is removed.
+  const tabListHTML = `<div class="library-tabs" role="tablist" aria-label="Knowledge sections">
+        ${SECTIONS.map((s, i) => `
+          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
+            data-knsection="${s.id}" aria-selected="${i === 0}">
+            ${escapeHtml(s.label)}
+          </button>`).join('')}
+      </div>
+      <p class="settings-hint" id="knSectionDesc">${escapeHtml(SECTIONS[0].desc)}</p>
+      <div id="knSubBody"></div>`;
+  bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
+  const subBody = bodyEl.querySelector('#knSubBody');
+  const descEl = bodyEl.querySelector('#knSectionDesc');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
+  const mountedSections = new Set();
+
+  const LOADERS = {
+    files: async () => (await import('./files.js')).renderFilesWorkspace,
+    research: async () => (await import('./research.js')).renderResearchWorkspace,
+    projects: async () => (await import('./projects.js')).renderProjectsWorkspace,
+  };
+
+  async function loadSection(container, section) {
+    container.setAttribute('aria-busy', 'true');
+    const loading = document.createElement('p');
+    loading.className = 'settings-hint';
+    loading.textContent = `Loading ${section.label}…`;
+    container.replaceChildren(loading);
+    try {
+      const render = await LOADERS[section.id]();
+      if (!container.isConnected) return;
+      await render(container);
+    } catch (err) {
+      if (!container.isConnected) return;
+      const error = document.createElement('p');
+      error.className = 'team-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = `Could not load ${section.label}: ${err?.message || String(err)}`;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.textContent = `Retry ${section.label}`;
+      retry.addEventListener('click', () => loadSection(container, section));
+      container.replaceChildren(error, retry);
+    } finally {
+      container.setAttribute('aria-busy', 'false');
     }
-  })).catch(() => {});
+  }
+
+  async function show(id) {
+    const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
+    tabs.select(section.id);
+    descEl.textContent = section.desc;
+    if (mountedSections.has(section.id)) return;
+    mountedSections.add(section.id);
+    if (!LOADERS[section.id]) return;
+    await loadSection(tabs.panel(section.id).querySelector('[data-kn-mount]'), section);
+  }
+  state.showSection = show;
+
+  // Move the template's sections into their panels.
+  const panel = (id) => tabs.panel(id);
+  const graphPanel = panel('graph');
+  // D-TAB-5: the "Include code graph" toggle mounts in the Graph tab,
+  // not the page header — it only affects this graph. Same element,
+  // same id, same change handler; it just lives here now.
+  const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle');
+  graphPanel.append(...(codeToggle ? [codeToggle] : []),
+    bodyEl.querySelector('.kn-graph-row'),
+    bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'));
+  const templateSections = [...bodyEl.querySelectorAll('.knowledge-view > .kn-section')];
+  const sectionBy = (test) => templateSections.find(test);
+  const memoriesSection = sectionBy((s) => s.querySelector('#knMemories'));
+  const retrieveSection = sectionBy((s) => s.querySelector('#knRetrieveQ'));
+  const learnSection = sectionBy((s) => s.querySelector('#knStudyBody'));
+  const ingestSection = sectionBy((s) => s.querySelector('#knIngestForm'));
+  const crawlSection = sectionBy((s) => s.querySelector('#knCrawlForm'));
+  const notebooksSection = sectionBy((s) => s.querySelector('#nbList'));
+  const toolsSection = sectionBy((s) => s.querySelector('#memv2ExtractForm'));
+  const mrSection = sectionBy((s) => s.querySelector('#mrObsForm'));
+  // Split the old Memory & Research section across its new homes. The
+  // section heading and intro hint are dissolved — each tab carries its
+  // own one-line description instead.
+  const buckets = { obs: [], pack: [], notes: [] };
+  let currentBucket = null;
+  for (const child of [...mrSection.children]) {
+    if (child.tagName === 'H4') {
+      const heading = child.textContent.trim();
+      currentBucket = heading === 'Observations' ? 'obs'
+        : heading === 'Workspace pack' ? 'pack'
+        : heading === 'Memory notes' ? 'notes' : null;
+      if (currentBucket) buckets[currentBucket].push(child);
+      continue;
+    }
+    if (child.tagName === 'H3') continue;
+    if (currentBucket) buckets[currentBucket].push(child);
+  }
+  mrSection.remove();
+  const wrapSection = (heading, nodes, { keepHeadings = false } = {}) => {
+    const section = document.createElement('section');
+    section.className = 'kn-section';
+    if (heading) {
+      const h3 = document.createElement('h3');
+      h3.textContent = heading;
+      section.append(h3);
+    }
+    for (const node of nodes) {
+      if (!keepHeadings && node.tagName === 'H4') continue;
+      section.append(node);
+    }
+    return section;
+  };
+  panel('memories').append(memoriesSection,
+    wrapSection(null, buckets.obs, { keepHeadings: true }),
+    wrapSection(null, buckets.notes, { keepHeadings: true }));
+  panel('learn').append(learnSection);
+  panel('notebooks').append(notebooksSection);
+  panel('tools').append(toolsSection);
+  // REF-15 (D-REF-2 amendment): one Research tab — the retired
+  // "Deep research" tab merged into Research. D-POL-3 (R-04): the
+  // research workspace (research.js) is the only form here now.
+  panel('pack').append(wrapSection('Workspace pack', buckets.pack));
+  panel('crawl').append(crawlSection);
+  const filesPanel = panel('files');
+  const filesMount = document.createElement('div');
+  filesMount.setAttribute('data-kn-mount', '');
+  filesPanel.append(filesMount, retrieveSection, ingestSection);
+  const researchMount = document.createElement('div');
+  researchMount.setAttribute('data-kn-mount', '');
+  // D-POL-3 (R-04): one research form — renderResearchWorkspace mounts
+  // into researchMount below; the old inline "Start a research report"
+  // form that used to sit above it is deleted.
+  panel('research').append(researchMount);
+  const projectsMount = document.createElement('div');
+  projectsMount.setAttribute('data-kn-mount', '');
+  panel('projects').append(projectsMount);
+
+  // REF-6: section activator for palette/aliases/deep links. 'study' is
+  // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
+  // mode"); every tab id resolves here too.
+  // REF-15 (D-REF-2 amendment): 'deep-research' is the retired section
+  // id for the merged Research tab — it resolves to 'research' so old
+  // deep links keep working (never a visible label).
+  registerSectionActivator('knowledge', bodyEl, (section) => show(
+    section === 'study' ? 'learn' : section === 'deep-research' ? 'research' : section));
+  // REF-6: select the default tab without awaiting — renderKnowledgeTab
+  // must fire its graph/memory reads synchronously during this call (the
+  // workspace-tabs fixtures resolve them immediately after calling it);
+  // an await here would suspend the function before loadGraph runs.
+  void show('graph');
   import('../learn/learn.js').then((m) => {
     const studyBody = bodyEl.querySelector('#knStudyBody');
     if (!studyBody) return;
     studyBody.innerHTML = '';
     if (m.renderLearnTab) m.renderLearnTab(studyBody);
-    else studyBody.innerHTML = '<p class="settings-hint">Study unavailable.</p>';
+    else studyBody.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
   }).catch(() => {
     const studyBody = bodyEl.querySelector('#knStudyBody');
-    if (studyBody) studyBody.innerHTML = '<p class="settings-hint">Study unavailable.</p>';
+    if (studyBody) studyBody.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
   });
 
-  state.editMemory = mountMemoryEditor(bodyEl, () => {
+  const rawEditMemory = mountMemoryEditor(bodyEl, () => {
     loadMemories(bodyEl);
     loadGraph(bodyEl);
   });
+  // REF-6: the editor lives in the Tools tab; editing from Memories
+  // switches there first so the focused field is visible.
+  state.editMemory = (record, field) => {
+    show('tools');
+    rawEditMemory(record, field);
+  };
 
   // Batch 4: Notebooks + Memory tools sections (same dynamic-import
-  // pattern as the Study section above).
+  // pattern as the Learn section above).
   import('./notebooks.js').then((m) => {
     if (m.initNotebooks) m.initNotebooks(bodyEl);
     if (m.initMemoryTools) m.initMemoryTools(bodyEl, () => {
@@ -322,7 +484,10 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knMemKind').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knMemView').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knTidy').addEventListener('click', () => tidyMemories(bodyEl));
-  bodyEl.querySelector('#knExport').addEventListener('click', (event) => exportMemories(event.currentTarget));
+  // R-18: the export description lives on the Export button it describes.
+  const knExport = bodyEl.querySelector('#knExport');
+  knExport.title = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file.';
+  knExport.addEventListener('click', (event) => exportMemories(event.currentTarget));
   bodyEl.querySelector('#knBundleExport').addEventListener('click', (event) => exportKnowledge(event.currentTarget));
   bodyEl.querySelector('#knRetrieveBtn').addEventListener('click', () => retrieveDocuments(bodyEl));
   bodyEl.querySelector('#knRetrieveQ').addEventListener('keydown', (e) => {
@@ -390,6 +555,8 @@ export async function openCodeFile(path) {
   }
   if (!bodyEl) return false;
   const state = knowledgeStates.get(bodyEl);
+  // REF-6: the graph lives in the Graph tab now.
+  state.showSection?.('graph');
   if (!state.includeCode) {
     state.includeCode = true;
     const checkbox = bodyEl.querySelector('#knIncludeCode');
@@ -420,9 +587,11 @@ export async function openCodeFile(path) {
 function renderStats(bodyEl) {
   const { graphData } = knowledgeStates.get(bodyEl);
   const s = graphData.stats || {};
+  // R-17: singularise at count 1 ("1 chats" -> "1 chat").
+  const SINGULAR = { memories: 'memory', documents: 'document', code: 'code', chats: 'chat' };
   bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => `
     <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}">
-      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${t}
+      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${(s[t] || 0) === 1 ? SINGULAR[t] : t}
     </span>`).join('');
 }
 
@@ -546,9 +715,9 @@ function layoutAndRender(bodyEl) {
     if (emptyBox) {
       emptyBox.innerHTML = `<button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>`;
       emptyBox.querySelector('#knEmptyAdd').addEventListener('click', () => {
-        const input = bodyEl.querySelector('#knIngestUrl');
-        input?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-        input?.focus();
+        // REF-6: the ingest form lives in the Files tab now.
+        knowledgeStates.get(bodyEl)?.showSection?.('files');
+        bodyEl.querySelector('#knIngestUrl')?.focus();
       });
     }
     return;
@@ -899,6 +1068,13 @@ async function doSearch(bodyEl) {
   const isCurrent = () => box.isConnected && knowledgeStates.get(bodyEl) === state
     && state.searchRequest === request;
   if (!q) { box.classList.add('hidden'); return; }
+  // REF-8: one minimum-length rule across the overlapping searches — a
+  // 1-character query shows the shared prompt instead of searching.
+  if (q.length < SEARCH_MIN_LENGTH) {
+    box.innerHTML = `<div class="kn-search-empty" role="status">${SEARCH_MIN_LENGTH_PROMPT}</div>`;
+    box.classList.remove('hidden');
+    return;
+  }
   box.innerHTML = '<div class="kn-search-empty" role="status">Searching…</div>';
   box.classList.remove('hidden');
   try {
@@ -906,7 +1082,8 @@ async function doSearch(bodyEl) {
     if (!isCurrent()) return;
     const results = data.results || [];
     if (!results.length) {
-      box.innerHTML = '<div class="kn-search-empty" role="status">No results.</div>';
+      // REF-8: one empty-state wording across the overlapping searches.
+      box.innerHTML = `<div class="kn-search-empty" role="status">${searchNoResults(q)}</div>`;
     } else {
       const byType = Object.create(null);
       for (const r of results) {
@@ -955,7 +1132,10 @@ async function openSearchResult(type, id, label, bodyEl) {
 function loadMcp(bodyEl) {
   const box = bodyEl.querySelector('#knMcp');
   if (!box) return;
-  box.innerHTML = `<button class="btn-secondary" id="knMcpOpenLibrary" type="button">
+  // REF-6: MCP is a pointer, not a section — one line linking to the
+  // canonical home in Library. The button keeps its id.
+  box.innerHTML = `MCP servers are managed in Library.
+    <button class="btn-secondary btn-sm" id="knMcpOpenLibrary" type="button">
     <i class="fa-solid fa-plug"></i> Open MCP Servers in Library
   </button>`;
   box.querySelector('#knMcpOpenLibrary').addEventListener('click', () => {
@@ -1045,8 +1225,14 @@ function wireForgetButtons(bodyEl, box, reload) {
   box.querySelectorAll('.kn-mem-del').forEach((button) => {
     const id = button.closest('.kn-mem').dataset.id;
     button.disabled = actions.has(id);
-    button.addEventListener('click', () => {
-      if (actions.has(id) || !confirm('Forget this memory?')) return;
+    button.addEventListener('click', async () => {
+      if (actions.has(id)) return;
+      const approvedForget = await showConfirmDialog({
+        title: 'Forget this memory?',
+        message: 'This memory will be permanently removed.',
+        confirmLabel: 'Forget',
+      });
+      if (!approvedForget) return;
       return runMemoryAction(bodyEl, id, button, async () => {
         try {
           await apiFetch(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -1152,7 +1338,12 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
 async function tidyMemories(bodyEl) {
   const button = bodyEl.querySelector('#knTidy');
   if (button.disabled) return;
-  if (!confirm('Clean up old memories? This decays stale ones and prunes dead entries.')) return;
+  const approvedCleanup = await showConfirmDialog({
+    title: 'Clean up old memories?',
+    message: 'Memories that are no longer used will be permanently removed.',
+    confirmLabel: 'Clean up',
+  });
+  if (!approvedCleanup) return;
   return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
     try {
       const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
@@ -1182,7 +1373,7 @@ async function exportMemories(button) {
     if (!file.type.startsWith('application/json')) throw new Error('Invalid memory export');
     if (!button.isConnected || signal?.aborted) return;
     downloadBlob(file, 'sangam-memories.json');
-    showToast({ type: 'success', title: 'Saved memories exported' });
+    showToast({ type: 'success', title: 'Memories exported' });
   } catch {
     if (button.isConnected && !signal?.aborted) showToast({ type: 'error', title: 'Memory export failed' });
   } finally {
@@ -1345,7 +1536,7 @@ function wirePageIngestion(bodyEl) {
 /** SG-0010 (D-UIP2-1): frontend caller for Knowledge crawls. The
  * POST is synchronous server-side, so the tab keeps its pending
  * marker for the whole crawl and the close dialog warns; the job is
- * also mirrored onto the Runs centre by the backend, so progress is
+ * also mirrored onto Runs by the backend, so progress is
  * visible there too. Approval is explicit in the UI because the
  * backend 422s without approved: true. */
 function wireCrawl(bodyEl) {
@@ -1434,8 +1625,6 @@ function initMemoryResearch(bodyEl) {
       obsForm.removeAttribute('data-workspace-pending-action');
     }
   });
-  wireInlineResearch(bodyEl);
-  bodyEl.querySelector('#mrCatBtn').addEventListener('click', () => loadCatalogue(bodyEl));
   bodyEl.querySelector('#mrPackBtn').addEventListener('click', async () => {
     const box = bodyEl.querySelector('#mrPackStatus');
     box.innerHTML = '<p class="settings-hint">Packing…</p>';
@@ -1453,73 +1642,9 @@ function initMemoryResearch(bodyEl) {
     }
   });
   loadObservations(bodyEl);
-  loadCatalogue(bodyEl);
   loadMemoryNotes(bodyEl);
 }
 
-function wireInlineResearch(bodyEl) {
-  const form = bodyEl.querySelector('#mrResearchForm');
-  const input = form.querySelector('#mrResearchQ');
-  const button = form.querySelector('#mrResearchBtn');
-  const box = bodyEl.querySelector('#mrResearchStatus');
-  const recipient = wireResearchRecipient(form);
-  void recipient.refresh();
-  let retry;
-  let savedQuestion = '';
-  const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(input.value.trim()) && input.value.trim() !== savedQuestion);
-  input.addEventListener('input', syncDraft);
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const question = input.value.trim();
-    const expectedProvider = recipient.read();
-    if (!question || !expectedProvider || button.disabled) return;
-    recipient.setPending(true);
-    form.setAttribute('data-workspace-pending-action', '');
-    box.textContent = 'Starting research…';
-    try {
-      const job = retry?.question === question ? retry : await (await apiFetch('/research/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
-      })).json();
-      if (!form.isConnected) return;
-      retry = { id: job.id, question };
-      savedQuestion = question;
-      syncDraft();
-      box.textContent = 'Searching and curating sources…';
-      const done = await (await apiFetch(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expected_search_provider: expectedProvider }),
-      })).json();
-      if (!form.isConnected) return;
-      if (done.status !== 'done') {
-        box.textContent = done.error || 'Research did not complete. Submit the question again to retry.';
-        return;
-      }
-      retry = undefined;
-      const sources = done.sources || [];
-      const list = document.createElement('ul');
-      for (const source of sources) {
-        const item = document.createElement('li');
-        const title = source.title || source.url || source.source_id;
-        const score = source.curator_score;
-        item.textContent = Number.isFinite(score) ? `${title} (score ${score})` : title;
-        list.append(item);
-      }
-      box.textContent = `${sources.length} sources curated.`;
-      if (sources.length) box.append(list);
-    } catch (err) {
-      if (form.isConnected) {
-        box.textContent = `Research could not complete: ${err?.message || String(err)}`;
-        if (err.status === 409 || err.status === 403) await recipient.refresh();
-      }
-    } finally {
-      recipient.setPending(false);
-      form.removeAttribute('data-workspace-pending-action');
-    }
-  });
-}
 
 async function loadObservations(bodyEl) {
   const box = bodyEl.querySelector('#mrObsList');
@@ -1539,23 +1664,6 @@ async function loadObservations(bodyEl) {
     box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${o.proof_count} evidence item(s) · strength ${o.strength}</span></div>`).join('');
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load observations.</p>';
-  }
-}
-
-async function loadCatalogue(bodyEl) {
-  const box = bodyEl.querySelector('#mrCatList');
-  const q = bodyEl.querySelector('#mrCatQ').value.trim();
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
-  try {
-    const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
-    const items = data.entries || [];
-    if (!items.length) {
-      box.innerHTML = `<p class="settings-hint">${escapeHtml(data.empty_state || 'No catalogue entries match.')}</p>`;
-      return;
-    }
-    box.innerHTML = items.map((e) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(e.kind)}</span><span class="kn-mem-content"><strong>${escapeHtml(e.name)}</strong> — ${escapeHtml(e.description)}<br>Risk: ${escapeHtml(e.risk)}${e.sangam_equivalent ? `<br>Sangam equivalent: ${escapeHtml(e.sangam_equivalent)}` : ''}</span></div>`).join('');
-  } catch {
-    box.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
   }
 }
 

@@ -29,11 +29,11 @@ export const MODES = [
   { id: 'agent',    label: 'Agent',    icon: 'fa-robot',              desc: 'Uses tools to get things done' },
   { id: 'research', label: 'Research', icon: 'fa-magnifying-glass',   desc: 'Web research with citations' },
   { id: 'analyze',  label: 'Analyze',  icon: 'fa-chart-simple',      desc: 'Examine evidence, assumptions and uncertainty' },
-  { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Open the Code workspace to run a coding task and review the result', tool: 'work.code' },
-  { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Open Documents for drafting and revision', tool: 'create.documents' },
-  { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Open the creation workspace', tool: 'create' },
-  { id: 'image',    label: 'Image Studio', icon: 'fa-image',          desc: 'Open image generation and editing', tool: 'create.image' },
-  { id: 'council',  label: 'Council',  icon: 'fa-users',              desc: 'Several AI helpers discuss your question and vote — you get the agreed answer plus any disagreements' },
+  { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Opens the Code workspace (Work › Code) to run a coding task and review the result', tool: 'work.code' },
+  { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Opens Documents (Create › Documents) for drafting and revision', tool: 'create.documents' },
+  { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Opens the Create hub — documents, diagrams, images, voice, design, media and data', tool: 'create' },
+  { id: 'image',    label: 'Image', icon: 'fa-image',          desc: 'Opens Create › Image to generate and edit images', tool: 'create.image' },
+  { id: 'council',  label: 'Council (multi-model discussion)',  icon: 'fa-users', desc: 'One-off multi-model discussion, not a team — several AI helpers discuss your question and vote; the agreed answer lands in this chat' },
 ];
 
 let currentMode = 'chat';
@@ -276,9 +276,43 @@ function wireTemperature(root, { read, apply, getModel, getEffort, disabled = fa
 }
 
 const reasoningHint = '<p class="settings-hint tune-hint" data-reasoning-hint hidden>This model has no adjustable reasoning setting.</p>';
-const providerDefaultsButton = '<button type="button" class="btn-secondary btn-sm tune-reset" data-tune-reset>Use provider defaults</button>';
+// REF-4 (M-P33): reset the per-turn values to the Settings defaults they
+// shadow — not the provider defaults (automatic temperature). Thinking
+// display and output style are settings themselves, not per-turn
+// shadows, so the reset leaves them alone.
+const tuneResetButton = '<button type="button" class="btn-secondary btn-sm tune-reset" data-tune-reset>Reset to defaults</button>';
 const replyLimitUnavailable = '<span class="settings-hint" data-reply-limit-unavailable hidden>Provider sets the limit</span>';
 const modelOutputLimit = '<span class="settings-hint" data-model-output-limit hidden></span>';
+
+/**
+ * REF-4 (M-P33): which per-turn Tune values differ from the Settings
+ * defaults they shadow. Temperature and max tokens have settings defaults
+ * (defaultTemperature / defaultMaxTokens, applied to the composer at
+ * startup); thinking display is the shared showThinking setting since
+ * D-REF-12, so it cannot diverge; effort and sampling have no settings
+ * default. A null temperature means "provider default" (Automatic),
+ * which differs from a numeric settings default.
+ */
+function tuneDivergences({ tokens, temperature }) {
+  const diffs = [];
+  const defTemp = getSetting('defaultTemperature');
+  if (typeof defTemp === 'number' && temperature !== defTemp) {
+    diffs.push(temperature === null
+      ? `temperature automatic (default ${defTemp})`
+      : `temperature ${temperature} (default ${defTemp})`);
+  }
+  const defTokens = getSetting('defaultMaxTokens') || 'auto';
+  if (String(tokens) !== String(defTokens)) {
+    const fmt = (v) => (v === 'auto' ? 'Auto' : String(v));
+    diffs.push(`longest reply ${fmt(tokens)} (default ${fmt(defTokens)})`);
+  }
+  return diffs;
+}
+
+function tuneDivergenceText(values) {
+  const diffs = tuneDivergences(values);
+  return diffs.length ? `Differs from Settings defaults: ${diffs.join('; ')}.` : '';
+}
 
 function syncReplyLimit(control, model, selected, disabled = false) {
   const providerMaximum = model?.capabilities?.max_output_tokens;
@@ -429,7 +463,8 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
           ${outputStyleOptions}
         </select>
       </label>
-      ${providerDefaultsButton}
+      <p class="settings-hint" data-tune-divergence role="status" hidden></p>
+      ${tuneResetButton}
       ${tunePresetsMarkup()}
     </div>`;
   const button = root.firstElementChild;
@@ -449,10 +484,19 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
   const sync = () => {
     syncModel();
     fields.style.value = values.style;
+    updateDivergence();
   };
   const setValues = (next) => {
     values = next;
     onChange(values);
+    updateDivergence();
+  };
+  const updateDivergence = () => {
+    const el = root.querySelector('[data-tune-divergence]');
+    if (!el) return;
+    const text = tuneDivergenceText(values);
+    el.textContent = text;
+    el.hidden = !text;
   };
   const syncModel = () => {
     const model = getModel();
@@ -475,7 +519,16 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
     apply: (sampling) => setValues({ ...values, sampling }), signal,
   });
   root.querySelector('[data-tune-reset]').addEventListener('click', () => {
-    setValues({ ...values, ...PROVIDER_TUNE_DEFAULTS });
+    // REF-4 (M-P33): back to the Settings defaults, not the provider
+    // defaults. Style is a per-tab override and is left alone.
+    const defTemp = getSetting('defaultTemperature');
+    setValues({
+      ...values,
+      tokens: getSetting('defaultMaxTokens') || 'auto',
+      temperature: typeof defTemp === 'number' ? defTemp : PROVIDER_TUNE_DEFAULTS.temperature,
+      effort: PROVIDER_TUNE_DEFAULTS.effort,
+      sampling: {},
+    });
     sync();
   }, { signal });
   fields.tokens.addEventListener('input', () => {
@@ -631,7 +684,15 @@ export function setToolEnabled(id, on) {
 function renderToolsButton() {
   const btn = document.getElementById('toolsBtn');
   if (btn) {
-    btn.innerHTML = `<i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools${isToolEnabled('web_search') ? ' · Web' : ''}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
+    // REF-13 (M-P26/C6): web search is one-shot, so the composer strip says so
+    // while it is on — "Web once" is the persistent indicator, and the title
+    // states the one-shot rule in plain language. The "Tools · Web" prefix is
+    // kept so existing checks for the enabled state still match.
+    const webOn = isToolEnabled('web_search');
+    btn.innerHTML = `<i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools${webOn ? ' · Web once' : ''}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
+    btn.title = webOn
+      ? 'Web search is on for the next reply only. It turns off after that reply — open Tools to turn it on again.'
+      : 'Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off.';
   }
 }
 
@@ -646,7 +707,7 @@ export function initPopovers() {
   renderModeButton();
   renderToolsButton();
   subscribeWebSearchEnabled(renderToolsButton);
-  // Phase 1 remainder: one click from chat to the Runs centre, so a
+  // Phase 1 remainder: one click from chat to Runs, so a
   // user can start in chat, invoke a capability, and monitor its run
   // without hunting through the tab picker.
   document.getElementById('runsBtn')?.addEventListener('click', async () => {
@@ -736,7 +797,7 @@ export function initPopovers() {
     closeAllPopovers();
     if (wasHidden) {
       const allowed = webSearchAvailable();
-      const description = allowed ? 'Search the web for the next Chat reply.'
+      const description = allowed ? 'One-shot: searches the web for the next Chat reply only, then turns off.'
         : getSetting('webSearchEnabled') === false ? 'Enable web search in Research settings.'
           : 'This mode uses its own tools.';
       toolsPop.innerHTML = `
@@ -818,7 +879,7 @@ export function initPopovers() {
       // modes, and the old sentence implied tunable settings that do not exist.
       const agentSteps = Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8));
       const outsideChatHint = getMode() === 'council'
-        ? 'Council uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
+        ? 'Council is a one-off multi-model discussion, not a team. It uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
         : `Agent mode uses provider-default temperature and reply limit. Fixed: up to ${agentSteps} tool steps; tools web search, read/list files, run code, code map.`;
       tunePop.innerHTML = `
         ${runsOutsideChat ? `<p class="settings-hint">${outsideChatHint}</p>` : ''}
@@ -842,7 +903,7 @@ export function initPopovers() {
             <option value="expand">Always expand</option><option value="collapse">Collapsed</option>
             <option value="hide">Hide</option>
           </select></div>
-        ${!runsOutsideChat ? providerDefaultsButton + tunePresetsMarkup(true) : ''}`;
+        ${!runsOutsideChat ? `<p class="settings-hint" data-tune-divergence role="status" hidden></p>` + tuneResetButton + tunePresetsMarkup(true) : ''}`;
       attachTuneHelp(tunePop);
       tunePop.classList.remove('hidden');
       tuneBtn.setAttribute('aria-expanded', 'true');
@@ -857,10 +918,18 @@ export function initPopovers() {
         apply(temperature) {
           setTemperature(temperature);
           syncPinnedSampling();
+          updateDivergence();
         },
         disabled: runsOutsideChat,
         getModel: getSelectedModel, getEffort: getReasoningEffort,
       });
+      const updateDivergence = () => {
+        const el = tunePop.querySelector('[data-tune-divergence]');
+        if (!el) return;
+        const text = tuneDivergenceText({ tokens: getMaxTokens(), temperature: getTemperature() });
+        el.textContent = text;
+        el.hidden = !text;
+      };
       const syncFields = () => {
         syncEffortControl(tunePop.querySelector('#tuneEffort'), getSelectedModel(), getReasoningEffort(), runsOutsideChat);
         syncPinnedReplyLimit();
@@ -868,11 +937,18 @@ export function initPopovers() {
         syncPinnedSampling();
         tunePop.querySelector('#tuneStyle').value = getSetting('outputStyle') || 'normal';
         tunePop.querySelector('#tuneThinking').value = getThinkingDisplay();
+        updateDivergence();
       };
       syncFields();
       tunePop.querySelector('[data-tune-reset]')?.addEventListener('click', () => {
-        setMaxTokens(PROVIDER_TUNE_DEFAULTS.tokens);
-        setTemperature(PROVIDER_TUNE_DEFAULTS.temperature);
+        // REF-4 (M-P33): reset the per-turn values to the Settings
+        // defaults they shadow. Thinking display and output style are
+        // settings themselves (shared store / setSetting), not per-turn
+        // shadows, so the reset leaves them alone. Effort has no
+        // settings default; 'none' is its untouched value.
+        const defTemp = getSetting('defaultTemperature');
+        setMaxTokens(getSetting('defaultMaxTokens') || 'auto');
+        setTemperature(typeof defTemp === 'number' ? defTemp : PROVIDER_TUNE_DEFAULTS.temperature);
         setReasoningEffort(PROVIDER_TUNE_DEFAULTS.effort);
         pinnedSampling = {};
         syncFields();
@@ -902,8 +978,9 @@ export function initPopovers() {
         if (e.target.value === 'off' && getMode() === 'think') setMode('chat');
         syncPinnedTemperature();
         syncPinnedSampling();
+        updateDivergence();
       });
-      tokenSelect.addEventListener('change', (e) => setMaxTokens(e.target.value));
+      tokenSelect.addEventListener('change', (e) => { setMaxTokens(e.target.value); updateDivergence(); });
       tunePop.querySelector('#tuneStyle').addEventListener('change', (e) => setSetting('outputStyle', e.target.value));
       tunePop.querySelector('#tuneThinking').addEventListener('change', (e) => setThinkingDisplayPref(e.target.value));
       if (e.detail === 0) focusFirstControl(tunePop);

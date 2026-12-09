@@ -23,69 +23,36 @@ from cryptography.fernet import Fernet  # noqa: E402
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
+import contextlib
 import os
-
 import sys
-
-import unittest
-
-from pathlib import Path
-
-from tempfile import NamedTemporaryFile, TemporaryDirectory
-
-from backend.document import extract_text, truncate_preview
-
-from backend.rag import (
-    chunk_text,
-    close_client,
-)
-
-from unittest.mock import AsyncMock, MagicMock, patch
-
-from cryptography.fernet import Fernet
-
 import types
-
-from backend.document import (
-    extract_text,
-    truncate_preview,
-    PLAIN_TEXT_EXTENSIONS,
-    IMAGE_EXTENSIONS,
-    MAX_OCR_PAGES,
-    MAX_OCR_FILE_SIZE_MB,
-    OCR_AVAILABLE,
-    _extract_pdf,
-    _extract_pdf_ocr,
-    _extract_docx,
-    _extract_csv,
-    _extract_xlsx,
-    _extract_pptx,
-    _extract_image_ocr,
-    _extract_plain_text,
-)
-
-from tempfile import NamedTemporaryFile
-
+import unittest
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 from backend.document import (
-    extract_text,
-    _extract_plain_text,
+    IMAGE_EXTENSIONS,
+    MAX_OCR_FILE_SIZE_MB,
+    MAX_OCR_PAGES,
+    OCR_AVAILABLE,
+    PLAIN_TEXT_EXTENSIONS,
+    _extract_csv,
+    _extract_docx,
+    _extract_image_ocr,
     _extract_pdf,
     _extract_pdf_ocr,
-    _extract_docx,
-    _extract_csv,
-    _extract_xlsx,
+    _extract_plain_text,
     _extract_pptx,
-    _extract_image_ocr,
+    _extract_xlsx,
+    extract_text,
     truncate_preview,
-    OCR_AVAILABLE,
-    MAX_OCR_PAGES,
-    MAX_OCR_FILE_SIZE_MB,
-    PLAIN_TEXT_EXTENSIONS,
-    IMAGE_EXTENSIONS,
 )
-
+from backend.rag import (
+    chunk_text,
+)
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -236,9 +203,10 @@ class RetrievalTests(unittest.TestCase):
         # Force-import rag module module with the test path.
         # We need to reload rag so the CHROMA_DB_PATH env var takes effect.
         import importlib
+
         import backend.rag as rag_mod
         importlib.reload(rag_mod)
-        global rag
+        global rag  # noqa: PLW0603 — test module must rebind its module-level rag name to the reloaded module after CHROMA_DB_PATH changes; no instance attribute can substitute
         rag = rag_mod
         # Start with a clean index.
         rag.reset_vector_index()
@@ -254,10 +222,8 @@ class RetrievalTests(unittest.TestCase):
 
     def setUp(self):
         # Ensure a clean collection before every test.
-        try:
+        with contextlib.suppress(Exception):
             rag.reset_vector_index()
-        except Exception:
-            pass
 
     def test_index_and_retrieve(self):
         """Index simple text and retrieve a relevant chunk."""
@@ -421,117 +387,6 @@ class PDLExtractionTests(unittest.TestCase):
         self.assertEqual(result, "")
 
 
-class DocxExtractionTestsNew(unittest.TestCase):
-    """Tests for DOCX extraction."""
-
-    def test_extract_docx_not_found(self):
-        result = extract_text(Path("/nonexistent/file.docx"), "docx")
-        self.assertIn("Could not extract", result)
-
-    def test_extract_invalid_docx(self):
-        with NamedTemporaryFile(mode="w", suffix=".docx", delete=False) as f:
-            f.write("not a real docx")
-            f.flush()
-            result = extract_text(Path(f.name), "docx")
-        self.assertIn("Could not extract", result)
-
-
-class CSVExtractionTestsNew(unittest.TestCase):
-    """Tests for CSV extraction."""
-
-    def test_extract_csv_not_found(self):
-        result = extract_text(Path("/nonexistent/file.csv"), "csv")
-        self.assertIn("Could not extract", result)
-
-    def test_extract_empty_csv(self):
-        with NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
-            f.write("")
-            f.flush()
-            result = extract_text(Path(f.name), "csv")
-        self.assertIn("CSV file is empty", result)
-
-    def test_extract_malformed_csv(self):
-        # CSV with inconsistent columns - pandas is lenient and parses it
-        with NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
-            f.write('a,b,c\n1,2\n3,')  # inconsistent columns
-            f.flush()
-            result = extract_text(Path(f.name), "csv")
-        # pandas handles this gracefully - verify it returns some content
-        self.assertTrue(len(result) > 0)
-
-
-class XLSXExtractionTestsNew(unittest.TestCase):
-    """Tests for XLSX extraction."""
-
-    def test_extract_xlsx_not_found(self):
-        result = extract_text(Path("/nonexistent/file.xlsx"), "xlsx")
-        self.assertIn("Could not extract", result)
-
-    def test_extract_invalid_xlsx(self):
-        with NamedTemporaryFile(mode="w", suffix=".xlsx", delete=False) as f:
-            f.write("not a real xlsx")
-            f.flush()
-            result = extract_text(Path(f.name), "xlsx")
-        self.assertIn("Could not extract", result)
-
-
-class PPTXExtractionTestsNew(unittest.TestCase):
-    """Tests for PPTX extraction."""
-
-    def test_extract_pptx_not_found(self):
-        result = extract_text(Path("/nonexistent/file.pptx"), "pptx")
-        self.assertIn("Could not extract", result)
-
-    def test_extract_invalid_pptx(self):
-        with NamedTemporaryFile(mode="w", suffix=".pptx", delete=False) as f:
-            f.write("not a real pptx")
-            f.flush()
-            result = extract_text(Path(f.name), "pptx")
-        self.assertIn("Could not extract", result)
-
-
-class ImageOCRExtractionTestsNew(unittest.TestCase):
-    """Tests for image OCR extraction."""
-
-    def test_extract_image_not_found(self):
-        result = extract_text(Path("/nonexistent/file.png"), "png")
-        # Could return either file not found error or OCR unavailable message
-        self.assertTrue(
-            "Could not extract" in result
-            or "OCR not available" in result
-            or "tesseract" in result.lower()
-            or "No text detected" in result
-        )
-
-    def test_ocr_handles_missing_tesseract_binary(self):
-        """When tesseract binary is missing, extract_text handles it gracefully."""
-        import shutil
-        # Create a small valid PNG
-        png_data = (
-            b"\x89PNG\r\n\x1a\n"
-            b"\x00\x00\x00\rIHDR"
-            b"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
-            b"\x90wS\xde"
-            b"\x00\x00\x00\nIDAT"
-            b"\x08\xd7c\xf8\xff\xff?\x00\x05\xfe\x02\xfe"
-            b"\xa4\xf0\xe3\x18"
-            b"\x00\x00\x00\x00IEND"
-            b"\xaeB`\x82"
-        )
-        with NamedTemporaryFile(mode="wb", suffix=".png", delete=False) as f:
-            f.write(png_data)
-            f.flush()
-            result = extract_text(Path(f.name), "png")
-
-        # Should return an error message about missing OCR/tesseract, not crash
-        self.assertTrue(
-            "OCR not available" in result
-            or "Could not extract" in result
-            or "tesseract" in result.lower()
-            or "No text detected" in result
-        )
-
-
 class ExtensionNormalizationTests(unittest.TestCase):
     """Tests for extension case normalization."""
 
@@ -616,7 +471,6 @@ class DocxExtractionTestsNew(unittest.TestCase):
         """Test DOCX extraction includes table content."""
         # Create a real DOCX with a table
         from docx import Document as DocxDocument
-        from docx.table import Table
         with NamedTemporaryFile(suffix=".docx", delete=False) as f:
             doc = DocxDocument()
             doc.add_paragraph("Paragraph 1")
@@ -814,7 +668,6 @@ class ImageOCRExtractionTestsNew(unittest.TestCase):
 
     def test_ocr_handles_missing_tesseract(self):
         """When tesseract binary is missing, returns error message."""
-        import shutil
         # Create a small valid PNG
         png_data = (
             b"\x89PNG\r\n\x1a\n"
@@ -875,7 +728,7 @@ class PDFExtractionTests(unittest.TestCase):
             writer.add_blank_page(width=100, height=100)
             writer.write(f)
             f.flush()
-            result = extract_text(Path(f.name), "pdf")
+            extract_text(Path(f.name), "pdf")
 
         # If text is too short (< 100 chars), OCR should be attempted
         mock_ocr.assert_called()
@@ -920,7 +773,6 @@ class InternalFunctionsTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_pdf_ocr_success(self):
         """Test _extract_pdf_ocr with successful conversion."""
-        from backend.document import _extract_pdf_ocr
 
         # Mock pdf2image.convert_from_path inside the function
         with patch("pdf2image.convert_from_path") as mock_convert:
@@ -945,7 +797,6 @@ class InternalFunctionsTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_pdf_ocr_file_too_large(self):
         """Test _extract_pdf_ocr with file exceeding size limit."""
-        from backend.document import _extract_pdf_ocr
 
         with NamedTemporaryFile(suffix=".pdf", delete=False) as f:
             f.write(b"x" * (51 * 1024 * 1024))  # 51 MB > 50 MB limit
@@ -957,16 +808,14 @@ class InternalFunctionsTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_pdf_ocr_no_pdf2image(self):
         """Test _extract_pdf_ocr when pdf2image not installed."""
-        from backend.document import _extract_pdf_ocr
 
-        with patch.dict("sys.modules", {"pdf2image": None}):
-            with NamedTemporaryFile(suffix=".pdf", delete=False) as f:
-                from pypdf import PdfWriter
-                writer = PdfWriter()
-                writer.add_blank_page(width=100, height=100)
-                writer.write(f)
-                f.flush()
-                result = _extract_pdf_ocr(Path(f.name))
+        with patch.dict("sys.modules", {"pdf2image": None}), NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            from pypdf import PdfWriter
+            writer = PdfWriter()
+            writer.add_blank_page(width=100, height=100)
+            writer.write(f)
+            f.flush()
+            result = _extract_pdf_ocr(Path(f.name))
 
         self.assertIn("requires pdf2image", result)
 
@@ -989,7 +838,6 @@ class InternalFunctionsTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_image_ocr_converts_mode(self):
         """Test _extract_image_ocr converts image mode."""
-        from backend.document import _extract_image_ocr
 
         with patch("backend.document.Image") as mock_image_class:
             mock_image = MagicMock()
@@ -997,9 +845,8 @@ class InternalFunctionsTests(unittest.TestCase):
             mock_image.convert.return_value = mock_image
             mock_image_class.open.return_value = mock_image
 
-            with patch("backend.document.pytesseract.image_to_string", return_value="OCR result"):
-                with NamedTemporaryFile(suffix=".png") as f:
-                    result = _extract_image_ocr(Path(f.name))
+            with patch("backend.document.pytesseract.image_to_string", return_value="OCR result"), NamedTemporaryFile(suffix=".png") as f:
+                result = _extract_image_ocr(Path(f.name))
 
         mock_image.convert.assert_called_with("RGB")
         self.assertIn("OCR result", result)
@@ -1007,23 +854,20 @@ class InternalFunctionsTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_image_ocr_no_text_detected(self):
         """Test _extract_image_ocr when no text found."""
-        from backend.document import _extract_image_ocr
 
         with patch("backend.document.Image") as mock_image_class:
             mock_image = MagicMock()
             mock_image.mode = "RGB"
             mock_image_class.open.return_value = mock_image
 
-            with patch("backend.document.pytesseract.image_to_string", return_value="   \n\n  "):
-                with NamedTemporaryFile(suffix=".png") as f:
-                    result = _extract_image_ocr(Path(f.name))
+            with patch("backend.document.pytesseract.image_to_string", return_value="   \n\n  "), NamedTemporaryFile(suffix=".png") as f:
+                result = _extract_image_ocr(Path(f.name))
 
         self.assertIn("No text detected", result)
 
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_image_ocr_file_too_large(self):
         """Test _extract_image_ocr with file size limit."""
-        from backend.document import _extract_image_ocr
 
         with NamedTemporaryFile(suffix=".png") as f:
             f.write(b"x" * (51 * 1024 * 1024))  # 51 MB
@@ -1034,7 +878,6 @@ class InternalFunctionsTests(unittest.TestCase):
 
     def test_extract_csv_parser_error(self):
         """Test _extract_csv handles ParserError."""
-        from backend.document import _extract_csv
 
         with patch("backend.document.pd.read_csv") as mock_read:
             from pandas.errors import ParserError
@@ -1047,7 +890,6 @@ class InternalFunctionsTests(unittest.TestCase):
 
     def test_extract_xlsx_exception(self):
         """Test _extract_xlsx handles general exception."""
-        from backend.document import _extract_xlsx
 
         with patch("backend.document.openpyxl.load_workbook") as mock_load:
             mock_load.side_effect = Exception("XLSX error")
@@ -1059,7 +901,6 @@ class InternalFunctionsTests(unittest.TestCase):
 
     def test_extract_pptx_exception(self):
         """Test _extract_pptx handles general exception."""
-        from backend.document import _extract_pptx
 
         with patch("backend.document.Presentation") as mock_pres:
             mock_pres.side_effect = Exception("PPTX error")
@@ -1071,7 +912,6 @@ class InternalFunctionsTests(unittest.TestCase):
 
     def test_extract_docx_exception(self):
         """Test _extract_docx handles general exception."""
-        from backend.document import _extract_docx
 
         with patch("backend.document.DocxDocument") as mock_docx:
             mock_docx.side_effect = Exception("DOCX error")
@@ -1169,7 +1009,6 @@ class OCRUnavailableTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", False)
     def test_extract_pdf_ocr_returns_empty_when_unavailable(self):
         """_extract_pdf_ocr returns empty string when OCR not available (line 106)."""
-        from backend.document import _extract_pdf_ocr
         with NamedTemporaryFile(suffix=".pdf") as f:
             f.write(b"%PDF-1.4\n%test")
             f.flush()
@@ -1179,7 +1018,6 @@ class OCRUnavailableTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", False)
     def test_extract_image_ocr_returns_message_when_unavailable(self):
         """_extract_image_ocr returns message when OCR not available (line 197)."""
-        from backend.document import _extract_image_ocr
         with NamedTemporaryFile(suffix=".png") as f:
             f.write(b"fake png")
             f.flush()
@@ -1189,7 +1027,6 @@ class OCRUnavailableTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", False)
     def test_extract_image_ocr_file_size_check_still_runs(self):
         """File size check runs even when OCR unavailable (lines 200-203)."""
-        from backend.document import _extract_image_ocr
         with NamedTemporaryFile(suffix=".png") as f:
             f.write(b"x" * (51 * 1024 * 1024))  # 51 MB > 50 MB limit
             f.flush()
@@ -1205,7 +1042,8 @@ class ImportErrorTests(unittest.TestCase):
     def test_ocr_available_false_when_import_fails(self):
         """OCR_AVAILABLE is False when imports fail."""
         import importlib
-        import backend.document as document
+
+        from backend import document
         importlib.reload(document)
         self.assertFalse(document.OCR_AVAILABLE)
 
@@ -1254,7 +1092,6 @@ class PDFOCRBranchTests(unittest.TestCase):
     @patch("backend.document.PdfReader")
     def test_extract_pdf_ocr_handles_exception_per_page(self, mock_pdf_reader):
         """_extract_pdf_ocr continues on per-page exception (lines 133-134)."""
-        from backend.document import _extract_pdf_ocr
 
         # Mock pdf2image.convert_from_path inside the function
         with patch("pdf2image.convert_from_path") as mock_convert:
@@ -1319,7 +1156,6 @@ class ImageOCRBranchTests(unittest.TestCase):
     @patch("backend.document.pytesseract.image_to_string")
     def test_extract_image_ocr_converts_image_mode(self, mock_ocr, mock_image_class):
         """Image mode conversion (lines 207-208)."""
-        from backend.document import _extract_image_ocr
 
         mock_image = MagicMock()
         mock_image.mode = "RGBA"  # Not RGB or L, should convert
@@ -1338,7 +1174,6 @@ class ImageOCRBranchTests(unittest.TestCase):
     @patch("backend.document.pytesseract.image_to_string")
     def test_extract_image_ocr_no_text_detected(self, mock_ocr, mock_image_class):
         """No text detected returns specific message (lines 211-212)."""
-        from backend.document import _extract_image_ocr
 
         mock_image = MagicMock()
         mock_image.mode = "RGB"
@@ -1355,7 +1190,6 @@ class ImageOCRBranchTests(unittest.TestCase):
     @patch("backend.document.pytesseract.image_to_string")
     def test_extract_image_ocr_exception_handled(self, mock_ocr, mock_image_class):
         """General exception during OCR returns error message (lines 214-215)."""
-        from backend.document import _extract_image_ocr
 
         mock_image = MagicMock()
         mock_image.mode = "RGB"
@@ -1371,7 +1205,6 @@ class ImageOCRBranchTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_image_ocr_file_too_large(self):
         """File size limit check (lines 200-203)."""
-        from backend.document import _extract_image_ocr
 
         with NamedTemporaryFile(suffix=".png") as f:
             f.write(b"x" * (51 * 1024 * 1024))  # 51 MB > 50 MB limit
@@ -1388,7 +1221,6 @@ class PDFOCRSizeLimitTests(unittest.TestCase):
     @patch("backend.document.OCR_AVAILABLE", True)
     def test_extract_pdf_ocr_file_too_large(self):
         """PDF file size limit returns error (lines 109-111)."""
-        from backend.document import _extract_pdf_ocr
 
         with NamedTemporaryFile(suffix=".pdf") as f:
             f.write(b"x" * (51 * 1024 * 1024))  # 51 MB > 50 MB limit
@@ -1405,7 +1237,6 @@ class DOCXBranchTests(unittest.TestCase):
     @patch("backend.document.DocxDocument")
     def test_extract_docx_empty_paragraphs_skipped(self, mock_docx_class):
         """Empty paragraphs are skipped (line 142)."""
-        from backend.document import _extract_docx
 
         mock_doc = MagicMock()
         mock_para1 = MagicMock()
@@ -1430,7 +1261,6 @@ class DOCXBranchTests(unittest.TestCase):
     @patch("backend.document.DocxDocument")
     def test_extract_docx_with_tables(self, mock_docx_class):
         """Table extraction (lines 144-148)."""
-        from backend.document import _extract_docx
 
         mock_doc = MagicMock()
         mock_doc.paragraphs = [MagicMock(text="Para 1")]
@@ -1459,7 +1289,6 @@ class CSVEdgeCaseTests(unittest.TestCase):
     @patch("backend.document.pd.read_csv")
     def test_extract_csv_empty_data_error(self, mock_read):
         """Empty CSV returns specific message (line 160)."""
-        from backend.document import _extract_csv
         from pandas.errors import EmptyDataError
         mock_read.side_effect = EmptyDataError("No data")
 
@@ -1471,7 +1300,6 @@ class CSVEdgeCaseTests(unittest.TestCase):
     @patch("backend.document.pd.read_csv")
     def test_extract_csv_parser_error(self, mock_read):
         """Parser error returns specific message (lines 161-162)."""
-        from backend.document import _extract_csv
         from pandas.errors import ParserError
         mock_read.side_effect = ParserError("Parse failed")
 
@@ -1484,7 +1312,6 @@ class CSVEdgeCaseTests(unittest.TestCase):
     @patch("backend.document.pd.read_csv")
     def test_extract_csv_general_exception(self, mock_read):
         """General exception handled (lines 163-164)."""
-        from backend.document import _extract_csv
         mock_read.side_effect = Exception("General error")
 
         with NamedTemporaryFile(suffix=".csv") as f:
@@ -1500,7 +1327,6 @@ class XLSXEdgeCaseTests(unittest.TestCase):
     @patch("backend.document.openpyxl.load_workbook")
     def test_extract_xlsx_general_exception(self, mock_load):
         """General exception returns error message (lines 176-177)."""
-        from backend.document import _extract_xlsx
         mock_load.side_effect = Exception("XLSX failed")
 
         with NamedTemporaryFile(suffix=".xlsx") as f:
@@ -1516,7 +1342,6 @@ class PPTXEdgeCaseTests(unittest.TestCase):
     @patch("backend.document.Presentation")
     def test_extract_pptx_general_exception(self, mock_pres):
         """General exception returns error message (lines 190-191)."""
-        from backend.document import _extract_pptx
         mock_pres.side_effect = Exception("PPTX failed")
 
         with NamedTemporaryFile(suffix=".pptx") as f:
@@ -1528,7 +1353,6 @@ class PPTXEdgeCaseTests(unittest.TestCase):
     @patch("backend.document.Presentation")
     def test_extract_pptx_skip_shapes_without_text(self, mock_pres_class):
         """Shapes without text_frame are skipped."""
-        from backend.document import _extract_pptx
 
         mock_pres = MagicMock()
         mock_slide = MagicMock()
@@ -1628,7 +1452,7 @@ class ExtractTextDispatchTests(unittest.TestCase):
         mock_pdf_reader.return_value = mock_reader
 
         with NamedTemporaryFile(suffix=".pdf") as f:
-            result = extract_text(Path(f.name), "pdf")
+            extract_text(Path(f.name), "pdf")
 
         # Blank page has < 100 chars extracted text, should trigger OCR
         mock_ocr.assert_called()
@@ -1721,7 +1545,6 @@ class PDFPdf2imageNotInstalledTests(unittest.TestCase):
     @patch("backend.document.PdfReader")
     def test_extract_pdf_ocr_pdf2image_not_installed(self, mock_pdf_reader):
         """Returns message when pdf2image not installed (lines 114-117)."""
-        from backend.document import _extract_pdf_ocr
 
         # Mock PdfReader to have pages
         mock_reader = MagicMock()

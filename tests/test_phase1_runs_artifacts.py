@@ -1,4 +1,4 @@
-"""Phase 1 tests: Runs centre API, artifact signed download, retention
+"""Phase 1 tests: Runs API, artifact signed download, retention
 pruning, artifact pagination, and signed-token unit behaviour."""
 from __future__ import annotations
 
@@ -438,8 +438,8 @@ def test_concurrent_artifact_saves_reject_stale_editor(tmp_path, monkeypatch):
 
 
 def test_legacy_artifact_versions_with_same_number_remain_accessible(tmp_path, monkeypatch):
-    from contextlib import closing
     import sqlite3
+    from contextlib import closing
 
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth_headers(client)

@@ -1,5 +1,5 @@
 /**
- * Runs centre — Phase 1 one-workspace surface.
+ * Runs — Phase 1 one-workspace surface.
  *
  * One tab for everything long-running plus the artifacts those runs
  * produced: live runs (Phase 0 RunStore, via GET /api/runs/live),
@@ -18,6 +18,7 @@
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
 import { renderDataChart } from '../chat/data_chart.js';
@@ -66,6 +67,12 @@ export async function renderArtifactsTab(bodyEl) {
       </form>
       <button type="button" class="btn" data-refresh>Refresh artifacts</button>
       <div data-artifact-panel role="region" aria-label="Saved artifacts"></div>
+      <div>
+        <label for="pruneDays">Delete artifacts not updated in</label>
+        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Retention days for pruning artifacts" class="runs-prune-days">
+        <span>days</span>
+        <button type="button" class="btn" id="pruneArtifacts" aria-label="Delete stale artifacts">Prune stale artifacts</button>
+      </div>
     </section>`;
   const form = bodyEl.querySelector('.artifact-filters');
   let filters = {};
@@ -83,6 +90,32 @@ export async function renderArtifactsTab(bodyEl) {
     void load();
   });
   bodyEl.querySelector('[data-refresh]').addEventListener('click', load);
+  // REF-9 (D-REF-17): pruning is artifact management, so it lives with
+  // the canonical artifacts list — it moved here from the Runs tab.
+  const artifactPanel = bodyEl.querySelector('[data-artifact-panel]');
+  const artifactState = artifactList(artifactPanel);
+  const retentionDays = bodyEl.querySelector('#pruneDays');
+  artifactState.prune = bodyEl.querySelector('#pruneArtifacts');
+  artifactState.prune.addEventListener('click', async () => {
+    if (!retentionDays.reportValidity()) return;
+    const days = retentionDays.valueAsNumber;
+    const approved = await showConfirmDialog({
+      title: 'Prune stale artifacts?',
+      message: `Permanently delete your saved artifacts that were last updated more than ${days} days ago?`,
+      confirmLabel: 'Prune artifacts',
+    });
+    if (!approved) return;
+    void trackArtifactWrite(artifactPanel, artifactState, async () => {
+      try {
+        const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
+        if (!artifactPanel.isConnected) return;
+        showToast({ type: 'info', title: `Pruned ${data.deleted} artifact(s) older than ${days} days` });
+        await load();
+      } catch (err) {
+        if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Prune failed', message: err?.message || String(err) });
+      }
+    });
+  });
   await load();
 }
 
@@ -90,8 +123,8 @@ export function renderRunsTab(bodyEl) {
   liveSnapshots.get(bodyEl)?.dispose?.();
   bodyEl.innerHTML = `
     <section class="library" aria-labelledby="runsTitle">
-      <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs centre</h2>
-      <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs and artifacts">Refresh</button>
+      <h2 id="runsTitle"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Runs</h2>
+      <button type="button" class="btn" id="runsRefresh" aria-label="Refresh runs">Refresh</button>
       <p class="sr-only" id="runsLiveStatus" role="status"></p>
       <h3 id="liveRunsTitle">Live runs</h3>
       <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
@@ -116,18 +149,11 @@ export function renderRunsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-history-retry hidden>Retry run history</button>
         <div data-history-results></div>
       </div>
-      <h3 id="artifactsTitle">Artifacts</h3>
-      <div data-artifact-panel role="region" aria-labelledby="artifactsTitle"></div>
-      <h3 id="mediaJobsTitle">Media jobs</h3>
-      <div id="mediaJobs" role="region" aria-labelledby="mediaJobsTitle"><p class="settings-hint">Loading…</p></div>
-      <h3 id="workflowRunsTitle">Workflow runs</h3>
-      <div id="workflowRuns" role="region" aria-labelledby="workflowRunsTitle"><p class="settings-hint">Loading…</p></div>
-      <div id="runsEmptyActions"></div>
-      <div>
-        <label for="pruneDays">Delete artifacts not updated in</label>
-        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Retention days for pruning artifacts" class="runs-prune-days">
-        <span>days</span>
-        <button type="button" class="btn" id="pruneArtifacts" aria-label="Delete stale artifacts">Prune stale artifacts</button>
+      <div class="runs-links">
+        <span class="settings-hint">Also in:</span>
+        <button type="button" class="btn-secondary" data-runs-link="artifacts">See all artifacts in Artifacts</button>
+        <button type="button" class="btn-secondary" data-runs-link="media">See media jobs in Media jobs</button>
+        <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs in Workflows</button>
       </div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
@@ -153,23 +179,17 @@ export function renderRunsTab(bodyEl) {
     history.offset = 0;
     void loadHistory(bodyEl);
   });
-  const artifactPanel = bodyEl.querySelector('[data-artifact-panel]');
-  const artifactState = artifactList(artifactPanel);
-  const retentionDays = bodyEl.querySelector('#pruneDays');
-  artifactState.prune = bodyEl.querySelector('#pruneArtifacts');
-  artifactState.prune.addEventListener('click', () => {
-    if (!retentionDays.reportValidity()) return;
-    const days = retentionDays.valueAsNumber;
-    if (!window.confirm(`Permanently delete your saved artifacts that were last updated more than ${days} days ago?`)) return;
-    void trackArtifactWrite(artifactPanel, artifactState, async () => {
-      try {
-        const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
-        if (!artifactPanel.isConnected) return;
-        showToast({ type: 'info', title: `Pruned ${data.deleted} artifact(s) older than ${days} days` });
-        await loadArtifacts(bodyEl);
-      } catch (err) {
-        if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Prune failed', message: err?.message || String(err) });
-      }
+  // REF-9 (D-REF-17): artifacts, media jobs, and workflow runs live
+  // in exactly one place each — these are labelled links to those
+  // homes, never second lists.
+  bodyEl.querySelectorAll('[data-runs-link]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const target = button.dataset.runsLink;
+      import('../tabs/tabs.js').then((m) => {
+        if (target === 'artifacts') m.showToolSection('work', 'artifacts');
+        else if (target === 'media') m.showToolSection('create', 'media-track');
+        else if (target === 'workflows') m.showToolSection('work', 'workflows');
+      });
     });
   });
   const snapshot = { runs: [], ready: false, error: '', controller: new AbortController() };
@@ -201,65 +221,8 @@ export function renderRunsTab(bodyEl) {
 
 async function loadAll(bodyEl) {
   await Promise.all([
-    loadLive(bodyEl), loadHistory(bodyEl), loadArtifacts(bodyEl),
-    loadMediaJobs(bodyEl), loadWorkflowRuns(bodyEl),
+    loadLive(bodyEl), loadHistory(bodyEl),
   ]);
-  updateEmptyRunActions(bodyEl);
-}
-
-function updateEmptyRunActions(bodyEl) {
-  // Batch 1: an empty Activity feed is a dead end without this — exactly
-  // one clear next action per empty destination.
-  const actions = bodyEl.querySelector('#runsEmptyActions');
-  if (actions) {
-    const liveEmpty = bodyEl.querySelector('#liveRuns')?.dataset.empty === 'true';
-    const histEmpty = bodyEl.querySelector('#runHistory')?.dataset.empty === 'true';
-    if (liveEmpty && histEmpty) {
-      if (actions.childElementCount) return;
-      actions.innerHTML = `<p class="settings-hint">Nothing has run yet.</p>
-        <button type="button" class="btn-primary btn-sm" id="runsStartAgent">Run your first agent</button>
-        <button type="button" class="btn-secondary btn-sm" id="runsStartWorkflow">Create your first workflow</button>`;
-      actions.querySelector('#runsStartAgent').addEventListener('click', () => {
-        import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'agents'));
-      });
-      actions.querySelector('#runsStartWorkflow').addEventListener('click', () => {
-        import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'workflows'));
-      });
-    } else {
-      actions.innerHTML = '';
-    }
-  }
-}
-
-/** Batch 1: media jobs mirrored into the Activity feed (tracking lives
- *  here; creation lives in Create > Media jobs). */
-async function loadMediaJobs(bodyEl) {
-  const wrap = bodyEl.querySelector('#mediaJobs');
-  if (!wrap) return;
-  try {
-    const data = await (await apiFetch('/media-jobs')).json();
-    const jobs = data.jobs || [];
-    wrap.innerHTML = listHtml(jobs, 'No media jobs yet — create one in Create > Media jobs.',
-      (j) => `<strong>${escapeHtml(j.kind || 'job')}</strong> · ${escapeHtml(j.status || '')}${j.error ? ` · ${escapeHtml(j.error)}` : ''}`);
-  } catch {
-    wrap.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>';
-  }
-}
-
-/** Batch 1: workflow runs aggregated across workflows (tracking lives
- *  here; the per-workflow list inside Workflows stays as a filter view). */
-async function loadWorkflowRuns(bodyEl) {
-  const wrap = bodyEl.querySelector('#workflowRuns');
-  if (!wrap) return;
-  try {
-    const { runs } = await (await apiGet('/workflow-runs?limit=20')).json();
-    if (!wrap.isConnected) return;
-    if (!Array.isArray(runs)) throw new Error('Invalid workflow run response.');
-    wrap.innerHTML = listHtml(runs, 'No workflow runs yet.',
-      (run) => `<strong>${escapeHtml(run.workflow_name)}</strong> ${stateBadge(run.status)} ${runDate(run.started_at)}`);
-  } catch {
-    if (wrap.isConnected) wrap.innerHTML = '<p class="settings-hint" role="status">Could not load workflow runs.</p>';
-  }
 }
 
 function listHtml(items, emptyText, row) {
@@ -292,7 +255,7 @@ async function refreshLive(bodyEl, snapshot) {
   renderLive(bodyEl, snapshot);
 }
 
-// SG-0033: Runs-centre poll announcements. The 5s poll refreshes the
+// SG-0033: Runs poll announcements. The 5s poll refreshes the
 // live list, but a screen-reader user hears nothing when a run
 // finishes: the live endpoint only returns non-terminal records
 // (active_only=true), so a run reaching a terminal state simply
@@ -300,7 +263,7 @@ async function refreshLive(bodyEl, snapshot) {
 // terminal status for it. renderLive diffs the rendered list against
 // the previous one and announces each transition once, in the tab's
 // persistent sr-only #runsLiveStatus region (mirroring media.js
-// announceJobOutcome / #mjCreateStatus and Design Studio's
+// announceJobOutcome / #mjCreateStatus and Design's
 // #dsRunStatus) plus a toast — never from a bare list refresh, which
 // returns the same list and announces nothing. The first render seeds
 // the previous list silently: runs already live before the tab opened
@@ -442,7 +405,7 @@ function renderLive(bodyEl, snapshot) {
   let html = '';
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
   if (runs.length) html += listHtml(runs, '', renderRun);
-  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now.</p>';
+  else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now. Security and browser runs also appear here while they are live; finished runs are listed in Run history below.</p>';
   else if (!snapshot.error) html += '<p class="settings-hint">Loading…</p>';
   if (html === snapshot.html) return;
   snapshot.html = html;
@@ -477,7 +440,6 @@ function renderLive(bodyEl, snapshot) {
       else bodyEl.querySelector('#runsRefresh')?.focus({ preventScroll: true });
     }
   }
-  updateEmptyRunActions(bodyEl);
 }
 
 // SG-0655: Cancel buttons are rendered as HTML strings by renderRun
@@ -490,7 +452,12 @@ function attachBrowserCancelButtons(wrap) {
     button.addEventListener('click', async () => {
       const runId = button.dataset.browserCancel;
       if (!runId) return;
-      if (!window.confirm('Stop this browser run after the current action? Partial results and screenshots will be kept.')) return;
+      const approvedCancel = await showConfirmDialog({
+        title: 'Stop this browser run?',
+        message: 'Stop this browser run after the current action? Partial results and screenshots will be kept.',
+        confirmLabel: 'Stop run',
+      });
+      if (!approvedCancel) return;
       try {
         const data = await (await apiPost(`/security/runs/${encodeURIComponent(runId)}/browser/cancel`, {})).json();
         if (!wrap.isConnected) return;
@@ -546,7 +513,12 @@ function attachBrowserResumeButtons(wrap) {
     button.addEventListener('click', async () => {
       const runId = button.dataset.browserAbandon;
       if (!runId) return;
-      if (!window.confirm('Abandon this paused browser run? The remaining actions will not run and the browser profile will be cleaned up.')) return;
+      const approvedAbandon = await showConfirmDialog({
+        title: 'Abandon this paused browser run?',
+        message: 'The remaining actions will not run and the browser profile will be cleaned up.',
+        confirmLabel: 'Abandon run',
+      });
+      if (!approvedAbandon) return;
       try {
         const data = await (await apiPost(`/security/runs/${encodeURIComponent(runId)}/browser/resume`, { abandon: true })).json();
         if (!wrap.isConnected) return;
@@ -669,7 +641,22 @@ async function loadHistory(bodyEl, trigger) {
     const focused = document.activeElement;
     const resultHadFocus = results.contains(focused);
     const focusedRun = resultHadFocus ? focused.closest('[data-run-detail]')?.dataset.runDetail : null;
-    results.innerHTML = listHtml(runs, empty,
+    if (!runs.length && !query) {
+      // REF-9 (M-P20/D1, principle 4): the empty history state carries
+      // the action that fills it, in the empty state itself — the old
+      // page-level "Nothing has run yet" block (a second empty state
+      // for the same emptiness) is gone.
+      results.innerHTML = `<p class="settings-hint">No run history yet — run an agent from Work › Agents and it will appear here.</p>
+        <button type="button" class="btn-primary btn-sm" data-history-first-agent>Run your first agent</button>
+        <button type="button" class="btn-secondary btn-sm" data-history-first-workflow>Create your first workflow</button>`;
+      results.querySelector('[data-history-first-agent]').addEventListener('click', () => {
+        import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'agents'));
+      });
+      results.querySelector('[data-history-first-workflow]').addEventListener('click', () => {
+        import('../tabs/tabs.js').then((m) => m.showToolSection('work', 'workflows'));
+      });
+    } else {
+      results.innerHTML = listHtml(runs, empty,
       (run) => {
         const title = escapeHtml(run.title || 'Untitled run');
         const date = runDate(run.created_at);
@@ -682,6 +669,7 @@ async function loadHistory(bodyEl, trigger) {
             <div data-run-detail-body></div>
           </details>`;
       });
+    }
     for (const details of results.querySelectorAll('[data-run-detail]')) {
       details.addEventListener('toggle', () => {
         if (details.open) void loadRunDetails(details, details.dataset.runDetail, state.detailController.signal);
@@ -730,7 +718,6 @@ async function loadHistory(bodyEl, trigger) {
       state.controller = null;
       retry.removeAttribute('aria-disabled');
       results.removeAttribute('aria-busy');
-      updateEmptyRunActions(bodyEl);
     }
   }
 }
@@ -999,7 +986,12 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
       openArtifactShare(button, artifactById.get(button.dataset.artShare))));
     wrap.querySelectorAll('[data-art-delete]').forEach((b) => b.addEventListener('click', async () => {
       const artifact = artifactById.get(b.dataset.artDelete);
-      if (!window.confirm(`Permanently delete “${artifact.title}”?`)) return;
+      const approvedDelete = await showConfirmDialog({
+        title: `Permanently delete “${artifact.title}”?`,
+        message: 'This artifact will be permanently removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!approvedDelete) return;
       const restoreFocus = document.activeElement === b;
       let refreshedSelection;
       await trackArtifactWrite(wrap, state, async () => {

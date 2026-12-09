@@ -16,6 +16,7 @@
  */
 import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { getActiveJobs, stopJob } from '../../core/jobs.js';
@@ -24,24 +25,27 @@ import {
 } from '../../core/state.js';
 import { getMode, getPinnedSampling, isChatPreset, validatedTuneValues } from '../composer/popovers.js';
 import {
-  discardWorkspaceChatDrafts, getDraftRecoveryPreference, readWorkspaceDrafts, setDraftRecoveryEnabled,
+  discardWorkspaceChatDrafts, readWorkspaceDrafts,
 } from '../chat/draft_recovery.js';
 import {
-  discardWorkspaceDocumentDrafts, getDocumentDraftRecoveryPreference, hasWorkspaceDocumentDrafts,
-  setDocumentDraftRecoveryEnabled,
+  discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
  * main tab and is NOT in this map. Feature tabs go finer: one per section.
+ *
+ * REF-10 (D-REF-16-A / OQ-1): Overview is a visible rail entry again —
+ * it is the front door (recent chats/jobs, suggestions, setup banner) and
+ * the wizard's "Look around first" landing target.
  */
 const TOOL_DEFS = {
-  home:      { title: 'Overview',  icon: 'fa-house', hidden: true, desc: 'Continue where you left off, and see what is ready.' },
-  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Activity).' },
+  home:      { title: 'Overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
+  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Runs).' },
   create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
-  knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Everything the app remembers and knows, plus Study.' },
-  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Plug things in: skills, tools, extensions, templates.' },
+  knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
+  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, MCP servers, extensions, prompts, reference catalogue.' },
   settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'Configure the app, providers, features, and devices.' },
 };
 
@@ -87,7 +91,7 @@ function activateSection(tabId, dest, section) {
       try { activator.fn(section); } catch {}
       return true;
     }
-    for (const attr of ['data-worksection', 'data-createsub', 'data-libtab']) {
+    for (const attr of ['data-worksection', 'data-createsub', 'data-libtab', 'data-knsection']) {
       const btn = mount.querySelector(`[${attr}="${CSS.escape(section)}"]`);
       if (btn) { btn.click(); return true; }
     }
@@ -103,7 +107,6 @@ export function showToolSection(dest, section) {
 const openTabs = []; // [{ id, tool, title, icon, mounted }]
 let activeTabId = 'main';
 let renderers = {};
-let featureCache = null;
 let sessionKey = null;
 let rememberWorkspaces = false;
 let restoring = false;
@@ -274,6 +277,23 @@ function toggleWorkspaceMemory() {
   }
 }
 
+/**
+ * REF-4 (M-P34): workspace memory as a Settings preference — the same
+ * store the "+" picker used to toggle. The picker no longer offers it;
+ * Settings › Privacy & Data › Data retention is its home, next to the
+ * draft-recovery toggles that already lived there.
+ */
+export function getWorkspaceMemoryPreference() {
+  return { available: Boolean(sessionKey), enabled: rememberWorkspaces };
+}
+
+export function setWorkspaceMemoryEnabled(next) {
+  if (!sessionKey) return false;
+  if (next === rememberWorkspaces) return true;
+  toggleWorkspaceMemory();
+  return rememberWorkspaces === next;
+}
+
 export function registerTabRenderer(tool, fn) {
   renderers[tool] = fn;
 }
@@ -288,31 +308,6 @@ function closeTabPicker(restoreFocus = false) {
   addButton?.setAttribute('aria-expanded', 'false');
   addButton?.removeAttribute('aria-controls');
   if (restoreFocus) addButton?.focus({ preventScroll: true });
-}
-
-function appendDraftRecoveryOption(picker, label, hint, hintId, getPreference, setEnabled) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.setAttribute('role', 'menuitemcheckbox');
-  button.setAttribute('aria-describedby', hintId);
-  const render = () => {
-    const { available, enabled } = getPreference();
-    button.disabled = !available;
-    button.setAttribute('aria-checked', String(enabled));
-    button.textContent = `${label}: ${enabled ? 'On' : 'Off'}`;
-  };
-  const description = document.createElement('p');
-  description.className = 'settings-hint';
-  description.id = hintId;
-  description.textContent = hint;
-  button.addEventListener('click', () => {
-    if (!setEnabled(!getPreference().enabled)) {
-      showToast({ type: 'error', title: 'Could not change draft recovery', message: 'Browser session storage is unavailable.' });
-    }
-    render();
-  });
-  render();
-  picker.append(button, description);
 }
 
 function moveMenuFocus(event, buttons, close) {
@@ -347,12 +342,19 @@ function openTabPicker(fromEnd = false) {
   picker.setAttribute('role', 'menu');
   picker.setAttribute('aria-label', 'Open a new tab');
 
-  // Features grouped by destination, then whole destination pages.
+  // REF-10 (D-REF-16-G): new-chat, then pages, then features — pages are
+  // the coarse map, features the fine one. Workspace toggles already moved
+  // out in REF-4 and stay out.
   const groups = featuresByGroup();
   let html = `<div class="tab-picker-group" role="presentation">Chat</div>
     <button type="button" role="menuitem" data-new-chat-workspace>
       <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
     </button>`;
+  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
+  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
+    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
+      <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
+    </button>`).join('');
   for (const { dest, feats } of groups) {
     html += `<div class="tab-picker-group" role="presentation">${GROUP_LABELS[dest] || dest}</div>`;
     html += feats.map((f) => `
@@ -360,36 +362,7 @@ function openTabPicker(fromEnd = false) {
         <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${f.title}</span>
       </button>`).join('');
   }
-  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
-  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
-    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
-      <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
-    </button>`).join('');
   picker.innerHTML = html;
-  const memoryButton = document.createElement('button');
-  memoryButton.type = 'button';
-  memoryButton.setAttribute('role', 'menuitemcheckbox');
-  memoryButton.setAttribute('aria-checked', String(rememberWorkspaces));
-  memoryButton.textContent = `Remember open workspaces: ${rememberWorkspaces ? 'On' : 'Off'}`;
-  memoryButton.disabled = !sessionKey;
-  const memoryHint = document.createElement('p');
-  memoryHint.className = 'settings-hint';
-  memoryHint.textContent = 'Restores open tabs and saved Chat or Documents selections for this account.';
-  memoryHint.id = 'workspaceMemoryHint';
-  memoryButton.setAttribute('aria-describedby', memoryHint.id);
-  memoryButton.addEventListener('click', () => {
-    toggleWorkspaceMemory();
-    memoryButton.setAttribute('aria-checked', String(rememberWorkspaces));
-    memoryButton.textContent = `Remember open workspaces: ${rememberWorkspaces ? 'On' : 'Off'}`;
-  });
-  picker.append(memoryButton, memoryHint);
-
-  appendDraftRecoveryOption(picker, 'Recover Chat drafts on reload',
-    'Saves draft text for this account in this browser tab. Additional Chat tabs also need workspace memory. Files stay in memory.', 'draftRecoveryHint',
-    getDraftRecoveryPreference, setDraftRecoveryEnabled);
-  appendDraftRecoveryOption(picker, 'Recover Documents drafts on reload',
-    'Saves editor text and its base version in this browser tab.', 'documentDraftRecoveryHint',
-    getDocumentDraftRecoveryPreference, setDocumentDraftRecoveryEnabled);
 
   document.body.appendChild(picker);
   const buttonRect = addButton.getBoundingClientRect();
@@ -426,19 +399,10 @@ function openTabPicker(fromEnd = false) {
   (fromEnd ? buttons.at(-1) : buttons[0])?.focus();
 }
 
-async function getFeatures() {
-  if (featureCache) return featureCache;
-  try {
-    const data = await (await apiFetch('/features')).json();
-    featureCache = data.features || {};
-  } catch {
-    featureCache = {};
-  }
-  return featureCache;
-}
-
-/** Refresh the cached flags (call after a toggle in Settings). */
-export function invalidateFeatureCache() { featureCache = null; }
+// OPT-8: the feature-flag cache lives in shared/features.js now — the old
+// local getFeatures() had no callers and its cache was never invalidated.
+// Re-exported so existing importers keep working.
+export { getFeatures, invalidateFeatureCache } from '../../shared/features.js';
 
 let draggedTabId = null;
 let closeTabActions = null;
@@ -599,14 +563,20 @@ function renderTabStrip() {
     el.id = `tab-${t.id}`;
     el.setAttribute('aria-controls', `tabbody-${t.id}`);
     el.setAttribute('aria-keyshortcuts', `Shift+F10 Control+Shift+ArrowLeft Control+Shift+ArrowRight${t.pinned ? '' : ' Delete'}`);
-    el.title = 'Drag to move or use Ctrl+Shift+Arrow. Right-click for tab actions.';
+    // REF-10 (D-REF-16-I): the tooltip advertises split view where the
+    // tab supports it (wide screens only — the menu item is gated the
+    // same way). (D-REF-16-D): the close button says what closing does.
+    const splitHint = wideWorkspace.matches && supportsSplit(t)
+      ? ' Right-click for tab actions, including "Show beside current tab" to split the view.'
+      : ' Right-click for tab actions.';
+    el.title = `Drag to move or use Ctrl+Shift+Arrow.${splitHint}`;
     el.setAttribute('aria-haspopup', 'menu');
     el.setAttribute('aria-expanded', 'false');
     updateTabLabel(t, el);
     el.draggable = true;
     el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
       ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
-        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the rail, the + menu, or the palette"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
     el.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       openTabActions(t, el, event.clientX, event.clientY);
@@ -649,7 +619,18 @@ function renderTabStrip() {
   const mainTab = $('#mainTab');
   const closeButton = $('#toolViewClose');
   if (closeButton) {
-    closeButton.disabled = Boolean(splitTab(visibleToolTabId())?.pinned);
+    // REF-10 (D-REF-16-D): the header close button names the visible tab
+    // and says what closing does. It is disabled when there is no closable
+    // tab visible (the pinned Chat tab cannot be closed).
+    const visible = splitTab(visibleToolTabId());
+    closeButton.disabled = !visible || Boolean(visible.pinned);
+    if (visible && visible !== DEFAULT_CHAT) {
+      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the rail, the + menu, or the palette`;
+      closeButton.setAttribute('aria-label', `Close ${visible.title} tab`);
+    } else {
+      closeButton.title = 'The pinned Chat tab cannot be closed';
+      closeButton.setAttribute('aria-label', 'Close tab');
+    }
   }
   if (mainTab) {
     mainTab.setAttribute('aria-controls', 'chatView');
@@ -665,6 +646,12 @@ function renderTabStrip() {
         .find((el) => el.dataset.tabId === activeTabId);
     focusTarget?.focus({ preventScroll: true });
   }
+  // D-TAB-14: the strip scrolls horizontally with a hidden scrollbar, so
+  // a palette/keyboard switch can leave the active tab out of view.
+  // Keep it visible; nearest-edge so a click-switched tab never jumps.
+  const activeTabEl = activeTabId === 'main'
+    ? mainTab : document.getElementById(`tab-${activeTabId}`);
+  activeTabEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Arrow-key navigation for the tab strip (WAI-ARIA tabs pattern). */
@@ -822,10 +809,36 @@ export function getChatWorkspaceActions(target) {
 /** Open (or focus) a tool tab. Feature ids (and legacy versions of them)
  *  open independent feature tabs; destination ids open whole-page tabs;
  *  remaining old ids resolve through ALIASES to their destination + section.
+ *
+ *  REF-10 (D-REF-16-C) — one tab model: focus, never duplicate. A feature
+ *  whose tab is already open is focused. A feature whose *destination* tab
+ *  is already open is focused there, at its section, instead of opening a
+ *  second tab or mounting a second copy of the renderer. Only when neither
+ *  is open does a new feature tab appear. Session restore bypasses the
+ *  rule so a saved feature tab is restored exactly as it was saved.
  *  Returns the tab id. */
 export function openToolTab(tool) {
   const feat = resolveFeature(tool);
-  if (feat) return openFeatureTab(feat);
+  if (feat) {
+    if (!restoring) {
+      const existing = openTabs.find((t) => t.id === `feat-${feat.id}`);
+      if (existing) {
+        switchTab(existing.id);
+        return existing.id;
+      }
+      const destTab = openTabs.find((t) => t.tool === feat.dest);
+      if (destTab) {
+        switchTab(destTab.id);
+        // The section id is the part after the destination prefix, and it
+        // already matches the destination's own section ids in every case
+        // (work.agents -> agents, create.data -> data, knowledge.files ->
+        // files, library.templates -> templates, settings.models -> models).
+        activateSection(destTab.id, feat.dest, feat.id.slice(feat.dest.length + 1));
+        return destTab.id;
+      }
+    }
+    return openFeatureTab(feat);
+  }
   const resolved = resolveTool(tool);
   if (!resolved) return null;
   const { dest, section } = resolved;
@@ -874,11 +887,11 @@ export function showToolSub(tool, subAttr, subId) {
   });
 }
 
-export function closeTab(tabId) {
-  closeTabs(openTabs.filter((tab) => tab.id === tabId));
+export async function closeTab(tabId) {
+  await closeTabs(openTabs.filter((tab) => tab.id === tabId));
 }
 
-function closeTabs(requested, keep = 'main') {
+async function closeTabs(requested, keep = 'main') {
   const closing = requested.filter((tab) => !tab.pinned);
   if (!closing.length) return;
   const mountIds = new Set(closing.map((tab) => `tabbody-${tab.id}`));
@@ -899,7 +912,15 @@ function closeTabs(requested, keep = 'main') {
   if (actions.length) {
     const description = actions.join(', ');
     const question = description[0].toUpperCase() + description.slice(1);
-    if (!confirm(`${question} and close ${target}?`)) return;
+    // REF-9 (D-REF-20): closing workspaces confirms through the
+    // shared overlay. closeTabs is async now; every caller is a
+    // fire-and-forget event handler, so nothing awaits the answer.
+    const approvedClose = await showConfirmDialog({
+      title: closing.length === 1 ? 'Close this workspace?' : 'Close these workspaces?',
+      message: `${question} and close ${target}?`,
+      confirmLabel: 'Close',
+    });
+    if (!approvedClose) return;
   }
   const focused = document.activeElement;
   const restoreFocus = focused === $('#toolViewClose') || mounts.some((mount) => mount?.contains(focused));
@@ -925,6 +946,17 @@ function closeTabs(requested, keep = 'main') {
     renderTabStrip();
   }
   if (restoreFocus) document.getElementById(activeTabId === 'main' ? 'mainTab' : `tab-${activeTabId}`)?.focus();
+  // REF-10 (D-REF-16-D): closing a tab discards its in-tab view state, so
+  // say what happened and where to reopen it. One toast per close action,
+  // however many tabs it closed.
+  const closedNames = closing.map((tab) => tab.title);
+  showToast({
+    type: 'info',
+    title: closedNames.length === 1
+      ? `Closed ${closedNames[0]}.`
+      : `Closed ${closedNames.length} tabs.`,
+    message: 'Reopen from the rail, the + menu, or the command palette.',
+  });
   saveWorkspaceSession();
 }
 
@@ -1103,6 +1135,21 @@ function renderToolPanes() {
   const visibleTool = splitTab(visibleToolTabId());
   const title = $('#toolViewTitle');
   if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
+  // D-REF-10: Knowledge and Library state in one line what they hold,
+  // under the heading, whichever of their tabs is open.
+  // D-TAB-4 (follow-up fix): the subtitle is read from TOOL_DEFS, not
+  // hardcoded a second time — the hardcoded copy went stale the moment
+  // the Library desc gained "reference catalogue", so the Library tab
+  // showed the old line while the registry said the new one.
+  const subtitle = $('#toolViewSubtitle');
+  if (subtitle) {
+    const dest = visibleTool?.tool || (visibleTool?.featId ? resolveFeature(visibleTool.featId)?.dest : null);
+    const subtitleText = (dest === 'knowledge' || dest === 'library')
+      ? (TOOL_DEFS[dest]?.desc || '')
+      : '';
+    subtitle.textContent = subtitleText;
+    subtitle.classList.toggle('hidden', !subtitleText);
+  }
   body.toggleAttribute('data-split-documents', Boolean(besideTabId) && !mainPane);
   $('#toolViewSplitClose')?.classList.toggle('hidden', !besideTabId);
   for (const panel of body.querySelectorAll('.tool-tab-body')) {

@@ -23,19 +23,13 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import asyncio
-
 import sys
-
 import unittest
-
 from pathlib import Path
-
-from backend import llm
-
 from unittest.mock import AsyncMock, patch
 
 import httpx
-
+from backend import llm
 
 # --- tests ---
 
@@ -65,7 +59,7 @@ class ModelSelectionTests(unittest.TestCase):
                 return self
             async def __aexit__(self, *a):
                 return False
-            async def get(self, url, headers=None):
+            async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
                 if "openai.com" in url:
                     # Include a non-chat model to prove filtering happens.
                     return FakeResp({"data": [{"id": "gpt-4o"}, {"id": "dall-e-3"}, {"id": "gpt-4o-mini"}]})
@@ -73,7 +67,7 @@ class ModelSelectionTests(unittest.TestCase):
                     return FakeResp({"models": [{"name": "models/gemini-1.5-pro"}, {"name": "models/gemini-embedding-001"}]})
                 return FakeResp({"data": []})
 
-        with patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()):
+        with patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()):
             openai_ids = asyncio.run(llm._fetch_provider_models("openai", "sk-x"))
             gemini_ids = asyncio.run(llm._fetch_provider_models("gemini", "key"))
 
@@ -102,7 +96,7 @@ class ModelSelectionTests(unittest.TestCase):
                 return self
             async def __aexit__(self, *a):
                 return False
-            async def get(self, url, headers=None):
+            async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
                 return FakeResp({"data": [
                     {"id": "meta/llama-3.3-70b-instruct"},
                     {"id": "nvidia/llama-3.1-nemotron-nano-8b-v1"},   # chat model, no -instruct
@@ -110,7 +104,7 @@ class ModelSelectionTests(unittest.TestCase):
                     {"id": "nvidia/llama-3.1-nemotron-70b-instruct"},
                 ]})
 
-        with patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()):
+        with patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()):
             ids = asyncio.run(llm._fetch_provider_models("nvidia", "key"))
 
         self.assertIn("nvidia_nim/meta/llama-3.3-70b-instruct", ids)
@@ -140,7 +134,7 @@ class ModelSelectionTests(unittest.TestCase):
                 return self
             async def __aexit__(self, *a):
                 return False
-            async def get(self, url, headers=None):
+            async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
                 return FakeResp({"data": [{"id": "gpt-4o"}]})
 
         class FakeResult:
@@ -161,10 +155,10 @@ class ModelSelectionTests(unittest.TestCase):
                 self.user_id = "aaaaaaaaaaaa"
 
         class FakeDB:
-            async def execute(self, *a, **k):
+            async def execute(self, *_a, **_k):
                 return FakeResult([FakeKey("openai", "sk-test")])
 
-        with patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()):
+        with patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()):
             models = asyncio.run(llm.list_models(FakeDB(), user_id="aaaaaaaaaaaa"))
 
         openai = [m for m in models if m.provider == "openai"]
@@ -204,10 +198,10 @@ class ModelSelectionTests(unittest.TestCase):
                 return self
             async def __aexit__(self, *a):
                 return False
-            async def get(self, url, headers=None):
+            async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
                 return FakeResp({"models": [{"name": "llama3.2"}, {"name": "mistral"}]})
 
-        with patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()):
+        with patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()):
             models = asyncio.run(llm.list_ollama_models())
 
         names = {m.litellm_id for m in models}
@@ -225,10 +219,10 @@ class ModelSelectionTests(unittest.TestCase):
                 return self
             async def __aexit__(self, *a):
                 return False
-            async def get(self, url, headers=None):
+            async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
                 raise httpx.ConnectError("refused")
 
-        with patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()):
+        with patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()):
             models = asyncio.run(llm.list_ollama_models())
 
         self.assertEqual(models, [])
@@ -248,12 +242,12 @@ class ModelSelectionTests(unittest.TestCase):
                 return self
             async def __aexit__(self, *a):
                 return False
-            async def get(self, url, headers=None):
+            async def get(self, url, headers=None):  # noqa: ARG002 — FakeClient.get: fake httpx client; backend calls client.get(url, headers=...) with headers as keyword
                 calls["count"] += 1
                 raise httpx.ConnectError("refused")
 
         with (
-            patch.object(httpx, "AsyncClient", lambda *a, **k: FakeClient()),
+            patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()),
             patch("backend.providers.model_discovery.settings.OLLAMA_AUTO_START", True),
             patch("backend.providers.ollama._try_start_ollama", new_callable=AsyncMock) as start_mock,
             patch("asyncio.sleep", new_callable=AsyncMock),
@@ -310,7 +304,7 @@ def _make_client(handler):
     return patch.object(
         httpx,
         "AsyncClient",
-        lambda *a, **kw: type("FakeClient", (FakeClient,), {"_handler": staticmethod(handler)})(),
+        lambda *_a, **_kw: type("FakeClient", (FakeClient,), {"_handler": staticmethod(handler)})(),
     )
 
 
@@ -422,7 +416,7 @@ class FetchModelsFromProviderTests(unittest.TestCase):
             {"id": "mistral-large-4-0", "max_context_length": 1_048_576, "capabilities": {"completion_chat": True}},
         ]
         for payload in ({"data": entries}, entries):
-            with self.subTest(payload=type(payload).__name__), _make_client(lambda *_args, **_kwargs: FakeResponse(payload)):
+            with self.subTest(payload=type(payload).__name__), _make_client(lambda *_args, _payload=payload, **_kwargs: FakeResponse(_payload)):
                 models = asyncio.run(MistralProvider(config, api_key="fixture").list_models())
                 self.assertEqual([model.name for model in models], [
                     "active-vision", "vision-named-text", "legacy-chat", "mistral-small-2603", "mistral-large-4-0",
@@ -491,7 +485,7 @@ class FetchModelsFromProviderTests(unittest.TestCase):
         ]
         for provider_id, entries, expected_id in cases:
             with self.subTest(provider=provider_id), _make_client(
-                lambda *_args, **_kwargs: FakeResponse({"data": entries}),
+                lambda *_args, _entries=entries, **_kwargs: FakeResponse({"data": _entries}),
             ):
                 models = asyncio.run(fetch_models_from_provider(
                     "fixture", registry.get_config(provider_id),
@@ -768,17 +762,17 @@ class FetchModelsFromProviderTests(unittest.TestCase):
             with self.subTest(provider=provider):
                 requests = []
 
-                def handler(raw_url, **kwargs):
+                def handler(raw_url, _array_key=array_key, _cursor=cursor, _cursor_key=cursor_key, _filtered=filtered, _first=first, _provider=provider, _requests=requests, _second=second, **kwargs):
                     url = httpx.URL(raw_url)
-                    requests.append(url)
-                    if provider == "gemini":
+                    _requests.append(url)
+                    if _provider == "gemini":
                         self.assertEqual(kwargs["headers"].get("x-goog-api-key"), "fixture+key")
                         self.assertNotIn("key", url.params)
-                    if url.params.get(cursor_key) is None:
-                        return FakeResponse({array_key: [first, filtered], **cursor})
-                    self.assertEqual(url.params[cursor_key], "cursor+one")
+                    if url.params.get(_cursor_key) is None:
+                        return FakeResponse({_array_key: [_first, _filtered], **_cursor})
+                    self.assertEqual(url.params[_cursor_key], "cursor+one")
                     # A repeated cursor should stop after collecting this page.
-                    return FakeResponse({array_key: [first, second], **cursor})
+                    return FakeResponse({_array_key: [_first, _second], **_cursor})
 
                 with _make_client(handler):
                     models = asyncio.run(fetch_models_from_provider("fixture+key", registry.get_config(provider)))

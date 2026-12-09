@@ -84,9 +84,9 @@ import json
 import os
 import sys
 import unittest
-from unittest import mock
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 # --- Test environment (must run before backend imports) ---------------------
 ROOT = Path(__file__).resolve().parents[1]
@@ -336,10 +336,9 @@ def live_providers() -> list[str]:
     """
     wanted = {p.strip().lower() for p in os.environ.get("SANGAM_LIVE_PROVIDERS", "").split(",") if p.strip()}
     enabled = []
-    for provider_id in LIVE_MATRIX:
+    for provider_id, entry in LIVE_MATRIX.items():
         if provider_id not in wanted:
             continue
-        entry = LIVE_MATRIX[provider_id]
         env_key = entry["env_key"]
         if env_key is None:
             enabled.append(provider_id)  # local provider with no key (Ollama)
@@ -359,7 +358,7 @@ def probe_model(provider_id: str, kind: str) -> str | None:
 def _results_path() -> Path:
     base = Path(os.environ.get("SANGAM_LIVE_RESULTS_DIR", str(ROOT / "test-results")))
     base.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     return base / f"live-provider-acceptance-{stamp}.jsonl"
 
 
@@ -367,7 +366,7 @@ def record_live_result(provider_id: str, check: str, model: str | None,
                        outcome: str, detail: str = "") -> None:
     """Append one outcome record. Never receives key material."""
     record = {
-        "date": datetime.now(timezone.utc).isoformat(),
+        "date": datetime.now(UTC).isoformat(),
         "provider": provider_id,
         "check": check,
         "model": model,
@@ -949,14 +948,13 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         seen: dict = {}
 
         class StubProvider:
-            async def stream_completion(self, model_id, messages, **kwargs):
+            async def stream_completion(self, model_id, messages, **kwargs):  # noqa: ARG002 — StubProvider.stream_completion: fake provider; backend calls .stream_completion(messages=...) by keyword
                 seen.update(kwargs)
                 yield "OK"
 
-        with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
-                outcome = asyncio.run(_probe_sampling(
-                    "groq", StubProvider(), "groq::groq/openai/gpt-oss-20b"))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
+            outcome = asyncio.run(_probe_sampling(
+                "groq", StubProvider(), "groq::groq/openai/gpt-oss-20b"))
         self.assertEqual(outcome, "accepted")
         self.assertEqual(seen["sampling"], {"top_p": 0.9})
         self.assertIsNone(seen["temperature"])
@@ -967,22 +965,21 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         import tempfile
 
         class RejectingProvider:
-            async def stream_completion(self, model_id, messages, **kwargs):
+            async def stream_completion(self, model_id, messages, **kwargs):  # noqa: ARG002 — RejectingProvider.stream_completion: fake provider; backend calls .stream_completion(model_id=...) by keyword
                 raise ValueError("400 Bad Request: top_p not supported")
                 yield  # pragma: no cover - makes this an async generator
 
-        with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
-                self.assertEqual(
-                    asyncio.run(_probe_sampling("groq", RejectingProvider(), "groq::groq/openai/gpt-oss-20b")),
-                    "rejected",
-                )
-                self.assertEqual(asyncio.run(_probe_sampling("gemini", RejectingProvider(), None)),
-                                 "not-applicable")
-                lines = next(Path(tmp).glob("live-provider-acceptance-*.jsonl")).read_text(
-                    encoding="utf-8"
-                ).strip().splitlines()
-                outcomes = [json.loads(line)["outcome"] for line in lines]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
+            self.assertEqual(
+                asyncio.run(_probe_sampling("groq", RejectingProvider(), "groq::groq/openai/gpt-oss-20b")),
+                "rejected",
+            )
+            self.assertEqual(asyncio.run(_probe_sampling("gemini", RejectingProvider(), None)),
+                             "not-applicable")
+            lines = next(Path(tmp).glob("live-provider-acceptance-*.jsonl")).read_text(
+                encoding="utf-8"
+            ).strip().splitlines()
+            outcomes = [json.loads(line)["outcome"] for line in lines]
         self.assertEqual(outcomes, ["rejected", "not-applicable"])
 
     def test_tool_probe_records_tool_call_no_tool_call_and_rejected(self):
@@ -991,7 +988,7 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         from types import SimpleNamespace
 
         class ToolCallingProvider:
-            async def stream_completion(self, model_id, messages, **kwargs):
+            async def stream_completion(self, model_id, messages, **kwargs):  # noqa: ARG002 — ToolCallingProvider.stream_completion: fake provider; backend calls .stream_completion(model_id=...) by keyword
                 self.kwargs = kwargs
                 yield SimpleNamespace(text=None, tool_calls=[{
                     "id": "call_1", "type": "function",
@@ -999,35 +996,34 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
                 }])
 
         class PlainProvider:
-            async def stream_completion(self, model_id, messages, **kwargs):
+            async def stream_completion(self, model_id, messages, **kwargs):  # noqa: ARG002 — PlainProvider.stream_completion: fake provider; backend calls .stream_completion(model_id=...) by keyword
                 yield "42"
 
         class RejectingProvider:
-            async def stream_completion(self, model_id, messages, **kwargs):
+            async def stream_completion(self, model_id, messages, **kwargs):  # noqa: ARG002 — RejectingProvider.stream_completion: fake provider; backend calls .stream_completion(model_id=...) by keyword
                 raise ValueError("400 Bad Request: tools not supported")
                 yield  # pragma: no cover - makes this an async generator
 
-        with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
-                tooler = ToolCallingProvider()
-                self.assertEqual(
-                    asyncio.run(_probe_tool_call("openai", tooler, "gpt-4o-mini")),
-                    "tool-call",
-                )
-                self.assertEqual(tooler.kwargs["tools"], [_CALCULATOR_TOOL])
-                self.assertTrue(tooler.kwargs["include_metadata"])
-                self.assertEqual(
-                    asyncio.run(_probe_tool_call("openai", PlainProvider(), "gpt-4o-mini")),
-                    "no-tool-call",
-                )
-                self.assertEqual(
-                    asyncio.run(_probe_tool_call("openai", RejectingProvider(), "gpt-4o-mini")),
-                    "rejected",
-                )
-                self.assertEqual(
-                    asyncio.run(_probe_tool_call("mistral", PlainProvider(), None)),
-                    "not-applicable",
-                )
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):
+            tooler = ToolCallingProvider()
+            self.assertEqual(
+                asyncio.run(_probe_tool_call("openai", tooler, "gpt-4o-mini")),
+                "tool-call",
+            )
+            self.assertEqual(tooler.kwargs["tools"], [_CALCULATOR_TOOL])
+            self.assertTrue(tooler.kwargs["include_metadata"])
+            self.assertEqual(
+                asyncio.run(_probe_tool_call("openai", PlainProvider(), "gpt-4o-mini")),
+                "no-tool-call",
+            )
+            self.assertEqual(
+                asyncio.run(_probe_tool_call("openai", RejectingProvider(), "gpt-4o-mini")),
+                "rejected",
+            )
+            self.assertEqual(
+                asyncio.run(_probe_tool_call("mistral", PlainProvider(), None)),
+                "not-applicable",
+            )
 
     def test_probe_model_override_env(self):
         with mock.patch.dict(
@@ -1046,7 +1042,6 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
 
     def test_record_writes_jsonl_without_key_material(self):
         import tempfile
-        import unittest.mock
 
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {"SANGAM_LIVE_RESULTS_DIR": tmp}, clear=False):

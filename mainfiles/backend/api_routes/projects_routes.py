@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
+from ..transcript import serialise_transcript_message
 from ..goal_models import TASK_STATUSES, Task, _new_id as _new_task_id_base, task_out
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectMember,
@@ -606,6 +607,16 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
     await db.flush()
     now = datetime.now(UTC)
     ownerless_conversations = 0
+    # OPT-3 (D-OPT3-5): build the chats first, flush them (so their
+    # client-generated ids exist for the FK), then bulk-insert all
+    # messages with ONE Core executemany instead of 2,000 ORM
+    # relationship appends (each append pays collection-event +
+    # unit-of-work bookkeeping; the profile showed the import cost is
+    # diffuse ORM machinery over the appends, not SQL — the statements
+    # were already batched). Same rows, same ids (Core invokes the
+    # new_id / created_at Python-side defaults), same created_at
+    # arithmetic, same ordering, same response.
+    prepared: list[tuple[Chat, ImportedConversation, datetime]] = []
     for index, conversation in enumerate(snapshot.conversations):
         # Export lists the newest conversations first and messages oldest first.
         updated = now - timedelta(microseconds=index)
@@ -634,12 +645,21 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
         if isinstance(snapshot, PortableProject):
             chat.summary = conversation.summary
             chat.archived_at = conversation.archived_at
-        db.add(chat)
-        for position, message in enumerate(conversation.messages, start=1):
-            chat.messages.append(Message(
-                role=message.role, content=message.content,
-                created_at=updated - timedelta(microseconds=len(conversation.messages) - position),
-            ))
+        prepared.append((chat, conversation, updated))
+    db.add_all(chat for chat, _, _ in prepared)
+    await db.flush()
+    message_rows = [
+        {
+            "chat_id": chat.id,
+            "role": message.role,
+            "content": message.content,
+            "created_at": updated - timedelta(microseconds=len(conversation.messages) - position),
+        }
+        for chat, conversation, updated in prepared
+        for position, message in enumerate(conversation.messages, start=1)
+    ]
+    if message_rows:
+        await db.execute(Message.__table__.insert(), message_rows)
     result = {"project": _project_settings(project), "conversations": len(snapshot.conversations),
               "messages": message_count, "ownerless_conversations": ownerless_conversations}
     dropped: dict[str, int] = {}
@@ -973,7 +993,13 @@ async def export_project(project_id: str, include_source_text: bool = False,
     ).order_by(Chat.updated_at.desc(), Chat.id).limit(MAX_PROJECT_CONVERSATIONS + 1))).mappings().all()
     if len(chats) > MAX_PROJECT_CONVERSATIONS:
         raise HTTPException(status_code=413, detail="Project export supports up to 100 conversations.")
-    message_scope = select(Message.chat_id, Message.role, Message.content).where(
+    # REF-11 (D-REF-11-A7): the transcript columns are the shared
+    # serialiser's input — the same message serialises identically
+    # here and in chat export. The caps still run on content only.
+    message_scope = select(
+        Message.id, Message.chat_id, Message.role, Message.content,
+        Message.model, Message.created_at, Message.file_ids, Message.media_json,
+    ).where(
         Message.chat_id.in_([chat.id for chat in chats])
     )
     scope = message_scope.subquery()
@@ -987,7 +1013,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
         raise HTTPException(status_code=413, detail="Project export exceeds the transcript size limit.")
     by_chat: dict[str, list[dict]] = {}
     for message in messages:
-        by_chat.setdefault(message.chat_id, []).append({"role": message.role, "content": message.content})
+        by_chat.setdefault(message.chat_id, []).append(serialise_transcript_message(message))
     files = select(UploadedFile.id, UploadedFile.filename).join(
         ProjectFile, ProjectFile.file_id == UploadedFile.id
     ).where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id))

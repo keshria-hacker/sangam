@@ -1,14 +1,24 @@
 /**
- * Library view — Skills, MCP Servers, Extensions, Templates (Sangam-native, Phase 4).
+ * Library view — Skills, MCP Servers, Extensions, Templates, Reference (Sangam-native, Phase 4).
  *
  * Data comes from GET /api/extensions (kinds: skill, mcp_server, tool,
  * provider, capability). Enable/disable via POST /api/extensions/{name}/enable|disable.
  * There is currently no backend install/delete endpoint, so those actions are
  * honestly unavailable (not fake buttons).
+ * REF-4 (D-REF-14): capability rows are read-only status, not toggles —
+ * their on/off state is enforced by feature_flags only, so the registry
+ * toggle in this list could never change anything. Flag-backed
+ * capabilities link to Settings → Features; the others are always on.
+ * D-TAB-4: Reference is the catalogue that used to live in Knowledge —
+ * reference entries for MCP servers and AI app patterns (GET
+ * /api/knowledge/catalogue). It is reference documentation, not the
+ * user's own material, so Library is its home now.
  */
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 
 console.log('[Module] library.js loaded');
@@ -18,6 +28,10 @@ const TABS = [
   { id: 'mcp', label: 'MCP Servers', icon: 'fa-plug' },
   { id: 'extensions', label: 'Extensions', icon: 'fa-puzzle-piece' },
   { id: 'templates', label: 'Prompts', icon: 'fa-file-lines' },
+  // D-TAB-4: moved here from Knowledge — reference entries for MCP
+  // servers and AI app patterns, with risk notes and the Sangam feature
+  // that already covers each pattern. Reference only; nothing installs.
+  { id: 'reference', label: 'Reference', icon: 'fa-book-open' },
 ];
 
 // DOM-owned state stays collectible when a workspace closes. Only mutation
@@ -29,7 +43,7 @@ let changeRevision = 0;
 
 function createLibraryState(activeTab) {
   return {
-    activeTab, extensions: [], kindFilter: 'all',
+    activeTab, extensions: [], kindFilter: 'all', features: {},
     versionDrafts: new Map(), confirmedVersions: new Map(), pendingWrites: new Set(),
   };
 }
@@ -147,6 +161,9 @@ async function loadExtensions(bodyEl, state) {
     if (!ownsHost()) return;
     if (!Array.isArray(data?.extensions)) throw new Error('Invalid extensions response');
     state.extensions = data.extensions;
+    // REF-4 (D-REF-14): the enforced flag map for the capability rows'
+    // read-only status (the registry enabled flag is not enforcement).
+    state.features = await getFeatures();
     // A snapshot requested before a confirmed toggle must not undo that toggle.
     for (const ext of state.extensions) {
       const change = confirmedChanges.get(ext.name);
@@ -162,24 +179,47 @@ async function loadExtensions(bodyEl, state) {
 }
 
 /** Feature-tab entry point: render a single Library section as its own tab.
- *  Used by tabs/features.js so Skills / MCP / Extensions / Prompts are
- *  independently openable tabs — same renderers, no duplicate logic. */
+ *  Used by tabs/features.js so Skills / MCP / Extensions / Prompts /
+ *  Reference are independently openable tabs — same renderers, no duplicate logic. */
 export async function renderLibrarySection(bodyEl, tabId) {
   if (!bodyEl) return;
   const allowed = new Set(TABS.map((t) => t.id));
   const section = allowed.has(tabId) ? tabId : 'skills';
   const state = createLibraryState(section);
+  // D-POL-4 (R-13): a standalone Library section shows the same tablist
+  // renderLibrary shows, so the other four sections are one click away
+  // instead of needing a palette round-trip. Same wireSectionTabs wiring
+  // (automatic activation — Library panels render synchronously).
   bodyEl.innerHTML = `
     <div class="library">
-      <div class="library-body" id="libraryBody"></div>
+      <div class="library-tabs" role="tablist" aria-label="Library sections">
+        ${TABS.map((t) => `
+          <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
+            data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
+            <i class="fa-solid ${t.icon}"></i> ${t.label}
+          </button>`).join('')}
+      </div>
+      <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
     </div>`;
+  const panelHost = bodyEl.querySelector('[data-library-panels]');
+  const content = bodyEl.querySelector('#libraryBody');
+  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), panelHost, 'libtab', (next) => {
+    tabs.select(next);
+    if (state.activeTab === next) return;
+    state.activeTab = next;
+    tabs.panel(next).append(content);
+    renderTab(bodyEl, state);
+  }, { activation: 'automatic' });
+  tabs.panel(state.activeTab).append(content);
   await loadExtensions(bodyEl, state);
 }
 
 function renderTab(bodyEl, state) {
   const host = bodyEl.querySelector('#libraryBody');
   if (!host || libraryStates.get(host) !== state) return;
-  const needsExtensions = state.activeTab !== 'templates';
+  // D-TAB-4: Prompts and Reference need no extensions data — they render
+  // from static content / their own endpoint, like templates always did.
+  const needsExtensions = !['templates', 'reference'].includes(state.activeTab);
   host.setAttribute('aria-busy', String(needsExtensions && Boolean(state.loading)));
   // Async actions retain their own section target after the user navigates.
   const wrap = document.createElement('div');
@@ -200,6 +240,7 @@ function renderTab(bodyEl, state) {
   } else if (state.activeTab === 'skills') renderSkills(wrap, state);
   else if (state.activeTab === 'mcp') renderMcp(wrap, state);
   else if (state.activeTab === 'extensions') renderExtensions(wrap, state);
+  else if (state.activeTab === 'reference') renderReference(wrap, state);
   else renderTemplates(wrap);
 }
 
@@ -276,37 +317,33 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 
 // --- Skills ---
 
+// REF-7 (M-P09, M-P27): ONE skills list. Each skill appears once, under its
+// display name, with one control set (enable + Preview + Skill details /
+// Server scan / Run checks in one card). Packs are cards too; their members
+// are named in the pack card, never re-listed as cards. The sections that
+// used to re-list the same skills ("Skill packs", "Individual skills",
+// "Discovered in this repository") are gone as card lists — the repository
+// inventory survives as a totals line plus rows only for entries that are
+// neither a listed skill nor a member of a listed pack (today: none in
+// production; the workspace-tabs fixture's pack-less entries exercise them).
 function renderSkills(wrap, state) {
-  const skills = state.extensions.filter((e) => e.kind === 'skill');
   wrap.innerHTML = `
-    <div class="lib-grid">
-      ${skills.map((s) => `
-        <div class="lib-card" data-skill="${escapeHtml(s.id || s.name)}">
-          <div class="lib-card-head">
-            <strong>${escapeHtml((s.name || '').replace(/^(skill-pack|skill):/, ''))}</strong>
-            ${kindBadge(s.kind)}
-          </div>
-          <p class="lib-desc">${escapeHtml(s.description || 'No description.')}</p>
-          <div class="lib-card-foot">
-            <span class="settings-hint">v${escapeHtml(s.version || '?')}</span>
-            <button class="btn-secondary btn-sm" data-preview type="button" aria-expanded="false">Preview</button>
-            ${toggleSwitch(s)}
-          </div>
-          <div class="lib-skill-detail hidden" data-detail></div>
-        </div>`).join('') || '<p class="settings-hint">No skills registered.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-scan>Check for skills on this page</button></p>'}
+    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills. Toggling a skill only marks it enabled in the list — the skill stays loaded and agents can still use it either way.</p>
+    <div class="lib-toolbar">
+      <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
+      <span class="settings-hint" role="status" data-search-status></span>
     </div>
+    <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
     <div class="lib-section">
       <h4><i class="fa-solid fa-file-import"></i> Imported drafts</h4>
       <div id="libDrafts" class="lib-grid"></div>
     </div>
     <div class="lib-section" id="libSkillsV2">
-      <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Skills — check for updates, saved sets, and suggestions</h4>
+      <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Skill recommendations and repository inventory</h4>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
+      <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
-        <div id="libPacksV2" class="lib-section"><p class="settings-hint">Loading packs…</p></div>
-        <div id="libIndividualSkills" class="lib-section"><p class="settings-hint">Loading skills…</p></div>
-        <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
         <div class="lib-section">
           <h5>Install dry-run preview</h5>
           <p class="settings-hint">Preview a local skill directory (server path) without writing anything.</p>
@@ -316,80 +353,141 @@ function renderSkills(wrap, state) {
         </div>
       </details>
     </div>`;
-  wireToggles(wrap);
+  const search = wrap.querySelector('[data-search-skills]');
+  const status = wrap.querySelector('[data-search-status]');
+  search.addEventListener('input', () => {
+    const term = search.value.trim().toLowerCase();
+    const cards = [...wrap.querySelectorAll('#libSkillList [data-skill-search]')];
+    for (const card of cards) card.hidden = !card.dataset.skillSearch.includes(term);
+    const count = cards.filter((card) => !card.hidden).length;
+    status.textContent = term ? `${count} matching skills` : '';
+  });
   renderDrafts(wrap);
-  loadSkillsV2(wrap);
-  // Guided empty state: the one link goes to the scan tools on this page.
-  wrap.querySelector('[data-lib-scan]')?.addEventListener('click', () => {
-    const advanced = wrap.querySelector('[data-lib-advanced]');
-    if (advanced) advanced.open = true;
-    wrap.querySelector('#libSkillsV2')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-  });
-  // Phase 7: SKILL.md preview + risk scan + version pin
-  wrap.querySelectorAll('[data-preview]').forEach((btn) => {
-    btn.addEventListener('click', () => previewSkill(wrap, btn));
-  });
+  loadSkillsUnified(wrap, state);
 }
 
-/** Phase 7: Show SKILL.md preview with risk scan and version pin. */
-async function previewSkill(wrap, btn) {
-  const card = btn.closest('.lib-card');
+/** REF-7: one control set per skill card. Preview + Skill details +
+ * Server scan + Run checks share one detail area and one revision counter,
+ * so a stale response can never clobber a newer one (the workspace-tabs
+ * fixture pins this: a 503 Skill-details response arriving after Run checks
+ * must leave the checks result visible). The Phase 7 preview body (SKILL.md
+ * + client risk scan + server scan + version pin) is unchanged. */
+function wireSkillCardActions(card, skillId) {
   const detail = card.querySelector('[data-detail]');
-  const skillId = card.dataset.skill;
-  if (!detail.classList.contains('hidden')) {
-    detail.classList.add('hidden');
-    btn.textContent = 'Preview';
-    btn.setAttribute('aria-expanded', 'false');
-    return;
-  }
-  btn.textContent = 'Hide';
-  btn.setAttribute('aria-expanded', 'true');
-  detail.classList.remove('hidden');
-  if (detail.dataset.loaded || detail.getAttribute('aria-busy') === 'true') return;
-  detail.setAttribute('aria-busy', 'true');
-  detail.innerHTML = '<p class="settings-hint">Loading…</p>';
-  try {
-    const data = await (await apiFetch(`/skills/${encodeURIComponent(skillId)}`)).json();
-    if (!detail.isConnected) return;
-    const skillMd = data.skill_md || data.content || 'No SKILL.md available.';
-    // Simple risk scan: look for dangerous patterns
-    const risks = scanSkillRisks(skillMd);
-    detail.innerHTML = `
-      <div class="lib-preview">
-        ${skillMetadata(data)}
-        <h5>SKILL.md</h5>
-        <pre class="lib-skill-md">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
-        <h5>Risk scan (client-side, kept as-is)</h5>
-        ${risks.length ? `
-          <ul class="lib-risks">
-            ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(r.msg)}</li>`).join('')}
-          </ul>` : '<p class="settings-hint">No risks detected.</p>'}
-        <h5>Server-side scan</h5>
-        <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
-        <h5>Version pin</h5>
-        <div class="lib-version-pin">
-          <input class="provider-key-input" data-pin-version data-version-input placeholder="Pin version (e.g. 1.2.0)" aria-label="Skill pin version">
-          <button class="btn-secondary btn-sm" data-pin-save data-version-action="save" type="button">Pin</button>
-        </div>
-        <p class="settings-hint" role="status" data-version-status></p>
-      </div>`;
-    detail.dataset.loaded = '';
-    wireVersionEditor(detail, {
-      key: `skill:${skillId}`, saved: data.pinned_version || '', label: skillId,
-      submit: (version) => apiPost(`/skills/${encodeURIComponent(skillId)}/pin`, { version: version || null }),
-    });
-    const scanEl = detail.querySelector('[data-server-scan]');
-    try {
-      const scan = await (await apiPost(`/skills/${encodeURIComponent(skillId)}/scan`, {})).json();
-      if (!scanEl.isConnected) return;
-      scanEl.innerHTML = renderScan(scan);
-    } catch (err) {
-      if (scanEl.isConnected) scanEl.textContent = `Server scan unavailable. ${err?.message || String(err)}`;
+  const path = `/skills/${encodeURIComponent(skillId)}`;
+  let revision = 0;
+  const previewBtn = card.querySelector('[data-preview]');
+  previewBtn.addEventListener('click', async () => {
+    if (!detail.classList.contains('hidden')) {
+      detail.classList.add('hidden');
+      previewBtn.textContent = 'Preview';
+      previewBtn.setAttribute('aria-expanded', 'false');
+      return;
     }
+    previewBtn.textContent = 'Hide';
+    previewBtn.setAttribute('aria-expanded', 'true');
+    detail.classList.remove('hidden');
+    if (detail.dataset.loaded || detail.getAttribute('aria-busy') === 'true') return;
+    const selected = ++revision;
+    const isCurrent = () => detail.isConnected && selected === revision;
+    detail.setAttribute('aria-busy', 'true');
+    detail.innerHTML = '<p class="settings-hint">Loading…</p>';
+    try {
+      const data = await (await apiFetch(path)).json();
+      if (!isCurrent()) return;
+      const skillMd = data.skill_md || data.content || 'No SKILL.md available.';
+      // Simple risk scan: look for dangerous patterns
+      const risks = scanSkillRisks(skillMd);
+      detail.innerHTML = `
+        <div class="lib-preview">
+          ${skillMetadata(data)}
+          <h5>SKILL.md</h5>
+          <pre class="lib-skill-md">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
+          <h5>Risk scan (client-side, kept as-is)</h5>
+          ${risks.length ? `
+            <ul class="lib-risks">
+              ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(r.msg)}</li>`).join('')}
+            </ul>` : '<p class="settings-hint">No risks detected.</p>'}
+          <h5>Server-side scan</h5>
+          <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
+          <h5>Version pin</h5>
+          <div class="lib-version-pin">
+            <input class="provider-key-input" data-pin-version data-version-input placeholder="Pin version (e.g. 1.2.0)" aria-label="Skill pin version">
+            <button class="btn-secondary btn-sm" data-pin-save data-version-action="save" type="button">Pin</button>
+          </div>
+          <p class="settings-hint" role="status" data-version-status></p>
+        </div>`;
+      detail.dataset.loaded = '';
+      wireVersionEditor(detail, {
+        key: `skill:${skillId}`, saved: data.pinned_version || '', label: skillId,
+        submit: (version) => apiPost(`/skills/${encodeURIComponent(skillId)}/pin`, { version: version || null }),
+      });
+      const scanEl = detail.querySelector('[data-server-scan]');
+      try {
+        const scan = await (await apiPost(`${path}/scan`, {})).json();
+        if (!scanEl.isConnected) return;
+        scanEl.innerHTML = renderScan(scan);
+      } catch (err) {
+        if (scanEl.isConnected) scanEl.textContent = `Server scan unavailable. ${err?.message || String(err)}`;
+      }
+    } catch (err) {
+      if (detail.isConnected) detail.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      detail.setAttribute('aria-busy', 'false');
+    }
+  });
+  function wire(selector, loading, error, request, render) {
+    const button = card.querySelector(selector);
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      const selected = ++revision;
+      const isCurrent = () => detail.isConnected && selected === revision;
+      button.disabled = true;
+      // A different action's content is stale once this one runs; clear the
+      // Preview-loaded flag so a later Preview re-fetches instead of
+      // re-showing this action's output.
+      delete detail.dataset.loaded;
+      detail.classList.remove('hidden');
+      detail.setAttribute('aria-busy', 'true');
+      detail.textContent = loading;
+      try {
+        const data = await (await request()).json();
+        if (isCurrent()) detail.innerHTML = render(data);
+      } catch (err) {
+        if (isCurrent()) detail.textContent = `${error}. ${err?.message || String(err)}`;
+      } finally {
+        button.disabled = false;
+        if (isCurrent()) detail.setAttribute('aria-busy', 'false');
+      }
+    });
+  }
+  wire('[data-skill-metadata]', 'Loading skill details…', 'Skill details unavailable', () => apiGet(path), skillMetadata);
+  wire('[data-skill-scan]', 'Scanning…', 'Scan failed', () => apiPost(`${path}/scan`, {}), renderScan);
+  wire('[data-skill-checks]', 'Checking…', 'Checks failed', () => apiGet(`${path}/checks`), (data) => `
+    <p class="settings-hint">Passed ${Number(data.passed)} · Failed ${Number(data.failed)} · Skipped ${Number(data.skipped)}</p>
+    <ul class="lib-risks">${data.checks.map((check) => `<li>${escapeHtml(check.check)} · ${escapeHtml(check.status)}
+      ${check.detail ? ` — ${escapeHtml(check.detail)}` : ''}</li>`).join('')}</ul>`);
+}
+
+/** REF-7 (A-REF-7-1): the pack card's enable switch drives the real pack
+ * endpoint (`POST /skills/packs/{pack}/enable|disable`), which reloads the
+ * skill registry — the extensions-registry toggle it replaces only flipped
+ * a display flag and loaded nothing. After a successful toggle the unified
+ * list reloads so member statuses and the discovery totals follow. */
+async function changePackEnabled(host, packName, enabled, refresh) {
+  const card = host.querySelector(`[data-pack="${CSS.escape(packName)}"]`);
+  const toggle = card?.querySelector('[data-pack-toggle]');
+  if (!card || !toggle || toggle.disabled) return;
+  toggle.disabled = true;
+  try {
+    const data = await (await apiPost(`/skills/packs/${encodeURIComponent(packName)}/${enabled ? 'enable' : 'disable'}`, {})).json();
+    const count = data.skills?.length ?? data.skill_count ?? 0;
+    showToast({ type: 'success', title: enabled ? `Pack ${packName} enabled — ${count} skill${count === 1 ? '' : 's'} loaded.` : `Pack ${packName} disabled.` });
+    refresh();
   } catch (err) {
-    if (detail.isConnected) detail.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
-  } finally {
-    detail.setAttribute('aria-busy', 'false');
+    toggle.checked = !enabled;
+    showToast({ type: 'error', title: 'Pack toggle failed', message: err?.message || String(err) });
+    toggle.disabled = false;
   }
 }
 
@@ -415,10 +513,11 @@ function scanSkillRisks(content) {
   return risks;
 }
 
-/** Guided empty states: the one link goes to Knowledge → Study → Import
- * skill (cross-link only; knowledge files untouched). */
+/** REF-7: the import pointer targets the real Learn home (REF-6's
+ * `knowledge` → `learn` tab). 'study' stays a legacy alias in knowledge.js
+ * for old deep links, but nothing in Library uses it any more. */
 function openStudyImport() {
-  import('../tabs/tabs.js').then((m) => m.showToolSection('knowledge', 'study')).catch(() => {});
+  import('../tabs/tabs.js').then((m) => m.showToolSection('knowledge', 'learn')).catch(() => {});
 }
 
 function wireImportLinks(el) {
@@ -427,20 +526,234 @@ function wireImportLinks(el) {
   });
 }
 
-/** Batch 5: server-side scan findings, lockfile status, per-skill checks,
- * pack pins, stack-aware recommendations, and a dry-run install preview.
- * The client-side risk scan in previewSkill is kept as-is. */
-function loadSkillsV2(wrap) {
-  const recEl = wrap.querySelector('#libRecommend');
-  const packsEl = wrap.querySelector('#libPacksV2');
-  const skillsEl = wrap.querySelector('#libIndividualSkills');
+/** REF-7: one list, loaded once. Registry skills (`GET /api/skills`), packs
+ * (`GET /api/skills/packs`) and the repository inventory
+ * (`GET /api/skills/discover`) are fetched in parallel; the grid renders
+ * from the first three, the lock status and the recommendations arrive
+ * independently and never gate the list (the workspace-tabs fixture holds
+ * both pending while it asserts the loading states). A skill that belongs
+ * to a pack is never rendered as a skill card — it is named in its pack
+ * card — so enabling a pack cannot re-list its members as cards. */
+function loadSkillsUnified(wrap, state) {
+  const listEl = wrap.querySelector('#libSkillList');
   const discEl = wrap.querySelector('#libDiscovery');
-  if (!recEl || !packsEl || !skillsEl) return;
-  loadSkillRecommendations(recEl);
-  loadPackPins(packsEl);
-  loadIndividualSkills(skillsEl);
-  if (discEl) loadSkillDiscovery(discEl);
+  const recEl = wrap.querySelector('#libRecommend');
+  if (!listEl) return;
+  if (recEl) loadSkillRecommendations(recEl);
   wireDryRunPreview(wrap);
+  const lockP = apiGet('/skills/lock').then((response) => response.json())
+    .then((lock) => new Map((lock.skills || []).map((item) => [item.name, item.status])))
+    .catch(() => null);
+  // The lock fetch and the grid render race: whichever lands second applies
+  // the statuses (a single .then on the fetch alone could run before any
+  // card exists and the "Loading lock status…" line would stick forever).
+  let lockMap = null;
+  let lockDone = false;
+  const applyLock = () => {
+    if (!lockDone || !wrap.isConnected) return;
+    for (const card of wrap.querySelectorAll('#libSkillList [data-skill]')) {
+      const value = lockMap?.get(card.dataset.skill) || lockMap?.get(card.dataset.lockName) || 'unlocked';
+      const el = card.querySelector('[data-lock-status]');
+      if (el) el.textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
+    }
+  };
+  lockP.then((map) => { lockMap = map; lockDone = true; applyLock(); });
+  const asList = (data) => (Array.isArray(data) ? data : []);
+  const skillsP = apiGet('/skills').then((response) => response.json()).then(asList).catch(() => []);
+  const packsP = apiGet('/skills/packs').then((response) => response.json()).then(asList).catch(() => []);
+  const discP = apiGet('/skills/discover').then((response) => response.json())
+    .then((data) => (data && Array.isArray(data.skills) ? data : { skills: [] }))
+    .catch(() => ({ skills: [] }));
+  Promise.all([skillsP, packsP, discP]).then(([skills, packs, discovery]) => {
+    if (!listEl.isConnected) return;
+    renderUnifiedSkillList(wrap, state, { skills: skills || [], packs: packs || [], discovery: discovery || { skills: [] } });
+    renderDiscoverySummary(discEl, { skills: skills || [], packs: packs || [], discovery: discovery || { skills: [] } }, () => loadSkillsUnified(wrap, state));
+    applyLock();
+  });
+}
+
+function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
+  const listEl = wrap.querySelector('#libSkillList');
+  if (!listEl) return;
+  const extByName = new Map(state.extensions.map((e) => [e.name, e]));
+  const packMemberIds = new Set(packs.flatMap((p) => p.skills || []));
+  const discoverById = new Map((discovery.skills || []).map((s) => [s.id, s]));
+  const seen = new Set();
+  const skillCards = [];
+  for (const s of skills) {
+    if (packMemberIds.has(s.id) || seen.has(s.id)) continue;
+    seen.add(s.id);
+    skillCards.push({ id: s.id, name: s.name || s.id, desc: s.desc || '', cat: s.cat || null, tags: s.tags || [], version: s.version || null, ext: extByName.get(`skill:${s.id}`) || null });
+  }
+  // Extensions-only skills (in the registry projection but not in /skills):
+  // still one card, titled by id — there is no display name anywhere else.
+  for (const e of state.extensions.filter((x) => x.kind === 'skill' && x.name.startsWith('skill:'))) {
+    const id = e.name.slice('skill:'.length);
+    if (seen.has(id) || packMemberIds.has(id)) continue;
+    seen.add(id);
+    skillCards.push({ id, name: id, desc: e.description || '', cat: null, tags: [], version: e.version || null, ext: e });
+  }
+  const packSeen = new Set();
+  const packCards = [];
+  for (const p of packs) {
+    packSeen.add(p.name);
+    packCards.push({ pack: p, ext: extByName.get(`skill-pack:${p.name}`) || null, real: true });
+  }
+  for (const e of state.extensions.filter((x) => x.kind === 'skill' && x.name.startsWith('skill-pack:'))) {
+    const name = e.name.slice('skill-pack:'.length);
+    if (packSeen.has(name)) continue;
+    packSeen.add(name);
+    packCards.push({ pack: { name, description: e.description || '', version: e.version || null, skills: [] }, ext: e, real: false });
+  }
+  listEl.innerHTML = skillCards.map((c) => skillCardHtml(c, discoverById)).join('')
+    + packCards.map(({ pack, ext, real }) => packCardHtml(pack, ext, real, discoverById)).join('')
+    || '<p class="settings-hint">No skills registered.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-scan>Check for skills on this page</button></p>';
+  // Guided empty state: the one link goes to the scan tools on this page.
+  listEl.querySelector('[data-lib-scan]')?.addEventListener('click', () => {
+    const advanced = wrap.querySelector('[data-lib-advanced]');
+    if (advanced) advanced.open = true;
+    wrap.querySelector('#libSkillsV2')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  });
+  wireToggles(listEl);
+  for (const card of listEl.querySelectorAll('[data-skill]')) {
+    wireSkillCardActions(card, card.dataset.skill);
+  }
+  const host = listEl.closest('[data-library-state]');
+  for (const card of listEl.querySelectorAll('[data-pack]')) {
+    const pack = packCards.find(({ pack: p }) => p.name === card.dataset.pack);
+    if (pack?.real) {
+      wireVersionEditor(card, {
+        key: `pack:${pack.pack.name}`, label: pack.pack.name, saved: pack.pack.pinned_version || '', allowEmpty: false,
+        submit: (version, clear) => clear
+          ? apiDelete(`/skills/packs/${encodeURIComponent(pack.pack.name)}/pin`)
+          : apiPost(`/skills/packs/${encodeURIComponent(pack.pack.name)}/pin`, { version }),
+      });
+      card.querySelector('[data-pack-toggle]')?.addEventListener('change', (event) => {
+        changePackEnabled(host, pack.pack.name, event.target.checked, () => loadSkillsUnified(wrap, state));
+      });
+    } else if (pack?.ext) {
+      // No pack record behind this row (projection only): keep the
+      // registry toggle, as before — there is no real endpoint to drive.
+      card.querySelector('[data-pack-toggle]')?.addEventListener('change', (event) => {
+        changeExtension(host, pack.ext.name, event.target.checked);
+      });
+    }
+  }
+  // A refresh (e.g. after a pack toggle) must not clear the user's filter.
+  const search = wrap.querySelector('[data-search-skills]');
+  if (search?.value.trim()) search.dispatchEvent(new Event('input'));
+}
+
+/** One skill card: display name, one control set, and — M-P27 — one line
+ * stating what the switch changes. A-REF-7-2, stated honestly: the switch
+ * only marks the skill enabled in the extension list; no backend path
+ * consults that flag, so the skill stays loaded and usable either way. */
+function skillCardHtml(c, discoverById) {
+  const disc = discoverById.get(c.id);
+  const searchHay = [c.name, c.id, c.desc, ...(c.tags || [])].filter(Boolean).join(' ').toLowerCase();
+  const statusLine = disc
+    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${disc.license ? ` · License: ${escapeHtml(disc.license)}` : ''}</p>`
+    : '';
+  return `
+    <div class="lib-card" data-skill="${escapeHtml(c.id)}" data-lock-name="${escapeHtml(c.name)}"
+      data-skill-search="${escapeHtml(searchHay)}">
+      <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
+      <p class="lib-desc">${escapeHtml(c.desc || 'No description.')}</p>
+      <p class="lib-effect">Toggle marks it enabled only — the skill stays loaded either way.</p>
+      ${statusLine}
+      <p class="settings-hint" data-lock-status>Loading lock status…</p>
+      <div class="lib-card-foot">
+        <span class="settings-hint">v${escapeHtml(c.ext?.version || c.version || '?')}</span>
+        <button class="btn-secondary btn-sm" data-preview type="button" aria-expanded="false">Preview</button>
+        <button class="btn-secondary btn-sm" data-skill-metadata type="button">Skill details</button>
+        <button class="btn-secondary btn-sm" data-skill-scan type="button">Server scan</button>
+        <button class="btn-secondary btn-sm" data-skill-checks type="button">Run checks</button>
+        ${c.ext ? toggleSwitch(c.ext) : ''}
+      </div>
+      <div class="lib-skill-detail hidden" data-detail></div>
+    </div>`;
+}
+
+/** One pack card: members are named here, never re-listed as cards. The
+ * switch drives the real pack endpoint (A-REF-7-1), so its effect line is
+ * literally true: on loads the member skills, off unloads them. */
+function packCardHtml(p, ext, real, discoverById) {
+  const members = p.skills || [];
+  const memberText = members.map((id) => {
+    const d = discoverById.get(id);
+    const name = d?.name || id;
+    if (!d) return name;
+    return d.status === 'loaded' ? `${name} (Loaded)` : `${name} (Available — enable the pack to load)`;
+  }).join(', ');
+  const searchHay = [p.name, p.description, ...members, ...members.map((id) => discoverById.get(id)?.name || '')].filter(Boolean).join(' ').toLowerCase();
+  return `
+    <div class="lib-card" data-pack="${escapeHtml(p.name)}" data-skill-search="${escapeHtml(searchHay)}">
+      <div class="lib-card-head"><strong>${escapeHtml(p.name)}</strong><span class="lib-kind">pack</span></div>
+      <p class="lib-desc">${escapeHtml(p.description || '')}</p>
+      <p class="lib-effect">Turning this on loads the pack's ${members.length} skill${members.length === 1 ? '' : 's'} so agents can use ${members.length === 1 ? 'it' : 'them'}; turning it off unloads ${members.length === 1 ? 'it' : 'them'}.</p>
+      <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span>${members.length ? ` · Members (${members.length}): ${escapeHtml(memberText)}` : ''}</p>
+      <div class="lib-card-foot">
+        <label class="switch" title="${p.enabled ? 'Disable' : 'Enable'}">
+          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}"${p.enabled ? ' checked' : ''}>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </label>
+        <span class="settings-hint">${p.enabled ? 'Enabled — skills loaded' : 'Disabled'}</span>
+      </div>
+      <div class="lib-version-pin">
+        <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pack pin version">
+        <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button">Pin</button>
+        <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button">Unpin</button>
+      </div>
+      <p class="settings-hint" role="status" data-version-status></p>
+    </div>`;
+}
+
+/** The repository inventory, without re-listing anything: a totals line, the
+ * cooking-workspace record, and rows ONLY for discovered entries that are
+ * neither a listed skill nor a member of a listed pack (unparseable files,
+ * pack-less entries — the workspace-tabs fixture exercises these rows). */
+function renderDiscoverySummary(discEl, { skills, packs, discovery }, refresh) {
+  if (!discEl) return;
+  const list = discovery.skills || [];
+  const totals = discovery.totals || {};
+  const cooking = discovery.cooking || {};
+  const packMemberIds = new Set(packs.flatMap((p) => p.skills || []));
+  const skillIds = new Set(skills.map((s) => s.id));
+  const orphans = list.filter((s) => !skillIds.has(s.id) && !packMemberIds.has(s.id));
+  const statusLabel = (s) => {
+    if (s.status === 'loaded') return 'Loaded';
+    if (s.status === 'unparseable') return `Unparseable: ${s.reason || 'registry parser rejected the file'}`;
+    return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
+  };
+  discEl.innerHTML = `
+    <h5>Discovered in this repository</h5>
+    <p class="settings-hint">${escapeHtml(String(totals.total ?? list.length))} skills found in this repository — ${escapeHtml(String(totals.loaded ?? 0))} loaded, ${escapeHtml(String(totals.discovered ?? 0))} available, ${escapeHtml(String(totals.unparseable ?? 0))} unparseable.</p>
+    ${orphans.length ? `<div class="lib-grid">
+      ${orphans.map((s) => `
+        <div class="lib-card" data-discovered-skill="${escapeHtml(s.id)}">
+          <div class="lib-card-head"><strong>${escapeHtml(s.name || s.id)}</strong><span class="lib-kind">${escapeHtml(s.status || '')}</span></div>
+          <p class="lib-desc">${escapeHtml(s.description || '')}</p>
+          <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
+          <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
+          <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
+          <div class="lib-card-foot">
+            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
+          </div>
+        </div>`).join('')}
+    </div>` : ''}
+    <p class="settings-hint">External cooking reference workspace ${escapeHtml(cooking.identified_as || 'D:/projects/cooking')}: ${cooking.present ? `${escapeHtml(String(cooking.scanned ?? 0))} skills scanned.` : 'not present in this checkout — 0 skills scanned.'}</p>`;
+  for (const btn of discEl.querySelectorAll('[data-discover-enable]')) {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await apiPost(`/skills/packs/${encodeURIComponent(btn.dataset.discoverEnable)}/enable`, {});
+        refresh();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = `Enable failed: ${err?.message || String(err)}`;
+      }
+    });
+  }
 }
 
 /** SG-0099/SG-0109 (D-SK2-3, D-SK2-5): repository skill discovery.
@@ -448,52 +761,6 @@ function loadSkillsV2(wrap) {
  * pack, or unparseable) with its provenance license, plus the external
  * cooking reference workspace record. Enabling a pack reloads this
  * section so the skill's status flips to Loaded. */
-async function loadSkillDiscovery(discEl) {
-  try {
-    const data = await (await apiGet('/skills/discover')).json();
-    if (!discEl.isConnected) return;
-    const skills = data.skills || [];
-    const totals = data.totals || {};
-    const cooking = data.cooking || {};
-    const statusLabel = (s) => {
-      if (s.status === 'loaded') return 'Loaded';
-      if (s.status === 'unparseable') return `Unparseable: ${s.reason || 'registry parser rejected the file'}`;
-      return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
-    };
-    discEl.innerHTML = `
-      <h5>Discovered in this repository</h5>
-      <p class="settings-hint">${escapeHtml(String(totals.total ?? skills.length))} skills found in this repository — ${escapeHtml(String(totals.loaded ?? 0))} loaded, ${escapeHtml(String(totals.discovered ?? 0))} available, ${escapeHtml(String(totals.unparseable ?? 0))} unparseable.</p>
-      <div class="lib-grid">
-        ${skills.map((s) => `
-          <div class="lib-card" data-discovered-skill="${escapeHtml(s.id)}">
-            <div class="lib-card-head"><strong>${escapeHtml(s.name || s.id)}</strong><span class="lib-kind">${escapeHtml(s.status || '')}</span></div>
-            <p class="lib-desc">${escapeHtml(s.description || '')}</p>
-            <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
-            <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
-            <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
-            <div class="lib-card-foot">
-              ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
-            </div>
-          </div>`).join('') || '<p class="settings-hint">No skills discovered.</p>'}
-      </div>
-      <p class="settings-hint">External cooking reference workspace ${escapeHtml(cooking.identified_as || 'D:/projects/cooking')}: ${cooking.present ? `${escapeHtml(String(cooking.scanned ?? 0))} skills scanned.` : 'not present in this checkout — 0 skills scanned.'}</p>`;
-    for (const btn of discEl.querySelectorAll('[data-discover-enable]')) {
-      btn.addEventListener('click', async () => {
-        btn.disabled = true;
-        try {
-          await apiPost(`/skills/packs/${encodeURIComponent(btn.dataset.discoverEnable)}/enable`, {});
-          await loadSkillDiscovery(discEl);
-        } catch (err) {
-          btn.disabled = false;
-          btn.textContent = `Enable failed: ${err?.message || String(err)}`;
-        }
-      });
-    }
-  } catch (err) {
-    if (discEl.isConnected) discEl.textContent = `Discovered skills unavailable. ${err?.message || String(err)}`;
-  }
-}
-
 async function loadSkillRecommendations(recEl) {
   try {
     const rec = await (await apiPost('/skills/recommend', {})).json();
@@ -502,129 +769,12 @@ async function loadSkillRecommendations(recEl) {
       <h5>Stack-aware recommendations</h5>
       <p class="settings-hint">Detected stack: ${escapeHtml((rec.detected_stack || []).join(', ') || 'none')}</p>
       <ul class="lib-risks">
-        ${(rec.recommended || []).map((r) => `<li>${escapeHtml(r.name)} — ${r.installed ? 'installed' : 'not installed'}</li>`).join('') || '<li class="settings-hint">No recommendations.</li><li><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></li>'}
+        ${(rec.recommended || []).map((r) => `<li>${escapeHtml(r.name)} — ${r.installed ? 'installed' : 'not installed'}</li>`).join('') || '<li class="settings-hint">No recommendations.</li><li><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Learn</button></li>'}
       </ul>`;
     wireImportLinks(recEl);
   } catch (err) {
     if (recEl.isConnected) recEl.textContent = `Recommendations unavailable. ${err?.message || String(err)}`;
   }
-}
-
-async function loadPackPins(packsEl) {
-  try {
-    const packs = await (await apiGet('/skills/packs')).json();
-    if (!packsEl.isConnected) return;
-    packsEl.innerHTML = `
-      <h5>Skill packs</h5>
-      <div class="lib-grid">
-        ${packs.map((p) => `
-          <div class="lib-card" data-pack="${escapeHtml(p.name)}">
-            <div class="lib-card-head"><strong>${escapeHtml(p.name)}</strong><span class="lib-kind">pack</span></div>
-            <p class="lib-desc">${escapeHtml(p.description || '')}</p>
-            <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span> · ${escapeHtml((p.skills || []).join(', '))}</p>
-            <div class="lib-version-pin">
-              <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pack pin version">
-              <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button">Pin</button>
-              <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button">Unpin</button>
-            </div>
-            <p class="settings-hint" role="status" data-version-status></p>
-          </div>`).join('') || '<p class="settings-hint">No packs.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></p>'}
-      </div>`;
-    wireImportLinks(packsEl);
-    const packByName = new Map(packs.map((pack) => [pack.name, pack]));
-    for (const card of packsEl.querySelectorAll('[data-pack]')) {
-      const pack = packByName.get(card.dataset.pack);
-      const path = `/skills/packs/${encodeURIComponent(pack.name)}/pin`;
-      wireVersionEditor(card, {
-        key: `pack:${pack.name}`, label: pack.name, saved: pack.pinned_version || '', allowEmpty: false,
-        submit: (version, clear) => clear ? apiDelete(path) : apiPost(path, { version }),
-      });
-    }
-  } catch (err) {
-    if (packsEl.isConnected) packsEl.textContent = `Packs unavailable. ${err?.message || String(err)}`;
-  }
-}
-
-async function loadIndividualSkills(skillsEl) {
-  const locks = apiGet('/skills/lock').then((response) => response.json())
-    .then((lock) => new Map((lock.skills || []).map((item) => [item.name, item.status])))
-    .catch(() => null);
-  try {
-    const skills = await (await apiGet('/skills')).json();
-    if (!skillsEl.isConnected) return;
-    skillsEl.innerHTML = `
-      <h5>Individual skills</h5>
-      <label>Search individual skills <input type="search" class="provider-key-input" data-search-skills></label>
-      <p class="settings-hint" role="status"></p>
-      <div class="lib-grid">
-        ${skills.map((s) => `
-          <div class="lib-card" data-ind-skill="${escapeHtml(s.id)}" data-lock-name="${escapeHtml(s.name)}"
-            data-skill-search="${escapeHtml([s.name, s.desc, ...(s.tags || [])].filter(Boolean).join(' ').toLowerCase())}">
-            <div class="lib-card-head"><strong>${escapeHtml(s.name)}</strong>${kindBadge(s.cat)}</div>
-            <p class="lib-desc">${escapeHtml(s.desc || '')}</p>
-            <p class="settings-hint" data-lock-status>Loading lock status…</p>
-            <div class="lib-card-foot">
-              <button class="btn-secondary btn-sm" data-skill-metadata type="button">Skill details</button>
-              <button class="btn-secondary btn-sm" data-skill-scan type="button">Server scan</button>
-              <button class="btn-secondary btn-sm" data-skill-checks type="button">Run checks</button>
-            </div>
-            <div class="lib-skill-detail hidden" data-ind-detail></div>
-          </div>`).join('') || '<p class="settings-hint">No individual skills.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Study</button></p>'}
-      </div>`;
-    const search = skillsEl.querySelector('[data-search-skills]');
-    if (!search) return;
-    search.addEventListener('input', () => {
-      const term = search.value.trim().toLowerCase();
-      const cards = [...skillsEl.querySelectorAll('[data-ind-skill]')];
-      for (const card of cards) card.hidden = !card.dataset.skillSearch.includes(term);
-      const count = cards.filter((card) => !card.hidden).length;
-      skillsEl.querySelector('[role="status"]').textContent = term ? `${count} matching skills` : '';
-    });
-    wireImportLinks(skillsEl);
-    const cards = [...skillsEl.querySelectorAll('[data-ind-skill]')];
-    cards.forEach(wireIndividualSkillActions);
-    const lockMap = await locks;
-    if (!skillsEl.isConnected) return;
-    for (const card of cards) {
-      const value = lockMap?.get(card.dataset.indSkill) || lockMap?.get(card.dataset.lockName) || 'unlocked';
-      card.querySelector('[data-lock-status]').textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
-    }
-  } catch (err) {
-    if (skillsEl.isConnected) skillsEl.textContent = `Skills unavailable. ${err?.message || String(err)}`;
-  }
-}
-
-function wireIndividualSkillActions(card) {
-  const detail = card.querySelector('[data-ind-detail]');
-  const path = `/skills/${encodeURIComponent(card.dataset.indSkill)}`;
-  let revision = 0;
-  function wire(selector, loading, error, request, render) {
-    const button = card.querySelector(selector);
-    button.addEventListener('click', async () => {
-      if (button.disabled) return;
-      const selected = ++revision;
-      const isCurrent = () => detail.isConnected && selected === revision;
-      button.disabled = true;
-      detail.classList.remove('hidden');
-      detail.setAttribute('aria-busy', 'true');
-      detail.textContent = loading;
-      try {
-        const data = await (await request()).json();
-        if (isCurrent()) detail.innerHTML = render(data);
-      } catch (err) {
-        if (isCurrent()) detail.textContent = `${error}. ${err?.message || String(err)}`;
-      } finally {
-        button.disabled = false;
-        if (isCurrent()) detail.setAttribute('aria-busy', 'false');
-      }
-    });
-  }
-  wire('[data-skill-metadata]', 'Loading skill details…', 'Skill details unavailable', () => apiGet(path), skillMetadata);
-  wire('[data-skill-scan]', 'Scanning…', 'Scan failed', () => apiPost(`${path}/scan`, {}), renderScan);
-  wire('[data-skill-checks]', 'Checking…', 'Checks failed', () => apiGet(`${path}/checks`), (data) => `
-    <p class="settings-hint">Passed ${Number(data.passed)} · Failed ${Number(data.failed)} · Skipped ${Number(data.skipped)}</p>
-    <ul class="lib-risks">${data.checks.map((check) => `<li>${escapeHtml(check.check)} · ${escapeHtml(check.status)}
-      ${check.detail ? ` — ${escapeHtml(check.detail)}` : ''}</li>`).join('')}</ul>`);
 }
 
 function renderScan(scan) {
@@ -666,7 +816,8 @@ async function renderDrafts(wrap) {
         <span class="settings-hint">${escapeHtml((d.savedAt || '').slice(0, 10))}</span>
         <button class="btn-secondary btn-sm" data-del-draft="${escapeHtml(d.name)}">Delete</button>
       </div>
-    </div>`).join('') || '<p class="settings-hint">No drafts. Use Learn → Import skill.</p>';
+    </div>`).join('') || '<p class="settings-hint">No drafts. <button class="btn-secondary btn-sm" type="button" data-lib-import>Use Learn → Import skill</button></p>';
+  wireImportLinks(el);
   el.querySelectorAll('[data-del-draft]').forEach((b) => {
     b.addEventListener('click', () => {
       try {
@@ -684,7 +835,8 @@ async function renderDrafts(wrap) {
 function renderMcp(wrap, state) {
   const servers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers expose tools to agents automatically once connected.</p>
+    <p class="settings-hint">MCP servers expose tools to agents automatically once connected. Servers are registered on this Sangam server — there is no add-server form here yet. Library › Reference lists the MCP servers Sangam already knows about, with the feature that covers each one.</p>
+    <p><button class="btn-secondary btn-sm" type="button" data-mcp-reference>Browse MCP servers in Reference</button></p>
     <div class="lib-list">
       ${servers.map((s) => `
         <div class="lib-row">
@@ -702,12 +854,61 @@ function renderMcp(wrap, state) {
   wrap.querySelectorAll('[data-mcp]').forEach((b) => {
     b.addEventListener('click', () => changeExtension(wrap.closest('[data-library-state]'), b.dataset.mcp, b.dataset.on === '1'));
   });
+  wrap.querySelector('[data-mcp-reference]')?.addEventListener('click', () => {
+    import('../tabs/tabs.js').then((m) => m.openToolTab('library.reference'));
+  });
   syncExtensionControls();
 }
 
 // --- Extensions ---
 
 const KIND_OPTIONS = ['all', 'tool', 'skill', 'provider', 'capability', 'mcp_server'];
+
+// REF-4 (D-REF-14): capability extensions whose on/off state is enforced
+// by feature_flags and toggled in Settings → Features — the only place a
+// capability toggle has an effect. The remaining capabilities
+// (memory, response_quality) have no flag-backed toggle: their code runs
+// unconditionally (memory extraction, response post-processing), so they
+// are always on and not toggleable anywhere.
+const FEATURE_MANAGED_CAPABILITIES = new Set(['voice', 'image_gen', 'multi_agent', 'learning', 'analytics']);
+
+/**
+ * Read-only status for a capability row: the *enforced* state, never the
+ * extension registry's enabled flag (nothing enforces that flag, so a
+ * toggle here used to flip a value with no observable effect — M-P06).
+ * Flag-backed capabilities show On/Off from /features plus a link to the
+ * one place that manages them; the rest are always on.
+ */
+function capabilityControl(ext, state) {
+  const flag = ext.name.replace(/^capability:/, '');
+  if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
+    const on = Boolean(state.features?.[flag]);
+    return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link>Managed in Settings → Features</button>`;
+  }
+  return `<span class="lib-status on">Always on</span>
+    <span class="settings-hint">Not toggleable</span>`;
+}
+
+/** Re-read the enforced flag state into the visible capability statuses. */
+function refreshCapabilityStatuses(wrap, state) {
+  getFeatures().then((features) => {
+    if (!wrap.isConnected) return;
+    state.features = features;
+    wrap.querySelectorAll('[data-capability-flag]').forEach((el) => {
+      const on = Boolean(features[el.dataset.capabilityFlag]);
+      el.textContent = on ? 'On' : 'Off';
+      el.classList.toggle('on', on);
+      el.classList.toggle('off', !on);
+    });
+  });
+}
+
+/** REF-7: a skill row in Extensions is a link to its one home (Skills),
+ * never a second toggle. */
+function skillListLink() {
+  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link>View in Skills</button>`;
+}
 
 function renderExtensions(wrap, state) {
   const { extensions, kindFilter } = state;
@@ -730,14 +931,28 @@ function renderExtensions(wrap, state) {
             <span class="settings-hint">${escapeHtml(e.description || '')}</span>
           </div>
           <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>
-          ${toggleSwitch(e)}
+          ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink() : toggleSwitch(e)}
         </div>`).join('') || '<p class="settings-hint">No extensions.</p>'}
     </div>`;
   wrap.querySelector('#libKindFilter')?.addEventListener('change', (ev) => {
     state.kindFilter = ev.target.value;
     renderExtensions(wrap, state);
   });
+  wrap.querySelectorAll('[data-lib-features-link]').forEach((b) => {
+    b.addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'features')).catch(() => {});
+    });
+  });
+  // REF-7: skill rows are links to the one Skills list, not a second set of
+  // toggles (A-REF-7-1/2 — the toggle here flipped a registry flag nothing
+  // enforces, and the pack toggle loaded nothing).
+  wrap.querySelectorAll('[data-lib-skills-link]').forEach((b) => {
+    b.addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('library', 'skills')).catch(() => {});
+    });
+  });
   wireToggles(wrap);
+  refreshCapabilityStatuses(wrap, state);
 }
 
 // --- Templates ---
@@ -871,7 +1086,12 @@ async function loadMyPrompts(container) {
           form.elements.title.focus();
         });
         card.querySelector('[data-prompt-del]')?.addEventListener('click', async () => {
-          if (!confirm(`Delete prompt "${prompt.title}"?`)) return;
+          const approvedDelete = await showConfirmDialog({
+            title: `Delete prompt "${prompt.title}"?`,
+            message: 'This prompt will be permanently removed.',
+            confirmLabel: 'Delete',
+          });
+          if (!approvedDelete) return;
           try {
             await apiDelete(`/prompts/${encodeURIComponent(prompt.id)}`);
             showToast({ type: 'success', title: 'Prompt deleted' });
@@ -938,6 +1158,43 @@ async function loadMyPrompts(container) {
   await refresh();
 }
 
+// D-TAB-4: Reference catalogue, moved here from Knowledge
+// (knowledge.js loadCatalogue). Same endpoint
+// (GET /api/knowledge/catalogue), same row shape — only the home changed:
+// these are reference entries for MCP servers and AI app patterns, with
+// risk notes and the Sangam feature that already covers each pattern.
+// Entries are reference only — they never install themselves.
+function renderReference(wrap, state) {
+  wrap.innerHTML = `
+    <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
+    <div class="kn-mem-controls">
+      <input type="text" class="provider-key-input flex-1" data-ref-q placeholder="Search the catalogue…" aria-label="Catalogue search">
+      <button type="button" class="btn-secondary" data-ref-search>Search</button>
+    </div>
+    <div class="kn-mem-list" data-ref-list></div>`;
+  const list = wrap.querySelector('[data-ref-list]');
+  const input = wrap.querySelector('[data-ref-q]');
+  const load = async () => {
+    const q = input.value.trim();
+    list.innerHTML = '<p class="settings-hint">Loading…</p>';
+    try {
+      const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
+      if (!wrap.isConnected) return;
+      const items = data.entries || [];
+      if (!items.length) {
+        list.innerHTML = `<p class="settings-hint">${escapeHtml(data.empty_state || 'No catalogue entries match.')}</p>`;
+        return;
+      }
+      list.innerHTML = items.map((e) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(e.kind)}</span><span class="kn-mem-content"><strong>${escapeHtml(e.name)}</strong> — ${escapeHtml(e.description)}<br>Risk: ${escapeHtml(e.risk)}${e.sangam_equivalent ? `<br>Sangam equivalent: ${escapeHtml(e.sangam_equivalent)}` : ''}</span></div>`).join('');
+    } catch {
+      if (wrap.isConnected) list.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
+    }
+  };
+  wrap.querySelector('[data-ref-search]').addEventListener('click', load);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
+  void load();
+}
+
 function renderTemplates(wrap) {
   // UI-simplify: "Use in chat" reuses chat.js startNewChatWithText
   // (new chat, composer prefilled, not sent); Copy stays as well.
@@ -959,7 +1216,7 @@ function renderTemplates(wrap) {
     </div>`;
   wrap.innerHTML = `
     <div class="lib-section" id="libMyPrompts"><h4>My prompts</h4><div class="loading">Loading…</div></div>
-    <div class="lib-section"><h4>Artifact templates</h4>
+    <div class="lib-section"><h4>Document templates</h4>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
     <div class="lib-section"><h4>Prompt templates</h4>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;
