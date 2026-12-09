@@ -497,13 +497,9 @@ export function isPaletteOpen() {
 
 export async function initPalette() {
   await loadFlags();
-  document.getElementById('openContentSearch')?.addEventListener('click', async () => {
-    const { closeMobileSidebar } = await import('../sidebar/sidebar.js');
-    const toggle = document.getElementById('mobileSidebarToggle');
-    const focusOnClose = toggle?.getAttribute('aria-expanded') === 'true' ? toggle : document.activeElement;
-    closeMobileSidebar();
-    await openPalette({ searchContent: true, focusOnClose });
-  });
+  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
+  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
+  // command) is the canonical entry point, so there is no button to wire.
   document.addEventListener('keydown', (e) => {
     // SG-0175 (D-EXT-5): the palette openers are rebindable actions; the
     // effective binding comes from the `customShortcuts` setting.

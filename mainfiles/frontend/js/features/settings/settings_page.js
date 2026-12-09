@@ -448,6 +448,19 @@ export function renderSettingsPage(bodyEl) {
         if (focusedQuick === link.section) b.focus({ preventScroll: true });
       }
     }
+    // D-SB-9: the first category (General) used to read as an eighth
+    // Most-used item — a divider + "All settings" label separates the
+    // shortcut group from the full category list. Nothing else changes.
+    {
+      const divider = document.createElement('div');
+      divider.className = 'sp-cats-divider';
+      divider.setAttribute('aria-hidden', 'true');
+      catsEl.appendChild(divider);
+      const allLabel = document.createElement('div');
+      allLabel.className = 'sp-quick-label';
+      allLabel.textContent = 'All settings';
+      catsEl.appendChild(allLabel);
+    }
     for (const c of SETTING_CATEGORIES) {
       const b = document.createElement('button');
       b.type = 'button';

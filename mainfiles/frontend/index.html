@@ -110,16 +110,20 @@ if (location.protocol === 'file:') {
       <button type="button" class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
         <span>New chat</span>
-        <kbd class="kbd-hint" aria-hidden="true">Ctrl K</kbd>
       </button>
 
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <input type="search" id="searchChats" placeholder="Search chats…" maxlength="200" autocomplete="off" aria-label="Search chat history">
-      </div>
-      <div class="sidebar-history-actions">
-        <button type="button" id="showArchivedChats" class="btn-secondary btn-sm" aria-pressed="false">Archived chats</button>
-        <button type="button" id="chatHistoryFilters" class="btn-secondary btn-sm" aria-haspopup="dialog">Filters</button>
+        <!-- D-SB-5: Filters is a single funnel icon-button docked in the
+             search field (was a full-width pill row shared with Archived).
+             The (n) count rides in the badge + aria-label; the FIN-5
+             zero-chat gate still disables it (sidebar.js syncFilterButton).
+             Archived lives in the dialog now (D-SB-4). -->
+        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
+          <i class="fa-solid fa-filter" aria-hidden="true"></i>
+          <span class="sidebar-search-filter-count" hidden>0</span>
+        </button>
       </div>
 
       <nav class="rail-nav" id="railNav" aria-label="Studio navigation">
@@ -131,26 +135,24 @@ if (location.protocol === 'file:') {
       </nav>
 
       <div class="sidebar-footer">
-        <button class="sidebar-footer-btn" id="openContentSearch" type="button" aria-label="Search everything"
-                title="Search everything (Ctrl+Shift+F)">
-          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Search everything</span>
+        <!-- D-SB-6: Settings moved here from the rail (it is app chrome,
+             not a sixth destination). Same view:settings action the rail
+             item had; data-nav="settings" is kept so palette / Ctrl+,
+             profile-popup and test entry points keep resolving. -->
+        <button class="sidebar-footer-btn" id="sidebarSettingsBtn" type="button" data-nav="settings" aria-label="Settings"
+                title="Settings (Ctrl+,)">
+          <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span>
         </button>
-        <!-- OPT-7 (D-OPT7-5): the theme toggle is a real button again; bound by appearance.js via [data-theme-toggle]. -->
-        <button class="sidebar-footer-btn" id="themeToggle" type="button" data-theme-toggle aria-label="Toggle theme"
-                title="Toggle theme (Ctrl+Shift+T)">
-          <i class="fa-solid fa-moon" aria-hidden="true"></i><span>Theme</span>
-        </button>
+        <!-- D-SB-1/2/3: Search everything, Theme and Inspector rows are
+             gone — palette (Ctrl+P / Ctrl+Shift+F), Ctrl+Shift+T and
+             Ctrl+Shift+I cover them; the mobile topbar keeps its own
+             theme toggle + bell. Notifications stays: with no desktop
+             header it is the sole desktop entry to the inbox (D-SB-7). -->
         <!-- OPT-7 (D-OPT7-6): notifications entry point; panel is #notificationsPanel below. -->
         <button class="sidebar-footer-btn" id="notificationsBell" type="button" data-notifications-bell aria-label="Notifications"
                 title="Notifications" aria-expanded="false" aria-controls="notificationsPanel">
           <i class="fa-solid fa-bell" aria-hidden="true"></i><span>Notifications</span>
           <span class="notif-badge" data-notifications-badge hidden>0</span>
-        </button>
-        <!-- REF-10 (D-REF-16-E / M-P35): the Inspector was Ctrl+Shift+I-only;
-             it now has a visible button next to the other shell controls. -->
-        <button class="sidebar-footer-btn" id="inspectorBtn" type="button" aria-label="Toggle Inspector panel"
-                title="Toggle Inspector panel (Ctrl+Shift+I)" aria-expanded="false">
-          <i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Inspector</span>
         </button>
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
           <span class="profile-avatar" id="profileAvatar">N</span>

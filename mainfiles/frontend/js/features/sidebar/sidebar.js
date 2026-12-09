@@ -62,13 +62,14 @@ export function initElements() {
     sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
     collapseSidebar: $('#collapseSidebar'),
-    expandSidebar: $('#expandSidebar'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
     chatHistory: $('#chatHistory'),
-    archiveToggle: $('#showArchivedChats'),
+    // D-SB-4/5: the Archived pill is gone (its view lives as a checkbox
+    // in the Filters dialog); Filters is the docked icon-button inside
+    // the search field (#chatHistoryFilters, same id, new home).
     filterButton: $('#chatHistoryFilters'),
   };
 }
@@ -110,12 +111,9 @@ function renderSidebarCollapse() {
   const next = getSidebarCollapsed() && !mobileSidebarLayout.matches;
   const label = mobileSidebarLayout.matches ? 'Close menu' : next ? 'Expand navigation rail' : 'Collapse sidebar';
   elements.sidebar?.classList.toggle('collapsed', next);
-  elements.expandSidebar?.classList.toggle('hidden', !next);
   elements.collapseSidebar?.setAttribute('aria-expanded', String(!next));
   elements.collapseSidebar?.setAttribute('aria-label', label);
   elements.collapseSidebar?.setAttribute('title', label);
-  elements.expandSidebar?.setAttribute('aria-expanded', String(next));
-  elements.expandSidebar?.classList.toggle('rotated', next);
   elements.collapseSidebar?.classList.toggle('rotated', !next);
 }
 
@@ -553,10 +551,31 @@ export function renderChatHistory(filter) {
     empty.className = 'no-results';
     // REF-8: one minimum-length prompt and one empty-state wording across
     // the overlapping searches. (Sidebar box already says "Search chats…".)
-    empty.textContent = status === 'short' ? SEARCH_MIN_LENGTH_PROMPT
-      : q ? searchNoResults(q)
-        : Object.keys(historyFilters).length ? 'No conversations match the filters.'
-          : archivedView ? 'No archived chats.' : 'No conversations yet. Start one below.';
+    // D-SB-7: "Start one below" was factually wrong (New chat is above),
+    // so the empty state is reworded and gains an inline action that
+    // calls the same startNewChat path as the New chat button.
+    if (status === 'short') {
+      empty.textContent = SEARCH_MIN_LENGTH_PROMPT;
+    } else if (q) {
+      empty.textContent = searchNoResults(q);
+    } else if (Object.keys(historyFilters).length) {
+      empty.textContent = 'No conversations match the filters.';
+    } else if (archivedView) {
+      empty.textContent = 'No archived chats.';
+    } else {
+      const message = document.createElement('p');
+      message.className = 'no-results-message';
+      message.textContent = 'No conversations yet.';
+      const start = document.createElement('button');
+      start.type = 'button';
+      start.className = 'no-results-action';
+      start.textContent = 'Start a new chat';
+      start.addEventListener('click', () => {
+        closeProfilePopup();
+        callChatModule('startNewChat');
+      });
+      empty.append(message, start);
+    }
     container.appendChild(empty);
   }
   const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
@@ -574,13 +593,24 @@ export function renderChatHistory(filter) {
 // and re-enable it the moment a chat appears. The button stays enabled
 // while loading, on error, while searching, in the archived view, or while
 // filters are applied (so they can always be cleared).
+// D-SB-5: the button is now the funnel icon docked in the search field,
+// so the (n) count rides in its badge + aria-label (accessible name
+// "Filters" / "Filters (n)") instead of its text content.
 function syncFilterButton() {
   const button = elements.filterButton;
   if (!button) return;
   const knownEmpty = historyListStatus === 'ready' && !getChats().length
     && !Object.keys(historyFilters).length;
   button.disabled = knownEmpty;
-  button.title = knownEmpty ? 'No conversations to filter yet' : '';
+  button.title = knownEmpty ? 'No conversations to filter yet' : 'Filter chat history';
+  const count = Object.keys(historyFilters).length;
+  button.setAttribute('aria-label', count ? `Filters (${count})` : 'Filters');
+  const badge = button.querySelector('.sidebar-search-filter-count');
+  if (badge) {
+    badge.hidden = !count;
+    badge.textContent = String(count);
+  }
+  button.classList.toggle('has-filters', Boolean(count));
 }
 
 async function searchHistory() {
@@ -651,6 +681,11 @@ function openHistoryFilters(trigger) {
   dialog.innerHTML = `
     <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
     <form>
+      <!-- D-SB-4: the Archived pill is gone; its view lives here as a
+           checkbox driving the existing archivedView state. It is a
+           history-list mode, not a filter — so it is read separately on
+           submit and never lands in historyFilters / the /chats query. -->
+      <label class="chat-history-filter-archived"><input type="checkbox" data-archived-toggle> Show archived</label>
       <label>Model ID <input name="model" maxlength="200" autofocus></label>
       <label>Conversation group <input name="group_name" maxlength="80"></label>
       <label>Project <select name="project_id"><option value="">All projects</option></select></label>
@@ -668,6 +703,8 @@ function openHistoryFilters(trigger) {
       </div>
     </form>`;
   const form = dialog.querySelector('form');
+  const archivedToggle = dialog.querySelector('[data-archived-toggle]');
+  if (archivedToggle) archivedToggle.checked = archivedView;
   const projectPicker = form.elements.namedItem('project_id');
   if (historyFilters.project_id) projectPicker.add(new Option('Selected project', historyFilters.project_id));
   for (const [key, value] of Object.entries(historyFilters)) form.elements.namedItem(key).value = value;
@@ -718,7 +755,6 @@ function openHistoryFilters(trigger) {
   retryProjects.addEventListener('click', loadProjects);
   const apply = (filters) => {
     historyFilters = filters;
-    trigger.textContent = Object.keys(filters).length ? `Filters (${Object.keys(filters).length})` : 'Filters';
     dialog.close();
     searchHistory();
   };
@@ -737,6 +773,10 @@ function openHistoryFilters(trigger) {
       dialog.querySelector('[role="status"]').textContent = 'Choose a start date on or before the end date.';
       return;
     }
+    // D-SB-4: the checkbox has no name, so it never lands in FormData /
+    // historyFilters — it flips the archived view, then apply() re-runs
+    // the search with archived=true/false.
+    archivedView = Boolean(archivedToggle?.checked);
     apply(filters);
   });
   document.body.appendChild(dialog);
@@ -841,7 +881,6 @@ export function initSidebar() {
   elements.newChatBtn?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); });
   elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
   elements.collapseSidebar?.addEventListener('click', toggleSidebarCollapse);
-  elements.expandSidebar?.addEventListener('click', toggleSidebarCollapse);
   initSidebarLayout();
   elements.mobileSidebarToggle?.addEventListener('click', openMobileSidebar);
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
@@ -856,11 +895,6 @@ export function initSidebar() {
   });
   elements.searchChats?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && !event.repeat) searchHistory();
-  });
-  elements.archiveToggle?.addEventListener('click', () => {
-    archivedView = !archivedView;
-    elements.archiveToggle.setAttribute('aria-pressed', String(archivedView));
-    searchHistory();
   });
   elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
 

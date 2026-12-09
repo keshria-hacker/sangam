@@ -113,6 +113,6 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber â€
 - Chat-focused sidebar with searchable history and compact collapsed state
 - Main chat is pinned (never closes)
 - Tool tabs for side-by-side work
-- Settings is opened from the profile menu or command palette
+- Settings lives in the sidebar footer (also reachable from the profile menu, the command palette, or `Ctrl+,`); the rail holds only the five destinations
 - Right Inspector panel (Ctrl+Shift+I)
 - Runs tab for background jobs

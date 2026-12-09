@@ -26,8 +26,8 @@ export function applyAppearance() {
   root.dataset.accent = getSetting('accentColor');
   root.dataset.fontFamily = getSetting('fontFamily');
 
-  // OPT-7 (D-OPT7-5): every theme toggle in the DOM (sidebar footer +
-  // mobile topbar) shows the current theme's icon.
+  // D-SB-2: every theme toggle in the DOM (the mobile-topbar button —
+  // the sidebar-footer one is gone) shows the current theme's icon.
   for (const toggle of document.querySelectorAll('[data-theme-toggle]')) {
     const themeIcon = toggle.querySelector('i');
     if (themeIcon) themeIcon.className = effective === 'light' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
@@ -75,9 +75,9 @@ export function initAppearance() {
   applyAppearance();
   if (wired) return;
   wired = true;
-  // OPT-7 (D-OPT7-5): the theme toggle is a real button again (sidebar
-  // footer + mobile topbar, class-bound so both work); #themeToggle is
-  // the sidebar one, kept for compatibility.
+  // D-SB-2: the theme toggle is the mobile-topbar button only now (the
+  // sidebar-footer #themeToggle is gone) — class-bound so it keeps
+  // working; #themeToggle is not referenced anywhere any more.
   for (const toggle of document.querySelectorAll('[data-theme-toggle]')) {
     toggle.addEventListener('click', toggleTheme);
   }

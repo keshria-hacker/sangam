@@ -406,14 +406,16 @@ auto/github/github-dark in any case).
 │ Library  │                                       │            │
 │          ├──────────────────────────────────────┤            │
 │ Settings │  COMPOSER (chat tab only)             │            │
-│          │  [Attach] [Textarea] [Send] [Mode]    │            │
+│ (footer) │  [Attach] [Textarea] [Send] [Mode]    │            │
 │          │  [Tools] [Tune]                       │            │
 └──────────┴──────────────────────────────────────┴────────────┘
 ```
 
-The rail (left, `core/nav.js` `NAV_ITEMS` / `NAV_BOTTOM`) lists the six
-destinations — Overview first, then Work, Create, Knowledge, Library, with
-Settings at the bottom; Chat lives in the pinned tab, not on the rail. The
+The rail (left, `core/nav.js` `NAV_ITEMS`) lists the five
+destinations — Overview first, then Work, Create, Knowledge, Library;
+Chat lives in the pinned tab, not on the rail. Settings lives in the
+sidebar footer, not the rail (sidebar cleanup, D-SB-6) — it opens the
+same `settings.*` destination as the old rail item did. The
 **chat-focused sidebar** provides searchable history, New Chat, profile
 actions, and compact collapsed behavior. The main chat tab is pinned and never
 closes. Clicking a rail item, destination sub-tab, palette action, or slash
@@ -436,8 +438,9 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
 | **Knowledge** | `knowledge.*` | 11 tabs: Graph, Memories, Learn, Notebooks, Files, Research, Projects, Tools, Reference catalogue, Workspace pack, Crawl. |
 | **Library** | `library.*` | 4 tabs: Skills, MCP Servers, Extensions, Prompts. |
-| **Settings** | `settings.*` | 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …). |
 | **Chat** (pinned tab, not a rail item) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
+
+Settings is not a rail destination — it lives in the sidebar footer as a single row (`#sidebarSettingsBtn`, same `view:settings` action; sidebar cleanup, D-SB-6) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
 
 **Feature tabs — 24** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):

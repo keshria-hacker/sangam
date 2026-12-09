@@ -13,17 +13,18 @@ import { showToast } from '../shared/toast.js';
 console.log('[Module] nav.js loaded');
 
 // Chat is always available in its pinned tab. The rail opens the other
-// top-level destinations, with Settings at the bottom.
+// top-level destinations.
 // REF-10 (D-REF-16-A / OQ-1): Overview is first — it is the front door.
+// D-SB-6: Settings is NOT a rail item any more — it is app chrome, so it
+// lives in the sidebar footer (#sidebarSettingsBtn, wired by
+// initFooterSettingsButton below) with the same view:settings action.
+// The old NAV_BOTTOM array is deleted, not kept as dead weight.
 export const NAV_ITEMS = [
   { id: 'home',      label: 'Overview',  icon: 'fa-house',            action: 'view:home' },
   { id: 'work',      label: 'Work',      icon: 'fa-briefcase',        action: 'view:work' },
   { id: 'create',    label: 'Create',    icon: 'fa-wand-magic-sparkles', action: 'view:create' },
   { id: 'knowledge', label: 'Knowledge', icon: 'fa-brain',            action: 'view:knowledge' },
   { id: 'library',   label: 'Library',   icon: 'fa-book',            action: 'view:library' },
-];
-export const NAV_BOTTOM = [
-  { id: 'settings',  label: 'Settings',  icon: 'fa-gear',             action: 'view:settings' },
 ];
 
 let handlers = {};
@@ -83,7 +84,7 @@ export function renderRail(container, features = {}) {
     });
   }
   container.innerHTML = '';
-  const all = [...NAV_ITEMS, ...NAV_BOTTOM];
+  const all = [...NAV_ITEMS];
   for (const item of all) {
     const off = item.feature && !features[item.feature];
     const btn = document.createElement('button');
@@ -107,6 +108,18 @@ export function renderRail(container, features = {}) {
     container.appendChild(btn);
   }
   markRailActive(container, getActiveViewTool() || 'chat', false);
+}
+
+/** D-SB-6: wire the footer's Settings button (static HTML in index.html)
+ *  to the same view:settings action the rail item used to carry. The
+ *  button keeps data-nav="settings" so palette / Ctrl+, / profile-popup
+ *  and test entry points keep resolving to it. Idempotent — app.js
+ *  initRail() calls this once at startup. */
+export function initFooterSettingsButton() {
+  const btn = document.getElementById('sidebarSettingsBtn');
+  if (!btn || btn.dataset.sbWired) return;
+  btn.dataset.sbWired = '1';
+  btn.addEventListener('click', () => navigate('view:settings'));
 }
 
 /**

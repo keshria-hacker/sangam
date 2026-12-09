@@ -377,17 +377,9 @@ export function initInspector() {
   // runs unconditionally in app init; the call is idempotent, so moving
   // it to app.js later is safe. See settings/http-banner.js.
   showGlobalHttpBanner();
-  // REF-10 (D-REF-16-E / M-P35): the Inspector had no visible entry point
-  // (Ctrl+Shift+I only). The sidebar-footer button toggles the panel, and
-  // its aria-expanded tracks the panel via the existing toggled event.
-  const inspectorBtn = document.getElementById('inspectorBtn');
-  if (inspectorBtn && !inspectorBtn.dataset.inspectorWired) {
-    inspectorBtn.dataset.inspectorWired = '1';
-    inspectorBtn.addEventListener('click', () => toggleInspector());
-    document.addEventListener('sangam:inspector-toggled', (event) => {
-      inspectorBtn.setAttribute('aria-expanded', String(Boolean(event.detail?.visible)));
-    });
-  }
+  // D-SB-3: the sidebar-footer Inspector button is gone — the panel is
+  // reached via Ctrl+Shift+I, the palette "Toggle Inspector" action, or
+  // auto-open on inspect / failed-turn. Nothing to wire here any more.
   if (document.getElementById('inspectorPanel')) return;
   const panel = document.createElement('aside');
   panel.id = 'inspectorPanel';

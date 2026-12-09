@@ -72,11 +72,11 @@ def count_ia() -> dict:
     the UI renders from, so a doc edit never hand-invents them."""
     js = ROOT / "mainfiles" / "frontend" / "js"
     rail = _count_array_ids(js / "core" / "nav.js", "export const NAV_ITEMS = [")
-    rail += _count_array_ids(js / "core" / "nav.js", "export const NAV_BOTTOM = [")
     return {
-        # 6 rail destinations: Overview, Work, Create, Knowledge,
-        # Library + Settings at the bottom (Chat is the pinned tab,
-        # not a rail item — REF-10, D-REF-16-A).
+        # 5 rail destinations: Overview, Work, Create, Knowledge,
+        # Library (Chat is the pinned tab, not a rail item — REF-10,
+        # D-REF-16-A). Settings left the rail for the sidebar footer
+        # (D-SB-6), so NAV_BOTTOM is gone and no longer counted here.
         "rail_destinations": rail,
         "work_sections": _count_array_ids(
             js / "features" / "work" / "work.js", "const SECTIONS = ["),

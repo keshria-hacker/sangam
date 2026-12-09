@@ -17,7 +17,7 @@ import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from '
 // SG-0175 (D-EXT-6): registers the built-in palette contributions
 // ("Open Extensions") through the palette extension point.
 import './features/palette/builtin_contributions.js';
-import { renderRail, registerNavHandler } from './core/nav.js';
+import { renderRail, registerNavHandler, initFooterSettingsButton } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 import { initInspector } from './features/inspector/inspector.js';
@@ -39,20 +39,18 @@ function initDOM() {
     sidebar: $('#sidebar'),
     sidebarScrim: $('#sidebarScrim'),
     collapseSidebar: $('#collapseSidebar'),
-    expandSidebar: $('#expandSidebar'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
     chatHistory: $('#chatHistory'),
-    // OPT-7 (D-OPT7-5): #themeOptions was a dead reference — no element
-    // with that id ever existed (the Settings appearance section is
-    // schema-driven). Removed; the theme toggle below is real again.
+    // D-SB-10: #themeToggle was a dead reference — the sidebar-footer
+    // theme button is gone (D-SB-2); the mobile topbar toggle is
+    // class-bound by appearance.js, not read from here.
     fontSizeSegmented: $('#fontSizeSegmented'),
     chatWidthSegmented: $('#chatWidthSegmented'),
     codeThemeSelect: $('#codeThemeSelect'),
     animationToggle: $('#animationToggle'),
-    themeToggle: $('#themeToggle'),
     toastContainer: $('#toastContainer'),
     modelSelector: $('#modelSelector'),
     modelSelectorBtn: $('#modelSelectorBtn'),
@@ -144,6 +142,9 @@ function initDOM() {
 async function initRail() {
   const container = document.getElementById('railNav');
   if (!container) return;
+  // D-SB-6: Settings lives in the sidebar footer now — wire its button
+  // to the same view:settings action the rail item used to carry.
+  initFooterSettingsButton();
   // Register nav handlers
   registerNavHandler('home', () => {
     openToolTab('home');
