@@ -82,8 +82,11 @@ def test_serve_frontend_gzips_text_assets():
         assert resp.getheader("Content-Encoding") == "gzip"
         assert resp.getheader("Vary") == "Accept-Encoding"
         assert gzip.decompress(body) == (FRONTEND / "css" / "style.css").read_bytes()
-        # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B).
-        assert len(body) < 45_000, f"style.css gzipped to {len(body)} B"
+        # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B at
+        # OPT-8; 46,403 B after the polish round grew style.css — the
+        # bound is a tripwire against a second stylesheet, not a contract
+        # on the exact byte count).
+        assert len(body) < 50_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():
@@ -229,8 +232,10 @@ def test_shared_features_module_contract():
 
 
 def test_former_features_callers_use_the_shared_getter():
+    # app.js dropped out in the sidebar-minimal round: it bootstraps
+    # modules and never reads features itself; gating lives in the
+    # feature modules. tabs.js stays: it re-exports the shared getter.
     expected = {
-        "js/app.js": "getFeatures",
         "js/features/tabs/tabs.js": "getFeatures",
         "js/features/analytics/stream_metrics.js": "getFeatures",
         "js/features/home/home.js": "getFeatures",
@@ -250,8 +255,9 @@ def test_former_features_callers_use_the_shared_getter():
 
 
 def test_toggle_posts_seed_the_shared_cache():
+    # nav.js dropped out in the sidebar-minimal round: it has no feature
+    # toggles anymore (tab actions go through openToolTab, not toggles).
     for rel in (
-        "js/core/nav.js",
         "js/features/presets/presets.js",
         "js/features/settings/sections.js",
     ):

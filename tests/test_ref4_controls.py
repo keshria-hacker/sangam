@@ -442,17 +442,22 @@ def test_library_capability_rows_are_read_only(page):
     assert page.locator(".sp-section-title", has_text="Features").count() >= 1
     assert page.locator("[data-feature='voice']").count() == 1
     # Toggling Voice in Features is reflected back in Library.
-    page.locator("[data-feature='voice']").click()
+    # The toggle is a label.switch wrapping the checkbox (a real user
+    # clicks the switch; clicking the input directly is intercepted by
+    # the label). Assert the checkbox state, not aria-pressed — that
+    # attribute belonged to the button-era toggle and is gone with the
+    # switch markup.
+    page.locator(".sp-setting-row", has_text="Voice").locator("label.switch").click()
     page.wait_for_timeout(800)
-    assert page.locator("[data-feature='voice']").get_attribute("aria-pressed") == "false"
+    assert page.locator("[data-feature='voice']").is_checked() is False
     _open_library_extensions(page, kind="capability")
     voice = page.locator(".lib-row", has_text="capability:voice")
     assert voice.locator("[data-capability-flag='voice']").text_content() == "Off"
     # Restore Voice so later tests in this module see the default flags.
     _open_settings(page, "agents")
-    page.locator("[data-feature='voice']").click()
+    page.locator(".sp-setting-row", has_text="Voice").locator("label.switch").click()
     page.wait_for_timeout(800)
-    assert page.locator("[data-feature='voice']").get_attribute("aria-pressed") == "true"
+    assert page.locator("[data-feature='voice']").is_checked() is True
 
 
 # ------------------------------------------------------------------ D-REF-15

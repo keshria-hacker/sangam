@@ -48,11 +48,15 @@ def test_knowledge_sections_content_first_utilities_last():
 
 def test_knowledge_code_toggle_mounts_in_graph_panel():
     # D-TAB-5: the toggle is staged in the header template, then moved
-    # into the Graph panel next to the graph hint — it only affects the
-    # graph, so it must not stay in the page header.
+    # into the Graph panel — it only affects the graph, so it must not
+    # stay in the page header. The polish round (B3, 3ff7855d) removed
+    # the separate graphHint element and made the mount a multi-line
+    # append of the toggle, the graph row, the graph text and the empty
+    # state.
     knowledge = _read("features/knowledge/knowledge.js")
     assert "const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle')" in knowledge
-    assert "graphPanel.append(graphHint, ...(codeToggle ? [codeToggle] : [])" in knowledge
+    assert "graphPanel.append(...(codeToggle ? [codeToggle] : [])," in knowledge
+    assert "bodyEl.querySelector('.kn-graph-row')" in knowledge
     assert "loadCatalogue" not in knowledge
     assert "mrCatBtn" not in knowledge
 
