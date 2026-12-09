@@ -155,7 +155,7 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-primary" id="studioGenerate" type="button" disabled>Generate</button>
         </div>
         <div class="image-gen-status hidden" id="studioStatus" role="status">Generating… this can take a minute.</div>
-        <div class="image-gen-row">
+        <div class="image-gen-row image-avail-row">
           <p class="settings-hint" id="studioAvailability" role="status">Checking the image engine…</p>
           <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
         </div>

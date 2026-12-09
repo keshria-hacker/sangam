@@ -21,7 +21,7 @@ export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Media jobs</h2>
-      <p class="settings-hint">Long media work runs as a background job: create it in the Create tab, track it in the Track tab, and collect the result when it finishes.</p>
+      <p class="settings-hint">Long media work runs as a background job — start one below, watch it under Track, and collect the result when it finishes.</p>
       <div class="library-tabs" role="tablist" aria-label="Media job sections">
         <button class="library-tab${initialTab === 'create' ? ' active' : ''}" role="tab"
           data-mediatab="create" aria-selected="${initialTab === 'create'}">Create</button>
@@ -72,7 +72,14 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
           <button class="btn-secondary" id="mjCreateBtn">Create job</button>
         </div>
         <div id="mjCreateStatus" class="settings-hint" role="status"></div>
+      </section>
+      <section>
+        <h3>Recent jobs</h3>
+        <div id="mjRecentList" class="kn-mem-list"><p class="settings-hint">Loading…</p></div>
+        <button class="btn-secondary btn-sm" type="button" data-mj-track>See all jobs in Track</button>
       </section>`;
+
+  panel.querySelector('[data-mj-track]')?.addEventListener('click', () => goTrack());
 
   const kindInput = panel.querySelector('#mjKind');
   const textInput = panel.querySelector('#mjText');
@@ -228,6 +235,25 @@ function watchJob(bodyEl, statusEl, jobId) {
   }, 2000);
 }
 
+// D-POL-2 (R-53): the Create sub-tab shows the existing jobs too,
+// as a compact read-only list - the Track tab keeps the full list
+// with Retry/Refresh. Refreshed whenever loadJobs runs.
+async function loadRecentJobs(bodyEl) {
+  const box = bodyEl.querySelector('#mjRecentList');
+  if (!box || !box.isConnected) return;
+  try {
+    const data = await (await apiFetch('/media-jobs')).json();
+    const jobs = (data.jobs || []).slice(0, 5);
+    if (!jobs.length) {
+      box.innerHTML = '<p class="settings-hint">No media jobs yet.</p>';
+      return;
+    }
+    box.innerHTML = jobs.map((j) => `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(j.kind)}</strong> · ${escapeHtml(j.status)}</span></div>`).join('');
+  } catch {
+    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load recent jobs.</p>';
+  }
+}
+
 async function loadJobs(bodyEl) {
   const box = bodyEl.querySelector('#mjList');
   const current = String(Number(box.dataset.loadVersion || '0') + 1);
@@ -306,6 +332,7 @@ async function loadJobs(bodyEl) {
       restoreListFocus(bodyEl, box);
     }
   }
+  void loadRecentJobs(bodyEl);
 }
 
 // SG-0033: after a list re-render, return focus to the same job's

@@ -391,6 +391,15 @@ def _read_changelog_entries() -> list[dict]:
     return parse_changelog(text)
 
 
+def _changelog_available() -> bool:
+    # D-POL-2 (R-56): the About page must be able to tell "the file is
+    # missing on this server" apart from "the file has no entries".
+    try:
+        return (PROJECT_ROOT / "CHANGELOG.md").is_file()
+    except OSError:
+        return False
+
+
 @router.get("/about")
 async def about():
     """About Sangam: version, changelog, documentation and support links.
@@ -403,6 +412,7 @@ async def about():
     """
     payload = _version_payload()
     payload["changelog"] = _read_changelog_entries()
+    payload["changelog_available"] = _changelog_available()
     payload["documents"] = [
         {"id": doc_id, "title": title, "path": path}
         for doc_id, (path, title) in ABOUT_DOCUMENTS.items()

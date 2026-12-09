@@ -132,7 +132,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'voiceAutoSpeak', label: 'Auto-speak responses', type: 'boolean',
     default: false, category: 'voice_output', description: 'Read responses aloud automatically.' },
   { key: 'voiceId', label: 'Voice', description: 'TTS voice.', type: 'string',
-    default: '', category: 'voice_output' },
+    default: '', category: 'voice_output', placeholder: 'Pick a voice in the Voice section below' },
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',
     default: 1.0, min: 0.5, max: 2.0, step: 0.1, category: 'voice_output',
     description: 'Playback speed multiplier.' },
@@ -156,7 +156,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
     description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
     type: 'boolean', default: true, category: 'privacy' },
-  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys. See Privacy & Data for the full statement.', type: 'boolean',
+  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
     default: false, category: 'privacy' },
 
   // ---- Devices & LAN (Batch 6) ----

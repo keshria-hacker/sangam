@@ -543,6 +543,7 @@ export function renderChatHistory(filter) {
     // so the empty state was reworded. D-SB-16: the inline "Start a new
     // chat" button is gone too — it duplicates the New chat button one
     // screen above; the empty state is plain text now.
+    let showStartsHint = false;
     if (status === 'short') {
       empty.textContent = SEARCH_MIN_LENGTH_PROMPT;
     } else if (q) {
@@ -553,8 +554,27 @@ export function renderChatHistory(filter) {
       empty.textContent = 'No archived chats.';
     } else {
       empty.textContent = 'No conversations yet.';
+      showStartsHint = true;
     }
     container.appendChild(empty);
+    if (showStartsHint) {
+      // D-POL-19 (R-57): a compact getting-started hint, fresh accounts
+      // only — it renders in the empty branch, so it disappears the
+      // moment the first chat exists. One line + one link, no new chrome.
+      const hint = document.createElement('p');
+      hint.className = 'sidebar-empty-hint';
+      hint.textContent = 'New here? ';
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'sidebar-empty-hint-link';
+      link.textContent = 'See suggested starts in Overview';
+      link.addEventListener('click', () => {
+        import('../tabs/tabs.js').then((m) => m.showTool('home')).catch(() => {});
+      });
+      hint.appendChild(link);
+      hint.appendChild(document.createTextNode('.'));
+      container.appendChild(hint);
+    }
   }
   const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
   if (status === 'ready' && cursor) appendHistoryPageControl(container, useSearchResults, cursor);

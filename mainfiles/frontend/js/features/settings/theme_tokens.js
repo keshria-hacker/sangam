@@ -96,7 +96,8 @@ export function renderThemeTokensSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-palette"></i> Theme Studio</h3>
-    <p class="settings-hint">Design your theme: pick colours and corner radii, see them live on the preview below, and save named themes to come back to. Colours accept #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla(); radii accept px or rem (up to 999px). Setting an accent derives its soft variant and text-on-accent automatically unless you set those too. Overrides apply immediately and survive theme switches; clearing one restores the theme default.</p>
+    <p class="settings-hint">Design your theme: pick colours and corner radii, see them live on the preview below, and save named themes to come back to.</p>
+    <p class="settings-hint">Colours accept #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla(); radii accept px or rem (up to 999px). Setting an accent derives its soft variant and text-on-accent automatically unless you set those too. Overrides apply immediately and survive theme switches; clearing one restores the theme default.</p>
     <div class="studio-preview" data-studio-preview aria-label="Theme preview">
       <button type="button" class="btn-primary">Accent button</button>
       <div class="studio-preview-card">Card <span class="studio-preview-muted">muted text</span></div>
@@ -241,9 +242,10 @@ export function renderThemeTokensSection(container) {
     accentStateEl.textContent = isCustom
       ? 'Custom accent'
       : `Preset: ${ACCENT_PRESET_LABELS[preset] || preset}`;
+    // D-POL-2 (R-46): the derived values are chips, not one run-on line.
     const [pair] = checkThemeContrastPairs({ accent, onAccent });
-    accentDerivedEl.textContent = pair
-      ? `Soft ${soft || '—'} · Text on accent ${onAccent || '—'} · Contrast ${pair.ratio.toFixed(2)}:1${pair.passes ? ' (WCAG AA)' : ' — below the 4.5:1 WCAG AA minimum'}`
+    accentDerivedEl.innerHTML = pair
+      ? `<span class="derived-chip">Soft <code>${escapeHtml(soft || '—')}</code></span><span class="derived-chip">Text on accent <code>${escapeHtml(onAccent || '—')}</code></span><span class="derived-chip">Contrast ${pair.ratio.toFixed(2)}:1${pair.passes ? ' (WCAG AA)' : ' — below the 4.5:1 WCAG AA minimum'}</span>`
       : '';
   }
 

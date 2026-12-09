@@ -25,8 +25,6 @@ export function renderDevQaPage(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Dev &amp; QA</h2>
-      <p class="settings-hint">Starter workflow templates, writing checks, service health,
-      webhook notifications, and chat folders — all in one place.</p>
       <section>
         <h3>Workflow starters</h3>
         <p class="settings-hint">Copy a starter's JSON, then paste it into Create workflow in

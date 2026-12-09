@@ -83,10 +83,7 @@ export async function renderDiagramsSection(bodyEl) {
       <h3>Diagrams</h3>
       <div class="settings-hint diagrams-onboarding">
         <strong>Style guide:</strong> one accent color for the one or two things that matter,
-        1px hairlines, no shadows, coordinates on a 4px grid. Lint checks only what is
-        statically checkable (accent count, node count, label length, title) — overlap and
-        clipping are visual checks on the rendered diagram. Imports are best-effort:
-        only basic shapes and connectors convert; the rest becomes warnings, never invented nodes.
+        1px hairlines, no shadows, coordinates on a 4px grid.
       </div>
       <details class="advanced-section"><summary>Advanced: brand style</summary>
       <div class="diagrams-brand-row">
@@ -97,12 +94,12 @@ export async function renderDiagramsSection(bodyEl) {
       </details>
       <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
       <div class="diagrams-editor-row">
-        <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="12" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
+        <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="6" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
       </div>
       <div class="diagrams-editor-actions">
         <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
         <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-lint>Run lint</button>
+        <button class="btn-primary btn-sm" type="button" data-diag-lint>Run lint</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
         <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
@@ -185,8 +182,7 @@ export async function renderDiagramsSection(bodyEl) {
       const cats = await loadCatalogue();
       if (!bodyEl.isConnected) return;
       picker.innerHTML = cats.map((c) =>
-        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`).join('') +
-        `<p class="settings-hint">${cats.map((c) => `${escapeHtml(c.name)} — ${escapeHtml(c.use)}`).join(' · ')}</p>`;
+        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}" title="${escapeHtml(c.use)}">${escapeHtml(c.name)}</button>`).join('');
       picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);

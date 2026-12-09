@@ -80,7 +80,7 @@ function buildActions() {
   // covered by "New chat"; these land on the destination itself, not a
   // section inside it. No existing action is removed.
   actions.push(
-    { id: 'home', label: 'Open overview', run: () => import('../tabs/tabs.js').then((m) => m.showTool('home')) },
+    { id: 'home', label: 'Open Overview', run: () => import('../tabs/tabs.js').then((m) => m.showTool('home')) },
     { id: 'work', label: 'Open Work', run: () => import('../tabs/tabs.js').then((m) => m.showTool('work')) },
     { id: 'create', label: 'Open Create', run: () => import('../tabs/tabs.js').then((m) => m.showTool('create')) },
     { id: 'knowledge', label: 'Open Knowledge', run: () => import('../tabs/tabs.js').then((m) => m.showTool('knowledge')) },

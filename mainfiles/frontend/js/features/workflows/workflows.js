@@ -30,7 +30,7 @@ export async function renderWorkflowsTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="library">
       <h2>Workflows</h2>
-      <p class="settings-hint">Typed DAG nodes (16): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill. The code node runs restricted expressions only — no arbitrary code execution. Runs execute in the background and are idempotent by key; pause, resume, cancel, or redirect them from the runs list below, and resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p>
+      <p class="settings-hint">Build step-by-step automations from typed nodes. The code node runs restricted expressions only — no arbitrary code execution. Runs execute in the background; pause, resume, cancel, or redirect them from the runs list below.</p>
       <section data-workflow-create>
         <h3>Create workflow</h3>
         <div class="kn-mem-controls">
@@ -48,7 +48,7 @@ export async function renderWorkflowsTab(bodyEl) {
       </section>
       <section>
         <h3>Canvas</h3>
-        <div id="wfCanvas"><details class="advanced-section"><summary>How workflows work</summary><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result.</p></details></div>
+        <div id="wfCanvas"><details class="advanced-section"><summary>How workflows work</summary><p class="settings-hint">Open a workflow's canvas from its row above to drag nodes, connect them, and edit configs — cycles are rejected on save, and the latest run colours each node by its result. Nodes (16): text, transform, retrieve, memory_save, http_fetch, llm, agent, tool, code, condition, loop, crawl, extract, prompt_transform, human_input, skill. Runs are idempotent by key; resume failed or interrupted runs from their last completed step — succeeded nodes are never re-executed. Failed nodes are kept as dead letters.</p></details></div>
       </section>
       <section aria-labelledby="wfRunsTitle">
         <h3 id="wfRunsTitle">Workflow runs</h3>

@@ -132,7 +132,6 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section" data-study-section>
         <h3><i class="fa-solid fa-graduation-cap"></i> Learn</h3>
-        <p class="settings-hint">Interactive lessons and a Socratic tutor, over what you know.</p>
         <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
       </section>
       <section class="kn-section">
@@ -146,7 +145,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
-        <p class="settings-hint">Follow links from a public seed page and index what is found. Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Runs.</p>
+        <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Runs.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
           <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
           <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input kn-crawl-max" value="20" min="1" max="200" aria-label="Maximum pages to crawl"></label>
@@ -157,7 +156,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-book"></i> Notebooks</h3>
-        <p class="settings-hint">Group sources, notes, and transforms per project. Retrieval honours each source's context mode.</p>
+        <p class="settings-hint">Retrieval honours each source's context mode.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
           <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description">
@@ -168,27 +167,32 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-brain"></i> Memory tools</h3>
-        <p class="settings-hint">On-demand AI fact-finding, reflection over recalled memories, entity timelines, verbatim transcripts, and memory updates. AI tools need a configured model.</p>
+        <p class="settings-hint">AI tools need a configured model.</p>
+        <h4 class="kn-mem-label">Extract facts</h4>
         <form class="kn-mem-controls" id="memv2ExtractForm">
           <textarea id="memv2ExtractText" class="provider-key-input flex-1" placeholder="Paste text to extract durable facts from…" aria-label="Text to extract facts from" required></textarea>
           <button type="submit" class="btn-secondary" id="memv2ExtractBtn">Extract facts</button>
         </form>
         <div id="memv2ExtractResults" class="kn-mem-list" role="status"></div>
+        <h4 class="kn-mem-label">Reflect</h4>
         <div class="kn-mem-controls">
           <input type="text" id="memv2ReflectQ" class="provider-key-input flex-1" placeholder="Reflect on… e.g. what do I prefer?" aria-label="Reflect query">
           <button class="btn-secondary" id="memv2ReflectBtn">Reflect</button>
         </div>
         <div id="memv2ReflectResults" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Entity timeline</h4>
         <div class="kn-mem-controls">
           <input type="text" id="memv2EntityName" class="provider-key-input" placeholder="Entity name" aria-label="Entity name">
           <button class="btn-secondary" id="memv2TimelineBtn">Show timeline</button>
         </div>
         <div id="memv2Timeline" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Transcripts</h4>
         <div class="kn-mem-controls">
           <input type="text" id="memv2TranscriptChat" class="provider-key-input flex-1" placeholder="Chat id (blank = all)" aria-label="Transcript chat id">
           <button class="btn-secondary" id="memv2TranscriptBtn">List transcripts</button>
         </div>
         <div id="memv2TranscriptList" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Update memory</h4>
         <form data-memory-editor aria-label="Update saved memory">
           <div class="kn-mem-controls">
             <input name="id" type="text" class="provider-key-input" placeholder="Memory ID" aria-label="Memory id to update" required>
@@ -220,7 +224,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
         <h4>Workspace pack</h4>
-        <p class="settings-hint">Bundle a folder inside your workspace into one AI-ready text pack (file tree + contents, token estimate). Files that look like credentials are left out and listed, never included.</p>
+        <p class="settings-hint">Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
           <input type="text" id="mrPackPath" class="provider-key-input flex-1" placeholder="Folder inside the workspace (blank = whole workspace)" aria-label="Pack path">
           <button class="btn-secondary" id="mrPackBtn">Build pack</button>
@@ -299,14 +303,11 @@ export async function renderKnowledgeTab(bodyEl) {
   // Move the template's sections into their panels.
   const panel = (id) => tabs.panel(id);
   const graphPanel = panel('graph');
-  const graphHint = document.createElement('p');
-  graphHint.className = 'settings-hint';
-  graphHint.textContent = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file. Include code graph adds code symbols from your workspace files to the graph.';
   // D-TAB-5: the "Include code graph" toggle mounts in the Graph tab,
   // not the page header — it only affects this graph. Same element,
   // same id, same change handler; it just lives here now.
   const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle');
-  graphPanel.append(graphHint, ...(codeToggle ? [codeToggle] : []),
+  graphPanel.append(...(codeToggle ? [codeToggle] : []),
     bodyEl.querySelector('.kn-graph-row'),
     bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'));
   const templateSections = [...bodyEl.querySelectorAll('.knowledge-view > .kn-section')];
@@ -483,7 +484,10 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knMemKind').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knMemView').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knTidy').addEventListener('click', () => tidyMemories(bodyEl));
-  bodyEl.querySelector('#knExport').addEventListener('click', (event) => exportMemories(event.currentTarget));
+  // R-18: the export description lives on the Export button it describes.
+  const knExport = bodyEl.querySelector('#knExport');
+  knExport.title = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file.';
+  knExport.addEventListener('click', (event) => exportMemories(event.currentTarget));
   bodyEl.querySelector('#knBundleExport').addEventListener('click', (event) => exportKnowledge(event.currentTarget));
   bodyEl.querySelector('#knRetrieveBtn').addEventListener('click', () => retrieveDocuments(bodyEl));
   bodyEl.querySelector('#knRetrieveQ').addEventListener('keydown', (e) => {
@@ -583,9 +587,11 @@ export async function openCodeFile(path) {
 function renderStats(bodyEl) {
   const { graphData } = knowledgeStates.get(bodyEl);
   const s = graphData.stats || {};
+  // R-17: singularise at count 1 ("1 chats" -> "1 chat").
+  const SINGULAR = { memories: 'memory', documents: 'document', code: 'code', chats: 'chat' };
   bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => `
     <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}">
-      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${t}
+      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${(s[t] || 0) === 1 ? SINGULAR[t] : t}
     </span>`).join('');
 }
 

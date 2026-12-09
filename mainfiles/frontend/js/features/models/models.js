@@ -566,7 +566,12 @@ function updateSelectedProvider() {
   if (!model) return;
   const info = getProviderInfo(model.provider);
   button.querySelector('.provider-dot').style.setProperty('--dot-color', info.color);
-  button.querySelector('.model-provider').textContent = info.label;
+  const providerEl = button.querySelector('.model-provider');
+  providerEl.textContent = info.label;
+  // D-POL-15 (R-24): one model label only - when the model name already
+  // contains the provider label ("Mock (smoke test)"), the second label
+  // adds nothing, so hide it.
+  providerEl.hidden = model.name.toLowerCase().includes(info.label.toLowerCase());
   dot.className = `status-dot ${info.state}`;
   dot.title = info.statusLabel;
   dot.setAttribute('aria-label', info.statusLabel);

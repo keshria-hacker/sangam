@@ -1068,7 +1068,7 @@ function buildMessageNode(msg, {
     <div class="msg-body">
       <div class="msg-meta">
         <span class="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
-        <span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>
+        ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>

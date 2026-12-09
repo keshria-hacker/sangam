@@ -502,16 +502,18 @@ export async function renderFeatureTogglesSection(container) {
         <div class="sp-setting-desc" id="feature-desc-${name}">${escapeHtml(desc)}</div>
       </div>
       <div class="sp-setting-right">
-        <button class="btn-secondary btn-sm" type="button" data-feature="${name}"
-                aria-labelledby="feature-label-${name}" aria-describedby="feature-desc-${name}"
-                aria-pressed="${!!features[name]}">${features[name] ? 'On' : 'Off'}</button>
+        <label class="switch" title="${features[name] ? 'Disable' : 'Enable'} ${escapeHtml(label)}">
+          <input type="checkbox" data-feature="${name}"${features[name] ? ' checked' : ''}
+                 aria-labelledby="feature-label-${name}" aria-describedby="feature-desc-${name}">
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </label>
       </div>
     </div>`).join('');
 
   list.querySelectorAll('[data-feature]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('change', async () => {
       const name = btn.dataset.feature;
-      const want = btn.getAttribute('aria-pressed') !== 'true';
+      const want = btn.checked;
       btn.disabled = true;
       try {
         const res = await apiPost(`/features/${encodeURIComponent(name)}`, { enabled: want });
@@ -520,8 +522,9 @@ export async function renderFeatureTogglesSection(container) {
         // shared cache from it instead of refetching.
         updateFeaturesCache(data.features);
         const on = !!data.enabled;
-        btn.setAttribute('aria-pressed', String(on));
-        btn.textContent = on ? 'On' : 'Off';
+        btn.checked = on;
+        const row = FEATURE_TOGGLES.find(([n]) => n === name);
+        if (row) btn.closest('.switch')?.setAttribute('title', `${on ? 'Disable' : 'Enable'} ${row[1]}`);
         document.dispatchEvent(new CustomEvent('sangam:features-changed',
           { detail: { features: data.features || {} } }));
         const initMap = {
@@ -559,7 +562,7 @@ export function renderMemorySection(container) {
       <p class="settings-hint">Your saved memories live in Knowledge → Memories.</p>
       <button class="btn-secondary btn-sm" type="button" data-mem-open>Open Memories in Knowledge</button>
       <details class="advanced-section">
-        <summary>Browse here</summary>
+        <summary>Browse memories here</summary>
         <div data-mem-body><p class="settings-hint">Loading…</p></div>
       </details>
     </div>`;
@@ -599,8 +602,10 @@ export function renderVoiceSection(container) {
     if (m.isVoiceEnabled()) return m.renderVoiceSettings(body);
     else body.innerHTML = '<p class="settings-hint">Enable the Voice feature (Agents & Safety → Features) to configure voice.</p>';
   }).catch(() => {
+    // D-POL-10 (R-38b): a dead end must name the path — the Voice
+    // section failed to load, so say where voice is configured.
     wrap.querySelector('[data-voice-body]').innerHTML =
-      '<p class="settings-hint">Voice settings unavailable.</p>';
+      '<p class="settings-hint">Voice settings could not load. Reopen Settings to try again — voice itself is configured under Agents &amp; Safety → Features (Voice) once it loads.</p>';
   });
 }
 
@@ -692,7 +697,7 @@ export function renderAboutSection(container) {
         <details class="about-changelog-entry">
           <summary>${escapeHtml(entry.title || 'Untitled')}</summary>
           <p class="settings-hint" style="white-space:pre-wrap">${escapeHtml(entry.body || '')}</p>
-        </details>`).join('') : '<p class="settings-hint">No changelog entries available.</p>'}</div>
+        </details>`).join('') : `<p class="settings-hint">${data?.changelog_available === false ? 'Changelog not available — CHANGELOG.md was not found on this server.' : 'No changelog entries available.'}</p>`}</div>
       <h4>Documentation</h4>
       <ul data-about-docs>${docs.map((doc) => `
         <li><button type="button" class="btn-secondary btn-sm" data-about-doc="${escapeHtml(doc.id)}">${escapeHtml(doc.title || doc.id)}</button>
@@ -702,10 +707,17 @@ export function renderAboutSection(container) {
         <pre data-about-doc-text style="white-space:pre-wrap"></pre>
       </details>
       <h4>Credits</h4>
-      <p class="settings-hint" data-about-credits>Third-party notices are listed in the documentation above — open “Third-party notices”.</p>
+      <p class="settings-hint" data-about-credits>Third-party notices, adapted-code credits and licences: <button type="button" class="btn-secondary btn-sm" data-about-credits-open>Open Third-party notices</button></p>
       <h4>Support</h4>
       <p class="settings-hint" data-about-support>${escapeHtml(support.note || 'Sangam is self-hosted. Support is the in-app documentation above and the project repository.')}</p>
       ${repo ? `<p><a href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer">Project repository</a></p>` : ''}`;
+    // D-POL-2 (R-56): the Credits button opens the same document as the
+    // "Third-party notices" entry in the Documentation list above — it
+    // must not duplicate that button's data-about-doc hook (the About
+    // probe clicks the hook and expects exactly one match).
+    body.querySelector('[data-about-credits-open]')?.addEventListener('click', () => {
+      body.querySelector('[data-about-doc="credits"]')?.click();
+    });
     body.querySelectorAll('[data-about-doc]').forEach((button) => {
       button.addEventListener('click', async () => {
         const view = body.querySelector('[data-about-doc-view]');

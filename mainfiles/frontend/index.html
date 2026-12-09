@@ -204,7 +204,7 @@ if (location.protocol === 'file:') {
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
         <strong>Notifications</strong>
-        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile>Reconcile</button>
+        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Reconcile notifications — re-check each one against its source">Reconcile</button>
         <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
@@ -214,7 +214,7 @@ if (location.protocol === 'file:') {
       <!-- FIN-5 (M-P53): cross-link to briefing deliveries — briefings live
            in Agents › Automations, where each briefing automation has its
            Deliveries list. -->
-      <p class="notifications-panel-footer"><button type="button" class="btn-secondary btn-sm" data-notifications-briefings>View briefing deliveries</button></p>
+      <p class="notifications-panel-footer"><button type="button" class="btn-secondary btn-sm" data-notifications-briefings title="Scheduled briefings are delivered by automations — see each automation's Deliveries list in Agents › Automations" aria-label="View briefing deliveries in Agents, Automations">View briefing deliveries</button></p>
     </div>
   </div>
 
@@ -288,7 +288,7 @@ if (location.protocol === 'file:') {
               <span>Explain temperature vs. token limit</span>
             </button>
           </div>
-          <p class="welcome-keyhints"><kbd>Ctrl+K</kbd> New chat · <kbd>Ctrl+P</kbd> Commands · <kbd>Ctrl+Shift+C</kbd> Copy response · <kbd>Ctrl+Shift+R</kbd> Regenerate · <kbd>Alt+W</kbd> Toggle web search</p>
+          <p class="welcome-keyhints"><span class="keyhint"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint"><kbd>Ctrl+Shift+C</kbd> Copy response</span><span class="keyhint"><kbd>Ctrl+Shift+R</kbd> Regenerate</span><span class="keyhint"><kbd>Alt+W</kbd> Toggle web search</span></p>
         </div>
 
         <!-- Messages render here -->

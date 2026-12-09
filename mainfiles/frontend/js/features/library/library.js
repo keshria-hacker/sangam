@@ -328,7 +328,7 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 // production; the workspace-tabs fixture's pack-less entries exercise them).
 function renderSkills(wrap, state) {
   wrap.innerHTML = `
-    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills.</p>
+    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills. Toggling a skill only marks it enabled in the list — the skill stays loaded and agents can still use it either way.</p>
     <div class="lib-toolbar">
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
@@ -659,7 +659,7 @@ function skillCardHtml(c, discoverById) {
       data-skill-search="${escapeHtml(searchHay)}">
       <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
       <p class="lib-desc">${escapeHtml(c.desc || 'No description.')}</p>
-      <p class="lib-effect">Turning this on only marks the skill enabled in the list — the skill stays loaded and agents can still use it either way.</p>
+      <p class="lib-effect">Toggle marks it enabled only — the skill stays loaded either way.</p>
       ${statusLine}
       <p class="settings-hint" data-lock-status>Loading lock status…</p>
       <div class="lib-card-foot">
@@ -835,7 +835,8 @@ async function renderDrafts(wrap) {
 function renderMcp(wrap, state) {
   const servers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers expose tools to agents automatically once connected.</p>
+    <p class="settings-hint">MCP servers expose tools to agents automatically once connected. Servers are registered on this Sangam server — there is no add-server form here yet. Library › Reference lists the MCP servers Sangam already knows about, with the feature that covers each one.</p>
+    <p><button class="btn-secondary btn-sm" type="button" data-mcp-reference>Browse MCP servers in Reference</button></p>
     <div class="lib-list">
       ${servers.map((s) => `
         <div class="lib-row">
@@ -852,6 +853,9 @@ function renderMcp(wrap, state) {
     </div>`;
   wrap.querySelectorAll('[data-mcp]').forEach((b) => {
     b.addEventListener('click', () => changeExtension(wrap.closest('[data-library-state]'), b.dataset.mcp, b.dataset.on === '1'));
+  });
+  wrap.querySelector('[data-mcp-reference]')?.addEventListener('click', () => {
+    import('../tabs/tabs.js').then((m) => m.openToolTab('library.reference'));
   });
   syncExtensionControls();
 }

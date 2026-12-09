@@ -68,6 +68,26 @@ export async function renderHome(bodyEl) {
         <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Suggested starts</h3>
         <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
       </section>
+      <section class="home-section">
+        <h3><i class="fa-solid fa-compass"></i> Explore Sangam</h3>
+        <div class="home-cards">
+          <button type="button" class="home-card" data-explore="knowledge">
+            <i class="fa-solid fa-book-open"></i>
+            <span class="home-card-title">Knowledge</span>
+            <span class="home-card-desc">Files, memories, research and notes in one place.</span>
+          </button>
+          <button type="button" class="home-card" data-explore="library">
+            <i class="fa-solid fa-layer-group"></i>
+            <span class="home-card-title">Library</span>
+            <span class="home-card-desc">Skills, prompts, templates and automations.</span>
+          </button>
+          <button type="button" class="home-card" data-explore="settings">
+            <i class="fa-solid fa-gear"></i>
+            <span class="home-card-title">Settings</span>
+            <span class="home-card-desc">Providers, appearance, privacy and themes.</span>
+          </button>
+        </div>
+      </section>
     </div>`;
 
   // --- Suggested starts (feature-gated) ---
@@ -92,6 +112,10 @@ export async function renderHome(bodyEl) {
       }
       else import('../chat/chat.js').then((m) => m.startNewChat()).catch(() => {});
     });
+  });
+
+  bodyEl.querySelectorAll('[data-explore]').forEach((btn) => {
+    btn.addEventListener('click', () => showTool(btn.dataset.explore));
   });
 
   // --- Recent chats + jobs ---
@@ -135,6 +159,25 @@ export async function renderHome(bodyEl) {
   // Dismissal is client-side; a status change re-surfaces the item
   // because the suggestion id includes its status.
   const suggestionsEl = bodyEl.querySelector('#homeSuggestions');
+
+  // D-POL-14 (R-27b, variant B): the two stacked one-line empty states
+  // collapse to one. When recent work AND attention are both empty,
+  // the Continue section carries the single combined line and the
+  // Needs-attention section hides entirely; when either has content,
+  // each section reports its own state as before.
+  function syncHomeEmpty() {
+    const recentEmpty = !recentEl.querySelector('[data-chat], [data-job]');
+    const suggEmpty = !suggestionsEl.querySelector('[data-suggestion]');
+    const suggSection = suggestionsEl.closest('.home-section');
+    if (recentEmpty && suggEmpty) {
+      recentEl.innerHTML = '<p class="home-empty">Nothing yet — your recent chats, runs and anything needing you will land here.</p>';
+      if (suggSection) suggSection.hidden = true;
+    } else {
+      if (suggSection) suggSection.hidden = false;
+      if (recentEmpty) recentEl.innerHTML = '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
+      if (suggEmpty) suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+    }
+  }
   const dismissedKey = 'sangam-dismissed-suggestions';
   const dismissed = new Set(JSON.parse(localStorage.getItem(dismissedKey) || '[]'));
   try {
@@ -142,6 +185,7 @@ export async function renderHome(bodyEl) {
     const visible = (suggestions || []).filter((s) => !dismissed.has(s.id));
     if (!visible.length) {
       suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
+      syncHomeEmpty();
     } else {
       suggestionsEl.innerHTML = visible.map((s) => `
         <div class="home-row" data-suggestion="${escapeHtml(s.id)}">
@@ -175,9 +219,7 @@ export async function renderHome(bodyEl) {
             localStorage.setItem(dismissedKey, JSON.stringify([...dismissed]));
           } catch { /* private mode — dismissal lasts for this view only */ }
           row.remove();
-          if (!suggestionsEl.querySelector('[data-suggestion]')) {
-            suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs attention — no unfinished runs, approvals, or open tasks.</p>';
-          }
+          if (!suggestionsEl.querySelector('[data-suggestion]')) syncHomeEmpty();
         });
       });
     }

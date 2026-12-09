@@ -271,9 +271,8 @@ async def list_note_rows(user=Depends(get_current_user)):
     notes = list_memory_notes()
     if not notes:
         return {"notes": [], "empty_state": (
-            "No memory notes yet. Notes appear here when memory is saved "
-            "as dated, typed Markdown — one browsable folder you can read "
-            "and correct by hand.")}
+            "No memory notes yet. Save a memory and it appears here "
+            "as a dated note.")}
     return {"notes": notes}
 
 

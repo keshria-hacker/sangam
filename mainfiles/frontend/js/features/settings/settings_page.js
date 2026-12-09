@@ -268,6 +268,7 @@ function buildControl(def, onChange) {
   el.type = 'text';
   el.className = 'provider-key-input';
   el.value = val ?? '';
+  if (def.placeholder) el.placeholder = def.placeholder;
   el.setAttribute('aria-label', def.label);
   el.addEventListener('change', () => {
     if (!setSetting(def.key, el.value)) { el.value = getSetting(def.key); }

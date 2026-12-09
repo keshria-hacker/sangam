@@ -85,6 +85,12 @@ export function renderDesignTab(bodyEl) {
           <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus"></i> New</button>
           <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
         </div>
+        <div class="ds-examples" role="group" aria-label="Try an example brief">
+          <span class="settings-hint">Try an example:</span>
+          <button class="btn-secondary btn-sm" type="button" data-ds-example="A landing page for a coffee subscription with pricing tiers">Coffee subscription landing page</button>
+          <button class="btn-secondary btn-sm" type="button" data-ds-example="A dashboard for a small bakery showing today's orders and stock">Bakery dashboard</button>
+          <button class="btn-secondary btn-sm" type="button" data-ds-example="A portfolio page for a photographer with a gallery and contact section">Photographer portfolio</button>
+        </div>
         <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears on the right.</div></div>
         <p class="sr-only" id="dsRunStatus" role="status"></p>
         <div class="ds-refine-row hidden" id="dsRefineRow">
@@ -111,13 +117,21 @@ export function renderDesignTab(bodyEl) {
         </div>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
-        <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport">
+        <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport" data-empty="true">
+          <div class="ds-preview-empty" id="dsPreviewEmpty">Your design preview appears here once you generate one — or try an example on the left.</div>
           <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
         </div>
       </div>
     </div>`;
 
   const briefEl = bodyEl.querySelector('#dsBrief');
+  bodyEl.querySelectorAll('[data-ds-example]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      briefEl.value = btn.dataset.dsExample;
+      briefEl.dispatchEvent(new Event('input', { bubbles: true }));
+      briefEl.focus();
+    });
+  });
   const genBtn = bodyEl.querySelector('#dsGenerate');
   const stopBtn = bodyEl.querySelector('#dsStop');
   const logEl = bodyEl.querySelector('#dsLog');
@@ -176,10 +190,17 @@ export function renderDesignTab(bodyEl) {
     previewStatus.textContent = message;
   }
 
+  function syncPreviewEmpty() {
+    const hasContent = frame.hasAttribute('srcdoc')
+      || (frame.src && frame.src !== 'about:blank' && !frame.src.endsWith('about:blank'));
+    previewViewport.dataset.empty = hasContent ? 'false' : 'true';
+  }
+
   function clearPreview() {
     inlinePreview = null;
     frame.removeAttribute('srcdoc');
     frame.src = 'about:blank';
+    syncPreviewEmpty();
   }
 
   async function refreshPreview() {
@@ -215,6 +236,7 @@ export function renderDesignTab(bodyEl) {
       }
       previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
       showPreviewStatus('');
+      syncPreviewEmpty();
     } catch (error) {
       if (signal.aborted || !frame.isConnected) return;
       openBtn.disabled = true;

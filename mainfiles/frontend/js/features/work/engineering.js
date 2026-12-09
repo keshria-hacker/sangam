@@ -17,9 +17,9 @@ export async function renderEngineeringPage(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library" aria-labelledby="engTitle">
       <h2 id="engTitle">Engineering</h2>
-      <p class="settings-hint">Enforced workflow: grill, brainstorm, design, plan, subagent, two-stage review, finish. The subagent stage runs a linked team run when a model is configured, otherwise it records a marked handoff brief — never fabricated output.</p>
+      <p class="settings-hint">Enforced workflow: challenge the idea, brainstorm, design, plan, subagent, two-stage review, finish. The subagent stage runs a linked team run when a model is configured, otherwise it records a marked handoff brief — never fabricated output.</p>
       <h3>New pipeline</h3>
-      <form id="engCreateForm">
+      <form id="engCreateForm" class="field-stack">
         <label>Title <input type="text" id="engTitleInput" placeholder="Feature name" aria-label="Pipeline title" required></label>
         <label>Goal <input type="text" id="engGoalInput" placeholder="What are we building?" aria-label="Pipeline goal"></label>
         <button type="submit" class="btn" aria-label="Create engineering pipeline">Create pipeline</button>

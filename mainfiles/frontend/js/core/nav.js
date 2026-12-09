@@ -6,7 +6,7 @@
  * (`renderRail` into `#railNav`); the rail is gone — Abhishek keeps only
  * New chat, Search and the user profile in the sidebar. The destinations
  * themselves are untouched: they open through the command palette
- * (Ctrl+P, "Open overview" / "Open Work" / …) and the top-bar workspace
+ * (Ctrl+P, "Open Overview" / "Open Work" / …) and the top-bar workspace
  * tabs, each as a singleton tab. NAV_ITEMS stays as the registry those
  * entry points (and `scripts/count_docs_numbers.py`) read from.
  */

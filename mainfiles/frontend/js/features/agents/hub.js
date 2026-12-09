@@ -189,8 +189,8 @@ async function loadMine(bodyEl) {
     if (!agents.length) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
-      wrap.innerHTML = '<p class="settings-hint">No custom agents yet. Create one to get started.</p>'
-        + '<button class="btn-primary btn-sm" type="button" data-create-agent>Create an agent</button>';
+      wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No custom agents yet. Create one to get started.</p>'
+        + '<button class="btn-primary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
       wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
     }

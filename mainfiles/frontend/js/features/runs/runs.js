@@ -149,15 +149,12 @@ export function renderRunsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-history-retry hidden>Retry run history</button>
         <div data-history-results></div>
       </div>
-      <h3 id="artifactsTitle">Artifacts</h3>
-      <p class="settings-hint">Saved outputs live in Work › Artifacts.</p>
-      <button type="button" class="btn-secondary" data-runs-link="artifacts">See all artifacts in Artifacts</button>
-      <h3 id="mediaJobsTitle">Media jobs</h3>
-      <p class="settings-hint">Media jobs are created and tracked in Create › Media jobs.</p>
-      <button type="button" class="btn-secondary" data-runs-link="media">See media jobs in Media jobs</button>
-      <h3 id="workflowRunsTitle">Workflow runs</h3>
-      <p class="settings-hint">Workflow runs live in the Workflows tab, one list per workflow.</p>
-      <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs in Workflows</button>
+      <div class="runs-links">
+        <span class="settings-hint">Also in:</span>
+        <button type="button" class="btn-secondary" data-runs-link="artifacts">See all artifacts in Artifacts</button>
+        <button type="button" class="btn-secondary" data-runs-link="media">See media jobs in Media jobs</button>
+        <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs in Workflows</button>
+      </div>
     </section>`;
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
   const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };

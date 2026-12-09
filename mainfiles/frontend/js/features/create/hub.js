@@ -218,7 +218,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <div class="hub-grid" id="createTemplates"></div>
           <h4 class="hub-section-title">Saved documents</h4>
           <p class="settings-hint">Documents and other saved outputs live in Work › Artifacts.</p>
-          <button type="button" class="btn-secondary" id="createSeeArtifacts">See all artifacts in Artifacts</button>
+          <button type="button" class="btn-secondary" id="createSeeArtifacts">See all artifacts</button>
         </div>
       </div>`;
 

@@ -17,7 +17,7 @@ export async function renderFilesWorkspace(body) {
         <label>File scope
           <select class="provider-key-input" data-file-scope><option value="">All uploads</option></select>
         </label>
-        <button class="btn-secondary" type="button" data-project-refresh>Refresh projects</button>
+        <button class="btn-secondary" type="button" data-project-refresh>Refresh project list</button>
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
@@ -127,7 +127,7 @@ export async function renderFilesWorkspace(body) {
       }
       for (const sync of linkControls.values()) sync(true);
       projectStatus.textContent = '';
-      projectRefresh.textContent = 'Refresh projects';
+      projectRefresh.textContent = 'Refresh project list';
       syncWorkspace();
       if (selected !== scope.value) {
         browse();
@@ -488,6 +488,8 @@ export async function renderFilesWorkspace(body) {
         : activeQuery ? searchNoResults(activeQuery) : projectId ? 'No files linked to this project.' : 'No uploaded files.';
       previous.disabled = page === 0;
       next.disabled = !pageStarts[page + 1];
+      // R-55: no pager for an empty list.
+      previous.closest('nav').hidden = count === 0;
       if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
         (list.querySelector('summary') || input).focus();
       }
