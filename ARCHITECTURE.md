@@ -440,7 +440,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
-| **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). |
+| **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
 | **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
 | **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
 | **Knowledge** | `knowledge.*` | 10 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4): Graph, Memories, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl. |
@@ -448,6 +448,8 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
 Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
+
+One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
 **Feature tabs — 25** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):

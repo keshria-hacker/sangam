@@ -50,13 +50,14 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 - Visibility toggles use the `.hidden` class, never inline `display` styles (the one exception is the `utils.js` show/hide helper, which must restore `table-row`/`table-cell`).
 
 ### Gates
-- Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-07; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
+- Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-09 — SLOP-08 gradient text and SLOP-09 diagram style added by the 2026-12-09 self-review polish round; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
 - Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (30 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
-- Eight-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2).
+- Ten-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 9–10, rendered polish check + tinted-surface contrast, added by the polish round; max 3 rounds, waivers carry reasons).
 
 ## Components
 
 ### Buttons
+- `.btn`: Base button — the secondary-button look (polish round D-POL-1: plain `.btn` had no rule, so 19 buttons rendered as white native controls; the base rule themes it like `.btn-secondary`)
 - `.btn-primary`: Primary action (theme-aware text)
 - `.btn-secondary`: Secondary action
 - `.btn-sm`: Small variant
@@ -67,6 +68,7 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 - `.hub-card-head`: Card header with icon + title
 
 ### Forms
+- `.field-stack`: Stacked-field layout — one field per row, label above its field (polish round D-POL-2: the shared layout for multi-field forms)
 - `.switch`: Toggle switch (checkbox + track + thumb)
 - `.provider-key-input`: API key input with show/hide
 - `.popover-check`: Checkbox in popover
@@ -77,7 +79,7 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 - `aria-modal="true"`, Escape to close
 
 ### Navigation
-- `.sidebar`: Minimal sidebar — New chat, Search chats, history, profile row (D-SB-12..15); width via the `#sidebarResize` separator, no collapsed rail
+- `.sidebar`: Minimal sidebar — New chat, Search chats, history, profile row (D-SB-12..15); width via the `#sidebarResize` separator, no collapsed rail. On mobile the drawer shows the New chat button while open (polish round D-POL-11); a fresh account gets one compact getting-started hint in the history area (D-POL-19), gone once the first chat exists.
 - `.chat-item`: Chat history item
 
 ### Tabs
@@ -85,6 +87,16 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 - Arrow keys: navigate, Home/End: jump, Enter/Space: activate
 - Roving tabindex pattern
 - Library tablist uses automatic activation (`library.js:129`, `activation: 'automatic'`)
+- One-router tab model (polish round D-POL-6): every *feature* entry routes through `openToolTab` (palette, slash commands, home/inspector/palette "Open Runs"); `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links stay `showToolSection` — destination-internal navigation.
+- Scroll cues (D-POL-7): scrollable strips/lists get a fade mask at the cut edge + a visible thin scrollbar; the workspace tab strip additionally gets ‹ › buttons when overflowed
+
+## Banned patterns (polish round, P-24 — enforced by SLOP-08/09 + finish-gate items 9–10)
+- Gradient text (`background-clip:text`) and purple-blue gradients as scroll fades — fades use a `var(--bg-base)` scrim
+- Shadows, gradients, glow or blur in diagram styles (SLOP-09: `diagram_ir.py` style pass + static rule)
+- Duplicate labels: the model name twice (composer + reply header), the same description under a section H2 and in the tab strip, two stacked near-identical empty states
+- Unlabelled icon-only controls: every icon button carries `title` + `aria-label`; per-row reset icons appear only where a reset is meaningful (row changed, or on row hover/focus)
+- A dead-end empty state with no action: every empty state names the job and carries the one action that fills it, in the empty state itself
+- White native controls: every `input`/`select`/`textarea` and plain `.btn` goes through the themed base rule
 
 ## Accessibility
 - All icon buttons have `aria-label`
