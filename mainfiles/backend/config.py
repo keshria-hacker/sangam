@@ -137,6 +137,11 @@ class Settings(BaseSettings):
     VOICE_OPENAI_API_KEY: str | None = None
     VOICE_OPENAI_TTS_MODEL: str = "tts-1"
     VOICE_OPENAI_STT_MODEL: str = "whisper-1"
+    # Local speech engine (P3-9, VoiceStudio local-API shape): base URL
+    # of a separately-run local engine (e.g. VoiceStudio's local API).
+    # Operator-set; the per-account `voiceEngineBaseUrl` setting wins
+    # when set. Empty means no local engine is configured.
+    VOICE_LOCAL_ENGINE_URL: str | None = None
     VOICE_KOKORO_VOICE: str = "af_heart"   # default kokoro voice id
     VOICE_WHISPER_MODEL: str = "tiny"       # faster-whisper model size
     VOICE_MAX_TTS_CHARS: int = 2000         # per-request TTS cap

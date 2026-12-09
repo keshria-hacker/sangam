@@ -214,9 +214,11 @@ from .api_routes.memory_routes import (  # noqa: F401
     search_memories,
 )
 from .api_routes.voice_routes import (  # noqa: F401
+    get_voice_engine,
     get_voice_status,
     get_voices,
     speech_to_text,
+    test_voice_engine,
     text_to_speech,
 )
 from .api_routes.image_routes import (  # noqa: F401

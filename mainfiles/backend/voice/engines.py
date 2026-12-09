@@ -20,6 +20,8 @@ import wave
 from dataclasses import dataclass
 from typing import Protocol
 
+from backend.voice_engine import configured_base_url, resolve_local_engine
+
 logger = logging.getLogger(__name__)
 
 
@@ -312,13 +314,18 @@ class OpenAIAudioEngine:
 
 # --- registry -------------------------------------------------------------------
 
-_TTS_PREFERENCE = ("kokoro", "openai")
-_STT_PREFERENCE = ("faster-whisper", "openai")
+_TTS_PREFERENCE = ("kokoro", "local", "openai")
+_STT_PREFERENCE = ("faster-whisper", "local", "openai")
 
 
 def _build_tts(name: str) -> TTSEngine | None:
     if name == "kokoro":
         return KokoroTTSEngine()
+    if name == "local":
+        # P3-9: local speech engine over HTTP (VoiceStudio local-API
+        # shape). Available only when a base URL is configured (env or
+        # per-request override) and the engine answers its probe.
+        return resolve_local_engine()  # type: ignore[return-value]
     if name == "openai":
         return OpenAIAudioEngine()  # type: ignore[return-value]
     return None
@@ -327,6 +334,8 @@ def _build_tts(name: str) -> TTSEngine | None:
 def _build_stt(name: str) -> STTEngine | None:
     if name == "faster-whisper":
         return FasterWhisperSTTEngine()
+    if name == "local":
+        return resolve_local_engine()  # type: ignore[return-value]
     if name == "openai":
         return OpenAIAudioEngine()  # type: ignore[return-value]
     return None
@@ -365,5 +374,18 @@ def describe_engines() -> list[EngineStatus]:
     out.append(EngineStatus(
         "openai", "tts+stt", oa.is_available(),
         "" if base else "VOICE_OPENAI_BASE_URL not set",
+    ))
+    # P3-9: local speech engine (VoiceStudio local-API shape). Only
+    # probed when a base URL is configured, so the common no-engine
+    # case costs no network call.
+    local_base = configured_base_url()
+    local = resolve_local_engine()
+    out.append(EngineStatus(
+        "local-speech", "tts+stt",
+        bool(local and local.is_available()),
+        "" if local_base else (
+            "No local engine configured: set VOICE_LOCAL_ENGINE_URL or "
+            "voiceEngineBaseUrl in Voice settings"
+        ),
     ))
     return out

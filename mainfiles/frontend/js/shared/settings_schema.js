@@ -136,6 +136,12 @@ export const SETTINGS_SCHEMA = [
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',
     default: 1.0, min: 0.5, max: 2.0, step: 0.1, category: 'voice_output',
     description: 'Playback speed multiplier.' },
+  // P3-9: base URL of a separately-run local speech engine (VoiceStudio
+  // local-API shape). Empty = no local engine; TTS/STT then use the
+  // installed engines or report honestly unavailable.
+  { key: 'voiceEngineBaseUrl', label: 'Local speech engine URL', type: 'string',
+    default: '', category: 'voice_output', placeholder: 'http://127.0.0.1:8000',
+    description: 'Base URL of a local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used.' },
 
   // ---- Writing (REF-5, D-REF-5-A5) ----
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
