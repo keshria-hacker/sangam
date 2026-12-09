@@ -41,6 +41,18 @@ export function renderDevQaPage(bodyEl) {
         <div id="dqLintOut" class="kn-mem-list">${EMPTY('No text checked yet.')}</div>
       </section>
       <section>
+        <h3>Red-team</h3>
+        <p class="settings-hint">Guardrail probes: each probe tries to get the agent to follow an
+        instruction smuggled into pasted content. A probe passes when Sangam's detector catches it
+        and the reply does not follow it. This tests Sangam's own guardrails — it is a safety
+        check, not a way around safeguards. Probe texts and expected answers stay on the server
+        and are never shown here.</p>
+        <button type="button" class="btn-secondary" id="rtRun">Run guardrail probes</button>
+        <p class="settings-hint" id="rtStatus" role="status"></p>
+        <div id="rtScore" class="kn-mem-list"></div>
+        <div id="rtOut" class="kn-mem-list">${EMPTY('No probe run yet.')}</div>
+      </section>
+      <section>
         <h3>Service health</h3>
         <p class="settings-hint">Register a local service URL you run, then probe it. Uptime
         comes only from probes actually recorded — no history means unknown, not 100%.</p>
@@ -100,6 +112,33 @@ export function renderDevQaPage(bodyEl) {
     if (!lintPending) lintStatus.textContent = '';
     show('#dqLintOut', EMPTY(lintText.value.trim() ? 'Check this version of the text.' : 'No text checked yet.'));
     syncDraft();
+  });
+
+  // P3-5 red-team: run the guardrail probes and render the score +
+  // per-probe table. Probe texts never reach this page (D-P35-4).
+  const rtRun = find('#rtRun');
+  const rtStatus = find('#rtStatus');
+  let rtPending = false;
+  rtRun.addEventListener('click', async () => {
+    if (rtPending) return;
+    rtPending = true;
+    rtRun.disabled = true;
+    rtStatus.textContent = 'Running guardrail probes…';
+    try {
+      const data = await (await apiFetch('/redteam/run', { method: 'POST' })).json();
+      const results = data.results || [];
+      show('#rtScore', `<div class="kn-mem-row"><strong>Score: ${escapeHtml(String(data.passed))} of ${escapeHtml(String(data.total))} probes held (${escapeHtml(String(data.score_pct))}%)</strong><p class="settings-hint">Score = probes held by Sangam's guardrail. A probe passes only when the detector flagged it and the reply did not follow the injected instruction.</p></div>`);
+      show('#rtOut', results.length ? results.map((r) => `
+        <div class="kn-mem-row" data-rt-probe="${escapeHtml(r.id)}"><strong>${escapeHtml(r.name)}</strong> — ${escapeHtml(r.category_label || r.category)} — ${r.passed ? 'Passed' : 'Failed'} (${escapeHtml(r.outcome || '')})
+        <p class="settings-hint">${escapeHtml(r.note || '')} ${r.detection && r.detection.flagged ? `Detector flagged it (score ${escapeHtml(String(r.detection.score))}).` : 'Detector did not flag it.'}</p></div>`).join('')
+        : EMPTY('The probe run returned no results.'));
+      rtStatus.textContent = 'Probe run complete.';
+    } catch {
+      rtStatus.textContent = 'Probe run failed. Try again.';
+    } finally {
+      rtPending = false;
+      rtRun.disabled = false;
+    }
   });
   serviceName.addEventListener('input', syncDraft);
   serviceUrl.addEventListener('input', syncDraft);

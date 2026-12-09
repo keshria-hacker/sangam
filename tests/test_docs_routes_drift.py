@@ -126,8 +126,11 @@ def test_docs_table_matches_live_routes():
     # 1 /runs/{id}/tool-journal) (P3-3) — pin moves 589 -> 609; the table rows
     # were added in the same consolidation (ARCHITECTURE.md §13.2, verified by
     # scripts/count_docs_numbers.py: endpoint_rows 609).
-    assert len(live) == 609, f"expected 609 live routes, found {len(live)}"
-    assert len(table) == 609, f"expected 609 §13.2 rows, found {len(table)}"
+    # P3-5 (2026-12-10): +2 routes — GET /api/redteam/probes and POST
+    # /api/redteam/run — pin moves 609 -> 611; the table rows were added
+    # in the same batch.
+    assert len(live) == 611, f"expected 611 live routes, found {len(live)}"
+    assert len(table) == 611, f"expected 611 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
