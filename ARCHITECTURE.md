@@ -274,7 +274,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `deep_routes.py` | Council/debate/hive/hooks/worktrees/personas/lessons (`/teams/council/*`, `/teams/debate/*`) |
 | `devices_routes.py` | LAN pairing + devices (`/devices/*`) |
 | `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
-| `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) |
+| `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) + IR import/export + type catalogue (`/diagrams/types`, `/diagrams/import-ir`, `/diagrams/export-svg`, `/diagrams/export-png`) (Phase 3 P3-10) |
 | `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
 | `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
 | `eval_routes.py` | Eval tasks + results (`/evals/*`) |
@@ -307,7 +307,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) |
 | `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
 | `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
-| `runs_routes.py` | Runs (`/runs`, `/runs/live`) |
+| `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
 | `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`) |
 | `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) |
 | `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) |
@@ -1626,6 +1626,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/diagrams/validate` | Yes | Typed-IR validation: architecture/erd/sequence/workflow/timeline (Batch 11); Batch 12 adds architecture `unpinned-measured` parity, `self-loop`, duplicate message/transition ids, typed-id format, `bad-evidence-ref` shape |
 | POST | `/api/diagrams/verify` | Yes | Layout verifier: 4px grid, single accent, budgets, overlap (Batch 11); Batch 12 adds measured overlap (WxH px + suggested move), `clipped` (canvas bounds, default 800×600), `low-contrast` (WCAG ≥ 3.0), `canvas`/`background` params |
 | POST | `/api/diagrams/export` | Yes | Standalone HTML+SVG diagram export (Batch 11) |
+| GET | `/api/diagrams/types` | Yes | Renderable diagram-type catalogue — exactly the 5 types the IR renders (architecture, sequence, erd, workflow, timeline) with template ids (Phase 3 P3-10) |
+| POST | `/api/diagrams/import-ir` | Yes | Import Mermaid (flowchart/sequence), PlantUML (class/sequence), draw.io XML or Excalidraw JSON into the typed diagram IR — line-numbered fatal errors, `verify_layout` on every import, nothing imported silently (Phase 3 P3-10) |
+| POST | `/api/diagrams/export-svg` | Yes | Standalone SVG diagram export — no external refs, no `url()`, tokens resolved to concrete values (Phase 3 P3-10) |
+| POST | `/api/diagrams/export-png` | Yes | Standalone 2x PNG diagram export via Pillow (Phase 3 P3-10) |
 | POST | `/api/design-systems` | Yes | Create a design-system contract (tokens + evidence + version) (Batch 11) |
 | GET | `/api/design-systems` | Yes | List design-system contracts (Batch 11) |
 | POST | `/api/design-systems/{id}/critique` | Yes | Measured prototype critique: contrast, hairline, shadow, type (Batch 11) |
@@ -1697,6 +1701,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/runs/{run_id}/cancel` | Yes | Cancel a running agent run (Phase 3 P3-3) |
 | POST | `/api/runs/{run_id}/resume` | Yes | Resume an interrupted or failed run as a new linked run; the old run keeps its checkpointed steps (Phase 3 P3-3) |
 | GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
+| GET | `/api/runs/{run_id}/board` | Yes | Live run board derived from the run's recorded steps — lifecycle or loop shape, stage cards with provider/cost/quality, waiting gate, replay timeline (Phase 3 P3-11) |
+| POST | `/api/runs/estimate` | Yes | Pre-run cost estimate + scored provider decision log from the real routing scores; unknown price/latency stays null, never invented (Phase 3 P3-11) |
 | GET | `/api/redteam/probes` | Yes | List red-team guardrail probes by category — metadata only, no probe text and no canary value (Phase 3 P3-5) |
 | POST | `/api/redteam/run` | Yes | Run the red-team probe corpus against Sangam's guardrail + mock provider; returns the score report (Phase 3 P3-5) |
 | POST | `/api/writing/purge-invisible` | Yes | Strip invisible format characters from pasted text; returns cleaned text + removed count (Phase 3 P3-6) |

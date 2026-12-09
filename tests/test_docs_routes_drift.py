@@ -152,15 +152,13 @@ def test_docs_table_matches_live_routes():
     # rows belong to the coordinator's doc consolidation.
     # P3-10 (2026-12-10): +4 routes — GET /api/diagrams/types, POST
     # /api/diagrams/import-ir, POST /api/diagrams/export-svg, POST
-    # /api/diagrams/export-png — pin moves 620 -> 624; the §13.2 table
-    # rows belong to the coordinator's doc consolidation.
+    # /api/diagrams/export-png — pin moves 620 -> 624.
     # P3-11 (2026-12-10): +2 routes — GET /api/runs/{run_id}/board
-    # and POST /api/runs/estimate — pin moves 624 -> 626; the §13.2
-    # table rows belong to the coordinator's doc consolidation, so the
-    # set-equality assertion below reports exactly those rows missing
-    # until they land.
+    # and POST /api/runs/estimate — pin moves 624 -> 626.
+    # Coordinator (2026-12-10): all 6 §13.2 rows landed in
+    # ARCHITECTURE.md, so the table pin moves 620 -> 626 too.
     assert len(live) == 626, f"expected 626 live routes, found {len(live)}"
-    assert len(table) == 620, f"expected 620 §13.2 rows, found {len(table)}"
+    assert len(table) == 626, f"expected 626 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
