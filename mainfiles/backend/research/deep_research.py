@@ -71,8 +71,10 @@ State machine (mirrored into the Runs centre on completion):
 tests run with fakes and no network. The route defaults wire them
 to ``backend.websearch.web_search`` and ``backend.ingest_url``.
 """
+
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -85,13 +87,51 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
 from ..jsonutil import loads_or
+from .pipeline_upgrade import (
+    bm25_filter,
+    clamp_deep_caps,
+    format_cost_line,
+    publish_sections,
+    record_cost,
+)
 
-JOB_STATES = ("planned", "searching", "curating", "compressing",
-              "writing", "done", "failed")
+JOB_STATES = ("planned", "searching", "curating", "compressing", "writing", "done", "failed")
+
+# P3-8: deep-research run modes. "standard" is the Batch 9 pipeline
+# (template/LLM planner, parallel per-question execution, BM25 filter,
+# cost ledger, publisher sections). "deep" adds the recursive tree
+# exploration with server-side caps. Unknown modes are rejected by
+# the route; run_job clamps to "standard".
+RESEARCH_MODES = ("standard", "deep")
 _STOPWORDS = {
-    "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with",
-    "is", "are", "was", "were", "what", "how", "why", "when", "which",
-    "this", "that", "from", "by", "about", "into", "over", "under",
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "of",
+    "to",
+    "in",
+    "on",
+    "for",
+    "with",
+    "is",
+    "are",
+    "was",
+    "were",
+    "what",
+    "how",
+    "why",
+    "when",
+    "which",
+    "this",
+    "that",
+    "from",
+    "by",
+    "about",
+    "into",
+    "over",
+    "under",
 }
 
 
@@ -136,14 +176,103 @@ class ResearchJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
-def research_job_out(row: ResearchJob) -> dict:
+class ResearchRunLedger(Base):
+    """P3-8: one row per research job holding the pipeline-upgrade
+    metadata. A NEW table (not new columns on ResearchJob) so no
+    Alembic revision is needed — ``create_all`` creates a missing
+    table on existing databases, a missing column would not be.
+    Every column is a JSON blob; a job with no ledger row (created
+    before P3-8, or a failed run) degrades to the pre-P3-8 shape."""
+
+    __tablename__ = "research_run_ledger"
+
+    job_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    mode: Mapped[str] = mapped_column(String(16), default="standard")
+    planner: Mapped[str] = mapped_column(String(16), default="template")
+    sub_questions_json: Mapped[str] = mapped_column(Text, default="[]")
+    sections_json: Mapped[str] = mapped_column(Text, default="[]")
+    cost_json: Mapped[str] = mapped_column(Text, default="{}")
+    filter_json: Mapped[str] = mapped_column(Text, default="{}")
+    claims_json: Mapped[str] = mapped_column(Text, default="[]")
+    deep_tree_json: Mapped[str] = mapped_column(Text, default="[]")
+    resume_json: Mapped[str] = mapped_column(Text, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+def ledger_out(row: ResearchRunLedger | None) -> dict:
+    """Ledger as job-output fields. ``None`` (no ledger row) yields
+    the pre-P3-8 defaults, so old jobs stay readable."""
+    if row is None:
+        return {
+            "mode": "standard",
+            "planner": "template",
+            "sub_questions": [],
+            "sections": [],
+            "cost": None,
+            "filter": None,
+            "claim_confidence": [],
+            "deep_tree": [],
+            "resume": {},
+        }
+    return {
+        "mode": row.mode,
+        "planner": row.planner,
+        "sub_questions": loads_or(row.sub_questions_json, []),
+        "sections": loads_or(row.sections_json, []),
+        "cost": loads_or(row.cost_json, {}) or None,
+        "filter": loads_or(row.filter_json, {}) or None,
+        "claim_confidence": loads_or(row.claims_json, []),
+        "deep_tree": loads_or(row.deep_tree_json, []),
+        "resume": loads_or(row.resume_json, {}) or {},
+    }
+
+
+async def load_ledger(db: AsyncSession, job_id: str) -> ResearchRunLedger | None:
+    return await db.get(ResearchRunLedger, job_id)
+
+
+async def upsert_ledger(db: AsyncSession, job: ResearchJob, **fields: object) -> ResearchRunLedger:
+    """Create-or-merge a ledger row for a job. JSON fields are given
+    as Python values under their short names (mode, planner,
+    sub_questions, sections, cost, filter, claim_confidence,
+    deep_tree, resume); omitted fields keep their stored value."""
+    row = await db.get(ResearchRunLedger, job.id)
+    if row is None:
+        row = ResearchRunLedger(job_id=job.id, user_id=job.user_id)
+        db.add(row)
+    column_for = {
+        "sub_questions": "sub_questions_json",
+        "sections": "sections_json",
+        "cost": "cost_json",
+        "filter": "filter_json",
+        "claim_confidence": "claims_json",
+        "deep_tree": "deep_tree_json",
+        "resume": "resume_json",
+    }
+    for key, value in fields.items():
+        if key in ("mode", "planner"):
+            setattr(row, key, value)
+        elif key in column_for:
+            setattr(row, column_for[key], json.dumps(value))
+    row.updated_at = _now()
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+def research_job_out(row: ResearchJob, ledger: ResearchRunLedger | None = None) -> dict:
     # D-STAB6-3: corrupt JSON columns degrade to [] — the job stays
     # listed/readable with its other fields intact.
-    return {
-        "id": row.id, "notebook_id": row.notebook_id,
-        "question": row.question, "breadth": row.breadth,
-        "depth": row.depth, "word_budget": row.word_budget,
-        "status": row.status, "error": row.error,
+    out = {
+        "id": row.id,
+        "notebook_id": row.notebook_id,
+        "question": row.question,
+        "breadth": row.breadth,
+        "depth": row.depth,
+        "word_budget": row.word_budget,
+        "status": row.status,
+        "error": row.error,
         "plan": loads_or(row.plan_json, []),
         "queries": loads_or(row.queries_json, []),
         "sources": loads_or(row.sources_json, []),
@@ -154,9 +283,13 @@ def research_job_out(row: ResearchJob) -> dict:
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+    # P3-8: ledger fields merge in (defaults when no ledger row).
+    out.update(ledger_out(ledger))
+    return out
 
 
 # ---------------------------------------------------------------- planner
+
 
 def plan_queries(question: str, breadth: int) -> list[str]:
     """Deterministic breadth queries. The first is always the question
@@ -228,14 +361,12 @@ def assess_credibility(source: dict) -> dict:
     if credibility == "low":
         return {"level": "low", "reason": "explicit credibility field"}
     if credibility:
-        return {"level": "standard",
-                "reason": "explicit credibility field (unrecognised value)"}
+        return {"level": "standard", "reason": "explicit credibility field (unrecognised value)"}
     domain = urlparse(source.get("url") or "").netloc.lower()
     if domain.endswith(_AUTHORITATIVE_SUFFIXES) or any(
         part in domain for part in _AUTHORITATIVE_PARTS
     ):
-        return {"level": "authoritative",
-                "reason": "authoritative domain (.gov/.edu/.ac.*)"}
+        return {"level": "authoritative", "reason": "authoritative domain (.gov/.edu/.ac.*)"}
     return {"level": "standard", "reason": "no credibility signal"}
 
 
@@ -258,11 +389,22 @@ def _credibility_bonus(source: dict) -> float:
 # unlabelled source is never guessed to be primary, and earns no
 # bonus and no penalty.
 _PRIMARY_TYPES = {
-    "official-statement", "research-paper", "dataset", "documentation",
-    "press-release", "law", "standard", "primary",
+    "official-statement",
+    "research-paper",
+    "dataset",
+    "documentation",
+    "press-release",
+    "law",
+    "standard",
+    "primary",
 }
 _SECONDARY_TYPES = {
-    "news-article", "news", "article", "blog", "review", "summary",
+    "news-article",
+    "news",
+    "article",
+    "blog",
+    "review",
+    "summary",
     "commentary",
 }
 _TERTIARY_TYPES = {"encyclopedia", "aggregator", "directory"}
@@ -332,10 +474,12 @@ def relevance_score(query: str, source: dict) -> float:
     if not keywords:
         return 0.0
     title_words = set(re.findall(r"[a-z0-9]+", (source.get("title") or "").lower()))
-    body_words = set(re.findall(
-        r"[a-z0-9]+",
-        f"{source.get('text') or ''} {source.get('snippet') or ''}".lower(),
-    ))
+    body_words = set(
+        re.findall(
+            r"[a-z0-9]+",
+            f"{source.get('text') or ''} {source.get('snippet') or ''}".lower(),
+        )
+    )
     matched = 0
     for keyword in keywords:
         if keyword in title_words:
@@ -345,8 +489,7 @@ def relevance_score(query: str, source: dict) -> float:
     return round(matched / (3 * len(keywords)), 3)
 
 
-def curator_score(source: dict, now: datetime | None = None,
-                  query: str | None = None) -> float:
+def curator_score(source: dict, now: datetime | None = None, query: str | None = None) -> float:
     """0.0–1.0. Retrieved full text counts most; a bare search stub
     (URL + snippet only) scores below any retrieved source. On top of
     the text/URL base, authoritative sources and recent sources score
@@ -412,8 +555,9 @@ def _rank_reasons(source: dict, query: str | None, now: datetime | None) -> list
     return reasons
 
 
-def curate_sources(sources: list[dict], now: datetime | None = None,
-                   query: str | None = None) -> list[dict]:
+def curate_sources(
+    sources: list[dict], now: datetime | None = None, query: str | None = None
+) -> list[dict]:
     """Dedupe by URL, score, rank highest first. Each ranked source
     carries its curator score plus the explicit assessments
     (``relevance_score`` when a query is given, ``credibility_level``,
@@ -426,8 +570,7 @@ def curate_sources(sources: list[dict], now: datetime | None = None,
             seen[key] = dict(source)
         elif source.get("text") and not seen[key].get("text"):
             seen[key] = dict(source)
-    ranked = sorted(seen.values(),
-                    key=lambda s: curator_score(s, now, query), reverse=True)
+    ranked = sorted(seen.values(), key=lambda s: curator_score(s, now, query), reverse=True)
     for source in ranked:
         source["curator_score"] = curator_score(source, now, query)
         if query:
@@ -437,8 +580,9 @@ def curate_sources(sources: list[dict], now: datetime | None = None,
     return ranked
 
 
-def compare_sources(sources: list[dict], query: str | None = None,
-                    now: datetime | None = None) -> dict:
+def compare_sources(
+    sources: list[dict], query: str | None = None, now: datetime | None = None
+) -> dict:
     """SG-0292: comparison of multiple sources, explicit instead of
     implicit in the score order.
 
@@ -454,13 +598,13 @@ def compare_sources(sources: list[dict], query: str | None = None,
     by_credibility: dict[str, int] = {}
     by_kind: dict[str, int] = {}
     for source in ranked:
-        by_credibility[source["credibility_level"]] = \
+        by_credibility[source["credibility_level"]] = (
             by_credibility.get(source["credibility_level"], 0) + 1
+        )
         by_kind[source["source_kind"]] = by_kind.get(source["source_kind"], 0) + 1
 
     def _best(key, want_max=True):
-        scored = [(source, key(source)) for source in ranked
-                  if key(source) is not None]
+        scored = [(source, key(source)) for source in ranked if key(source) is not None]
         if not scored:
             return None
         pick = max if want_max else min
@@ -468,15 +612,12 @@ def compare_sources(sources: list[dict], query: str | None = None,
 
     comparison = {
         "total": len(ranked),
-        "most_relevant": (
-            _best(lambda s: s.get("relevance_score")) if query else None
-        ),
+        "most_relevant": (_best(lambda s: s.get("relevance_score")) if query else None),
         "most_credible": _best(
-            lambda s: {"authoritative": 2, "standard": 1, "low": 0}[
-                s["credibility_level"]]),
+            lambda s: {"authoritative": 2, "standard": 1, "low": 0}[s["credibility_level"]]
+        ),
         "most_recent": _best(lambda s: _recency_bonus(s, now)),
-        "primary_sources": [s.get("source_id") for s in ranked
-                            if s["source_kind"] == "primary"],
+        "primary_sources": [s.get("source_id") for s in ranked if s["source_kind"] == "primary"],
         "by_credibility": by_credibility,
         "by_kind": by_kind,
     }
@@ -484,6 +625,7 @@ def compare_sources(sources: list[dict], query: str | None = None,
 
 
 # ------------------------------------------------- conflicts + sufficiency
+
 
 def detect_conflicts(learnings: list[dict]) -> list[dict]:
     """Flag sources that disagree. A learning may carry ``claim_key``
@@ -510,9 +652,7 @@ def detect_conflicts(learnings: list[dict]) -> list[dict]:
     ]
 
 
-def assess_evidence(
-    learnings: list[dict], min_sources: int = 2, min_words: int = 40
-) -> dict:
+def assess_evidence(learnings: list[dict], min_sources: int = 2, min_words: int = 40) -> dict:
     """Is there enough retrieved evidence to answer? Insufficient
     when fewer than ``min_sources`` sources or fewer than
     ``min_words`` words of evidence text — the thresholds are
@@ -535,6 +675,7 @@ def assess_evidence(
 
 
 # ------------------------------------------------------------- compression
+
 
 def compress_learnings(learnings: list[dict], word_budget: int) -> list[dict]:
     """Trim to a word budget, lowest curator score first, keeping
@@ -560,6 +701,7 @@ def compress_learnings(learnings: list[dict], word_budget: int) -> list[dict]:
 
 
 # ------------------------------------------------------------- synthesis
+
 
 def _synthesis_group_key(item: dict) -> str:
     """Group key for synthesis: the learning's ``claim_key`` when it
@@ -600,14 +742,16 @@ def synthesize_learnings(learnings: list[dict]) -> list[dict]:
                 if word not in words:
                     words.append(word)
         words = words[:12]
-        paragraphs.append({
-            "topic": topic,
-            "text": (
-                "the retrieved sources jointly discuss "
-                + (", ".join(words) if words else "this topic")
-            ),
-            "source_ids": [item.get("source_id") for item in items],
-        })
+        paragraphs.append(
+            {
+                "topic": topic,
+                "text": (
+                    "the retrieved sources jointly discuss "
+                    + (", ".join(words) if words else "this topic")
+                ),
+                "source_ids": [item.get("source_id") for item in items],
+            }
+        )
     return paragraphs
 
 
@@ -619,8 +763,7 @@ def _longest_common_run(a: list[str], b: list[str]) -> int:
     for i in range(len(a)):
         for j in range(len(b)):
             run = 0
-            while (i + run < len(a) and j + run < len(b)
-                   and a[i + run] == b[j + run]):
+            while i + run < len(a) and j + run < len(b) and a[i + run] == b[j + run]:
                 run += 1
             best = max(best, run)
     return best
@@ -646,13 +789,15 @@ def measure_copy(paragraphs: list[dict], learnings: list[dict]) -> list[dict]:
             if run > best:
                 best, closest = run, item.get("source_id")
         ratio = round(best / max(1, len(words)), 3)
-        results.append({
-            "topic": paragraph.get("topic") if isinstance(paragraph, dict) else None,
-            "longest_verbatim_run": best,
-            "copy_ratio": ratio,
-            "closest_source": closest,
-            "is_copy": best >= 8 or ratio >= 0.5,
-        })
+        results.append(
+            {
+                "topic": paragraph.get("topic") if isinstance(paragraph, dict) else None,
+                "longest_verbatim_run": best,
+                "copy_ratio": ratio,
+                "closest_source": closest,
+                "is_copy": best >= 8 or ratio >= 0.5,
+            }
+        )
     return results
 
 
@@ -705,33 +850,97 @@ def assess_claim_support(claims: list[dict], learnings: list[dict]) -> list[dict
             reason = "Claim cites no source."
         elif unsupported:
             reason = (
-                "Citation(s) " + ", ".join(f"[{c}]" for c in unsupported)
+                "Citation(s) "
+                + ", ".join(f"[{c}]" for c in unsupported)
                 + " share no content with this claim."
             )
         else:
             reason = "Every citation shares content with this claim."
-        assessments.append({
-            "text": text,
-            "citations": citations,
-            "supported": not unsupported and bool(citations),
-            "unsupported_citations": unsupported,
-            "reason": reason,
-        })
+        assessments.append(
+            {
+                "text": text,
+                "citations": citations,
+                "supported": not unsupported and bool(citations),
+                "unsupported_citations": unsupported,
+                "reason": reason,
+            }
+        )
     return assessments
 
 
-def write_report(question: str, learnings: list[dict], claims: list[dict]) -> str:
+def _cost_lines(cost: dict | None) -> list[str]:
+    """P3-8 cost-ledger rendering: one cost line after the title."""
+    if not cost:
+        return []
+    return [format_cost_line(cost), ""]
+
+
+def _per_question_lines(sections: list[dict] | None) -> list[str]:
+    """P3-8 publisher rendering: one subsection per sub-question,
+    merged from its own sources."""
+    if not sections:
+        return []
+    lines = ["## Per-question findings", ""]
+    for section in sections:
+        cites = ", ".join(f"[{s}]" for s in section.get("source_ids") or [])
+        lines.append(f"### {section.get('question', '')}")
+        lines.append("")
+        lines.append(f"{section.get('summary', '')} {cites}".rstrip())
+        lines.append("")
+    return lines
+
+
+def _claim_confidence_lines(claim_confidence: list[dict] | None) -> list[str]:
+    """P3-8 claim-confidence rendering: each claim's band + agreeing
+    source count, derived from source agreement."""
+    if not claim_confidence:
+        return []
+    lines = [
+        "## Claim confidence",
+        "",
+        "Confidence comes from how many cited sources agree with "
+        "each claim, not from how assertively it is worded: "
+        "1 agreeing source is low, 2 medium, 3+ high.",
+        "",
+    ]
+    for entry in claim_confidence:
+        lines.append(
+            f"- {entry.get('band', 'low').upper()} "
+            f"({entry.get('score', 0):.2f}) — "
+            f'"{(entry.get("text") or "")[:100]}" '
+            f"— {entry.get('reason', '')}"
+        )
+    lines.append("")
+    return lines
+
+
+def write_report(
+    question: str,
+    learnings: list[dict],
+    claims: list[dict],  # noqa: PLR0913 — report options are keyword-only additions (sections/cost/confidence)
+    *,
+    sections: list[dict] | None = None,
+    cost: dict | None = None,
+    claim_confidence: list[dict] | None = None,
+) -> str:
     """Cited report. Every claim MUST cite at least one source id
     present in ``learnings``; otherwise UncitedClaimError. The report
     body is assembled from learnings, never from model invention —
-    there is no model in this path at all."""
+    there is no model in this path at all.
+
+    P3-8: ``sections`` (publisher per-question merge), ``cost``
+    (cost-ledger entry) and ``claim_confidence`` (per-claim
+    confidence scoring) are optional additions — a report written
+    without them keeps the pre-P3-8 shape exactly."""
     known = {item.get("source_id") for item in learnings}
     for claim in claims:
         cited = [c for c in (claim.get("citations") or []) if c in known]
         if not cited:
             raise UncitedClaimError(
-                f"claim cites no retrieved source: {(claim.get('text') or '')[:80]}")
+                f"claim cites no retrieved source: {(claim.get('text') or '')[:80]}"
+            )
     lines = [f"# Research: {question}", ""]
+    lines.extend(_cost_lines(cost))
     if claims:
         lines.append("## Findings")
         lines.append("")
@@ -739,6 +948,10 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
             cites = ", ".join(f"[{c}]" for c in claim.get("citations") or [])
             lines.append(f"- {claim.get('text', '')} {cites}")
         lines.append("")
+    # P3-8: publisher — one section per sub-question, each merged
+    # from its own sources, so the reader sees which question each
+    # finding answers and which sources back it.
+    lines.extend(_per_question_lines(sections))
     # SG-0295: synthesis — one integrated paragraph per claim/topic
     # group, citing every source in the group. This is the report's
     # integrated view; the per-source "Evidence notes" below stay as
@@ -757,8 +970,7 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
         lines.append("")
         for paragraph in synthesis:
             cites = ", ".join(f"[{s}]" for s in paragraph["source_ids"])
-            lines.append(
-                f"- **{paragraph['topic']}** — {paragraph['text']} {cites}")
+            lines.append(f"- **{paragraph['topic']}** — {paragraph['text']} {cites}")
         lines.append("")
     # SG-0503: evidence status — computed from the learnings, never
     # invented. Conflicts are listed so the reader sees both sides;
@@ -784,16 +996,18 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
             )
         if not assessment["sufficient"]:
             lines.append(
-                f"- Evidence is thin: {assessment['reason']} "
-                "Treat these findings as provisional."
+                f"- Evidence is thin: {assessment['reason']} Treat these findings as provisional."
             )
         for claim in unsupported:
             lines.append(
                 f"- Claim not supported by its citation: "
-                f"\"{(claim['text'] or '')[:80]}\" — {claim['reason']} "
+                f'"{(claim["text"] or "")[:80]}" — {claim["reason"]} '
                 "Review before relying on it."
             )
         lines.append("")
+    # P3-8: claim confidence — each claim's band + agreeing-source
+    # count, derived from source agreement (see pipeline_upgrade).
+    lines.extend(_claim_confidence_lines(claim_confidence))
     lines.append("## Sources")
     lines.append("")
     for item in learnings:
@@ -811,6 +1025,7 @@ def write_report(question: str, learnings: list[dict], claims: list[dict]) -> st
 
 # ------------------------------------------------------------- source graph
 
+
 def source_graph(sources: list[dict]) -> dict:
     """the source graph-pattern sketch, re-scoped: nodes are ONLY the job's
     own retrieved sources; edges are same-domain links and
@@ -820,10 +1035,15 @@ def source_graph(sources: list[dict]) -> dict:
     nodes = []
     for source in sources:
         domain = urlparse(source.get("url") or "").netloc or ""
-        nodes.append({"id": source.get("source_id") or source.get("url"),
-                      "title": source.get("title", ""),
-                      "url": source.get("url", ""), "domain": domain,
-                      "curator_score": source.get("curator_score", 0.0)})
+        nodes.append(
+            {
+                "id": source.get("source_id") or source.get("url"),
+                "title": source.get("title", ""),
+                "url": source.get("url", ""),
+                "domain": domain,
+                "curator_score": source.get("curator_score", 0.0),
+            }
+        )
     edges: list[dict] = []
     by_domain: dict[str, list[str]] = {}
     for node in nodes:
@@ -831,19 +1051,28 @@ def source_graph(sources: list[dict]) -> dict:
             by_domain.setdefault(node["domain"], []).append(node["id"])
     for domain, ids in by_domain.items():
         for other in ids[1:]:
-            edges.append({"from": ids[0], "to": other, "type": "same_domain",
-                          "label": domain})
+            edges.append({"from": ids[0], "to": other, "type": "same_domain", "label": domain})
     texts = {s.get("source_id"): (s.get("text") or "") for s in sources}
     for node in nodes:
         for other in nodes:
-            if other["id"] != node["id"] and other["domain"] \
-                    and other["domain"] in (texts.get(node["id"]) or ""):
-                edges.append({"from": node["id"], "to": other["id"],
-                              "type": "mentions", "label": other["domain"]})
+            if (
+                other["id"] != node["id"]
+                and other["domain"]
+                and other["domain"] in (texts.get(node["id"]) or "")
+            ):
+                edges.append(
+                    {
+                        "from": node["id"],
+                        "to": other["id"],
+                        "type": "mentions",
+                        "label": other["domain"],
+                    }
+                )
     return {"nodes": nodes, "edges": edges}
 
 
 # ------------------------------------------------------------ slide outline
+
 
 def report_to_slides(report_md: str, citations: list[str]) -> dict:
     """Guarded the classroom-style transform: report sections become a
@@ -860,11 +1089,14 @@ def report_to_slides(report_md: str, citations: list[str]) -> dict:
             current["bullets"].append(line[2:].strip()[:280])
     slides = []
     for section in sections:
-        cited = [c for c in re.findall(r"\[([^\]]+)\]", " ".join(section["bullets"]))
-                 if c in set(citations)]
-        slides.append({"title": section["title"][:120],
-                       "bullets": section["bullets"][:6],
-                       "sources": cited})
+        cited = [
+            c
+            for c in re.findall(r"\[([^\]]+)\]", " ".join(section["bullets"]))
+            if c in set(citations)
+        ]
+        slides.append(
+            {"title": section["title"][:120], "bullets": section["bullets"][:6], "sources": cited}
+        )
     if not slides:
         slides = [{"title": "Research summary", "bullets": [], "sources": []}]
     return {"format": "slide_outline", "slide_count": len(slides), "slides": slides}
@@ -872,14 +1104,53 @@ def report_to_slides(report_md: str, citations: list[str]) -> dict:
 
 # ------------------------------------------------------------------- runner
 
-async def run_job(
-    db: AsyncSession, job: ResearchJob,
-    search_fn=None, fetch_fn=None, followup_fn=None,
+
+async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner + parallel execution + filter + cost + deep tree in one runner by design; new params are keyword-only
+    db: AsyncSession,
+    job: ResearchJob,
+    search_fn=None,
+    fetch_fn=None,
+    followup_fn=None,
+    *,
+    planner_fn=None,
+    mode: str = "standard",
+    context_filter: bool = True,
+    cost_model: str = "mock",
+    deep_depth: int | None = None,
+    deep_breadth: int | None = None,
 ) -> ResearchJob:
     """Execute the state machine to completion. ``search_fn(query)``
     returns [{title, url, snippet}]; ``fetch_fn(url)`` returns text
     (or raises — failures degrade to snippet-only sources, never a
-    job crash). Progress is persisted at every state."""
+    job crash). Progress is persisted at every state.
+
+    P3-8 (pipeline upgrade, on top of the Batch 9 machine):
+    - Planner stage: ``planner_fn(question, breadth)`` (async) is
+      the LLM seam — a mock provider callable in tests, the route's
+      ``extract_llm`` planner in production. ``None`` (or an empty
+      return) falls back to the template planner; the ledger records
+      which planned.
+    - Execution agents: one per sub-question, run in parallel with
+      ``asyncio.gather`` (results merged in plan order, so source
+      ids and dedupe match the sequential run).
+    - Context filter: BM25 relevance filter over the curated
+      learnings before compression (kept/dropped counts on the
+      ledger); a no-signal run keeps everything (see
+      ``pipeline_upgrade.bm25_filter``).
+    - Cost ledger: tokens (existing counter) + $ recorded per run.
+    - Publisher: per-question sections merged from each question's
+      sources, recorded on the ledger and rendered by the report.
+    - Deep mode (``mode="deep"``): recursive tree exploration with
+      depth/breadth caps clamped server-side (depth <= 3, breadth
+      <= 5); the tree is recorded on the ledger. A depth-1 run
+      never spawns depth-2 agents."""
+    mode = mode if mode in RESEARCH_MODES else "standard"
+    if mode == "deep":
+        deep_depth, deep_breadth = clamp_deep_caps(
+            deep_depth if deep_depth is not None else job.depth,
+            deep_breadth if deep_breadth is not None else job.breadth,
+        )
+
     async def _set(status: str, **fields: object) -> None:
         job.status = status
         for key, value in fields.items():
@@ -888,50 +1159,120 @@ async def run_job(
         await db.commit()
 
     try:
+        # --- planner stage -------------------------------------------
+        planner_used = "template"
         plan = plan_queries(job.question, job.breadth)
+        if planner_fn is not None:
+            try:
+                sub_questions = await planner_fn(job.question, job.breadth)
+            except Exception:  # noqa: BLE001 — planner failure = template
+                sub_questions = []
+            if sub_questions:
+                plan = [q for q in sub_questions if (q or "").strip()]
+                planner_used = "llm"
         await _set("searching", plan_json=json.dumps(plan), error=None)
         queries: list[str] = []
         sources: list[dict] = []
         seen_queries: set[str] = set()
         seen_urls: set[str] = set()
+        per_question: dict[str, list[str]] = {}
 
-        async def _search(query: str) -> None:
+        # One fetch per unique URL per run (shared cache): the
+        # pre-P3-8 runner never fetched an already-seen URL, and the
+        # parallel breadth round must not either — fetching the same
+        # URL once per sub-question would multiply provider fetches
+        # (the Batch 9 fixture proves it: 2 fetches, not 8).
+        fetch_cache: dict[str, str] = {}
+
+        async def _fetch_cached(url: str) -> str:
+            if url in fetch_cache:
+                return fetch_cache[url]
+            try:
+                text = await fetch_fn(url) or ""
+            except Exception:  # noqa: BLE001 — snippet-only fallback
+                text = ""
+            fetch_cache[url] = text
+            return text
+
+        def _found_from(results: list[dict]) -> list[dict]:
+            return [
+                {
+                    "title": result.get("title", ""),
+                    "url": (result.get("url") or "").strip(),
+                    "snippet": result.get("snippet", ""),
+                    "published_at": result.get("published_at"),
+                    "text": (fetch_cache.get((result.get("url") or "").strip(), ""))[:8000],
+                }
+                for result in results or []
+            ]
+
+        async def _search_one(query: str) -> list[dict]:
+            """Search + fetch one sub-question; returns raw source
+            dicts (no ids yet — ids are assigned on merge, in plan
+            order, so parallel execution cannot reorder them).
+            Follow-up searches run sequentially, so the shared cache
+            above is enough to fetch each URL once."""
+            results = await search_fn(query) if search_fn else []
+            for result in results or []:
+                url = (result.get("url") or "").strip()
+                if fetch_fn and url and url not in fetch_cache:
+                    await _fetch_cached(url)
+            return _found_from(results)
+
+        def _merge(query: str, found: list[dict]) -> None:
             if query in seen_queries:
                 return
             seen_queries.add(query)
             queries.append(query)
-            results = await search_fn(query) if search_fn else []
-            for result in results or []:
-                url = (result.get("url") or "").strip()
+            ids: list[str] = []
+            for raw in found:
+                url = raw["url"]
                 if url and url in seen_urls:
                     continue
-                source_id = f"src-{len(sources) + 1}"
-                text = ""
-                if fetch_fn and url:
-                    try:
-                        text = await fetch_fn(url) or ""
-                    except Exception:  # noqa: BLE001 — snippet-only fallback
-                        text = ""
-                if url and (text or fetch_fn is None):
+                # The pre-P3-8 rule: a URL joins the seen set only
+                # once it has text (or there is no fetcher at all);
+                # snippet-only sources still enter the source list.
+                if url and (raw["text"] or fetch_fn is None):
                     seen_urls.add(url)
-                sources.append({
-                    "source_id": source_id, "title": result.get("title", ""),
-                    "url": url, "snippet": result.get("snippet", ""),
-                    # SG-0300 (D-RV-2): the publication date rides with
-                    # the source so curate_sources can rank fresh above
-                    # stale; absent when the provider supplies none.
-                    "published_at": result.get("published_at"),
-                    "text": text[:8000],
-                })
+                source_id = f"src-{len(sources) + 1}"
+                sources.append({"source_id": source_id, **raw})
+                ids.append(source_id)
+            per_question[query] = ids
 
-        for query in plan:
-            await _search(query)
-        learnings = [{
-            "source_id": s["source_id"], "title": s["title"], "url": s["url"],
-            "text": (s["text"] or s["snippet"] or "")[:2000],
-            "published_at": s.get("published_at"),
-            "curator_score": curator_score(s, query=job.question),
-        } for s in sources]
+        # --- execution agents: one per sub-question, in parallel ----
+        # Two phases so the fetch cache cannot race: all searches
+        # run in parallel first, then each unique URL is fetched
+        # exactly once (also in parallel), then the per-question
+        # results are assembled from the cache and merged in plan
+        # order.
+        async def _search_only(query: str) -> list[dict]:
+            return await search_fn(query) if search_fn else []
+
+        raw_results = await asyncio.gather(*[_search_only(query) for query in plan])
+        unique_urls: list[str] = []
+        for results in raw_results:
+            for result in results or []:
+                url = (result.get("url") or "").strip()
+                if url and url not in fetch_cache and url not in unique_urls:
+                    unique_urls.append(url)
+        await asyncio.gather(*[_fetch_cached(url) for url in unique_urls])
+        for query, results in zip(plan, raw_results, strict=True):
+            _merge(query, _found_from(results))
+
+        def _learnings_from(sources_list: list[dict]) -> list[dict]:
+            return [
+                {
+                    "source_id": s["source_id"],
+                    "title": s["title"],
+                    "url": s["url"],
+                    "text": (s["text"] or s["snippet"] or "")[:2000],
+                    "published_at": s.get("published_at"),
+                    "curator_score": curator_score(s, query=job.question),
+                }
+                for s in sources_list
+            ]
+
+        learnings = _learnings_from(sources)
         # SG-0301 (D-RV-3): sufficiency-gated depth. A depth level is
         # spent only while the evidence so far is insufficient — the
         # loop stops as soon as the retrieved evidence can answer the
@@ -948,43 +1289,149 @@ async def run_job(
             evidence_log.append({"level": level, **assessment})
             return assessment
 
+        deep_tree: list[dict] = [
+            {
+                "query": query,
+                "depth": 0,
+                "parent": None,
+                "source_ids": list(per_question.get(query, [])),
+            }
+            for query in plan
+        ]
         assessment = _assess(0)
-        for level in range(1, max(1, job.depth)):
-            if assessment["sufficient"]:
-                break
-            followups = (followup_fn(job.question, learnings)
-                         if followup_fn else default_followups(job.question, learnings))
-            if not followups:
-                break
-            before = len(sources)
-            for query in followups[:job.breadth]:
-                await _search(query)
-            if len(sources) == before:
-                break
-            learnings = [{
-                "source_id": s["source_id"], "title": s["title"], "url": s["url"],
+        if mode == "deep":
+            # Recursive tree exploration (nested helper, so the
+            # runner stays readable): each level's nodes derive
+            # follow-ups from their own learnings; children are
+            # capped at deep_breadth per node and the tree at
+            # deep_depth levels. Expansion stops early when a level
+            # finds no new sources — the tree cannot explode.
+            async def _expand_deep_tree() -> None:
+                nonlocal learnings, assessment
+                current_level = list(deep_tree)
+                for level in range(1, deep_depth):
+                    level_before = len(sources)
+                    next_level: list[dict] = []
+                    for node in current_level:
+                        node_learnings = [
+                            item for item in learnings if item["source_id"] in node["source_ids"]
+                        ]
+                        followups = (
+                            followup_fn(job.question, node_learnings)
+                            if followup_fn
+                            else default_followups(job.question, node_learnings)
+                        )
+                        for query in (followups or [])[:deep_breadth]:
+                            if query in seen_queries:
+                                continue
+                            found = await _search_one(query)
+                            _merge(query, found)
+                            child = {
+                                "query": query,
+                                "depth": level,
+                                "parent": node["query"],
+                                "source_ids": list(per_question.get(query, [])),
+                            }
+                            deep_tree.append(child)
+                            next_level.append(child)
+                    learnings = _learnings_from(sources)
+                    assessment = _assess(level)
+                    current_level = next_level
+                    if not current_level or len(sources) == level_before:
+                        break
+
+            await _expand_deep_tree()
+        else:
+            for level in range(1, max(1, job.depth)):
+                if assessment["sufficient"]:
+                    break
+                followups = (
+                    followup_fn(job.question, learnings)
+                    if followup_fn
+                    else default_followups(job.question, learnings)
+                )
+                if not followups:
+                    break
+                before = len(sources)
+                for query in followups[: job.breadth]:
+                    found = await _search_one(query)
+                    _merge(query, found)
+                if len(sources) == before:
+                    break
+                learnings = _learnings_from(sources)
+                assessment = _assess(level)
+        ranked = curate_sources(sources, query=job.question)
+        await _set(
+            "curating",
+            queries_json=json.dumps(queries),
+            sources_json=json.dumps(ranked),
+            evidence_json=json.dumps(evidence_log),
+        )
+        learnings = [
+            {
+                "source_id": s["source_id"],
+                "title": s["title"],
+                "url": s["url"],
                 "text": (s["text"] or s["snippet"] or "")[:2000],
                 "published_at": s.get("published_at"),
-                "curator_score": curator_score(s, query=job.question),
-            } for s in sources]
-            assessment = _assess(level)
-        ranked = curate_sources(sources, query=job.question)
-        await _set("curating", queries_json=json.dumps(queries),
-                   sources_json=json.dumps(ranked),
-                   evidence_json=json.dumps(evidence_log))
-        learnings = [{
-            "source_id": s["source_id"], "title": s["title"], "url": s["url"],
-            "text": (s["text"] or s["snippet"] or "")[:2000],
-            "published_at": s.get("published_at"),
-            "curator_score": s.get("curator_score", 0.0),
-            "relevance_score": s.get("relevance_score", 0.0),
-            "credibility_level": s.get("credibility_level", "standard"),
-            "source_kind": s.get("source_kind", "unknown"),
-        } for s in ranked]
+                "curator_score": s.get("curator_score", 0.0),
+                "relevance_score": s.get("relevance_score", 0.0),
+                "credibility_level": s.get("credibility_level", "standard"),
+                "source_kind": s.get("source_kind", "unknown"),
+            }
+            for s in ranked
+        ]
+        # P3-8: BM25 context filter — drop passages the question
+        # does not need before the report-writing call. Kept/dropped
+        # counts are recorded on the ledger; the no-signal keep-all
+        # rule keeps the existing fixtures green.
+        filter_stats: dict = {
+            "kept": len(learnings),
+            "dropped": 0,
+            "dropped_ids": [],
+            "no_signal": False,
+            "total": len(learnings),
+        }
+        if context_filter and learnings:
+            filtered = bm25_filter(learnings, job.question)
+            kept_ids = {item.get("source_id") for item in filtered["kept"]}
+            learnings = [item for item in learnings if item.get("source_id") in kept_ids]
+            filter_stats = {
+                "kept": len(filtered["kept"]),
+                "dropped": len(filtered["dropped"]),
+                "dropped_ids": filtered["dropped_ids"],
+                "no_signal": filtered["no_signal"],
+                "total": filtered["total"],
+            }
         await _set("compressing", learnings_json=json.dumps(learnings))
         compressed = compress_learnings(learnings, job.word_budget)
-        await _set("writing", learnings_json=json.dumps(compressed),
-                   citations_json=json.dumps([item["source_id"] for item in compressed]))
+        await _set(
+            "writing",
+            learnings_json=json.dumps(compressed),
+            citations_json=json.dumps([item["source_id"] for item in compressed]),
+        )
+        # P3-8: publisher + cost ledger, recorded on the ledger row.
+        per_question_entries = [
+            {"question": query, "source_ids": per_question.get(query, [])} for query in plan
+        ]
+        sections = publish_sections(job.question, per_question_entries, compressed)
+        prompt_text = "\n".join(
+            [job.question, *queries, *(item.get("text", "") for item in compressed)]
+        )
+        completion_text = "\n".join(section.get("summary", "") for section in sections)
+        cost = record_cost(prompt_text, completion_text, model=cost_model)
+        await upsert_ledger(
+            db,
+            job,
+            mode=mode,
+            planner=planner_used,
+            sub_questions=plan,
+            sections=sections,
+            cost=cost,
+            filter=filter_stats,
+            deep_tree=deep_tree if mode == "deep" else [],
+            resume={"frontier": [], "visited": sorted(seen_urls)},
+        )
         job.status = "done"
         job.updated_at = _now()
         await db.commit()

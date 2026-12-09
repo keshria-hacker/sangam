@@ -57,6 +57,13 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
+from backend.research.deep_research import load_ledger, upsert_ledger
+from backend.research.pipeline_upgrade import (
+    build_llm_planner,
+    list_research_source_plugins,
+    record_cost,
+    score_claim_confidence,
+)
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -109,6 +116,7 @@ __all__ = [
     "list_note_rows", "get_note_row", "create_note_row", "normalize_note_rows",
     "create_research_job", "get_research_job", "run_research_job",
     "report_research_job", "research_source_graph", "research_slides",
+    "research_source_plugins",
     "notebook_deep_research", "notebook_timeline", "create_pack",
     "refresh_code_map", "code_change_impact", "code_map_analysis",
     "search_catalogue_endpoint",
@@ -317,6 +325,17 @@ class ResearchJobIn(BaseModel):
 
 class ResearchRunIn(BaseModel):
     expected_search_provider: websearch.WebSearchProvider | None = None
+    # P3-8: "standard" is the Batch 9 pipeline with the planner /
+    # filter / cost / publisher upgrades; "deep" is the recursive
+    # tree mode (depth/breadth caps clamped server-side). Unknown
+    # modes are rejected, never silently downgraded.
+    mode: str = "standard"
+    # P3-8: opt-in LLM planner. Off by default: the template planner
+    # plans, and a run never pays for (or fails on) a model call it
+    # did not ask for. On: the planner seam asks the configured
+    # model for sub-questions and falls back to the template on any
+    # failure or unparseable reply.
+    use_llm_planner: bool = False
 
 
 @router.get("/research/search-provider")
@@ -365,7 +384,21 @@ async def list_research_jobs(db: AsyncSession = Depends(get_db), user=Depends(ge
 async def get_research_job(job_id: str,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    return research_job_out(await _get_job(db, _uid(user), job_id))
+    job = await _get_job(db, _uid(user), job_id)
+    return research_job_out(job, await load_ledger(db, job.id))
+
+
+@router.get("/research/source-plugins")
+async def research_source_plugins(user=Depends(get_current_user)):
+    """P3-8: the research-source plugin shape (see
+    ``research.pipeline_upgrade``). Sangam's own web search is the
+    only verified source; the federated scholar and verified-claims
+    entries are ``planned`` pointers from #68 — no MCP server is
+    vendored or called, and the federated integration is a
+    follow-up (own survey + live service)."""
+    return {"plugins": list_research_source_plugins(),
+            "note": ("Plugin shapes only — nothing here installs or "
+                     "calls a remote server.")}
 
 
 async def _default_search(query: str, *, provider: websearch.WebSearchProvider) -> list[dict]:
@@ -385,30 +418,61 @@ async def _default_fetch(url: str) -> str:
 
 
 @router.post("/research/jobs/{job_id}/run")
-async def run_research_job(job_id: str,
-                           payload: ResearchRunIn | None = None,
-                           db: AsyncSession = Depends(get_db),
-                           user=Depends(get_current_user)):
+async def run_research_job(
+    job_id: str,
+    payload: ResearchRunIn | None = None,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     job = await _get_job(db, _uid(user), job_id)
     if job.status == "done":
-        return research_job_out(job)
+        return research_job_out(job, await load_ledger(db, job.id))
     if not await account_allows_web_search(db, _uid(user)):
         raise HTTPException(403, "Web search is off in Research settings.")
+    mode = (payload.mode if payload else "standard") or "standard"
+    if mode not in ("standard", "deep"):
+        raise HTTPException(status_code=422, detail="mode must be 'standard' or 'deep'")
     provider = websearch.configured_search_provider()
-    if payload and payload.expected_search_provider and payload.expected_search_provider != provider:
-        raise HTTPException(409, "The web search provider changed. Review the new provider and run research again.")
-    job = await run_job(db, job, search_fn=partial(_default_search, provider=provider), fetch_fn=_default_fetch)
+    if (
+        payload
+        and payload.expected_search_provider
+        and payload.expected_search_provider != provider
+    ):
+        raise HTTPException(
+            409, "The web search provider changed. Review the new provider and run research again."
+        )
+    planner_fn = build_llm_planner(db, _uid(user)) if payload and payload.use_llm_planner else None
+    job = await run_job(
+        db,
+        job,
+        search_fn=partial(_default_search, provider=provider),
+        fetch_fn=_default_fetch,
+        planner_fn=planner_fn,
+        mode=mode,
+    )
+    ledger = await load_ledger(db, job.id)
     if job.status == "done":
         # the runs mirror governance: research jobs surface in the Runs centre.
-        db.add(AgentRun(
-            id=f"run-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
-            kind="research", title=f"Research: {job.question[:150]}",
-            status="done", tokens=0, steps_json=json.dumps(
-                [{"status": job.status, "sources": len(loads_or(job.sources_json, []))}]),
-            created_at=datetime.now(UTC),
-        ))
+        tokens = 0
+        if ledger is not None:
+            cost = loads_or(ledger.cost_json, {}) or {}
+            tokens = int(cost.get("total_tokens") or 0)
+        db.add(
+            AgentRun(
+                id=f"run-{uuid.uuid4().hex[:12]}",
+                user_id=_uid(user),
+                kind="research",
+                title=f"Research: {job.question[:150]}",
+                status="done",
+                tokens=tokens,
+                steps_json=json.dumps(
+                    [{"status": job.status, "sources": len(loads_or(job.sources_json, []))}]
+                ),
+                created_at=datetime.now(UTC),
+            )
+        )
         await db.commit()
-    return research_job_out(job)
+    return research_job_out(job, ledger)
 
 
 class ReportIn(BaseModel):
@@ -416,31 +480,79 @@ class ReportIn(BaseModel):
 
 
 @router.post("/research/jobs/{job_id}/report")
-async def report_research_job(job_id: str, payload: ReportIn,
-                              db: AsyncSession = Depends(get_db),
-                              user=Depends(get_current_user)):
+async def report_research_job(
+    job_id: str,
+    payload: ReportIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
     job = await _get_job(db, _uid(user), job_id)
     # D-STAB6-3: corrupt learnings degrade to [] — the endpoint
     # then 422s honestly ("no learnings yet") instead of 500ing.
     learnings = loads_or(job.learnings_json, [])
     if not learnings:
         raise HTTPException(
-            status_code=422,
-            detail="Job has no learnings yet — run it before writing a report.")
+            status_code=422, detail="Job has no learnings yet — run it before writing a report."
+        )
+    ledger = await load_ledger(db, job.id)
+    ledger_fields = {}
+    if ledger is not None:
+        ledger_fields = {
+            "sections": loads_or(ledger.sections_json, []),
+            "cost": loads_or(ledger.cost_json, {}) or None,
+        }
+    # P3-8: claim confidence — each claim's band from how many cited
+    # sources agree with it (never from assertiveness). The report
+    # gains a "Claim confidence" section; the response carries the
+    # per-claim entries for the UI.
+    support = assess_claim_support(payload.claims, learnings)
+    claim_confidence = [
+        score_claim_confidence(claim, learnings, [support[i]])
+        for i, claim in enumerate(payload.claims)
+    ]
     try:
-        report = write_report(job.question, learnings, payload.claims)
+        report = write_report(
+            job.question,
+            learnings,
+            payload.claims,
+            sections=ledger_fields.get("sections"),
+            cost=ledger_fields.get("cost"),
+            claim_confidence=claim_confidence,
+        )
     except UncitedClaimError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     job.report_md = report
     job.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(job)
-    return {"job_id": job.id, "report": report,
-            "citations": loads_or(job.citations_json, []),
-            # SG-0302 (D-RV-4): semantic support per claim, so the
-            # caller can review unsupported citations without parsing
-            # the report's Evidence status section.
-            "claim_support": assess_claim_support(payload.claims, learnings)}
+    if ledger is not None:
+        # P3-8: the cost ledger's completion side is the report just
+        # written (prompt side: question + queries + kept passages).
+        prompt_text = "\n".join(
+            [
+                job.question,
+                *loads_or(job.queries_json, []),
+                *(item.get("text", "") for item in learnings),
+            ]
+        )
+        await upsert_ledger(
+            db,
+            job,
+            claim_confidence=claim_confidence,
+            cost=record_cost(
+                prompt_text, report, model=(ledger_fields.get("cost") or {}).get("model", "mock")
+            ),
+        )
+    return {
+        "job_id": job.id,
+        "report": report,
+        "citations": loads_or(job.citations_json, []),
+        # SG-0302 (D-RV-4): semantic support per claim, so the
+        # caller can review unsupported citations without parsing
+        # the report's Evidence status section.
+        "claim_support": support,
+        "claim_confidence": claim_confidence,
+    }
 
 
 @router.get("/research/jobs/{job_id}/source-graph")

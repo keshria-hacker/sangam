@@ -138,8 +138,14 @@ def test_docs_table_matches_live_routes():
     # doc consolidation (neither batch touches ARCHITECTURE.md); until
     # then the set-equality assertion below reports exactly those rows
     # missing.
-    assert len(live) == 617, f"expected 617 live routes, found {len(live)}"
-    assert len(table) == 617, f"expected 617 §13.2 rows, found {len(table)}"
+    # P3-8 (2026-12-10): +1 route — GET /api/research/source-plugins —
+    # pin moves 617 -> 618; the §13.2 table row belongs to the
+    # coordinator's doc consolidation (this batch does not touch
+    # ARCHITECTURE.md). The P3-6/P3-7 rows already landed in the base
+    # consolidation, so the set-equality assertion below reports
+    # exactly this one row missing until then.
+    assert len(live) == 618, f"expected 618 live routes, found {len(live)}"
+    assert len(table) == 618, f"expected 618 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

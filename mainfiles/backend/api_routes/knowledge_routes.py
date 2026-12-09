@@ -21,6 +21,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.crawl_job import (
+    clear_crawl_resume_state,
+    load_crawl_resume_state,
+    save_crawl_resume_state,
+)
 from ..auth import get_current_user
 from ..code_graph import ensure_fresh_graph
 from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
@@ -450,14 +455,16 @@ async def start_crawl(
     from ..rag import index_document
 
     seed_url = ((payload or {}).get("seed_url") or "").strip()
-    if not seed_url:
+    resume_job_id = (payload or {}).get("resume_job_id") or ""
+    resume_job_id = str(resume_job_id).strip() or None
+    if not seed_url and not resume_job_id:
         raise HTTPException(status_code=422, detail="seed_url is required")
     if not payload.get("approved"):
         raise HTTPException(
-            status_code=422,
-            detail="Crawling requires explicit approval: pass approved: true")
+            status_code=422, detail="Crawling requires explicit approval: pass approved: true"
+        )
     allow_local = bool(payload.get("allow_local", False))
-    if not allow_local:
+    if not allow_local and seed_url:
         try:
             validate_url(seed_url)
         except IngestUrlError as exc:
@@ -471,15 +478,53 @@ async def start_crawl(
     keywords = [str(k) for k in (payload.get("keywords") or []) if str(k).strip()]
     include_external = bool(payload.get("include_external", False))
     use_browser = bool(payload.get("use_browser", False))
-
-    job = CrawlJob(id=f"crawl-{_uuid.uuid4().hex[:12]}",
-                   user_id=user.id, seed_url=seed_url,
-                   max_depth=max_depth, max_pages=max_pages, status="running")
-    db.add(job)
-    await db.commit()
-    await db.refresh(job)
-    run_record = run_store.create(kind="crawl", owner_id=user.id,
-                                  title=f"Crawl {seed_url}", run_id=job.id)
+    # P3-8: schema extraction (a schema dict -> typed JSON per page,
+    # alongside the text/Markdown output) and deep-crawl resume.
+    extract_schema = payload.get("extract_schema")
+    if extract_schema is not None and not isinstance(extract_schema, dict):
+        raise HTTPException(status_code=422, detail="extract_schema must be an object")
+    resume_state = None
+    resumed_urls: set[str] = set()
+    if resume_job_id:
+        existing = await db.get(CrawlJob, resume_job_id)
+        if existing is None or existing.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Crawl job not found")
+        resume_state = await load_crawl_resume_state(db, resume_job_id)
+        if resume_state is None or not resume_state.get("frontier"):
+            raise HTTPException(
+                status_code=422, detail="Crawl job has no saved frontier to resume from"
+            )
+        job = existing
+        job.status = "running"
+        job.error = ""
+        # A resume may raise the caps: the interrupted job's budget
+        # is what stopped it, so the caller can pass a larger
+        # max_pages/max_depth for the continuation (validated above
+        # like a fresh crawl); without them the job's own caps stand.
+        if payload.get("max_pages") is not None:
+            job.max_pages = max_pages
+        if payload.get("max_depth") is not None:
+            job.max_depth = max_depth
+        await db.commit()
+        await db.refresh(job)
+        resumed_urls = {str(p.get("url")) for p in resume_state.get("pages", [])}
+        seed_url = job.seed_url
+        max_depth, max_pages = job.max_depth, job.max_pages
+    else:
+        job = CrawlJob(
+            id=f"crawl-{_uuid.uuid4().hex[:12]}",
+            user_id=user.id,
+            seed_url=seed_url,
+            max_depth=max_depth,
+            max_pages=max_pages,
+            status="running",
+        )
+        db.add(job)
+        await db.commit()
+        await db.refresh(job)
+    run_record = run_store.create(
+        kind="crawl", owner_id=user.id, title=f"Crawl {seed_url}", run_id=job.id
+    )
     try:
         run_store.transition(run_record.run_id, RunState.RUNNING)
     except Exception:  # noqa: BLE001 — mirror is best-effort
@@ -489,16 +534,23 @@ async def start_crawl(
     if use_browser:
         fetcher = browser_fetcher(robots_cache=robots_cache)
     else:
+
         async def fetcher(url: str, _cache=robots_cache):
-            return await fetch_page_http(url, robots_cache=_cache,
-                                         allow_local=allow_local)
+            return await fetch_page_http(url, robots_cache=_cache, allow_local=allow_local)
 
     try:
         summary = await run_crawl(
-            seed_url, max_depth=max_depth, max_pages=max_pages,
-            keywords=keywords, include_external=include_external,
-            fetcher=fetcher, validate_discovered=not allow_local,
-            should_stop=lambda: is_crawl_cancelled(job.id))
+            seed_url,
+            max_depth=max_depth,
+            max_pages=max_pages,
+            keywords=keywords,
+            include_external=include_external,
+            fetcher=fetcher,
+            validate_discovered=not allow_local,
+            should_stop=lambda: is_crawl_cancelled(job.id),
+            resume_state=resume_state,
+            extract_schema=extract_schema,
+        )
     except Exception as exc:  # noqa: BLE001 — crawl failure mirrors failed
         job.status = "failed"
         job.error = str(exc)[:500]
@@ -514,35 +566,67 @@ async def start_crawl(
     cancelled = bool(summary.get("cancelled"))
     response_pages = []
     for page in summary["pages"]:
+        # P3-8 resume: pages already persisted by the interrupted
+        # run are not re-persisted (their text is not in the resumed
+        # state — they already have UserFile/CrawlPage rows).
+        if page.get("url") in resumed_urls:
+            response_pages.append({k: v for k, v in page.items() if k != "text"})
+            continue
         text = page.get("text", "")
         record = UserFile(
-            filename=slug_from_url(page["url"]), owner_id=user.id, stored_path="",
-            extension="txt", size_bytes=len(text.encode("utf-8")),
-            extracted_text=text)
+            filename=slug_from_url(page["url"]),
+            owner_id=user.id,
+            stored_path="",
+            extension="txt",
+            size_bytes=len(text.encode("utf-8")),
+            extracted_text=text,
+        )
         db.add(record)
         await db.flush()
         try:
             index_document(record.id, text, record.filename)
         except Exception:  # noqa: BLE001 — stored text still retrievable
             pass
-        db.add(CrawlPage(id=f"cpg-{_uuid.uuid4().hex[:12]}",
-                         job_id=job.id, url=page["url"],
-                         parent_url=page["parent_url"], depth=page["depth"],
-                         file_id=record.id, title=page.get("title", "")))
+        db.add(
+            CrawlPage(
+                id=f"cpg-{_uuid.uuid4().hex[:12]}",
+                job_id=job.id,
+                url=page["url"],
+                parent_url=page["parent_url"],
+                depth=page["depth"],
+                file_id=record.id,
+                title=page.get("title", ""),
+            )
+        )
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
     # A cancelled crawl keeps the pages it already fetched (D-R4).
     job.status = "cancelled" if cancelled else "done"
     job.pages_indexed = len(summary["pages"])
     await db.commit()
+    # P3-8: persist the frontier when the crawl stopped with work
+    # left (cancelled, or page budget exhausted with frontier
+    # remaining); clear it when the crawl finished cleanly.
+    resume_state_out = summary.get("resume_state") or {}
+    if cancelled or resume_state_out.get("frontier"):
+        await save_crawl_resume_state(db, job.id, user.id, resume_state_out)
+    else:
+        await clear_crawl_resume_state(db, job.id)
     try:
         run_store.transition(
-            run_record.run_id, RunState.CANCELLED if cancelled else RunState.SUCCEEDED)
+            run_record.run_id, RunState.CANCELLED if cancelled else RunState.SUCCEEDED
+        )
     except Exception:  # noqa: BLE001
         pass
-    return {"job": crawl_job_out(job), "pages": response_pages,
-            "indexed": len(summary["pages"]), "errors": summary["errors"],
-            "cancelled": cancelled}
+    return {
+        "job": crawl_job_out(job),
+        "pages": response_pages,
+        "indexed": len(summary["pages"]),
+        "errors": summary["errors"],
+        "cancelled": cancelled,
+        "resumed": bool(resume_job_id),
+        "resume_state": resume_state_out,
+    }
 
 
 @router.get("/knowledge/crawls/{job_id}")

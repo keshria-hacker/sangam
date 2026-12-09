@@ -63,6 +63,7 @@ export async function renderResearchWorkspace(body) {
       <form class="field-stack" data-research-form>
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
         <label>Depth <select class="provider-key-input"><option value="1">Quick</option><option value="2" selected>Standard</option><option value="4">Deep</option></select></label>
+        <label><input type="checkbox" data-deep-mode> Deep research <span class="settings-hint">Recursive tree exploration (depth/breadth capped server-side) instead of the standard pipeline.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
       </form>
@@ -81,7 +82,8 @@ export async function renderResearchWorkspace(body) {
   let revision = 0;
   let retryJob;
   let lastSaved = '';
-  const signature = () => JSON.stringify([question.value.trim(), depth.value]);
+  const signature = () => JSON.stringify([question.value.trim(), depth.value,
+    form.querySelector('[data-deep-mode]')?.checked ?? false]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
   form.addEventListener('change', syncDraft);
@@ -110,6 +112,51 @@ export async function renderResearchWorkspace(body) {
     const title = document.createElement('h3');
     title.textContent = job.question;
     results.append(title);
+    // P3-8: per-run cost ledger line (tokens + $, from the run's
+    // ledger) and the context-filter counts, so the run's cost and
+    // filtering are visible, not hidden.
+    if (job.cost) {
+      const cost = document.createElement('p');
+      cost.setAttribute('data-cost-line', '');
+      cost.textContent = `Cost: ${job.cost.total_tokens.toLocaleString()} tokens `
+        + `(${job.cost.prompt_tokens.toLocaleString()} in / ${job.cost.completion_tokens.toLocaleString()} out, model ${job.cost.model}) — $${Number(job.cost.cost_usd).toFixed(4)}. ${job.cost.note || ''}`;
+      results.append(cost);
+    }
+    if (job.filter) {
+      const filter = document.createElement('p');
+      filter.setAttribute('data-filter-line', '');
+      filter.textContent = job.filter.no_signal
+        ? `Context filter: no relevance signal — kept all ${job.filter.total} passages.`
+        : `Context filter: kept ${job.filter.kept} of ${job.filter.total} passages (dropped ${job.filter.dropped}).`;
+      results.append(filter);
+    }
+    if (job.mode) {
+      const mode = document.createElement('p');
+      mode.setAttribute('data-research-mode', '');
+      mode.textContent = `Mode: ${job.mode === 'deep' ? 'Deep research' : 'Standard'}${job.planner === 'llm' ? ' · planner: model' : ' · planner: template'}`;
+      results.append(mode);
+    }
+    if (job.sections?.length) {
+      const perQuestion = document.createElement('ol');
+      for (const section of job.sections) {
+        const item = document.createElement('li');
+        const heading = document.createElement('strong');
+        heading.textContent = section.question;
+        const summary = document.createElement('p');
+        summary.textContent = section.summary;
+        const cites = document.createElement('p');
+        cites.textContent = section.source_ids?.length
+          ? `Sources: ${section.source_ids.map((id) => `[${id}]`).join(' ')}` : 'No retrieved sources for this sub-question.';
+        item.append(heading, summary, cites);
+        perQuestion.append(item);
+      }
+      section('Per-question findings', perQuestion);
+    }
+    if (job.claim_confidence?.length) {
+      section('Claim confidence', textList(job.claim_confidence.map(
+        (entry) => `${entry.band.toUpperCase()} (${Number(entry.score).toFixed(2)}) — ${entry.text} — ${entry.reason}`,
+      )));
+    }
     if (job.queries?.length) section('Search log', textList(job.queries));
     if (job.sources?.length) {
       const sources = document.createElement('ol');
@@ -180,6 +227,7 @@ export async function renderResearchWorkspace(body) {
     if (run.disabled || !expectedProvider || !text) return;
     const submitted = signature();
     const selectedDepth = Number(depth.value);
+    const deepMode = form.querySelector('[data-deep-mode]')?.checked ?? false;
     const request = ++revision;
     recipient.setPending(true);
     jobs.disabled = true;
@@ -196,10 +244,29 @@ export async function renderResearchWorkspace(body) {
       syncDraft();
       const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
         expected_search_provider: expectedProvider,
+        mode: deepMode ? 'deep' : 'standard',
       })).json();
       if (!body.isConnected || revision !== request) return;
       if (completed.status !== 'failed') retryJob = undefined;
-      display(completed);
+      // P3-8: write the cited report right after the run, so the
+      // report — per-question sections, cost line, claim confidence —
+      // renders here. Claims are derived from the run's own
+      // learnings, each citing its own source, so the uncited-claim
+      // rule still holds; a report failure never hides the run.
+      let shown = completed;
+      if (completed.status === 'done' && completed.learnings?.length) {
+        try {
+          const claims = completed.learnings.slice(0, 8).map((item) => ({
+            text: (item.text || '').split(/(?<=[.!?])\s/)[0].slice(0, 200) || item.title || item.source_id,
+            citations: [item.source_id],
+          }));
+          await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/report`, { claims });
+          shown = await (await apiGet(`/research/jobs/${encodeURIComponent(job.id)}`)).json();
+        } catch {
+          shown = completed;
+        }
+      }
+      display(shown);
       await loadJobs(job.id, request);
     } catch (error) {
       if (body.isConnected && revision === request) {
