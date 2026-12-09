@@ -45,6 +45,7 @@ _ARTIFACT_DOWNLOAD = {
     "html": ("html", "text/html"),
     "design": ("html", "text/html"),
     "react": ("jsx", "text/plain"),
+    "spec": ("md", "text/markdown"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
 _VERSION_ORDER = (

@@ -27,6 +27,7 @@ const TYPE_META = {
   html:    { label: 'HTML page',   icon: 'fa-globe',           placeholder: 'Untitled page' },
   react:   { label: 'React component', icon: 'fa-brands fa-react', placeholder: 'Untitled React component' },
   design:  { label: 'Design system', icon: 'fa-palette',       placeholder: 'Untitled design system' },
+  spec:    { label: 'Spec',            icon: 'fa-scroll',         placeholder: 'Untitled spec' },
 };
 
 const CODE_LANGUAGES = [
@@ -39,10 +40,12 @@ const CODE_LANGUAGES = [
 const EDITOR_HINTS = {
   doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
+  spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
 };
 const EDITOR_PLACEHOLDERS = {
   doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
   diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
+  spec: 'Spec Markdown — # Title, ## Principles, - FR-001: …',
 };
 
 const TEMPLATES = [
@@ -694,7 +697,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
 function updatePreview(type, content, previewEl, language) {
   try {
-    if (type === 'doc') {
+    if (type === 'doc' || type === 'spec') {
       previewEl.classList.add('assistant-response');
       previewEl.innerHTML = renderMarkdown(content || '*Nothing to preview*');
       finalizeMarkdownRender(previewEl);

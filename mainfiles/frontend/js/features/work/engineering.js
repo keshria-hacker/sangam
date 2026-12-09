@@ -28,6 +28,102 @@ export async function renderEngineeringPage(bodyEl) {
       <p id="engListStatus" class="settings-hint" role="status"></p>
       <button type="button" id="engReload" class="btn-secondary btn-sm hidden">Reload pipelines</button>
       <div id="engList" role="region" aria-label="Engineering pipelines"><p class="settings-hint">Loading…</p></div>
+    </section>
+    <section class="library" aria-labelledby="specTitle">
+      <h2 id="specTitle">Spec workflow</h2>
+      <p class="settings-hint">Per-project specs (reference #14, adapted): constitution → spec → plan → tasks as versioned spec artifacts in the project, then a convergence loop that re-runs the project's checks until the report says converged. Bugs and ideas live on the same pipeline.</p>
+      <label>Project
+        <select id="specProjectSelect" aria-label="Project for specs">
+          <option value="">Choose a project…</option>
+        </select>
+      </label>
+      <p id="specProjectStatus" class="settings-hint" role="status"></p>
+      <h3>New spec</h3>
+      <form id="specCreateForm" class="field-stack">
+        <label>Title <input type="text" id="specTitleInput" placeholder="Feature name" aria-label="Spec title" required></label>
+        <label>Problem <input type="text" id="specProblemInput" placeholder="What problem does this solve?" aria-label="Spec problem"></label>
+        <label>Principles (one per line) <textarea id="specPrinciplesInput" placeholder="Principle: every change ships with a test" aria-label="Spec principles" required></textarea></label>
+        <label>Goals (one per line) <textarea id="specGoalsInput" placeholder="Log in with email and password" aria-label="Spec goals"></textarea></label>
+        <label>Constraints (one per line) <textarea id="specConstraintsInput" placeholder="No new tables" aria-label="Spec constraints"></textarea></label>
+        <label>Plan — research <textarea id="specPlanResearch" placeholder="What was learned; which options were considered" aria-label="Plan research"></textarea></label>
+        <label>Plan — data model <textarea id="specPlanModel" placeholder="Tables / shapes this touches" aria-label="Plan data model"></textarea></label>
+        <label>Plan — contracts <textarea id="specPlanContracts" placeholder="Routes / APIs this adds or changes" aria-label="Plan contracts"></textarea></label>
+        <label>Plan — quickstart <textarea id="specPlanQuickstart" placeholder="How to try it once built" aria-label="Plan quickstart"></textarea></label>
+        <label>Tasks (one per line: Title — files: a.py, b.py — covers: FR-001 — check: true) <textarea id="specTasksInput" placeholder="Implement login — files: src/auth.py — covers: FR-001 — check: true" aria-label="Spec tasks" required></textarea></label>
+        <button type="submit" class="btn" aria-label="Create spec">Create spec</button>
+      </form>
+      <h3>Specs in this project</h3>
+      <p id="specListStatus" class="settings-hint" role="status"></p>
+      <div id="specList" role="region" aria-label="Project specs"><p class="settings-hint">Choose a project first.</p></div>
+      <h3>Bug fix</h3>
+      <p class="settings-hint">Assess → fix → verify, one record per bug. A fix runs its test command for real; a verdict needs at least one fix attempt.</p>
+      <form id="specBugForm" class="field-stack">
+        <label>Pipeline
+          <select id="specBugPipe" aria-label="Pipeline for the bug"></select>
+        </label>
+        <label>Bug title <input type="text" id="specBugTitle" aria-label="Bug title" required></label>
+        <label>Symptoms <textarea id="specBugSymptoms" aria-label="Bug symptoms"></textarea></label>
+        <label>Reproduction <textarea id="specBugRepro" aria-label="Bug reproduction"></textarea></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Record bug">Record bug</button>
+      </form>
+      <form id="specBugFixForm" class="field-stack">
+        <label>Bug
+          <select id="specBugFixSelect" aria-label="Bug to fix"></select>
+        </label>
+        <label>Test command <input type="text" id="specBugFixCmd" placeholder="true" aria-label="Bug fix test command" required></label>
+        <label>Note <input type="text" id="specBugFixNote" aria-label="Bug fix note"></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Record fix attempt">Record fix attempt</button>
+      </form>
+      <form id="specBugVerifyForm" class="field-stack">
+        <label>Bug
+          <select id="specBugVerifySelect" aria-label="Bug to verify"></select>
+        </label>
+        <label>Verdict
+          <select id="specBugVerdict" aria-label="Bug verdict">
+            <option value="verified">verified</option>
+            <option value="partial">partial</option>
+            <option value="failed">failed</option>
+          </select>
+        </label>
+        <label>Evidence <textarea id="specBugEvidence" aria-label="Bug verification evidence"></textarea></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Record verdict">Record verdict</button>
+      </form>
+      <div id="specBugList" role="region" aria-label="Bugs"><p class="settings-hint">Choose a pipeline above to see its bugs.</p></div>
+      <h3>Idea assessment</h3>
+      <p class="settings-hint">Intake → research → define → shape → decide (go / needs-clarification / kill). A go decision does not auto-create a spec — create one above.</p>
+      <form id="specIdeaForm" class="field-stack">
+        <label>Pipeline
+          <select id="specIdeaPipe" aria-label="Pipeline for the idea"></select>
+        </label>
+        <label>Idea title <input type="text" id="specIdeaTitle" aria-label="Idea title" required></label>
+        <label>Problem <textarea id="specIdeaProblem" aria-label="Idea problem"></textarea></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Record idea">Record idea</button>
+      </form>
+      <form id="specIdeaAdvanceForm" class="field-stack">
+        <label>Idea
+          <select id="specIdeaSelect" aria-label="Idea to advance"></select>
+        </label>
+        <label>Stage
+          <select id="specIdeaStage" aria-label="Idea stage">
+            <option value="research">research</option>
+            <option value="define">define</option>
+            <option value="shape">shape</option>
+            <option value="decide">decide</option>
+          </select>
+        </label>
+        <label>Stage notes <textarea id="specIdeaArtifact" aria-label="Idea stage notes"></textarea></label>
+        <label>Decision (decide only)
+          <select id="specIdeaDecision" aria-label="Idea decision">
+            <option value="">—</option>
+            <option value="go">go</option>
+            <option value="needs-clarification">needs-clarification</option>
+            <option value="kill">kill</option>
+          </select>
+        </label>
+        <label>Rationale (decide only) <textarea id="specIdeaRationale" aria-label="Idea decision rationale"></textarea></label>
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Advance idea">Advance idea</button>
+      </form>
+      <div id="specIdeaList" role="region" aria-label="Ideas"><p class="settings-hint">Choose a pipeline above to see its ideas.</p></div>
     </section>`;
 
   const listEl = bodyEl.querySelector('#engList');
@@ -221,6 +317,288 @@ export async function renderEngineeringPage(bodyEl) {
       updatePending();
     }
   });
+
+  // ---------------------------------------------------------- spec workflow
+  // P3-12: per-project spec workflow. The create form advances
+  // constitution → spec → plan → tasks server-side (templates +
+  // structural validation, no LLM) and publishes each stage as a
+  // versioned spec artifact in the project; the converge button
+  // re-runs the project's checks until the report says converged
+  // (or the round cap / a stall). Bugs and ideas live on the same
+  // pipeline; the selects below are fed from the chosen project's
+  // specs.
+  const specProjectSelect = bodyEl.querySelector('#specProjectSelect');
+  const specProjectStatus = bodyEl.querySelector('#specProjectStatus');
+  const specList = bodyEl.querySelector('#specList');
+  const specListStatus = bodyEl.querySelector('#specListStatus');
+  const specCreateForm = bodyEl.querySelector('#specCreateForm');
+  const specBugPipe = bodyEl.querySelector('#specBugPipe');
+  const specBugList = bodyEl.querySelector('#specBugList');
+  const specBugFixSelect = bodyEl.querySelector('#specBugFixSelect');
+  const specBugVerifySelect = bodyEl.querySelector('#specBugVerifySelect');
+  const specIdeaPipe = bodyEl.querySelector('#specIdeaPipe');
+  const specIdeaList = bodyEl.querySelector('#specIdeaList');
+  const specIdeaSelect = bodyEl.querySelector('#specIdeaSelect');
+  let specPipes = [];
+
+  const splitLines = (value) => value.split('\n').map((l) => l.trim()).filter(Boolean);
+  function parseSpecTasks(text) {
+    return splitLines(text).map((line) => {
+      const parts = line.split(' — ').map((p) => p.trim());
+      const task = { title: parts[0], files: [], parallel: false, covers: [], test_command: '' };
+      for (const part of parts.slice(1)) {
+        if (part === '[P]') { task.parallel = true; continue; }
+        const idx = part.indexOf(':');
+        if (idx === -1) continue;
+        const key = part.slice(0, idx).trim();
+        const value = part.slice(idx + 1).trim();
+        if (key === 'files') task.files = value.split(',').map((f) => f.trim()).filter(Boolean);
+        else if (key === 'covers') task.covers = value.split(',').map((c) => c.trim()).filter(Boolean);
+        else if (key === 'check') task.test_command = value;
+      }
+      return task;
+    });
+  }
+  function fillPipeSelects() {
+    const options = specPipes.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    for (const sel of [specBugPipe, specIdeaPipe]) {
+      sel.innerHTML = options || '<option value="">No specs yet</option>';
+    }
+  }
+  async function loadBugs() {
+    const pid = specBugPipe.value;
+    if (!pid) { specBugList.innerHTML = '<p class="settings-hint">Choose a pipeline above to see its bugs.</p>'; return; }
+    try {
+      const bugs = await (await apiGet(`/engineering/${encodeURIComponent(pid)}/chain/bugs`)).json();
+      specBugList.innerHTML = bugs.map((b) => `
+        <div class="lib-card"><strong>${escapeHtml(b.title)}</strong>
+          <span class="lib-kind">${escapeHtml(b.status)}</span>
+          ${b.verdict ? `<span class="lib-kind">${escapeHtml(b.verdict)}</span>` : ''}
+          <span class="settings-hint">${b.fix_attempts} fix attempt(s) · ${escapeHtml(b.id)}</span>
+        </div>`).join('') || '<p class="settings-hint">No bugs recorded for this pipeline.</p>';
+      const bugOptions = bugs.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.title)}</option>`).join('');
+      specBugFixSelect.innerHTML = bugOptions || '<option value="">No bugs yet</option>';
+      specBugVerifySelect.innerHTML = bugOptions || '<option value="">No bugs yet</option>';
+    } catch (err) {
+      specBugList.innerHTML = `<p class="settings-hint">Could not load bugs: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  }
+  async function loadIdeas() {
+    const pid = specIdeaPipe.value;
+    if (!pid) { specIdeaList.innerHTML = '<p class="settings-hint">Choose a pipeline above to see its ideas.</p>'; return; }
+    try {
+      const ideas = await (await apiGet(`/engineering/${encodeURIComponent(pid)}/chain/ideas`)).json();
+      specIdeaList.innerHTML = ideas.map((i) => `
+        <div class="lib-card"><strong>${escapeHtml(i.title)}</strong>
+          <span class="lib-kind">${escapeHtml(i.stage)}</span>
+          ${i.decision ? `<span class="lib-kind">${escapeHtml(i.decision)}</span>` : ''}
+          <span class="settings-hint">${escapeHtml(i.id)}</span>
+        </div>`).join('') || '<p class="settings-hint">No ideas recorded for this pipeline.</p>';
+      specIdeaSelect.innerHTML = ideas.map((i) => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.title)}</option>`).join('') || '<option value="">No ideas yet</option>';
+    } catch (err) {
+      specIdeaList.innerHTML = `<p class="settings-hint">Could not load ideas: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  }
+  async function loadSpecs() {
+    const projectId = specProjectSelect.value;
+    if (!projectId) {
+      specList.innerHTML = '<p class="settings-hint">Choose a project first.</p>';
+      specListStatus.textContent = '';
+      specPipes = [];
+      fillPipeSelects();
+      await loadBugs();
+      await loadIdeas();
+      return;
+    }
+    specListStatus.textContent = 'Loading specs…';
+    try {
+      const specs = await (await apiGet(`/projects/${encodeURIComponent(projectId)}/specs`)).json();
+      specListStatus.textContent = '';
+      specPipes = specs.map((s) => s.pipeline_id).filter(Boolean);
+      fillPipeSelects();
+      specList.innerHTML = specs.map((s) => {
+        const st = s.state || {};
+        return `
+        <div class="lib-card" data-spec-pipe="${escapeHtml(s.pipeline_id || '')}">
+          <div class="lib-card-head">
+            <strong>${escapeHtml(s.title || 'Spec')}</strong>
+            <span class="settings-hint">${escapeHtml(st.current_stage || 'no chain yet')} · ${st.finished ? 'finished' : 'in progress'}${st.convergence ? ` · convergence: ${escapeHtml(st.convergence)}` : ''}</span>
+          </div>
+          <p class="settings-hint">${escapeHtml(s.pipeline_id || 'pipeline link missing — footer edited away')}</p>
+          <p class="lib-desc">${(s.artifacts || []).map((a) => escapeHtml(a.title)).join(' · ') || 'No published artifacts.'}</p>
+          ${s.pipeline_id ? `
+          <button type="button" class="btn-secondary btn-sm" data-converge="${escapeHtml(s.pipeline_id)}" aria-label="Run convergence check">Run convergence check</button>
+          <pre class="lib-skill-md" data-converge-report aria-label="Convergence report"></pre>` : ''}
+        </div>`;
+      }).join('') || '<p class="settings-hint">No specs in this project yet.</p>';
+      await loadBugs();
+      await loadIdeas();
+    } catch (err) {
+      specListStatus.textContent = `Could not load specs: ${err?.message || String(err)}`;
+    }
+  }
+  specProjectSelect.addEventListener('change', () => loadSpecs());
+  specBugPipe.addEventListener('change', () => loadBugs());
+  specIdeaPipe.addEventListener('change', () => loadIdeas());
+  specList.addEventListener('click', async (ev) => {
+    const button = ev.target.closest('[data-converge]');
+    if (!button) return;
+    const pid = button.dataset.converge;
+    const card = button.closest('[data-spec-pipe]');
+    const reportEl = card?.querySelector('[data-converge-report]');
+    button.disabled = true;
+    if (reportEl) reportEl.textContent = 'Running convergence check…';
+    try {
+      const result = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/converge`, {})).json();
+      showToast({ type: 'success', title: `Convergence: ${result.status}` });
+      await loadSpecs();
+      // loadSpecs re-renders the list, so re-find the card and restore
+      // the report into the fresh DOM — otherwise the report the user
+      // just asked for vanishes on refresh.
+      const freshCard = specList.querySelector(`[data-spec-pipe="${CSS.escape(pid)}"]`);
+      const freshReport = freshCard?.querySelector('[data-converge-report]');
+      if (freshReport) {
+        const last = result.rounds?.[result.rounds.length - 1];
+        freshReport.textContent = `Status: ${result.status}\n${last?.report || ''}`;
+      }
+    } catch (err) {
+      if (reportEl) reportEl.textContent = '';
+      showToast({ type: 'error', title: 'Convergence check failed', message: err?.message || String(err) });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  specCreateForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const projectId = specProjectSelect.value;
+    if (!projectId) {
+      showToast({ type: 'error', title: 'Choose a project first' });
+      return;
+    }
+    const tasks = parseSpecTasks(bodyEl.querySelector('#specTasksInput').value);
+    const badTask = tasks.find((t) => !t.title || t.files.length === 0);
+    if (badTask) {
+      showToast({ type: 'error', title: 'Each task needs a title and files: list (Title — files: a.py)' });
+      return;
+    }
+    const body = {
+      title: bodyEl.querySelector('#specTitleInput').value.trim(),
+      problem: bodyEl.querySelector('#specProblemInput').value.trim(),
+      principles: splitLines(bodyEl.querySelector('#specPrinciplesInput').value),
+      goals: splitLines(bodyEl.querySelector('#specGoalsInput').value),
+      constraints: splitLines(bodyEl.querySelector('#specConstraintsInput').value),
+      plan: {
+        research: bodyEl.querySelector('#specPlanResearch').value,
+        data_model: bodyEl.querySelector('#specPlanModel').value,
+        contracts: bodyEl.querySelector('#specPlanContracts').value,
+        quickstart: bodyEl.querySelector('#specPlanQuickstart').value,
+      },
+      tasks,
+    };
+    try {
+      await apiPost(`/projects/${encodeURIComponent(projectId)}/specs`, body);
+      showToast({ type: 'success', title: 'Spec created' });
+      specCreateForm.reset();
+      await loadSpecs();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Create spec failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#specBugForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pid = specBugPipe.value;
+    if (!pid) { showToast({ type: 'error', title: 'Create a spec first — bugs live on a pipeline' }); return; }
+    try {
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs`, {
+        title: bodyEl.querySelector('#specBugTitle').value.trim(),
+        symptoms: bodyEl.querySelector('#specBugSymptoms').value,
+        reproduction: bodyEl.querySelector('#specBugRepro').value,
+      });
+      showToast({ type: 'success', title: 'Bug recorded' });
+      ev.target.reset();
+      await loadBugs();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Record bug failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#specBugFixForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pid = specBugPipe.value;
+    const bugId = specBugFixSelect.value;
+    if (!pid || !bugId) return;
+    try {
+      const res = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/fix`, {
+        test_command: bodyEl.querySelector('#specBugFixCmd').value.trim(),
+        note: bodyEl.querySelector('#specBugFixNote').value,
+      })).json();
+      showToast({ type: res.test_passed ? 'success' : 'error', title: `Fix attempt ${res.fix_round}: ${res.test_passed ? 'tests passed' : 'tests failed'}` });
+      ev.target.reset();
+      await loadBugs();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Record fix failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#specBugVerifyForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pid = specBugPipe.value;
+    const bugId = specBugVerifySelect.value;
+    if (!pid || !bugId) return;
+    try {
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/verify`, {
+        verdict: bodyEl.querySelector('#specBugVerdict').value,
+        evidence: bodyEl.querySelector('#specBugEvidence').value,
+      });
+      showToast({ type: 'success', title: 'Verdict recorded' });
+      ev.target.reset();
+      await loadBugs();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Record verdict failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#specIdeaForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pid = specIdeaPipe.value;
+    if (!pid) { showToast({ type: 'error', title: 'Create a spec first — ideas live on a pipeline' }); return; }
+    try {
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas`, {
+        title: bodyEl.querySelector('#specIdeaTitle').value.trim(),
+        problem: bodyEl.querySelector('#specIdeaProblem').value,
+      });
+      showToast({ type: 'success', title: 'Idea recorded' });
+      ev.target.reset();
+      await loadIdeas();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Record idea failed', message: err?.message || String(err) });
+    }
+  });
+  bodyEl.querySelector('#specIdeaAdvanceForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pid = specIdeaPipe.value;
+    const ideaId = specIdeaSelect.value;
+    if (!pid || !ideaId) return;
+    try {
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas/${encodeURIComponent(ideaId)}/advance`, {
+        stage: bodyEl.querySelector('#specIdeaStage').value,
+        artifact: bodyEl.querySelector('#specIdeaArtifact').value,
+        decision: bodyEl.querySelector('#specIdeaDecision').value || null,
+        rationale: bodyEl.querySelector('#specIdeaRationale').value,
+      });
+      showToast({ type: 'success', title: 'Idea advanced' });
+      ev.target.reset();
+      await loadIdeas();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Advance idea failed', message: err?.message || String(err) });
+    }
+  });
+  (async () => {
+    try {
+      const data = await (await apiGet('/projects')).json();
+      const projects = Array.isArray(data?.projects) ? data.projects : [];
+      specProjectSelect.innerHTML = '<option value="">Choose a project…</option>' + projects.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.id)}</option>`).join('');
+    } catch (err) {
+      specProjectStatus.textContent = `Could not load projects: ${err?.message || String(err)}`;
+    }
+  })();
 
   await load();
 }

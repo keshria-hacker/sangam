@@ -22,7 +22,7 @@ from .document_capability import (
     extract_structured,
 )
 
-ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react")
+ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec")
 MAX_ARTIFACT_CONTENT_CHARS = 500_000
 
 _REACT_BANNED = (
@@ -178,7 +178,7 @@ def regenerate_content(artifact_type: str, current_content: str, *,
     if len(current_content or "") > MAX_ARTIFACT_CONTENT_CHARS:
         raise DocumentCapabilityError("Artifact content exceeds the 500,000-character limit.")
     source = source_text if source_text is not None else current_content
-    if artifact_type == "doc":
+    if artifact_type in ("doc", "spec"):
         if source_text is not None:
             if schema is not None:
                 result = extract_structured(source_text, schema)
