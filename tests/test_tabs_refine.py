@@ -39,8 +39,11 @@ def test_knowledge_sections_content_first_utilities_last():
     # 'Memory tools'; the Reference catalogue left Knowledge entirely.
     knowledge = _read("features/knowledge/knowledge.js")
     ids = _section_ids(knowledge, "const SECTIONS = [")
-    assert ids == ["graph", "memories", "files", "research", "projects",
-                   "notebooks", "learn", "tools", "pack", "crawl"], ids
+    # P3-15 (2026-12-10): "learnings" joins the content sections after
+    # "memories" (11 sections; content-first order kept).
+    assert ids == ["graph", "memories", "learnings", "files", "research",
+                   "projects", "notebooks", "learn", "tools", "pack",
+                   "crawl"], ids
     assert "{ id: 'catalogue'" not in knowledge
     assert "label: 'Memory tools'" in knowledge
     assert "label: 'Tools'" not in knowledge
@@ -121,10 +124,11 @@ def test_ia_counts_after_the_move():
     # D-TAB-4: feature tabs 24 -> 25, Knowledge sections 11 -> 10,
     # Library tabs 4 -> 5 (new library_tabs key).
     # P3-6: Create sub-views 8 -> 9 (Writing Studio added).
+    # P3-15 (2026-12-10): Knowledge sections 10 -> 11 (Learnings added).
     import count_docs_numbers
     numbers = count_docs_numbers.count()
     assert numbers["feature_tabs"] == 25, numbers["feature_tabs"]
-    assert numbers["knowledge_sections"] == 10, numbers["knowledge_sections"]
+    assert numbers["knowledge_sections"] == 11, numbers["knowledge_sections"]
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
     assert numbers["work_sections"] == 8
