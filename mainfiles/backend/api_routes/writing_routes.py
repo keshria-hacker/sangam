@@ -13,6 +13,15 @@ Four stateless writing aids (no DB rows, no migration):
   docstrings in source code; the route verifies the non-comment code
   is byte-identical afterwards and refuses (422) a rewrite that
   changed code, rather than returning a corrupted file.
+* POST /api/writing/polish — Writing polish (Phase 3 P3-20): offline
+  grammar check over a draft, returning suggestions with spans and
+  deterministic replacements (diagnostics + code actions, Harper's
+  integration shape over a local rule engine — see
+  backend/writing_polish.py). Strictly local, opt-in per document,
+  English only. Nothing is stored.
+* POST /api/writing/polish/apply — apply accepted polish suggestions
+  to text, with span verification (a decision whose span no longer
+  matches is skipped with a reason, never applied blind).
 
 Plain writing-tool language throughout: paraphrase / style
 rewriting as an ordinary writing aid.
@@ -23,6 +32,14 @@ from __future__ import annotations
 from backend.auth import get_current_user
 from backend.database import get_db
 from backend.memory import extract_llm
+from backend.writing_polish import (
+    ENGINE,
+    LANGUAGE,
+    NOT_CHECKED,
+    RULE_IDS,
+    apply_polish_fixes,
+    polish_text,
+)
 from backend.writing_tools import (
     COMMENT_PERSONAS,
     REWRITE_TONES,
@@ -66,6 +83,23 @@ class RewriteCommentsIn(BaseModel):
     code: str = Field(default="", max_length=_MAX_CODE)
     persona: str = "concise"
     language: str = "python"
+
+
+class PolishIn(BaseModel):
+    text: str = Field(default="", max_length=_MAX_TEXT)
+
+
+class PolishDecision(BaseModel):
+    rule: str = ""
+    offset: int = 0
+    length: int = 0
+    quote: str = ""
+    replacement: str = ""
+
+
+class PolishApplyIn(BaseModel):
+    text: str = Field(default="", max_length=_MAX_TEXT)
+    accepted: list[PolishDecision] = Field(default_factory=list)
 
 
 @router.post("/writing/purge-invisible")
@@ -170,4 +204,60 @@ async def rewrite_comments(
         "persona": payload.persona,
         "language": payload.language,
         "code_verified_unchanged": True,
+    }
+
+
+@router.post("/writing/polish")
+async def polish_draft(payload: PolishIn, user=Depends(get_current_user)):
+    """Offline grammar check over a draft (P3-20).
+
+    Returns suggestions with spans and replacements — diagnostics +
+    code actions, Harper's integration shape over Sangam's own local
+    rule engine (``backend/writing_polish.py``). Detect-only: the text
+    is never rewritten here; the caller applies accepted suggestions
+    via /writing/polish/apply. Runs only when asked (opt-in per
+    document); nothing is stored.
+    """
+    suggestions = polish_text(payload.text)
+    return {
+        "text": payload.text,
+        "language": LANGUAGE,
+        "engine": ENGINE,
+        "engine_note": (
+            "A small deterministic rule set built for Sangam — not "
+            "Harper's full grammar coverage. The exact rule list is "
+            "documented in batches/P3-20.md (D-P320-7)."
+        ),
+        "suggestions": suggestions,
+        "counts": {
+            "fix": sum(1 for s in suggestions if s["kind"] == "fix"),
+            "review": sum(1 for s in suggestions if s["kind"] == "review"),
+            "total": len(suggestions),
+        },
+        "rules_checked": RULE_IDS,
+        "not_checked": NOT_CHECKED,
+        "opt_in": (
+            "Per-document: this check only runs when you press "
+            "'Check writing'. Nothing is stored."
+        ),
+    }
+
+
+@router.post("/writing/polish/apply")
+async def apply_polish(payload: PolishApplyIn, user=Depends(get_current_user)):
+    """Apply accepted polish suggestions to text.
+
+    Each accepted decision is verified against the live text; a span
+    that no longer matches is skipped with a reason, never applied
+    blind. Review-only suggestions carry no replacement, so accepting
+    one is a no-op here — the caller marks it reviewed instead.
+    """
+    new_text, applied, skipped = apply_polish_fixes(
+        payload.text, [d.model_dump() for d in payload.accepted]
+    )
+    return {
+        "text": new_text,
+        "applied": applied,
+        "skipped": skipped,
+        "applied_count": len(applied),
     }

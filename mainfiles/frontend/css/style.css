@@ -4003,7 +4003,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .home-setup-banner>div{flex:none; width:100%;}
 }
 
-/* Writing Studio (P3-6): four small writing tools in Create. Token-based
+/* Writing Studio (P3-6, P3-20): five small writing tools in Create. Token-based
    only — no hardcoded colours or spacing. */
 .writing-studio{display:flex; flex-direction:column; gap:var(--space-8);}
 .writing-panel{padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md);}
@@ -4013,3 +4013,12 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .writing-output{white-space:pre-wrap; word-break:break-word; padding:var(--space-4); background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:var(--text-sm); margin:var(--space-4) 0 0;}
 .writing-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; align-items:center; margin-top:var(--space-4);}
 .writing-form{display:flex; flex-direction:column; gap:var(--space-4);}
+
+/* Writing polish (P3-20): underlines + per-suggestion accept/reject.
+   Token-based only — no hardcoded colours or spacing. */
+.polish-underline{text-decoration:underline wavy var(--danger) 2px; text-underline-offset:3px;}
+.polish-underline.polish-review{text-decoration-color:var(--warning);}
+.polish-suggestion{padding:var(--space-4); margin-top:var(--space-4); background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.polish-suggestion p{margin:0 0 var(--space-2);}
+.polish-suggestion .settings-hint{margin:0 0 var(--space-2);}
+.polish-quote{font-family:var(--font-mono); font-size:var(--text-sm); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:0 var(--space-2);}

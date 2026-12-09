@@ -1,7 +1,7 @@
 /**
- * Writing Studio — plain writing aids inside Create (Phase 3 P3-6).
+ * Writing Studio — plain writing aids inside Create (Phase 3 P3-6, P3-20).
  *
- * Four small tools in one section:
+ * Five small tools in one section:
  *  1. Clean pasted text — strip invisible format characters pasted in
  *     from the web or a PDF, and report how many were removed.
  *  2. Rewrite in a tone — paraphrase / style rewrite via the configured
@@ -11,6 +11,11 @@
  *  4. Rewrite code comments — rewrite only the comments and docstrings
  *     in source code; the backend refuses the result if any code
  *     outside the comments changed.
+ *  5. Writing polish (P3-20) — a fast, offline grammar check over a
+ *     draft (English only): underlines + suggestions in a preview, with
+ *     Accept / Reject per suggestion. The check runs only when you press
+ *     "Check writing"; nothing is stored. The checker is a small local
+ *     rule set, not a full grammar engine.
  *
  * Plain writing-tool language throughout: this is an ordinary writing aid.
  */
@@ -74,7 +79,8 @@ export async function renderWritingStudio(bodyEl) {
     <div class="writing-studio">
       <h3>Writing Studio</h3>
       <p class="settings-hint">Everyday writing tools: clean up pasted text, rewrite a passage
-        in a different tone, build a citation, or rewrite the comments in a code file.</p>
+        in a different tone, build a citation, rewrite the comments in a code file,
+        or run a quick offline grammar check over a draft.</p>
 
       <section class="writing-panel" aria-label="Clean pasted text">
         <h4>Clean pasted text</h4>
@@ -140,6 +146,26 @@ export async function renderWritingStudio(bodyEl) {
           <button class="btn-primary btn-sm" type="button" data-ws-comments-run>Rewrite comments</button>
         </div>
         <div data-ws-comments-out role="status"></div>
+      </section>
+
+      <section class="writing-panel" aria-label="Writing polish">
+        <h4>Writing polish</h4>
+        <p class="settings-hint">Runs a fast, offline grammar check over a draft — English
+          only — and shows underlines with a suggestion for each issue. Nothing
+          leaves this machine and nothing runs until you press "Check writing".
+          Accept a suggestion to apply its fix; reject it to dismiss it. This is
+          a small rule-based check, not a full grammar engine: it catches
+          repeated words, common typos, spacing and punctuation slips, and a
+          few agreement errors, and flags confusion candidates for you to judge.</p>
+        <textarea class="provider-key-input writing-textarea" data-ws-polish-input rows="6"
+          placeholder="Paste a draft here…" aria-label="Draft to polish"></textarea>
+        <div class="writing-actions">
+          <button class="btn-primary btn-sm" type="button" data-ws-polish-run>Check writing</button>
+          <button class="btn-secondary btn-sm" type="button" data-ws-polish-accept-all hidden>Accept all fixes</button>
+        </div>
+        <p class="settings-hint" data-ws-polish-status role="status"></p>
+        <div class="writing-output" data-ws-polish-preview hidden></div>
+        <div data-ws-polish-list></div>
       </section>
     </div>`;
 
@@ -246,4 +272,143 @@ export async function renderWritingStudio(bodyEl) {
       showError(out, err);
     }
   });
+
+  // ---- 5. Writing polish (P3-20)
+  // Diagnostics + code actions: the check returns suggestions with spans
+  // and replacements; Accept applies one (or all fixes at once) through
+  // /writing/polish/apply and the panel re-runs the check so offsets
+  // stay fresh. Reject remembers (rule, quote) for this panel session so
+  // a re-check after an accept does not resurrect it; an explicit
+  // "Check writing" click starts a fresh check and clears the set.
+  let polishSuggestions = [];
+  let polishDismissed = new Set();
+  const polishKey = (s) => `${s.rule}|${s.quote}`;
+  const polishVisible = () => polishSuggestions.filter((s) => !polishDismissed.has(polishKey(s)));
+
+  function polishRender() {
+    const preview = $('[data-ws-polish-preview]');
+    const list = $('[data-ws-polish-list]');
+    const acceptAll = $('[data-ws-polish-accept-all]');
+    const input = $('[data-ws-polish-input]').value;
+    const visible = polishVisible();
+    if (!visible.length) {
+      preview.hidden = true;
+      preview.innerHTML = '';
+      list.innerHTML = '';
+      acceptAll.hidden = true;
+      return;
+    }
+    // Preview with underlines. Suggestions are non-overlapping and in
+    // offset order, so a single left-to-right walk renders them all.
+    let html = '';
+    let pos = 0;
+    for (const s of visible) {
+      html += escapeHtml(input.slice(pos, s.offset));
+      html += `<span class="polish-underline ${s.kind === 'fix' ? 'polish-fix' : 'polish-review'}" data-polish-id="${escapeHtml(s.id)}">${escapeHtml(input.slice(s.offset, s.offset + s.length))}</span>`;
+      pos = s.offset + s.length;
+    }
+    html += escapeHtml(input.slice(pos));
+    preview.hidden = false;
+    preview.innerHTML = html;
+    acceptAll.hidden = !visible.some((s) => s.kind === 'fix');
+    list.innerHTML = visible.map((s) => `
+      <div class="polish-suggestion" data-polish-item="${escapeHtml(s.id)}">
+        <p><span class="polish-quote">${escapeHtml(s.quote)}</span> — ${escapeHtml(s.message)}</p>
+        ${s.replacement != null
+          ? `<p class="settings-hint">Suggested fix: ${s.replacement === '' ? 'remove it' : `“${escapeHtml(s.replacement)}”`}</p>`
+          : '<p class="settings-hint">No automatic fix — review this yourself.</p>'}
+        <div class="writing-actions">
+          <button class="btn-secondary btn-sm" type="button" data-polish-accept="${escapeHtml(s.id)}">Accept</button>
+          <button class="btn-secondary btn-sm" type="button" data-polish-reject="${escapeHtml(s.id)}">Reject</button>
+        </div>
+      </div>`).join('');
+    list.querySelectorAll('[data-polish-accept]').forEach((btn) => {
+      btn.addEventListener('click', () => polishAccept(btn.dataset.polishAccept));
+    });
+    list.querySelectorAll('[data-polish-reject]').forEach((btn) => {
+      btn.addEventListener('click', () => polishReject(btn.dataset.polishReject));
+    });
+  }
+
+  async function polishCheck(keepDismissed = false) {
+    const input = $('[data-ws-polish-input]').value;
+    const status = $('[data-ws-polish-status]');
+    if (!input.trim()) {
+      status.textContent = 'Paste a draft first.';
+      return;
+    }
+    if (!keepDismissed) polishDismissed = new Set();
+    status.textContent = 'Checking…';
+    try {
+      const data = await (await apiPost('/writing/polish', { text: input })).json();
+      polishSuggestions = data.suggestions || [];
+      const visible = polishVisible();
+      const fixes = visible.filter((s) => s.kind === 'fix').length;
+      const reviews = visible.length - fixes;
+      status.textContent = visible.length === 0
+        ? 'No issues found — the check leaves this draft alone.'
+        : `Found ${visible.length} suggestion${visible.length === 1 ? '' : 's'} `
+          + `(${fixes} fix${fixes === 1 ? '' : 'es'}, ${reviews} to review).`;
+      polishRender();
+    } catch (err) {
+      showError(status, err);
+    }
+  }
+
+  async function polishAccept(id) {
+    const s = polishSuggestions.find((x) => x.id === id);
+    if (!s) return;
+    const status = $('[data-ws-polish-status]');
+    if (s.kind !== 'fix') {
+      // Review-only: Accept marks it reviewed; the text is unchanged.
+      polishDismissed.add(polishKey(s));
+      status.textContent = 'Marked as reviewed — the text is unchanged.';
+      polishRender();
+      return;
+    }
+    try {
+      const data = await (await apiPost('/writing/polish/apply', {
+        text: $('[data-ws-polish-input]').value,
+        accepted: [s],
+      })).json();
+      if (data.skipped?.length) {
+        status.textContent = 'That fix no longer matches the text — re-run the check.';
+      } else {
+        $('[data-ws-polish-input]').value = data.text;
+        status.textContent = `Applied: ${s.quote} → ${s.replacement === '' ? '(removed)' : s.replacement}.`;
+      }
+      await polishCheck(true);
+    } catch (err) {
+      showError(status, err);
+    }
+  }
+
+  function polishReject(id) {
+    const s = polishSuggestions.find((x) => x.id === id);
+    if (!s) return;
+    polishDismissed.add(polishKey(s));
+    $('[data-ws-polish-status]').textContent = 'Dismissed — the text is unchanged.';
+    polishRender();
+  }
+
+  async function polishAcceptAll() {
+    const fixes = polishVisible().filter((s) => s.kind === 'fix');
+    if (!fixes.length) return;
+    const status = $('[data-ws-polish-status]');
+    try {
+      const data = await (await apiPost('/writing/polish/apply', {
+        text: $('[data-ws-polish-input]').value,
+        accepted: fixes,
+      })).json();
+      $('[data-ws-polish-input]').value = data.text;
+      status.textContent = `Applied ${data.applied_count} fix${data.applied_count === 1 ? '' : 'es'}`
+        + (data.skipped.length ? `, ${data.skipped.length} skipped.` : '.');
+      await polishCheck(true);
+    } catch (err) {
+      showError(status, err);
+    }
+  }
+
+  $('[data-ws-polish-run]').addEventListener('click', () => polishCheck(false));
+  $('[data-ws-polish-accept-all]').addEventListener('click', polishAcceptAll);
 }
