@@ -78,12 +78,14 @@ def test_team_templates_resolve_to_catalogue():
         team_template_to_dict,
     )
 
-    assert len(TEAM_TEMPLATES) == 4
+    assert len(TEAM_TEMPLATES) == 5
     assert {t.slug for t in TEAM_TEMPLATES} == {
         "startup-mvp",
         "marketing-campaign",
         "enterprise-feature",
         "product-discovery",
+        # P3-14: PoC-validated security review role graph.
+        "security-review",
     }
     for team in TEAM_TEMPLATES:
         assert len(team.members) >= 4
@@ -263,7 +265,7 @@ def test_team_templates_list_and_instantiate(client):
     h = _auth(client)
     r = client.get("/api/team-templates", headers=h)
     assert r.status_code == 200
-    assert len(r.json()) == 4
+    assert len(r.json()) == 5  # P3-14 adds the security-review team.
     assert client.get("/api/team-templates/nope", headers=h).status_code == 404
     r = client.get("/api/team-templates/startup-mvp", headers=h)
     assert r.status_code == 200

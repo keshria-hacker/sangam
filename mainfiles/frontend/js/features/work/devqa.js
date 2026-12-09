@@ -38,7 +38,12 @@ export function renderDevQaPage(bodyEl) {
         static review — hardcoded secrets, injection sinks, unsafe
         deserialization, and unsafe file paths. A review aid only: a
         clean result means no known-bad pattern was found, never that
-        the code is safe. Nothing is executed and nothing is stored.</p>
+        the code is safe. Nothing is executed and nothing is stored.
+        The PoC-validated review goes one step further: each candidate
+        finding gets a runnable proof-of-concept in a sandbox, and only
+        validated findings are reported — with a CVSS score, OWASP
+        category, and a suggested fix. Your code itself is never run;
+        only fixed Sangam-authored PoC scripts are.</p>
         <textarea id="dqSecCode" class="provider-key-input w-full" rows="6" aria-label="Code to review" placeholder="Paste code here, or pick a file below."></textarea>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
           <select id="dqSecLang" class="provider-key-input" aria-label="Code language">
@@ -49,6 +54,7 @@ export function renderDevQaPage(bodyEl) {
           <label class="btn-secondary btn-sm" for="dqSecFile" style="cursor:pointer">Pick a file</label>
           <input type="file" id="dqSecFile" hidden>
           <button type="button" class="btn-secondary" id="dqSecBtn" disabled>Run scan</button>
+          <button type="button" class="btn-secondary" id="dqSecPocBtn" disabled>Run PoC-validated review</button>
           <button type="button" class="btn-secondary btn-sm" id="dqSecClear">Clear</button>
         </div>
         <p class="settings-hint" id="dqSecStatus" role="status"></p>
@@ -213,10 +219,43 @@ export function renderDevQaPage(bodyEl) {
   const secLang = find('#dqSecLang');
   const secFile = find('#dqSecFile');
   const secBtn = find('#dqSecBtn');
+  const secPocBtn = find('#dqSecPocBtn');
   const secClear = find('#dqSecClear');
   const secStatus = find('#dqSecStatus');
   let secPending = false;
   let benchPending = false;
+
+  // P3-14: PoC-validated review — stages, validated findings (CVSS +
+  // OWASP + PoC output + suggested fix patch), and unvalidated
+  // candidates with the reason each one could not be demonstrated.
+  function renderPocReview(data) {
+    const summary = data.summary || {};
+    const validated = data.validated || [];
+    const unvalidated = data.unvalidated || [];
+    const stages = (data.stages || []).map((s) => escapeHtml(s.name)).join(' → ');
+    secStatus.textContent = `PoC review complete: ${summary.validated || 0} validated, `
+      + `${summary.unvalidated || 0} unvalidated, of ${summary.candidates || 0} candidate(s).`
+      + ` Highest validated CVSS: ${summary.max_cvss ?? 0}.`;
+    const stageHtml = stages
+      ? `<p class="settings-hint">Stages: ${stages}</p>` : '';
+    const validatedHtml = validated.length ? validated.map((f) => `
+      <div class="kn-mem-row"><strong>${escapeHtml(f.severity)}</strong> — ${escapeHtml(f.rule)}
+      <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
+      <span class="settings-hint">CVSS ${escapeHtml(String(f.cvss ? f.cvss.score : ''))} ${escapeHtml(f.cvss ? f.cvss.severity : '')} — ${escapeHtml(f.owasp ? `${f.owasp.id} ${f.owasp.title}` : '')}</span>
+      <pre>${escapeHtml(f.evidence || '')}</pre>
+      <p class="settings-hint">PoC (${escapeHtml(f.poc ? f.poc.template : '')}):</p>
+      <pre>${escapeHtml(f.poc ? f.poc.output || '' : '')}</pre>
+      <p class="settings-hint">Suggested fix (review before applying — never auto-applied):</p>
+      <pre>${escapeHtml(f.fix_patch || '')}</pre>
+      <p class="settings-hint">${escapeHtml(f.validation_scope || '')}</p></div>`).join('')
+      : '<p class="settings-hint">No finding validated — nothing is reported as a finding.</p>';
+    const unvalidatedHtml = unvalidated.length ? `<p class="settings-hint">Unvalidated candidates (listed, not reported as findings):</p>`
+      + unvalidated.map((f) => `
+      <div class="kn-mem-row">${escapeHtml(f.rule)}
+      <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
+      <p class="settings-hint">${escapeHtml(f.unvalidated_reason || '')}</p></div>`).join('') : '';
+    show('#dqSecOut', stageHtml + validatedHtml + unvalidatedHtml);
+  }
 
   function renderFindings(data) {
     const findings = data.findings || [];
@@ -237,6 +276,7 @@ export function renderDevQaPage(bodyEl) {
 
   function syncSecDraft() {
     secBtn.disabled = secPending || !secCode.value.trim();
+    secPocBtn.disabled = secPending || !secCode.value.trim();
     setWorkspaceDraftStatus(root, Boolean(
       lintText.value || serviceName.value || serviceUrl.value || secCode.value));
     root.toggleAttribute('data-workspace-pending-action',
@@ -283,6 +323,25 @@ export function renderDevQaPage(bodyEl) {
       renderFindings(data);
     } catch {
       secStatus.textContent = 'Scan failed. Try again.';
+    } finally {
+      secPending = false;
+      syncSecDraft();
+    }
+  });
+
+  secPocBtn.addEventListener('click', async () => {
+    if (secPocBtn.disabled) return;
+    secPending = true;
+    secStatus.textContent = 'Running PoC-validated review: recon → exploit → validate → report…';
+    syncSecDraft();
+    try {
+      const data = await (await apiPost('/security-review/poc-run', {
+        code: secCode.value,
+        language: secLang.value === 'auto' ? null : secLang.value,
+      })).json();
+      renderPocReview(data);
+    } catch {
+      secStatus.textContent = 'PoC review failed. Try again.';
     } finally {
       secPending = false;
       syncSecDraft();

@@ -1,0 +1,60 @@
+# PoC-validated security gate (Phase 3 P3-14, reference #61, defensive).
+#
+# Runs Sangam's own PoC-validated review over the files changed in the
+# event and fails the job when a validated HIGH finding appears in
+# them. Diff-scoped by design (D-P314-9): the current tree carries 192
+# pre-existing static findings (mostly scanner noise), so a whole-tree
+# failing gate would be red on day one; files the event did not touch
+# are out of scope until a future triage batch works through them.
+#
+# What it can prove: a validated finding's PoC demonstrated the sink
+# pattern in the sandbox. What it cannot prove: that the flagged line
+# is reachable with attacker-controlled input in production, or that
+# unchanged files are clean. The JSON report is kept as an artifact.
+#
+# Triggers: push to main and pull requests, like the main CI workflow.
+# Note the main CI's `security` job (bandit/safety, non-blocking) is
+# untouched — this gate is additive, not a replacement.
+name: Security PoC gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  poc-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Changed Python/JS files
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          git diff --name-only --diff-filter=AM "$BASE" "${{ github.sha }}" -- '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' > changed.txt || true
+          echo "changed files:"; cat changed.txt
+      - name: PoC-validated security gate
+        run: |
+          if [ -s changed.txt ]; then
+            python scripts/security_poc_gate.py --out security-poc-report.json $(cat changed.txt)
+          else
+            echo "No Python/JS files changed; gate passes vacuously."
+          fi
+      - name: Upload security PoC report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-poc-report
+          path: security-poc-report.json
+          if-no-files-found: ignore

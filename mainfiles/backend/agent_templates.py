@@ -850,6 +850,32 @@ TEAM_TEMPLATES: tuple[TeamTemplate, ...] = (
         ),
     ),
     TeamTemplate(
+        slug="security-review",
+        name="Security Review",
+        description="Review the user's own code the way a penetration "
+        "test would: find candidates, demonstrate each one with a "
+        "proof-of-concept, and report only what validates — with a "
+        "fix for every validated finding.",
+        coordinator_prompt=(
+            "You are the coordinator of a security review team. Below "
+            "are outputs from your specialists. Produce the review "
+            "report: validated findings only, each with its CVSS score, "
+            "OWASP category, reproduction steps and a suggested fix; "
+            "then the unvalidated candidates with the reason each one "
+            "could not be demonstrated. A finding is reported as "
+            "validated only when its proof-of-concept actually ran. "
+            "Nothing here targets anyone else's system — the target is "
+            "always the user's own code."
+        ),
+        members=(
+            "security-reviewer",
+            "threat-modeller",
+            "secrets-auditor",
+            "test-engineer",
+            "code-reviewer",
+        ),
+    ),
+    TeamTemplate(
         slug="product-discovery",
         name="Product Discovery",
         description="Before building, find out what to build: user needs, "
