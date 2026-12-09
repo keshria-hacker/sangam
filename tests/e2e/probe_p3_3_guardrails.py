@@ -522,7 +522,7 @@ def _probe(frontend_url, backend_url, backend, code_workspace) -> int:
             if result_summary.count():
                 result_summary.click()
             log_visible = page.locator(".ca-log").inner_text()
-            print(f"  UI log shows: {[l for l in log_visible.splitlines() if 'Blocked' in l or 'Denied' in l]}")
+            print(f"  UI log shows: {[line for line in log_visible.splitlines() if 'Blocked' in line or 'Denied' in line]}")
 
             def block_run():
                 runs = api_get(page, "/runs?limit=5").get("runs", [])
@@ -582,9 +582,8 @@ def _probe(frontend_url, backend_url, backend, code_workspace) -> int:
             def ask_run_done():
                 runs = api_get(page, "/runs?limit=5").get("runs", [])
                 for r in runs:
-                    if "rm -rf ./build" in str(r.get("title", "")):
-                        if r.get("status") == "done":
-                            return r
+                    if "rm -rf ./build" in str(r.get("title", "")) and r.get("status") == "done":
+                        return r
                 return None
 
             ask_run = wait_until("ask-tier run to finish after Deny",

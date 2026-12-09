@@ -31,7 +31,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 # --------------------------------------------------------------------------
 
 def test_lifecycle_stages_in_order_and_outputs_recorded():
-    from backend.agent_runtime.lifecycle import RunLifecycle, STAGE_IDS
+    from backend.agent_runtime.lifecycle import STAGE_IDS, RunLifecycle
     lc = RunLifecycle()
     assert [s.id for s in lc.stages] == list(STAGE_IDS)
     first = lc.start()
@@ -90,7 +90,8 @@ def test_lifecycle_finish_gate_and_illegal_transitions():
 
 def test_lifecycle_stage_prompt_and_output_extraction():
     from backend.agent_runtime.lifecycle import (
-        extract_stage_output, stage_prompt,
+        extract_stage_output,
+        stage_prompt,
     )
     for stage in ["clarify", "design", "plan", "build", "test", "review", "finish"]:
         prompt = stage_prompt(stage)
@@ -150,7 +151,7 @@ class _FakeLoop:
         self.calls: list[dict] = []
         self.answers = list(answers or [])
 
-    async def __call__(self, task, model_id, db, **kwargs):
+    async def __call__(self, task, model_id, db, **kwargs):  # noqa: ARG002 — fake must keep the real run_agent signature
         self.calls.append({"task": task, "model_id": model_id, **kwargs})
         from backend.code_agent import AgentStep
         yield AgentStep(kind="thought", content="working")
@@ -345,8 +346,8 @@ def test_band_content_shape_path_fallback():
 # --------------------------------------------------------------------------
 
 def test_append_step_records_stage_steps_and_tool_args():
-    from backend.run_history import append_step, step_to_dict
     from backend.code_agent import AgentStep
+    from backend.run_history import append_step, step_to_dict
     steps: list[dict] = []
     append_step(steps, step_to_dict(AgentStep(
         kind="stage", content="Stage completed: build — done",

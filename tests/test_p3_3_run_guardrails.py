@@ -415,7 +415,7 @@ def test_resume_link_recorded_on_new_run(tmp_path, monkeypatch):
                                         "status": "done"}, headers=headers).json()["id"]
     user_id = _user_id(client, headers)
 
-    from backend.run_guardrails import record_resume_link, RunResumeLink
+    from backend.run_guardrails import record_resume_link
 
     assert asyncio.run(record_resume_link("run-new1", old_id, user_id)) is True
     assert asyncio.run(record_resume_link("run-new1", old_id, user_id)) is False
@@ -459,7 +459,10 @@ async def test_budget_check_and_spend(tmp_path, monkeypatch):
     await _setup_db_async(tmp_path, monkeypatch)
     user_id = "user-budget"
     from backend.run_guardrails import (
-        RunBudget, check_budget, record_run_spend, tightest_token_cap,
+        RunBudget,
+        check_budget,
+        record_run_spend,
+        tightest_token_cap,
     )
 
     async with _new_session() as db:
@@ -636,8 +639,8 @@ async def test_trigger_due_fire_and_policies(tmp_path, monkeypatch):
     auto_id = _make_briefing_automation(client, headers)
     user_id = await _user_id_async()
 
-    from backend.run_guardrails import RunTrigger, fire_due_triggers
     from backend.models import AgentRun
+    from backend.run_guardrails import RunTrigger, fire_due_triggers
 
     async def _set_next(trigger_id, when, **changes):
         async with _new_session() as db:
@@ -753,7 +756,9 @@ def test_approval_inbox_durable_and_decide_once(tmp_path, monkeypatch):
 async def test_journal_claim_complete_and_replay(tmp_path, monkeypatch):
     await _setup_db_async(tmp_path, monkeypatch)
     from backend.run_guardrails import (
-        journal_claim, journal_complete, journal_key,
+        journal_claim,
+        journal_complete,
+        journal_key,
     )
 
     key = journal_key("run-j1", "call-1")
@@ -838,7 +843,7 @@ class _ScriptedLLM:
         self.script = list(script)
         self.calls = 0
 
-    async def __call__(self, model_id, messages, tools, db, user_id=None):
+    async def __call__(self, model_id, messages, tools, db, user_id=None):  # noqa: ARG002 — fake must keep the real _llm_with_tools signature
         self.calls += 1
         if self.script:
             return self.script.pop(0)
@@ -952,7 +957,7 @@ async def test_run_agent_token_cap_trips(tmp_path, monkeypatch):
     ])
     monkeypatch.setattr(code_agent, "_llm_with_tools", llm)
     monkeypatch.setattr(code_agent, "_execute_tool",
-                        lambda name, args: _ok({"files": []}))
+                        lambda name, args: _ok({"files": []}))  # noqa: ARG005 — fake must keep the real _execute_tool signature
     steps = []
     async with _new_session() as db:
         async for step in code_agent.run_agent(
