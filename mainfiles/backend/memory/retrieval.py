@@ -233,7 +233,6 @@ async def _hybrid_recall(
     caller converts into the vector-only fallback.
     """
     from ..hybrid_retrieval import keyword_where_document
-
     if not vector_records:
         return []
     # Keyword pool (D-STAB4-3): bounded by term relevance, not by an
@@ -302,6 +301,18 @@ async def _hybrid_recall(
     # them with distance-less pool rows silently broke dedup.
     by_id: dict[str, MemoryRecord] = dict(pool_records)
     by_id.update({r.id: r for r in vector_records})
+    # P3-2 (ADD-only log): ids superseded by a CORRECT/SUPERSEDE
+    # log event demote like temporally-superseded instances — but
+    # only when a DB session is supplied, and never at the cost of
+    # the recall itself (a log failure yields no demotion).
+    superseded: set[str] = set()
+    if db is not None and graph_user_id:
+        try:
+            from .log import superseded_memory_ids  # noqa: PLC0415 — lazy: avoid import cycle
+
+            superseded = await superseded_memory_ids(db, graph_user_id)
+        except Exception:  # noqa: BLE001 — log must never break recall
+            superseded = set()
     return score_memory_candidates(
         query,
         list(by_id.values()),
@@ -309,6 +320,7 @@ async def _hybrid_recall(
         vector_distances=dist_by_id,
         entity_names=await graph_entity_names(db, graph_user_id),
         temporal=True,
+        superseded_ids=superseded,
     )[:top_k]
 
 
@@ -403,6 +415,27 @@ def temporal_factors(query: str, records: list[MemoryRecord]) -> dict[str, float
     return factors
 
 
+def superseded_factors(
+    query: str, superseded_ids: set[str] | frozenset[str] | list[str] | tuple[str, ...],
+) -> dict[str, float]:
+    """Per-record demotion for ids the ADD-only log superseded
+    (pure function).
+
+    A superseded record is demoted x``SUPERSEDED_DEMOTION`` — the
+    same factor as the temporal demotion, for the same reason (it
+    must exceed the ~1.9x combined advantage of a stale-but-
+    frequently-accessed memory). Never for past-intent queries:
+    the superseded instance IS the answer there. Never removes a
+    record — it can still rank on strong vector/keyword/entity
+    signals."""
+    if not superseded_ids:
+        return {}
+    query_l = (query or "").lower()
+    if any(m in query_l for m in PAST_INTENT_MARKERS):
+        return {}
+    return {rid: SUPERSEDED_DEMOTION for rid in superseded_ids}
+
+
 def score_memory_candidates(
     query: str,
     records: list[MemoryRecord],
@@ -412,6 +445,7 @@ def score_memory_candidates(
     entity_names: list[str] | tuple[str, ...] = (),
     now=None,
     temporal: bool = True,
+    superseded_ids: set[str] | frozenset[str] | list[str] | tuple[str, ...] = (),
 ) -> list[MemoryRecord]:
     """Pure multi-signal scoring of memory candidates (D-STAB12-1/2).
 
@@ -438,7 +472,10 @@ def score_memory_candidates(
     ``temporal_factors`` (superseded instances of a fact demoted
     for current/neutral queries, never for past-intent queries),
     on by default — the fixture eval proves it (MRR 0.786 →
-    0.929, top-1 4/7 → 6/7, no recall regression).
+    0.929, top-1 4/7 → 6/7, no recall regression); (5) the
+    ADD-only-log supersession factors from ``superseded_factors``
+    (ids a CORRECT/SUPERSEDE log event superseded, same factor
+    and same past-intent exemption as (4)).
     """
     from ..hybrid_retrieval import hybrid_rank
 
@@ -466,6 +503,9 @@ def score_memory_candidates(
         query, [by_id[c["id"]] for c in fused if c["id"] in by_id],
         list(entity_names))
     factors = temporal_factors(query, records) if temporal else {}
+    # P3-2: explicit log supersession demotes like a temporal
+    # restatement (same factor, same past-intent exemption).
+    factors.update(superseded_factors(query, superseded_ids))
     scored: list[MemoryRecord] = []
     for cand in fused:
         record = by_id.get(cand["id"])

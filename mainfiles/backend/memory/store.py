@@ -99,12 +99,29 @@ async def save_memory(
     room: str = "default",
     drawer: str = "general",
     linked_memory_ids: list[str] | None = None,
+    defense_scan: bool = False,
 ) -> MemoryRecord | None:
-    """Persist one memory record. Returns the record, or None on failure."""
+    """Persist one memory record. Returns the record, or None on failure.
+
+    ``defense_scan`` (P3-2, opt-in so existing callers are
+    untouched): run the Memory Defense scan first — a ``block``
+    finding refuses the write (None), a ``redact`` finding stores
+    the redacted text. The canonical retain path
+    (``log.append_memory``) always scans; this flag is for callers
+    that want the same guard on the raw primitive.
+    """
     try:
         content = (content or "").strip()
         if not content:
             return None
+        if defense_scan:
+            from .defense import scan_text
+
+            scan = scan_text(content)
+            if scan["action"] == "block":
+                logger.warning("save_memory refused by defense scan")
+                return None
+            content = scan["redacted_text"]
         if isinstance(kind, str):
             kind = MemoryKind(kind)
         record = MemoryRecord(

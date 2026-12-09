@@ -18,6 +18,14 @@ Wave-2 hardening (observation-ledger algorithms, Sangam-native):
   canonical entity row; relation subjects/objects are rewritten to
   the canonical display name when a match exists.
 * ``confidence`` + ``source_ref`` columns on every relation row.
+* ``provenance`` column (P3-2, Graphify-style edge confidence
+  tags): ``extracted`` (explicit in the source) vs ``inferred``
+  (resolved by Sangam — e.g. alias canonicalization, a relation
+  the extractor derived rather than read verbatim), so an answer
+  citing a path can say what was read directly vs inferred.
+* ``find_path`` (P3-2): shortest path between two entities over
+  open relations, with the path's overall confidence = its weakest
+  hop (min edge confidence, with that hop's provenance).
 * As-of queries with half-open intervals: a row is true at instant
   ``t`` iff ``valid_from <= t < valid_to`` (or ``valid_to`` is NULL).
   An inverted interval (``valid_to < valid_from``) is rejected.
@@ -117,6 +125,14 @@ class MemoryRelation(Base):
     superseded_by: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
     source_ref: Mapped[str] = mapped_column(String(512), default="")
+    # P3-2 (Graphify-style): how the edge was produced — "extracted"
+    # (explicit in the source) or "inferred" (resolved/derived by
+    # Sangam). Existing rows predate the tag and were read from
+    # source text, so "extracted" is the honest backfill.
+    provenance: Mapped[str] = mapped_column(String(16), default="extracted")
+
+
+PROVENANCE_VALUES = ("extracted", "inferred")
 
 
 def entity_out(row: MemoryEntity) -> dict:
@@ -137,6 +153,7 @@ def relation_out(row: MemoryRelation) -> dict:
         "open": row.valid_to is None,
         "confidence": row.confidence if row.confidence is not None else 1.0,
         "source_ref": row.source_ref or "",
+        "provenance": row.provenance or "extracted",
     }
 
 
@@ -271,12 +288,18 @@ async def _open_relations(
 async def add_relation(
     db: AsyncSession, user_id: str, subject: str, predicate: str, object_: str,
     confidence: float | None = None, source_ref: str = "",
+    provenance: str = "extracted",
 ) -> MemoryRelation:
     """Add a relation, closing any open row with the same (subject,
     predicate) but a different object. Re-adding the identical triple
     is a no-op (the existing open row is returned, no duplicate
     window). Predicates are normalized; subjects/objects are
-    canonicalized through the alias table when a match exists."""
+    canonicalized through the alias table when a match exists.
+    ``provenance`` is "extracted" (explicit in the source) or
+    "inferred" (resolved/derived by Sangam); anything else raises
+    ValueError."""
+    if provenance not in PROVENANCE_VALUES:
+        raise ValueError(f"provenance must be one of {PROVENANCE_VALUES}")
     subject = await _canonical_side(db, user_id, subject)
     object_ = await _canonical_side(db, user_id, object_)
     predicate = normalize_predicate(predicate)
@@ -293,7 +316,7 @@ async def add_relation(
     row = MemoryRelation(id=new_id, user_id=user_id, subject=subject,
                          predicate=predicate, object=object_, valid_from=now,
                          confidence=1.0 if confidence is None else float(confidence),
-                         source_ref=source_ref or "")
+                         source_ref=source_ref or "", provenance=provenance)
     db.add(row)
     await db.flush()
     return row
@@ -324,11 +347,14 @@ async def flag_contradiction(
 async def supersede(
     db: AsyncSession, user_id: str, subject: str, predicate: str, object_: str,
     confidence: float | None = None, source_ref: str = "",
+    provenance: str = "extracted",
 ) -> tuple[MemoryRelation | None, MemoryRelation]:
     """Atomic close-and-reopen at one shared instant (shared-instant
     ``supersede()``): the old open triple is closed and the new one
     opened at the same ``now``, so as-of queries return only the
     successor at and after that instant. Returns (old, new)."""
+    if provenance not in PROVENANCE_VALUES:
+        raise ValueError(f"provenance must be one of {PROVENANCE_VALUES}")
     subject = await _canonical_side(db, user_id, subject)
     predicate = normalize_predicate(predicate)
     object_ = await _canonical_side(db, user_id, object_)
@@ -347,7 +373,7 @@ async def supersede(
     row = MemoryRelation(id=new_id, user_id=user_id, subject=subject,
                          predicate=predicate, object=object_, valid_from=now,
                          confidence=1.0 if confidence is None else float(confidence),
-                         source_ref=source_ref or "")
+                         source_ref=source_ref or "", provenance=provenance)
     db.add(row)
     await db.flush()
     return old, row
@@ -408,3 +434,76 @@ async def list_entities(db: AsyncSession, user_id: str) -> list[MemoryEntity]:
         .order_by(desc(MemoryEntity.last_seen))
     )).scalars().all()
     return list(rows)
+
+
+async def find_path(
+    db: AsyncSession, user_id: str, source: str, target: str,
+    max_hops: int = 6,
+) -> dict | None:
+    """Shortest path between two entities over OPEN relations
+    (Graphify-style ``path`` query).
+
+    Edges are traversed in both directions (a relation is a
+    connection either way), but each hop records its direction
+    (``forward`` = subject -> object, ``reverse`` = object ->
+    subject) so the path reads honestly. Closed relations
+    (``valid_to`` set) are excluded — a path may only stand on
+    relations that are currently true. The path's overall
+    confidence is its WEAKEST hop (min edge confidence), and the
+    weakest hop's provenance is reported alongside it, so a caller
+    can tell whether the shakiest link was read directly or
+    inferred. Returns None when no path exists within ``max_hops``
+    (including when source == target with no self-loop — a
+    zero-length path carries no evidence). Returns a dict
+    ``{hops, length, confidence, weakest_hop, weakest_provenance}``.
+    """
+    from collections import deque
+
+    source = await _canonical_side(db, user_id, source)
+    target = await _canonical_side(db, user_id, target)
+    if not source or not target or source == target:
+        return None
+    rows = (await db.execute(
+        select(MemoryRelation).where(
+            MemoryRelation.user_id == user_id,
+            MemoryRelation.valid_to.is_(None))
+    )).scalars().all()
+    # Undirected adjacency for reachability; each entry keeps the
+    # relation row + the direction it is traversed in.
+    adjacency: dict[str, list[tuple[str, MemoryRelation, str]]] = {}
+    for row in rows:
+        adjacency.setdefault(row.subject, []).append((row.object, row, "forward"))
+        adjacency.setdefault(row.object, []).append((row.subject, row, "reverse"))
+    # BFS: queue of (node, path-so-far as hop dicts).
+    queue: deque[tuple[str, list[dict]]] = deque([(source, [])])
+    visited = {source}
+    while queue:
+        node, path = queue.popleft()
+        if len(path) >= max(1, max_hops):
+            continue
+        for neighbour, row, direction in sorted(
+            adjacency.get(node, []), key=lambda item: (item[0], item[1].id)
+        ):
+            hop = {
+                "from": node,
+                "to": neighbour,
+                "predicate": row.predicate,
+                "direction": direction,
+                "confidence": row.confidence if row.confidence is not None else 1.0,
+                "provenance": row.provenance or "extracted",
+                "relation_id": row.id,
+            }
+            new_path = [*path, hop]
+            if neighbour == target:
+                weakest = min(new_path, key=lambda h: h["confidence"])
+                return {
+                    "hops": new_path,
+                    "length": len(new_path),
+                    "confidence": weakest["confidence"],
+                    "weakest_hop": new_path.index(weakest),
+                    "weakest_provenance": weakest["provenance"],
+                }
+            if neighbour not in visited:
+                visited.add(neighbour)
+                queue.append((neighbour, new_path))
+    return None

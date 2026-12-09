@@ -158,6 +158,9 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",
             "source_ref":
                 "ALTER TABLE memory_relations ADD COLUMN source_ref VARCHAR(512) DEFAULT ''",
+            # P3-2: Graphify-style edge provenance tag (extracted/inferred).
+            "provenance":
+                "ALTER TABLE memory_relations ADD COLUMN provenance VARCHAR(16) NOT NULL DEFAULT 'extracted'",
         },
     }
     for link_table in ("project_files", "project_documents", "project_notes", "project_webpages"):

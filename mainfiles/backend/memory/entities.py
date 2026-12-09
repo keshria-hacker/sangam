@@ -1,0 +1,173 @@
+"""
+memory/entities.py — Phase 3 batch P3-2 (mem0-style entity linking).
+
+mem0 extracts entities, embeds them and links them across memories
+for retrieval boosting. Sangam already upserts entities into the
+temporal graph (``graph.upsert_entity``) and boosts retrieval by
+graph entity names (``retrieval.entity_boosts``), but nothing linked
+a *memory record* to the entities it mentions — the link existed
+only as a name appearing in text. This module closes that gap:
+
+- ``extract_entities`` — deterministic, no LLM: capitalised phrases
+  (``Ada Lovelace``, ``Berlin``) plus any already-known graph entity
+  name appearing in the text (case-insensitive). Deterministic
+  extraction keeps the append path offline and testable; the LLM
+  extraction path (``extract_llm.py``) already exists for turns.
+- ``link_memory_entities`` — upserts each entity and records the
+  (memory, entity) link in ``memory_entity_links`` (idempotent:
+  re-linking the same pair is a no-op).
+- ``entities_for_memory`` — the link read side.
+
+Honest limits: this is string-based extraction, not embedding-based
+entity resolution — "Paris" the city and "Paris" the person are the
+same string here, and a lowercase-only mention is missed unless the
+name is already known to the graph.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import DateTime, String, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..database import Base
+from .graph import MemoryEntity, canonical_name, upsert_entity
+
+# Words that are capitalised by position/grammar, not because they
+# name an entity. Single capitalised words on this list never become
+# entities; multi-word phrases containing them still can ("The
+# Hague" is caught by the phrase rule, "The" alone is not).
+_STOPWORDS = {
+    "i", "my", "the", "a", "an", "and", "or", "but", "in", "on", "at",
+    "to", "of", "for", "with", "by", "from", "is", "are", "was", "were",
+    "it", "its", "this", "that", "these", "those", "we", "you", "he",
+    "she", "they", "monday", "tuesday", "wednesday", "thursday",
+    "friday", "saturday", "sunday", "january", "february", "march",
+    "april", "may", "june", "july", "august", "september", "october",
+    "november", "december",
+}
+
+# A capitalised phrase: one or more words starting with an uppercase
+# letter (allowing internal capitals, e.g. "McDonald"), joined by
+# single spaces. All-caps acronyms of length >= 2 also match.
+_PHRASE = re.compile(r"\b(?:[A-Z][a-z]+|[A-Z]{2,})(?:\s+(?:[A-Z][a-z]+|[A-Z]{2,}))*\b")
+
+MAX_ENTITIES = 20
+
+
+def extract_entities(text: str, known_names: tuple[str, ...] = ()) -> list[str]:
+    """Deterministic entity-name extraction (pure function).
+
+    Returns display names in first-seen order, de-duplicated
+    case-insensitively. Known graph names win verbatim (their
+    canonical casing) when they appear in the text, even in
+    lowercase; anything else must be a capitalised phrase of at
+    least two characters that is not a stopword.
+    """
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(name: str) -> None:
+        name = canonical_name(name)
+        if not name or len(name) < 2:
+            return
+        key = name.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        found.append(name)
+
+    # Known names first (their canonical casing is authoritative).
+    lowered = (text or "").lower()
+    for known in known_names:
+        name = canonical_name(known)
+        if name and name.lower() in lowered:
+            _add(name)
+    # Capitalised phrases from the text itself.
+    for match in _PHRASE.finditer(text or ""):
+        phrase = match.group(0)
+        words = phrase.split()
+        # Drop leading stopwords ("The Hague" -> "Hague" is wrong, so
+        # keep the phrase when it has >1 word; drop it only when the
+        # whole phrase is a single stopword).
+        if len(words) == 1 and words[0].lower() in _STOPWORDS:
+            continue
+        _add(phrase)
+        if len(found) >= MAX_ENTITIES:
+            break
+    return found[:MAX_ENTITIES]
+
+
+class MemoryEntityLink(Base):
+    """(memory_id, entity_id) link. Idempotent: one row per pair.
+
+    The reference is soft (no FK): a link survives an entity row
+    being removed, the same way ``linked_memory_ids`` in Chroma
+    metadata survives a memory being deleted."""
+
+    __tablename__ = "memory_entity_links"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    memory_id: Mapped[str] = mapped_column(String(32), index=True)
+    entity_id: Mapped[str] = mapped_column(String(32), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+
+
+async def link_memory_entities(
+    db: AsyncSession, user_id: str, memory_id: str, content: str,
+) -> list[MemoryEntity]:
+    """Extract entities from ``content``, upsert them into the
+    temporal graph, and record the memory↔entity links. Returns the
+    linked entities. Re-linking is a no-op for pairs already stored.
+    Commits once; raises only on DB failure (callers treat it as
+    best-effort)."""
+    from .graph import list_entities  # noqa: PLC0415 — lazy: graph import at call time
+
+    known = [e.name for e in await list_entities(db, user_id)]
+    names = extract_entities(content, tuple(known))
+    linked: list[MemoryEntity] = []
+    for name in names:
+        entity = await upsert_entity(db, user_id, name)
+        existing = (await db.execute(
+            select(MemoryEntityLink).where(
+                MemoryEntityLink.memory_id == memory_id,
+                MemoryEntityLink.entity_id == entity.id,
+            )
+        )).scalars().first()
+        if existing is None:
+            db.add(MemoryEntityLink(
+                id=f"lnk-{uuid.uuid4().hex[:12]}",
+                user_id=user_id, memory_id=memory_id, entity_id=entity.id,
+            ))
+        linked.append(entity)
+    await db.commit()
+    return linked
+
+
+async def entities_for_memory(
+    db: AsyncSession, memory_id: str,
+) -> list[MemoryEntity]:
+    """Entities linked to one memory, in link order."""
+    rows = (await db.execute(
+        select(MemoryEntityLink).where(
+            MemoryEntityLink.memory_id == memory_id)
+    )).scalars().all()
+    out: list[MemoryEntity] = []
+    for link in rows:
+        entity = await db.get(MemoryEntity, link.entity_id)
+        if entity is not None:
+            out.append(entity)
+    return out
+
+
+__all__ = [
+    "MAX_ENTITIES",
+    "MemoryEntityLink",
+    "entities_for_memory",
+    "extract_entities",
+    "link_memory_entities",
+]

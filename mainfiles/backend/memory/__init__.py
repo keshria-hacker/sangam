@@ -6,12 +6,36 @@ Public surface (all never-raise by contract):
 - save_memory / get_memory / delete_memory / list_memories
 - extract_from_turn_background(...) — auto-extract after a chat turn
 - consolidate(...) — decay + prune pass
+- Phase 3 batch P3-2: append_memory / correct_memory / supersede_memory
+  (ADD-only log), link_memory_entities / extract_entities (entity
+  linking), define_standing_question / get_standing_answer /
+  refresh_standing_answer (precomputed standing answers),
+  consolidate_observations (background observation minting),
+  benchmark harness (evaluate / fused_ranker / vector_only_ranker),
+  graph provenance tags + find_path (weakest-hop confidence)
 - Legacy: store_memory, retrieve_memories, reset_memory_for_testing,
   COLLECTION_NAME (kept for summarizer.py and older tests)
 """
 from __future__ import annotations
 
+from .benchmark import (
+    evaluate as benchmark_evaluate,
+)
+from .benchmark import (
+    format_report as benchmark_format_report,
+)
+from .benchmark import (
+    fused_ranker as benchmark_fused_ranker,
+)
+from .benchmark import (
+    load_fixture as benchmark_load_fixture,
+)
+from .benchmark import (
+    vector_only_ranker as benchmark_vector_only_ranker,
+)
+from .consolidate_observations import consolidate_observations, group_memories
 from .consolidation import consolidate
+from .entities import entities_for_memory, extract_entities, link_memory_entities
 from .extract import (
     extract_from_turn,
     extract_from_turn_background,
@@ -22,9 +46,30 @@ from .extract_llm import (
     extract_chat_memories_llm,
     parse_additive_extraction,
 )
+from .log import (
+    append_memory,
+    correct_memory,
+    list_log,
+    supersede_memory,
+    superseded_memory_ids,
+)
 from .models import MemoryKind, MemoryRecord
-from .retrieval import entity_boosts, find_near_duplicate, graph_entity_names, recall, retrieve_memories
+from .retrieval import (
+    entity_boosts,
+    find_near_duplicate,
+    graph_entity_names,
+    recall,
+    retrieve_memories,
+    superseded_factors,
+)
 from .scoring import rank_score
+from .standing import (
+    define_standing_question,
+    get_standing_answer,
+    list_standing_answers,
+    refresh_standing_answer,
+    standing_context_block,
+)
 from .store import (
     COLLECTION_NAME,
     claim_memory,
@@ -65,27 +110,48 @@ __all__ = [
     "COLLECTION_NAME",
     "MemoryKind",
     "MemoryRecord",
+    "append_memory",
+    "benchmark_evaluate",
+    "benchmark_format_report",
+    "benchmark_fused_ranker",
+    "benchmark_load_fixture",
+    "benchmark_vector_only_ranker",
     "build_additive_prompt",
     "consolidate",
+    "consolidate_observations",
+    "correct_memory",
+    "define_standing_question",
     "delete_memory",
+    "entities_for_memory",
     "entity_boosts",
     "extract_chat_memories_llm",
+    "extract_entities",
     "extract_from_turn",
     "extract_from_turn_background",
     "extract_from_turn_llm_background",
-    "graph_entity_names",
-    "parse_additive_extraction",
     "find_near_duplicate",
     "get_memory",
+    "get_standing_answer",
+    "graph_entity_names",
+    "group_memories",
+    "link_memory_entities",
+    "list_log",
     "list_memories",
+    "list_standing_answers",
     "memory_stats",
+    "parse_additive_extraction",
     "rank_score",
     "recall",
+    "refresh_standing_answer",
     "register_memory_extension",
     "reset_memory_for_testing",
     "retrieve_memories",
     "save_memory",
+    "standing_context_block",
     "store_memory",
+    "supersede_memory",
+    "superseded_factors",
+    "superseded_memory_ids",
     "touch_memory",
     "update_importance",
 ]
