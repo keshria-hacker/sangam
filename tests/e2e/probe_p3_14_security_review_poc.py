@@ -44,11 +44,15 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = ROOT / "test-results" / "p3-14-probe"
 
-# Planted bad code: a hardcoded secret (must be redacted in the
-# rendered evidence) and an eval() sink. Both findings must render.
+# Planted bad code: a string-built SQL query (must VALIDATE — the PoC
+# runs it against a throwaway SQLite DB) and a hardcoded secret (must
+# stay UNVALIDATED — a PoC would need to use the secret — and its
+# evidence must be redacted in the rendered page).
 PLANTED_CODE = (
-    'api_key = "sk-abcdefghij1234567890"\n'
-    "result = eval(user_input)\n"
+    "def get_user(name):\n"
+    "    q = f\"SELECT * FROM users WHERE name = '{name}'\"\n"
+    "    return cursor.execute(q).fetchall()\n"
+    'api_key = "AKIAIOSFODNN7EXAMPLE"\n'
 )
 
 BOOT = """
@@ -248,7 +252,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             expect(sec_out).to_contain_text("secret-api_key_assignment", timeout=5000)
             expect(sec_out).to_contain_text("recon", timeout=5000)
             expect(page.locator("#dqSecStatus")).to_contain_text(
-                "PoC review complete: 1 validated, 1 unvalidated", timeout=5000)
+                "PoC review complete: 1 validated, 2 unvalidated", timeout=5000)
             body_text = page.locator("body").inner_text()
             assert "AKIAIOSFODNN7EXAMPLE" not in body_text, (
                 "planted secret leaked into the rendered page")
