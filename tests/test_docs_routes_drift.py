@@ -131,13 +131,15 @@ def test_docs_table_matches_live_routes():
     # in the same batch.
     # P3-6 (2026-12-10): +4 routes — POST /api/writing/purge-invisible,
     # POST /api/writing/citation, POST /api/writing/rewrite, POST
-    # /api/writing/rewrite-comments — pin moves 611 -> 615. The 4 §13.2
-    # table rows are added by the Phase 3 coordinator during doc
-    # consolidation (this batch does not touch ARCHITECTURE.md); until
-    # then the set-equality assertion below reports exactly those 4 rows
+    # /api/writing/rewrite-comments — pin moves 611 -> 615.
+    # P3-7 (2026-12-10): +2 routes — POST /api/security-review/scan and
+    # GET /api/security-review/routing-benchmark — pin moves 615 -> 617.
+    # The 6 §13.2 table rows for P3-6/P3-7 land with the coordinator's
+    # doc consolidation (neither batch touches ARCHITECTURE.md); until
+    # then the set-equality assertion below reports exactly those rows
     # missing.
-    assert len(live) == 615, f"expected 615 live routes, found {len(live)}"
-    assert len(table) == 615, f"expected 615 §13.2 rows, found {len(table)}"
+    assert len(live) == 617, f"expected 617 live routes, found {len(live)}"
+    assert len(table) == 617, f"expected 617 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

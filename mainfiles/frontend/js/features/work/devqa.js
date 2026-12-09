@@ -14,7 +14,7 @@
  * security run — those are documented in the backend as excluded or
  * approval-gated, and this UI does not offer them.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] devqa.js loaded');
@@ -31,6 +31,37 @@ export function renderDevQaPage(bodyEl) {
         the Workflows section. Starter graphs use only real node types.</p>
         <div id="dqTemplates" class="kn-mem-list">${EMPTY('Loading starter templates…')}</div>
         <p class="settings-hint" id="dqCopyStatus" role="status"></p>
+      </section>
+      <section>
+        <h3>Security review</h3>
+        <p class="settings-hint">Paste code (or pick a file) for a defensive
+        static review — hardcoded secrets, injection sinks, unsafe
+        deserialization, and unsafe file paths. A review aid only: a
+        clean result means no known-bad pattern was found, never that
+        the code is safe. Nothing is executed and nothing is stored.</p>
+        <textarea id="dqSecCode" class="provider-key-input w-full" rows="6" aria-label="Code to review" placeholder="Paste code here, or pick a file below."></textarea>
+        <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+          <select id="dqSecLang" class="provider-key-input" aria-label="Code language">
+            <option value="auto">Auto-detect language</option>
+            <option value="python">Python</option>
+            <option value="javascript">JavaScript</option>
+          </select>
+          <label class="btn-secondary btn-sm" for="dqSecFile" style="cursor:pointer">Pick a file</label>
+          <input type="file" id="dqSecFile" hidden>
+          <button type="button" class="btn-secondary" id="dqSecBtn" disabled>Run scan</button>
+          <button type="button" class="btn-secondary btn-sm" id="dqSecClear">Clear</button>
+        </div>
+        <p class="settings-hint" id="dqSecStatus" role="status"></p>
+        <div id="dqSecOut" class="kn-mem-list">${EMPTY('No code reviewed yet.')}</div>
+      </section>
+      <section>
+        <h3>Skill routing benchmark</h3>
+        <p class="settings-hint">Regression check for skill routing: each
+        hint below must route to its expected skill. A failure means a
+        skill change altered routing and needs a look before shipping.</p>
+        <p><button type="button" class="btn-secondary btn-sm" id="dqBenchBtn">Re-run benchmark</button></p>
+        <p class="settings-hint" id="dqBenchStatus" role="status"></p>
+        <div id="dqBenchOut" class="kn-mem-list">${EMPTY('Loading benchmark result…')}</div>
       </section>
       <section>
         <h3>Writing check</h3>
@@ -174,6 +205,115 @@ export function renderDevQaPage(bodyEl) {
       syncDraft();
     }
   });
+
+  // P3-7: defensive security review — paste code (or pick a file),
+  // run the static scan, and read findings as severity + evidence +
+  // recommendation. Plus the skill-routing benchmark card.
+  const secCode = find('#dqSecCode');
+  const secLang = find('#dqSecLang');
+  const secFile = find('#dqSecFile');
+  const secBtn = find('#dqSecBtn');
+  const secClear = find('#dqSecClear');
+  const secStatus = find('#dqSecStatus');
+  let secPending = false;
+  let benchPending = false;
+
+  function renderFindings(data) {
+    const findings = data.findings || [];
+    const summary = data.summary || { total: 0, by_severity: {} };
+    secStatus.textContent = findings.length
+      ? `Scan complete: ${summary.total} finding(s) — `
+        + `${summary.by_severity.high || 0} high, `
+        + `${summary.by_severity.medium || 0} medium, `
+        + `${summary.by_severity.low || 0} low.`
+      : 'Scan complete: no known-bad patterns found in this code.';
+    show('#dqSecOut', findings.length ? findings.map((f) => `
+      <div class="kn-mem-row"><strong>${escapeHtml(f.severity)}</strong> — ${escapeHtml(f.rule)}
+      <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
+      <pre>${escapeHtml(f.evidence || '')}</pre>
+      <p class="settings-hint">${escapeHtml(f.recommendation || '')}</p></div>`).join('')
+      : EMPTY('No known-bad patterns found in this code.'));
+  }
+
+  function syncSecDraft() {
+    secBtn.disabled = secPending || !secCode.value.trim();
+    setWorkspaceDraftStatus(root, Boolean(
+      lintText.value || serviceName.value || serviceUrl.value || secCode.value));
+    root.toggleAttribute('data-workspace-pending-action',
+      lintPending || registerPending || secPending);
+  }
+
+  secCode.addEventListener('input', () => {
+    if (!secPending) secStatus.textContent = '';
+    syncSecDraft();
+  });
+  secFile.addEventListener('change', () => {
+    const file = secFile.files && secFile.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      secCode.value = String(reader.result || '');
+      if (/\.py$/i.test(file.name)) secLang.value = 'python';
+      else if (/\.(js|mjs|cjs|ts|jsx|tsx)$/i.test(file.name)) secLang.value = 'javascript';
+      secStatus.textContent = `Loaded ${file.name} — review it, then run the scan.`;
+      syncSecDraft();
+    };
+    reader.onerror = () => { secStatus.textContent = 'Could not read that file.'; };
+    reader.readAsText(file);
+  });
+  secClear.addEventListener('click', () => {
+    secCode.value = '';
+    secFile.value = '';
+    secStatus.textContent = '';
+    show('#dqSecOut', EMPTY('No code reviewed yet.'));
+    syncSecDraft();
+  });
+  secBtn.addEventListener('click', async () => {
+    if (secBtn.disabled) return;
+    secPending = true;
+    secStatus.textContent = 'Scanning code…';
+    syncSecDraft();
+    try {
+      // apiPost (not bare apiFetch): the JSON Content-Type header is
+      // what lets FastAPI parse the body — without it the scan 422s.
+      const data = await (await apiPost('/security-review/scan', {
+        code: secCode.value,
+        language: secLang.value === 'auto' ? null : secLang.value,
+      })).json();
+      renderFindings(data);
+    } catch {
+      secStatus.textContent = 'Scan failed. Try again.';
+    } finally {
+      secPending = false;
+      syncSecDraft();
+    }
+  });
+
+  const loadBenchmark = async () => {
+    const status = find('#dqBenchStatus');
+    benchPending = true;
+    status.textContent = 'Running benchmark…';
+    try {
+      const data = await get('/security-review/routing-benchmark');
+      status.textContent = '';
+      const failures = data.failures || [];
+      show('#dqBenchOut', `
+        <div class="kn-mem-row"><strong>${escapeHtml(String(data.passed))} / ${escapeHtml(String(data.total))} routing cases passed</strong>
+        ${failures.length ? `<p class="settings-hint">${escapeHtml(String(failures.length))} failing case(s) — a skill change altered routing:</p>`
+          + failures.map((f) => `<div class="kn-mem-row">Hint “${escapeHtml(f.hint)}” — expected ${escapeHtml(f.expected)}, got ${escapeHtml(String(f.got))}</div>`).join('')
+          : '<p class="settings-hint">Every hint routes to its expected skill.</p>'}</div>`);
+    } catch {
+      status.textContent = 'Could not run the benchmark.';
+      show('#dqBenchOut', EMPTY('Benchmark result unavailable.'));
+    } finally {
+      benchPending = false;
+    }
+  };
+  find('#dqBenchBtn').addEventListener('click', () => {
+    if (!benchPending) void loadBenchmark();
+  });
+  void loadBenchmark();
+  syncSecDraft();
 
   const loadServices = async () => {
     const request = ++serviceRead;

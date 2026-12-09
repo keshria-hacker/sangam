@@ -18,6 +18,7 @@ common accidental pastes, it does not prove text secret-free.
 """
 from __future__ import annotations
 
+import fnmatch
 import re
 
 # (name, pattern, severity) — severity "block" refuses the write,
@@ -56,6 +57,20 @@ SECRET_FILENAME_PATTERNS: tuple[str, ...] = (
 )
 
 
+def secret_patterns() -> list[tuple[str, re.Pattern, str]]:
+    """Return the shared (name, pattern, severity) list.
+
+    The single source of truth for secret shapes: ``scan_text`` above
+    and the P3-7 defensive scanner (``backend/security_scan.py``) both
+    read this list, so a new secret shape is added once and both
+    callers see it. Callers must apply each pattern to the ORIGINAL
+    text (not sequentially-redacted text) when they need every shape
+    that matches one line — ``scan_text`` redacts as it goes, so a
+    second shape on the same line would be masked by the first.
+    """
+    return list(_PATTERNS)
+
+
 def scan_text(text: str) -> dict:
     """Scan ``text``. Returns {action, redacted_text, findings}.
 
@@ -83,8 +98,6 @@ def scan_text(text: str) -> dict:
 
 def secret_filename(name: str) -> bool:
     """True when a filename looks like a credential store."""
-    import fnmatch
-
     base = (name or "").rsplit("/", 1)[-1]
     return any(fnmatch.fnmatchcase(base, pat) or fnmatch.fnmatchcase(name, pat)
                for pat in SECRET_FILENAME_PATTERNS)
