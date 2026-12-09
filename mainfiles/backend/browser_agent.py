@@ -17,6 +17,14 @@ If Node, the driver file, or the Playwright engine is unavailable,
 run_actions raises BrowserDriverUnavailable and the route returns
 503 — it never fabricates results. Tests inject ``driver_runner``
 and never launch a real browser.
+
+P3-17: a `type` action may carry a ``secret`` name — the value is
+typed by the driver but recorded only as ``<secret:name>`` (traces,
+checkpoints, audit rows, UI); paused sessions store redacted actions
+and the real values live in an in-process vault for resume. An
+``execution_mode="ultrafast"`` run addresses elements by
+accessibility-tree role+name (``a11y`` refs) instead of selectors,
+plus an ``a11y_snapshot`` action.
 """
 from __future__ import annotations
 
@@ -40,8 +48,23 @@ MODES = ("automation", "security-test")
 # sends a message ({selector, purpose}); it is a consequential action
 # that needs a matching review (see D-BR-1/D-BR-2) and the driver
 # executes it as a click on the selector plus the scope re-check.
-ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download", "submit")
+ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download", "submit",
+            # P3-17: accessibility-tree snapshot for ultrafast mode.
+            "a11y_snapshot")
 SUBMIT_PURPOSES = ("form", "purchase", "message")
+
+# P3-17: execution modes for the browser tool. "selector" is the
+# original CSS-selector addressing; "ultrafast" addresses elements by
+# accessibility-tree role+name (``a11y`` refs) instead of selectors.
+EXECUTION_MODES = ("selector", "ultrafast")
+
+# P3-17: secret names for the `secret` key on `type` actions
+# (browser-use `sensitive_data` pattern, idea-level only). The marker
+# is what every trace / checkpoint / audit row / UI surface records;
+# the real value is typed by the driver and never recorded.
+SECRET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+SECRET_VALUE_MIN_LEN = 4  # shorter values are not scrubbed from
+# extracted text (a 1-3 char "secret" would scrub ordinary words)
 
 DRIVER_TIMEOUT_SECONDS = 120.0
 
@@ -160,16 +183,30 @@ _BROWSER_PAUSED: dict[str, dict] = {}
 def store_browser_paused(run_id: str, session: dict) -> None:
     """Store a paused session for a run (SG-0655). Overwrites any
     previous paused session for the run (only one pause can be
-    outstanding — resume consumes it)."""
+    outstanding — resume consumes it).
+
+    P3-17: remaining actions are stored REDACTED — a `type` action
+    carrying a `secret` keeps only the `<secret:name>` marker here
+    (see `redact_actions`); the real value lives in the in-process
+    secret vault (`store_browser_secrets`) and is rehydrated on
+    resume. A paused session must never be the place a secret value
+    is recorded.
+    """
     with _BROWSER_LIVE_LOCK:
-        _BROWSER_PAUSED[run_id] = {
+        stored: dict = {
             "mode": session.get("mode", ""),
-            "remaining_actions": [dict(a) for a in
-                                  session.get("remaining_actions", [])],
+            "remaining_actions": redact_actions(
+                session.get("remaining_actions", [])),
             "patterns": list(session.get("patterns", [])),
             "completed": int(session.get("completed", 0)),
             "total": int(session.get("total", 0)),
         }
+        # P3-17: carried only when the caller supplies it (older
+        # callers / tests store sessions without it; resume defaults
+        # a missing mode to "selector").
+        if "execution_mode" in session:
+            stored["execution_mode"] = session.get("execution_mode")
+        _BROWSER_PAUSED[run_id] = stored
 
 
 def get_browser_paused(run_id: str) -> dict | None:
@@ -181,6 +218,179 @@ def get_browser_paused(run_id: str) -> dict | None:
         return {**entry,
                 "remaining_actions": [dict(a) for a in entry["remaining_actions"]],
                 "patterns": list(entry["patterns"])}
+
+
+# ------------------------------------------------- P3-17 secrets vault
+# In-process secret values for paused browser runs, keyed by run id:
+# {name: value}. The paused SESSION (above) stores only
+# `<secret:name>` markers; this vault is the only home for the real
+# values, so a resume can still type them. Same durability limit as
+# the paused session: in-process only, lost on restart — a resume
+# after a restart finds the vault empty and fails cleanly (409)
+# instead of typing the marker. Cleared when the session is
+# consumed, abandoned, or superseded (the route owns that).
+_BROWSER_SECRETS: dict[str, dict[str, str]] = {}
+
+
+def store_browser_secrets(run_id: str, secrets: list[dict]) -> None:
+    """Store a run's secret values (name -> value) for a later resume.
+
+    No-op when the list is empty. Values are keyed by secret name;
+    a later list for the same run replaces the earlier one.
+    """
+    if not secrets:
+        return
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_SECRETS[run_id] = {
+            str(s["name"]): str(s["value"]) for s in secrets
+            if isinstance(s, dict) and s.get("name") and s.get("value")}
+
+
+def get_browser_secrets(run_id: str) -> dict[str, str]:
+    """Copy of a run's stored secret values, or {} when none."""
+    with _BROWSER_LIVE_LOCK:
+        return dict(_BROWSER_SECRETS.get(run_id, {}))
+
+
+def clear_browser_secrets(run_id: str) -> None:
+    """Clear a run's stored secret values. No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_SECRETS.pop(run_id, None)
+
+
+def secret_marker(name: str) -> str:
+    """The recorded form of a secret: `<secret:name>`."""
+    return f"<secret:{name}>"
+
+
+def extract_secrets(actions: list[dict] | None) -> list[dict]:
+    """The (name, value) secrets in an action list.
+
+    Only well-shaped `type` actions with a valid `secret` name and a
+    string `text` count; malformed entries are ignored here (the
+    driver validation rejects them before anything runs). The
+    returned values are the real secrets — callers must never log,
+    audit, or return them; they exist so the wrapper/route can scrub
+    them out of results and so the route can vault them for resume.
+    """
+    secrets: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        if action.get("action") != "type":
+            continue
+        name = action.get("secret")
+        text = action.get("text")
+        if (isinstance(name, str) and SECRET_NAME_RE.fullmatch(name)
+                and isinstance(text, str) and text):
+            secrets.append({"name": name, "value": text})
+    return secrets
+
+
+def redact_actions(actions: list[dict] | None) -> list[dict]:
+    """Copy of an action list with secret values replaced by markers.
+
+    Used for every stored checkpoint of actions (paused sessions):
+    the marker keeps the plan readable (which secret goes where)
+    without recording the value. Non-secret actions pass through
+    unchanged (copied, so the caller cannot mutate the stored list
+    through the original).
+    """
+    out: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        copied = dict(action)
+        if (copied.get("action") == "type"
+                and isinstance(copied.get("secret"), str)
+                and SECRET_NAME_RE.fullmatch(copied["secret"])
+                and isinstance(copied.get("text"), str)):
+            copied["text"] = secret_marker(copied["secret"])
+        out.append(copied)
+    return out
+
+
+def rehydrate_actions(actions: list[dict] | None,
+                      secrets: dict[str, str]) -> list[dict]:
+    """Restore real secret values into redacted actions for execution.
+
+    The inverse of `redact_actions`: a `type` action whose text is
+    exactly `<secret:name>` gets the vault value for that name. An
+    action whose secret is NOT in the vault is returned with a
+    ``_secret_missing`` marker key (never the marker text itself) so
+    the caller can fail cleanly instead of typing `<secret:name>`
+    into the page.
+    """
+    out: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        copied = dict(action)
+        if (copied.get("action") == "type"
+                and isinstance(copied.get("secret"), str)
+                and copied.get("text") == secret_marker(copied["secret"])):
+            value = secrets.get(copied["secret"])
+            if value is None:
+                copied["_secret_missing"] = copied["secret"]
+            else:
+                copied["text"] = value
+        out.append(copied)
+    return out
+
+
+def redact_secrets_from_results(results: list[dict] | None,
+                                secrets: list[dict] | None) -> list[dict]:
+    """Scrub secret values out of driver results (deep copy).
+
+    Every string field of every result has each secret value (length
+    >= 4) replaced by its `<secret:name>` marker. This covers the
+    case the driver cannot see: an `extract` that echoes a typed
+    value back from the page. Values shorter than 4 chars are not
+    scrubbed from page text (a 1-3 char value would scrub ordinary
+    words) — such values are still never recorded by the driver
+    itself, which records no typed text at all.
+    """
+    if not results:
+        return []
+    scrub: list[tuple[str, str]] = [
+        (str(s["value"]), secret_marker(str(s["name"])))
+        for s in (secrets or [])
+        if isinstance(s, dict) and s.get("value")
+        and len(str(s["value"])) >= SECRET_VALUE_MIN_LEN]
+    if not scrub:
+        return [dict(r) if isinstance(r, dict) else r for r in results]
+
+    def _scrub(value):
+        if isinstance(value, str):
+            for real, marker in scrub:
+                if real in value:
+                    value = value.replace(real, marker)
+            return value
+        if isinstance(value, dict):
+            return {k: _scrub(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_scrub(v) for v in value]
+        return value
+
+    out: list[dict] = []
+    for result in results:
+        if not isinstance(result, dict):
+            out.append(result)
+            continue
+        out.append({k: _scrub(v) for k, v in result.items()})
+    return out
+
+
+def _action_target(action: dict) -> str:
+    """Display form of an action's target: the selector, or
+    `role/name` for an ultrafast (P3-17) a11y-addressed action."""
+    selector = action.get("selector")
+    if isinstance(selector, str) and selector:
+        return selector
+    a11y = action.get("a11y")
+    if isinstance(a11y, dict):
+        return f"{a11y.get('role') or '?'}/{a11y.get('name') or '?'}"
+    return ""
 
 
 def clear_browser_paused(run_id: str) -> None:
@@ -282,22 +492,43 @@ def consequential_action(action: dict) -> dict | None:
     `submit` actions are always consequential (purpose from the
     action, default "form"); a `click` is consequential only when its
     selector matches a pinned pattern (purpose inferred from it).
-    Returns {"action", "selector", "purpose"} or None.
+    P3-17: an ultrafast (a11y-addressed) action has no selector, so
+    the same patterns are matched against the accessible NAME
+    instead — an a11y "Buy now" button is gated like a `#buy-now`
+    selector. The returned dict carries the `a11y` ref when the
+    action has one (and `selector` is None then); callers must not
+    assume a selector is present.
     """
     if not isinstance(action, dict):
         return None
     kind = action.get("action")
+    a11y = action.get("a11y") if isinstance(action.get("a11y"), dict) else None
     if kind == "submit":
         purpose = action.get("purpose") or "form"
-        return {"action": "submit", "selector": action.get("selector"),
-                "purpose": purpose if purpose in SUBMIT_PURPOSES else "form"}
+        hit = {"action": "submit", "selector": action.get("selector"),
+               "purpose": purpose if purpose in SUBMIT_PURPOSES else "form"}
+        if a11y is not None:
+            hit["a11y"] = a11y
+        return hit
     if kind == "click":
         selector = str(action.get("selector") or "")
         lowered = selector.lower()
+        # P3-17: an a11y name has spaces where a selector has hyphens
+        # ("Buy now" vs "#buy-now"), so the patterns are matched
+        # against the raw name AND its hyphen/underscore-normalised
+        # forms — otherwise no a11y click would ever be gated.
+        candidates = [lowered]
+        if not lowered and a11y is not None:
+            lowered = str(a11y.get("name") or "").lower()
+            candidates = [lowered, lowered.replace(" ", "-"),
+                          lowered.replace(" ", "_")]
         for pattern, purpose in _CONSEQUENTIAL_CLICK_PATTERNS:
-            if pattern in lowered:
-                return {"action": "click", "selector": selector,
-                        "purpose": purpose}
+            if any(pattern in candidate for candidate in candidates):
+                hit = {"action": "click", "selector": selector or None,
+                       "purpose": purpose}
+                if a11y is not None:
+                    hit["a11y"] = a11y
+                return hit
     return None
 
 
@@ -306,7 +537,11 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
     (selector + value) and every consequential action (kind + selector
     + purpose), in list order. Navigate / ordinary-click / screenshot /
     extract actions do not affect what gets submitted and are excluded
-    (adding a screenshot does not invalidate a review)."""
+    (adding a screenshot does not invalidate a review). P3-17: the
+    a11y ref is part of the entry when the action has one, so two
+    different ultrafast targets never hash alike; the entry key is
+    only present then, so hashes of selector-addressed plans are
+    unchanged."""
     import hashlib
 
     entries: list[dict] = []
@@ -314,9 +549,12 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
         if not isinstance(action, dict):
             continue
         if action.get("action") == "type":
-            entries.append({"action": "type",
-                            "selector": action.get("selector"),
-                            "text": action.get("text")})
+            entry = {"action": "type",
+                     "selector": action.get("selector"),
+                     "text": action.get("text")}
+            if isinstance(action.get("a11y"), dict):
+                entry["a11y"] = action["a11y"]
+            entries.append(entry)
         else:
             hit = consequential_action(action)
             if hit is not None:
@@ -330,7 +568,11 @@ def build_fill_plan(actions: list[dict]) -> dict:
     sees before anything is submitted. `type` values are shown except
     for password-like selectors (contains password/pass/pwd), whose
     value is redacted to None; consequential actions are listed with
-    their purpose. No execution happens here."""
+    their purpose. No execution happens here. P3-17: a `type` action
+    carrying a `secret` name shows `<secret:name>` (redacted: true)
+    instead of the value — the secret is named, never shown. An a11y
+    (ultrafast) fill carries the `a11y` ref alongside the (null)
+    selector, and a11y clicks are listed by role/name."""
     import hashlib
 
     fills: list[dict] = []
@@ -345,9 +587,20 @@ def build_fill_plan(actions: list[dict]) -> dict:
             selector = str(action.get("selector") or "")
             lowered = selector.lower()
             redacted = any(tok in lowered for tok in _PASSWORD_SELECTOR_TOKENS)
-            fills.append({"selector": selector,
+            secret = action.get("secret")
+            fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),
-                          "redacted": redacted})
+                          "redacted": redacted}
+            if isinstance(secret, str) and SECRET_NAME_RE.fullmatch(secret):
+                # A named secret wins over the password-field rule:
+                # the value is hidden either way, but the marker names
+                # WHICH secret will be typed.
+                fill["value"] = secret_marker(secret)
+                fill["redacted"] = True
+                fill["secret"] = secret
+            if isinstance(action.get("a11y"), dict):
+                fill["a11y"] = action["a11y"]
+            fills.append(fill)
         elif kind == "navigate" and action.get("url"):
             navigates.append(str(action.get("url")))
         elif kind == "click":
@@ -355,7 +608,7 @@ def build_fill_plan(actions: list[dict]) -> dict:
             if hit is not None:
                 consequential.append(hit)
             else:
-                clicks.append(str(action.get("selector") or ""))
+                clicks.append(_action_target(action))
         elif kind == "submit":
             consequential.append(consequential_action(action))
     plan_hash = plan_hash_for_actions(actions)
@@ -481,7 +734,36 @@ class BrowserActionError(ValueError):
     """An action list failed validation before anything ran."""
 
 
-def validate_actions(actions: object, patterns: list[str] | None = None) -> list[dict]:
+def _validate_a11y_ref(value: object, index: int) -> dict:
+    """Validate one ultrafast (P3-17) a11y ref: {role, name, exact?}.
+
+    Returns the cleaned ref. ``role`` is a non-empty string (Playwright
+    validates it against the ARIA roles when the driver resolves it);
+    ``name`` is a string of 1..512 chars; ``exact`` is a bool when
+    present. Anything else is a validation error, never silently
+    treated as a selector.
+    """
+    if not isinstance(value, dict):
+        raise BrowserActionError(f"action {index}: a11y must be an object")
+    role = value.get("role")
+    name = value.get("name")
+    if not isinstance(role, str) or not role.strip() or len(role) > 128:
+        raise BrowserActionError(
+            f"action {index}: a11y.role must be a non-empty string")
+    if not isinstance(name, str) or not name.strip() or len(name) > 512:
+        raise BrowserActionError(
+            f"action {index}: a11y.name must be a non-empty string")
+    clean: dict = {"role": role.strip(), "name": name}
+    if "exact" in value:
+        if not isinstance(value.get("exact"), bool):
+            raise BrowserActionError(
+                f"action {index}: a11y.exact must be a boolean")
+        clean["exact"] = value["exact"]
+    return clean
+
+
+def validate_actions(actions: object, patterns: list[str] | None = None,
+                     execution_mode: str = "selector") -> list[dict]:
     """Validate an action list. Raises BrowserActionError on bad input.
 
     When ``patterns`` (the user's allowlist) is given, every navigate
@@ -490,7 +772,19 @@ def validate_actions(actions: object, patterns: list[str] | None = None) -> list
     bad URL fails before anything runs. The route is the authoritative
     gate and always passes patterns; direct callers without patterns
     get shape validation only.
+
+    P3-17: ``execution_mode`` is "selector" (default) or "ultrafast".
+    In ultrafast mode a click/type/submit may carry an ``a11y`` ref
+    ({role, name, exact?}) INSTEAD of a selector; an action carrying
+    BOTH is ambiguous and rejected. In selector mode an ``a11y`` key
+    is stripped as an unknown key. A `type` action may carry a
+    ``secret`` name (``[A-Za-z0-9][A-Za-z0-9_-]{0,63}``) — the value
+    is typed by the driver but recorded only as `<secret:name>`.
     """
+    if execution_mode not in EXECUTION_MODES:
+        raise BrowserActionError(
+            f"execution_mode must be one of {sorted(EXECUTION_MODES)}, "
+            f"got {execution_mode!r}")
     if not isinstance(actions, list) or not actions:
         raise BrowserActionError("actions must be a non-empty list")
     if len(actions) > 50:
@@ -504,10 +798,29 @@ def validate_actions(actions: object, patterns: list[str] | None = None) -> list
             raise BrowserActionError(f"action {i}: unknown action {kind!r}")
         if kind in ("navigate", "download") and not action.get("url"):
             raise BrowserActionError(f"action {i}: {kind} needs url")
-        if kind in ("click", "type", "submit") and not action.get("selector"):
-            raise BrowserActionError(f"action {i}: {kind} needs selector")
+        a11y = None
+        if kind in ("click", "type", "submit"):
+            selector = action.get("selector")
+            raw_a11y = action.get("a11y")
+            if execution_mode == "ultrafast" and raw_a11y is not None:
+                a11y = _validate_a11y_ref(raw_a11y, i)
+                if selector:
+                    raise BrowserActionError(
+                        f"action {i}: {kind} takes either selector or "
+                        "a11y, not both")
+            elif not selector:
+                if execution_mode == "ultrafast":
+                    raise BrowserActionError(
+                        f"action {i}: {kind} needs selector or a11y")
+                raise BrowserActionError(f"action {i}: {kind} needs selector")
         if kind == "type" and "text" not in action:
             raise BrowserActionError(f"action {i}: type needs text")
+        if kind == "type" and action.get("secret") is not None:
+            secret = action.get("secret")
+            if not isinstance(secret, str) or not SECRET_NAME_RE.fullmatch(secret):
+                raise BrowserActionError(
+                    f"action {i}: secret must match "
+                    "[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
         if kind == "submit":
             # SG-0650/SG-0657: purpose names what the submission does
             # (form / purchase / message); an unknown purpose is a
@@ -538,9 +851,12 @@ def validate_actions(actions: object, patterns: list[str] | None = None) -> list
                 validate_download_url(str(action.get("url") or ""), patterns)
             except ValueError as exc:
                 raise BrowserActionError(f"action {i}: {exc}") from exc
-        clean.append({k: v for k, v in action.items()
-                      if k in ("action", "url", "selector", "text", "name",
-                               "fields", "purpose")})
+        kept = {k: v for k, v in action.items()
+                if k in ("action", "url", "selector", "text", "name",
+                         "fields", "purpose", "secret")}
+        if a11y is not None:
+            kept["a11y"] = a11y
+        clean.append(kept)
     return clean
 
 
@@ -571,6 +887,9 @@ class BrowserResult:
     # top of the driver's prevention.
     out_of_scope: bool = False
     out_of_scope_urls: list[str] = field(default_factory=list)
+    # P3-17: the execution mode the run used ("selector" or
+    # "ultrafast"); echoed in the route response.
+    execution_mode: str = "selector"
 
 
 # ------------------------------------------------------------ SG-0653 profile cleanup
@@ -765,7 +1084,8 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
                         driver_runner: Callable[[dict, Path, float], dict] | None = None,
                         driver: Path | None = None,
                         timeout: float = DRIVER_TIMEOUT_SECONDS,
-                        patterns: list[str] | None = None) -> BrowserResult:
+                        patterns: list[str] | None = None,
+                        execution_mode: str = "selector") -> BrowserResult:
     """Run a validated action list through the driver.
 
     ``driver_runner`` is the injection point for tests (a fake driver);
@@ -774,16 +1094,26 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     ``patterns`` (allowlist) re-validates navigate URLs as defence in
     depth — the route already did so. Download actions are never
     forwarded to the driver: they are handled server-side by the route,
-    so one reaching here is rejected outright.
+    so one reaching here is rejected outright. P3-17: ``execution_mode``
+    ("selector" / "ultrafast") is validated and forwarded to the driver
+    as ``executionMode``; results are scrubbed of any secret values
+    (``secret`` names on `type` actions) before they are returned, so
+    no caller of this function can leak a typed secret into a trace,
+    audit row, or response.
     """
     if mode not in MODES:
         raise BrowserActionError(f"Unknown browser mode {mode!r}; expected one of {MODES}")
-    clean = validate_actions(actions, patterns=patterns)
+    clean = validate_actions(actions, patterns=patterns,
+                             execution_mode=execution_mode)
     if any(a["action"] == "download" for a in clean):
         raise BrowserActionError(
             "download actions are handled server-side and are never sent to the driver")
     profile = Path(profile_dir)
     profile.mkdir(parents=True, exist_ok=True)
+    # P3-17: the secrets in this plan (name + value), collected BEFORE
+    # the driver runs — the driver needs the real values to type, and
+    # the scrub below needs them to remove the values from results.
+    secrets = extract_secrets(clean)
     # SG-0655: the driver polls this marker file at the top of each
     # action iteration and breaks (keeping partial results +
     # screenshots) when it appears. The in-process flag is the route's
@@ -794,10 +1124,17 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     payload = {"actions": clean, "profileDir": str(profile),
                "cancelFile": str(cancel_marker_path(profile)),
                "pauseFile": str(pause_marker_path(profile)),
-               "allowedPatterns": list(patterns or [])}
+               "allowedPatterns": list(patterns or []),
+               # P3-17: ultrafast addressing is a driver-side concern
+               # (getByRole / accessibility snapshot).
+               "executionMode": execution_mode}
     runner = driver_runner or _default_runner
     parsed = runner(payload, driver or default_driver_path(), timeout)
     results = parsed.get("results", [])
+    # P3-17: scrub secret values out of driver results before anything
+    # else sees them (an extract echoing a typed value, a chatty fake
+    # driver) — the marker stays, the value never leaves this function.
+    results = redact_secrets_from_results(results, secrets)
     screenshots = [r["screenshot"] for r in results
                    if isinstance(r, dict) and r.get("screenshot")]
     # SG-0651: defence in depth on the driver's per-field cap — a
@@ -864,4 +1201,5 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
                          cancelled=cancelled,
                          paused=paused, paused_index=paused_index,
                          out_of_scope=out_of_scope or bool(bad_urls),
-                         out_of_scope_urls=bad_urls)
+                         out_of_scope_urls=bad_urls,
+                         execution_mode=execution_mode)

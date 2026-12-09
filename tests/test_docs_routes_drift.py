@@ -178,14 +178,13 @@ def test_docs_table_matches_live_routes():
     # and GET /api/security-review/taxonomy — pin moves 646 -> 648.
     # Coordinator (2026-12-10): both §13.2 rows landed in
     # ARCHITECTURE.md, so the table pin moves 646 -> 648 too.
-    # P3-16 (2026-12-10): +7 routes — POST /api/crew/decompose, POST
-    # /api/crew/runs, GET /api/crew/runs, GET /api/crew/runs/{crew_id},
-    # GET /api/crew/runs/{crew_id}/workers/{worker_id}/diff, POST
-    # /api/crew/runs/{crew_id}/review-notes, POST
-    # /api/crew/runs/{crew_id}/cancel — pin moves 657 -> 664.
-    # Coordinator (2026-12-10): all 16 §13.2 rows landed in
-    # ARCHITECTURE.md, so the table pin moves 648 -> 664 too.
-    assert len(live) == 664, f"expected 664 live routes, found {len(live)}"
+    # P3-17 (2026-12-10): +1 route — GET
+    # /api/security/runs/{run_id}/browser/judge — pin moves 664 -> 665;
+    # the §13.2 table row belongs to the coordinator's doc
+    # consolidation (this batch does not touch ARCHITECTURE.md), so the
+    # set-equality assertion below reports exactly that row missing
+    # until it lands.
+    assert len(live) == 665, f"expected 665 live routes, found {len(live)}"
     assert len(table) == 664, f"expected 664 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)

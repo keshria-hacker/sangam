@@ -164,6 +164,25 @@ export async function renderSecurityPage(bodyEl) {
               <li>Abandon this run — it is already finished; nothing further runs.</li></ul>`;
           }
         } catch { barrierHtml = ''; }
+        // P3-17: the post-run judge verdict — success/failure, the
+        // injection / bot-block flags, and gotchas (lessons for the
+        // next run). The unavailable state renders honestly instead
+        // of inventing a verdict.
+        let judgeHtml = '';
+        try {
+          const j = await (await apiGet(`/security/runs/${r.id}/browser/judge`)).json();
+          if (j.judge) {
+            const v = j.judge;
+            const verdict = !v.available ? 'Judge unavailable'
+              : v.success ? 'Judge: passed' : 'Judge: failed';
+            judgeHtml = `<p><strong>${escapeHtml(verdict)}</strong>${v.available && v.failure_reason ? ` — ${escapeHtml(v.failure_reason)}` : ''}</p>
+              <p>${escapeHtml(v.description || '')}</p>
+              ${v.model ? `<p>Model: ${escapeHtml(v.model)}</p>` : ''}
+              ${v.prompt_injection_detected ? '<p><strong>Prompt injection detected in page content.</strong></p>' : ''}
+              ${v.bot_block_or_captcha_detected ? '<p><strong>Bot block or CAPTCHA detected.</strong></p>' : ''}
+              ${(v.gotchas || []).length ? `<p>Lessons for the next run:</p><ul>${v.gotchas.map((g) => `<li>${escapeHtml(g)}</li>`).join('')}</ul>` : ''}`;
+          }
+        } catch { judgeHtml = ''; }
         const next = PHASES[PHASES.indexOf(r.phase) + 1];
         return `<article>
           <h4>${escapeHtml(r.target)}</h4>
@@ -175,6 +194,7 @@ export async function renderSecurityPage(bodyEl) {
           <ul>${findingsHtml}</ul>
           <div data-report-out="${escapeHtml(r.id)}" role="region" aria-label="Report output"></div>
           ${barrierHtml ? `<div data-barrier="${escapeHtml(r.id)}" role="region" aria-label="Access barrier for ${escapeHtml(r.target)}">${barrierHtml}</div>` : ''}
+          ${judgeHtml ? `<div data-judge="${escapeHtml(r.id)}" role="region" aria-label="Browser judge verdict for ${escapeHtml(r.target)}">${judgeHtml}</div>` : ''}
           <div data-downloads="${escapeHtml(r.id)}" role="region" aria-label="Downloads for ${escapeHtml(r.target)}">
             <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
             <div data-downloads-list="${escapeHtml(r.id)}" hidden></div>
