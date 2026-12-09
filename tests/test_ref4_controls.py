@@ -316,13 +316,18 @@ def _toast_text(pg):
 
 
 def test_theme_toggle_cycles_all_four_with_toast(page):
-    """D-REF-13: Dark -> Light -> System -> High contrast, toast each time."""
+    """D-REF-13: Dark -> Light -> System -> High contrast, toast each time.
+
+    D-SB-2: the sidebar-footer toggle is gone, so the cycle is driven
+    through its surviving path — the Ctrl+Shift+T shortcut (same
+    toggleTheme, appearance.js:66). The mobile-topbar [data-theme-toggle]
+    button is the other surviving mouse path.
+    """
     _set_setting(page, "theme", "dark")
     page.wait_for_timeout(1200)
-    toggle = page.locator(".sidebar-footer [data-theme-toggle]")
     for expected, label in (("light", "Theme: Light"), ("system", "Theme: System"),
                             ("contrast", "Theme: High contrast"), ("dark", "Theme: Dark")):
-        toggle.click()
+        page.keyboard.press("Control+Shift+T")
         page.wait_for_timeout(300)
         assert _get_setting(page, "theme") == expected
         assert label in _toast_text(page), f"no toast for {expected}"
@@ -333,20 +338,24 @@ def test_theme_toggle_cycles_all_four_with_toast(page):
 def test_theme_toggle_preserves_system_and_high_contrast(page):
     """D-REF-13 (old System-loss path is gone): one click from System
     must not destroy it, and one click from High contrast must not
-    destroy that either."""
+    destroy that either.
+
+    D-SB-2: driven via Ctrl+Shift+T (see the test above) — the removed
+    footer toggle is not the behaviour under test; the cycle is.
+    """
     _set_setting(page, "theme", "system")
     page.wait_for_timeout(1200)
-    page.locator(".sidebar-footer [data-theme-toggle]").click()
+    page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
     assert _get_setting(page, "theme") == "contrast"
-    page.locator(".sidebar-footer [data-theme-toggle]").click()
+    page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
     assert _get_setting(page, "theme") == "dark"
     _set_setting(page, "theme", "contrast")
     page.wait_for_timeout(1200)
     assert page.evaluate(
         "document.documentElement.hasAttribute('data-high-contrast')") is True
-    page.locator(".sidebar-footer [data-theme-toggle]").click()
+    page.keyboard.press("Control+Shift+T")
     page.wait_for_timeout(300)
     assert _get_setting(page, "theme") == "dark"
 

@@ -398,8 +398,15 @@ def verify_sidebar_archive_menu(page, url):
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css">
         <aside id="sidebar">
-          <button id="showArchivedChats" type="button">Archived chats</button>
-          <input id="searchChats" type="search" aria-label="Search chat history">
+          <!-- D-SB-4/5: the Archived pill is gone — the fixture mirrors
+               the real sidebar, where Filters is the docked icon-button
+               and the archived view is its dialog's checkbox. -->
+          <div class="sidebar-search">
+            <input id="searchChats" type="search" aria-label="Search chat history">
+            <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
+              <span class="sidebar-search-filter-count" hidden>0</span>
+            </button>
+          </div>
           <nav id="chatHistory" aria-label="Chat history"></nav>
         </aside>
     ''')
@@ -417,14 +424,27 @@ def verify_sidebar_archive_menu(page, url):
             if (path.pathname.endsWith('/archive')) return new Promise(resolve => {
                 archiveWrite = {payload:JSON.parse(options.body), finish:() => resolve(reply({}))};
             });
-            if (path.searchParams.get('archived') === 'true') return new Promise(resolve => {
+            // D-SB-4: route by pathname, not just the archived flag —
+            // opening the dialog also fires /projects?archived=true
+            // (loadProjects), which must not land in archiveReads.
+            if (path.pathname.endsWith('/chats') && path.searchParams.get('archived') === 'true') return new Promise(resolve => {
                 archiveReads.push({signal:options.signal, finish:(data) => resolve(reply(data))});
             });
+            if (path.pathname.endsWith('/projects')) return Promise.resolve(reply({projects: []}));
             return Promise.resolve(reply([]));
         };
         sidebar.initSidebar();
     }''')
-    page.get_by_role('button', name='Archived chats').press('Enter')
+    # D-SB-4: the archived view is entered through the Filters dialog's
+    # "Show archived" checkbox (the pill is gone); the checkbox drives
+    # the same archivedView state and the same /chats?archived=true
+    # search the pill used to drive.
+    page.get_by_role('button', name='Filters', exact=True).press('Enter')
+    filters_dialog = page.get_by_role('dialog', name='Chat history filters')
+    archived_box = filters_dialog.get_by_label('Show archived')
+    expect(archived_box).not_to_be_checked()
+    archived_box.check()
+    filters_dialog.get_by_role('button', name='Apply filters').click()
     page.wait_for_function('archiveReads.length > 0')
     page.evaluate('archiveReads[0].finish(archivedFixture)')
     history = page.get_by_role('navigation', name='Chat history')
@@ -454,15 +474,21 @@ def verify_sidebar_archive_menu(page, url):
     }''')
     expect(history.get_by_text('Archived fixture')).to_have_count(0)
     expect(actions).to_be_hidden()
-    print('PASS: The archive action stays keyboard-reachable through refresh and ignores older search results')
+    print('PASS: The archive action stays keyboard-reachable through refresh and ignores older search results (archived view via the Filters dialog checkbox)')
 
 
 def verify_history_project_filters(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
+    # D-SB-5: the fixture mirrors the real sidebar — Filters is the
+    # funnel icon-button docked inside the search field, not a pill.
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+        <div class="sidebar-search">
         <input id="searchChats" type="search" aria-label="Search chat history">
-        <button type="button" id="chatHistoryFilters">Filters</button>
+        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
+          <span class="sidebar-search-filter-count" hidden>0</span>
+        </button>
+        </div>
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
     page.evaluate('''async () => {
         window.$ = selector => document.querySelector(selector);
@@ -1202,9 +1228,15 @@ def verify_fin5_filters_zero_chats(page, url):
     # do not exist.
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
+    # D-SB-5: the fixture mirrors the real sidebar — Filters is the
+    # funnel icon-button docked inside the search field, not a pill.
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+        <div class="sidebar-search">
         <input id="searchChats" type="search" aria-label="Search chat history">
-        <button type="button" id="chatHistoryFilters">Filters</button>
+        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
+          <span class="sidebar-search-filter-count" hidden>0</span>
+        </button>
+        </div>
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
     page.evaluate('''async () => {
         window.$ = selector => document.querySelector(selector);
@@ -1229,7 +1261,12 @@ def verify_fin5_filters_zero_chats(page, url):
     filters = page.get_by_role('button', name='Filters', exact=True)
     expect(filters).to_be_disabled()
     expect(filters).to_have_attribute('title', 'No conversations to filter yet')
-    expect(page.get_by_text('No conversations yet. Start one below.')).to_be_visible()
+    # D-SB-5/7: the docked button lives inside the search field, and the
+    # empty state is the reworded "No conversations yet." with an inline
+    # "Start a new chat" action (the old "Start one below." copy is gone).
+    expect(page.locator('.sidebar-search #chatHistoryFilters')).to_have_count(1)
+    expect(page.get_by_text('No conversations yet.', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Start a new chat')).to_be_visible()
     # Backstop: the dialog itself refuses the form on a zero-chat account.
     page.evaluate("document.querySelector('#chatHistoryFilters').disabled = false")
     filters.press('Enter')

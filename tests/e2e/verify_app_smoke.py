@@ -3858,14 +3858,26 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             history_search.fill('')
             expect(page.locator('#chatHistory .chat-item').nth(1)).to_be_visible()
             print('PASS: chat history search finds saved message text and Find in chat jumps to it', flush=True)
-            archive_toggle = page.get_by_role('button', name='Archived chats')
+            # D-SB-4: the Archived pill is gone — the archived view is the
+            # "Show archived" checkbox in the Filters dialog (same
+            # archivedView state, same /chats?archived=true search).
             archived_item = page.locator(f'#chatHistory [data-chat-id="{active_path}"]')
             archived_item.get_by_role('button', name='More actions').click()
             page.get_by_role('button', name='Archive', exact=True).click()
             expect(archived_item).to_have_count(0)
-            archive_toggle.click()
-            expect(archive_toggle).to_have_attribute('aria-pressed', 'true')
+            filters_btn = page.get_by_role('button', name='Filters', exact=True)
+            filters_btn.click()
+            filters_dialog = page.get_by_role('dialog', name='Chat history filters')
+            archived_box = filters_dialog.get_by_label('Show archived')
+            expect(archived_box).not_to_be_checked()
+            archived_box.check()
+            filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(archived_item).to_be_visible()
+            # The checkbox remembers the view: reopening the dialog shows
+            # it checked while the archived view is on.
+            filters_btn.click()
+            expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
+            filters_dialog.get_by_role('button', name='Cancel').click()
             archived_item.get_by_role('button', name='More actions').press('Enter')
             actions = page.get_by_role('group', name='Conversation actions')
             first_action = actions.get_by_role('button', name='Open in new Chat tab')
@@ -3879,7 +3891,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.keyboard.press('Enter')
             assert restored.value.ok, restored.value.text()
             expect(archived_item).to_have_count(0)
-            archive_toggle.click()
+            # Leave the archived view the same way it was entered: uncheck
+            # "Show archived" in the Filters dialog; the conversation is
+            # back in the normal list.
+            filters_btn.click()
+            expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
+            filters_dialog.get_by_label('Show archived').uncheck()
+            filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(archived_item).to_be_visible()
             print('PASS: sidebar archives and restores a conversation through the API', flush=True)
             archived_item.get_by_role('button', name='More actions').click()
@@ -4830,7 +4848,18 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
             expect(page.locator('#sidebar')).to_have_css('transform', 'matrix(1, 0, 0, 1, -280, 0)')
             page.locator('#mobileSidebarToggle').click()
-            page.locator('#openContentSearch').click()
+            # D-SB-1: the sidebar-footer "Search everything" button is
+            # gone — Ctrl+Shift+F opens the palette in content-search
+            # mode directly (same openPalette({searchContent: true})
+            # path, palette.js). The old button closed the mobile drawer
+            # first and passed the toggle as focusOnClose, so close the
+            # drawer with Escape here too — otherwise the palette opens
+            # over the drawer and Escape returns focus to the collapse
+            # button (where focus actually was), not the toggle.
+            page.keyboard.press('Escape')
+            expect(page.locator('#mobileSidebarToggle')).to_be_focused()
+            expect(page.locator('#mobileSidebarToggle')).to_have_attribute('aria-expanded', 'false')
+            page.keyboard.press('Control+Shift+F')
             expect(page.get_by_role('combobox', name='Search everything')).to_be_focused()
             page.locator('#paletteInput').fill('Smoke test hello')
             expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Conversation')
